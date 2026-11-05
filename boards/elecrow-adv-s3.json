@@ -33,7 +33,7 @@
     "arduino",
     "espidf"
   ],
-  "name": "Elecrow CrowPanel Advance 3.5/5.0/7.0 (ESP32-S3-WROOM-1-N16R8, 16 MB flash, 8 MB PSRAM)",
+  "name": "Elecrow CrowPanel S3 база (ESP32-S3-WROOM-1-N16R8, 16 MB flash, 8 MB PSRAM)",
   "upload": {
     "flash_size": "16MB",
     "maximum_ram_size": 327680,
@@ -41,7 +41,7 @@
     "protocol": "esptool",
     "speed": 460800
   },
-  "url": "https://www.elecrow.com/crowpanel-advance-3-5-hmi-esp32-ai-display-480x320.html",
+  "url": "https://www.elecrow.com/wiki/ESP32_Display-7.0_inch%28Advance_Series%29wiki.html",
   "vendor": "Elecrow",
   "platforms": [
     "espressif32"

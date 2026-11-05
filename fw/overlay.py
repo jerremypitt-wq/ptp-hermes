@@ -39,8 +39,40 @@ ENVS = {
     "50": "elecrow-adv1-43-50-70-tft",
     "70": "elecrow-adv1-43-50-70-tft",
 }
+# Свои env Гермеса (в его platformio.ini): три отдельные сборки - три разные
+# прошивки, а не один образ с рантайм-выбором панели. Внутри env разница
+# только в -D GERMES_PANEL_* и -I variants/...; собранный образ надо лить
+# ТОЛЬКО на свою диагональ.
+GERMES_ENVS = {
+    "35": "elecrow-adv-35-germes",
+    "50": "elecrow-adv-50-germes",
+    "70": "elecrow-adv-70-germes",
+}
+VARIANTS = {
+    "35": "elecrow-adv-35",
+    "50": "elecrow-adv-50",
+    "70": "elecrow-adv-70",
+}
 PANEL = "70"
 ENV = ENVS[PANEL]
+
+
+def detect_panel(path):
+    """Панель по пути каталога сборки PIO (.pio/build/<env>).
+
+    build.py зовёт оверлей ПОСЛЕ 'pio pkg install', но панель нужна уже при
+    копировании config.h. Читаем из имени env, чтобы не гадать: env содержит
+    «-35-», «-50-» или «-70-». Не нашли - None (тогда решает --panel).
+    """
+    low = os.path.basename(os.path.normpath(path)).lower()
+    # Общий env стоковой прошивки (elecrow-adv1-43-50-70-tft) обслуживает
+    # сразу 4.3/5.0/7.0 и панель по имени не определить - не угадываем.
+    if "-43-50-70" in low:
+        return None
+    for key in ("35", "50", "70"):
+        if f"-{key}-" in low or low.endswith(f"-{key}"):
+            return key
+    return None
 
 BOOT_OLD = "color565(0x3D, 0xDA, 0x83)"
 BOOT_NEW = "color565(0x00, 0x00, 0x00)"
@@ -70,13 +102,35 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="только показать действия")
     ap.add_argument("--force", action="store_true", help="игнорировать несовпадение пина device-ui")
     ap.add_argument("--no-bootpatch", action="store_true", help="не трогать libdeps (boot-заливка)")
-    ap.add_argument("--panel", choices=sorted(ENVS), default=PANEL,
-                    help="какая панель Elecrow Advance: 35 (3.5\"), 50 (5.0\"), 70 (7.0\", по умолчанию)")
+    ap.add_argument("--panel", choices=sorted(ENVS), default=None,
+                    help="какая панель: 35 (3.5\"), 50 (5.0\"), 70 (7.0\"). "
+                         "По умолчанию угадывается по env дерева сборки, иначе 70")
+    ap.add_argument("--env", default="",
+                    help="env Meshtastic, под которым собран/будет собран образ "
+                         "(нужен для boot-патча; по умолчанию - из таблицы панели)")
     args = ap.parse_args()
     global ENV
-    ENV = ENVS[args.panel]
-    variant = {"35": "elecrow-adv-35", "50": "elecrow-adv-50", "70": "elecrow-adv-70"}[args.panel]
-    print(f"Панель: CrowPanel Advance {args.panel[0]}.{args.panel[1]}\" (env {ENV})")
+    panel = args.panel
+    if not panel:
+        # Автоопределение: build.py собирает в .pio/build/<env>, и name env уже
+        # содержит диагональ. Это защита от «собрал 3.5", а config.h легла от
+        # 7.0"» - раньше оверлей по умолчанию всегда брал 70.
+        build_dir = os.path.join(os.path.abspath(args.fw), ".pio", "build")
+        if os.path.isdir(build_dir):
+            for name in sorted(os.listdir(build_dir)):
+                hit = detect_panel(name)
+                if hit:
+                    panel = hit
+                    print(f"Панель определена по каталогу сборки: {name} -> {hit}")
+                    break
+        if not panel:
+            panel = PANEL
+            print(f"Панель не определена (нет .pio/build) - беру {PANEL} "
+                  "(укажи --panel, если собираешь не 7.0\")")
+    variant = VARIANTS[panel]
+    ENV = args.env or ENVS[panel]
+    ENVS[panel] = ENV
+    print(f"Панель: CrowPanel Advance {panel[0]}.{panel[1]}\" (env {ENV})")
 
     fw = os.path.abspath(args.fw)
     if not os.path.isdir(os.path.join(fw, "src", "graphics")):

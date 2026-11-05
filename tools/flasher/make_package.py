@@ -113,6 +113,10 @@ def main(argv=None):
     ap.add_argument("--zip", action="store_true",
                     help="упаковать готовый пакет в ZIP рядом (<out>.zip, с папкой внутри)")
     ap.add_argument("--force", action="store_true", help="перезаписать каталог пакета")
+    ap.add_argument("--panel", default="", choices=["", "35", "50", "70"],
+                    help='диагональ платы в манифесте: 35 (3.5"), 50 (5.0"), '
+                         '70 (7.0"). Образ собран ПОД ОДНУ панель - на другой '
+                         'диагонали он не заработает, поэтому пишем это в flash.json')
     args = ap.parse_args(argv)
 
     build = os.path.abspath(args.build)
@@ -135,7 +139,9 @@ def main(argv=None):
     if missing:
         print(f"ОШИБКА: в сборке нет файлов: {', '.join(missing)}")
         if "littlefs.bin" in missing:
-            print("Подсказка: выполни 'pio run -e elecrow-adv-35-tft -t buildfs'.")
+            print("Подсказка: выполни 'pio run -e <env> -t buildfs' "
+                  "(шаг 1: build.py --panel NN). Образ ФС одинаков для всех "
+                  "диагоналей, его сборка достаточна из любого env.")
         return 1
 
     out = os.path.abspath(args.out)
@@ -205,6 +211,7 @@ def main(argv=None):
     manifest = {
         "name": args.name or os.path.basename(out),
         "chip": "esp32s3",
+        "panel": args.panel,
         "fw_version": fw_ver or "unknown",
         "flash_mode": args.flash_mode or FLASH_MODE,
         "flash_freq": args.flash_freq or FLASH_FREQ,

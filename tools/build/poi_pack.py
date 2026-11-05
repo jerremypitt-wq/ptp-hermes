@@ -31,6 +31,14 @@ LEGACY_W, LEGACY_H = 480, 320
 # а прошивка 3.5" по-прежнему берёт из него первые 480x320 - старый путь
 # остаётся рабочим без перезаливки данных.
 PREVIEW_W, PREVIEW_H = 800, 480
+# Таблица «диагональ -> размер обзора». Обзор - это то, что карта показывает
+# при масштабе 1x, поэтому он должен совпадать с экраном: 3.5" (480x320) не
+# должен тянуть 750-КБ обзор планшета - у него мало PSRAM и другая геометрия.
+PANEL_PREVIEW = {
+    "35": (480, 320),
+    "50": (800, 480),
+    "70": (800, 480),
+}
 # Верхняя граница источника: 3:2-размеры 1280x852 (не 854 - 1280*2/3 не целое,
 # поэтому берём 1281x854 как предел и 1280x852 как «круглый» максимальный).
 MAX_SOURCE_W, MAX_SOURCE_H = 1281, 854
@@ -115,8 +123,13 @@ def parse_pois_txt(path, coord_w=LEGACY_W, coord_h=LEGACY_H):
     return pois
 
 
-def convert_map(src, dst, preview=None):
-    """JPG 3:2 -> RGB565 LE (не более 960x640) и обзор 800x480 (3:2)."""
+def convert_map(src, dst, preview=None, preview_size=None):
+    """JPG 3:2 -> RGB565 LE (не более 960x640) и обзор под экран (3:2).
+
+    preview_size по умолчанию PREVIEW_W/H (800x480, планшет); для 3.5"
+    передаётся (480, 320) - см. PANEL_PREVIEW.
+    """
+    prev_w, prev_h = preview_size or (PREVIEW_W, PREVIEW_H)
     try:
         from PIL import Image  # noqa: E402 - тяжёлая зависимость, только здесь
     except ImportError:
@@ -149,7 +162,7 @@ def convert_map(src, dst, preview=None):
         return len(out)
 
     if preview is not None:
-        write_rgb565(im.resize((PREVIEW_W, PREVIEW_H), Image.Resampling.LANCZOS), preview)
+        write_rgb565(im.resize((prev_w, prev_h), Image.Resampling.LANCZOS), preview)
     if im.size != target:
         im = im.resize(target, Image.Resampling.LANCZOS)
     return write_rgb565(im, dst)
@@ -168,6 +181,8 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="выходной каталог (map.rgb565 + map_preview.rgb565 + pois.csv)")
     ap.add_argument("--poi-coordinates", default="480x320",
                     help="координаты pois.txt: 480x320 (по умолчанию), map (как JPG) или WxH 3:2")
+    ap.add_argument("--panel", choices=sorted(PANEL_PREVIEW), default="70",
+                    help='под какую диагональ обзор: 35 (480x320), 50/70 (800x480, по умолчанию)')
     args = ap.parse_args(argv)
     try:
         if args.poi_coordinates == "map":
@@ -188,12 +203,15 @@ def main(argv=None):
         os.makedirs(args.out, exist_ok=True)
         nbytes = convert_map(os.path.join(args.game, "map.jpg"),
                              os.path.join(args.out, "map.rgb565"),
-                             os.path.join(args.out, "map_preview.rgb565"))
+                             os.path.join(args.out, "map_preview.rgb565"),
+                             PANEL_PREVIEW[args.panel])
         write_csv(pois, os.path.join(args.out, "pois.csv"))
     except PoiError as e:
         print(f"ОШИБКА: {e}")
         return 1
-    print(f"Игропакет готов: карта {nbytes} Б + точек {len(pois)} -> {args.out}")
+    pw, ph = PANEL_PREVIEW[args.panel]
+    print(f"Игропакет готов: карта {nbytes} Б, обзор {pw}x{ph} "
+          f"+ точек {len(pois)} -> {args.out}")
     return 0
 
 

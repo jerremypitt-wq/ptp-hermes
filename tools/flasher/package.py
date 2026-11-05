@@ -104,9 +104,11 @@ class ZipPackage:
             return (f"Данные: {m.get('name', '?')} — карта и стартовые точки. "
                     "Выбери, что обновить. Прошивка не меняется. "
                     f"Раздел: {m['fs_offset']:#x}, {m['fs_size']} Б")
+        panel = flasher.panel_label(m)
         lines = [
             f"Пакет: {m.get('name', '?')}  (из {os.path.basename(self.zippath)})",
             f"Прошивка: v{m.get('fw_version', '?')}",
+            f"Плата: {panel}",
             f"Чип: {m.get('chip', '?')}, "
             f"flash {m.get('flash_mode', '?')}/{m.get('flash_freq', '?')}/"
             f"{m.get('flash_size', '?')}, скорость {m.get('baud', '?')}",

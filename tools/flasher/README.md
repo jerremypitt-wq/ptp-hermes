@@ -7,17 +7,29 @@ ZIP-файл прошивки. В поле нужен только USB-кабе�
 
 ## Подготовка дома (один раз + на каждую новую прошивку)
 
-1. Собери прошивку: из корня репозитория `build.bat`, затем `package.bat`
-   (подробности — в `fw/README.md`). Получится `germes-<версия>.zip`.
-   Вручную то же самое:
+1. Собери прошивку: из корня репозитория `build.bat --all`, затем
+   `package.bat --all` (подробности — в `docs/GERMES.md`). Получатся ТРИ
+   пакета — по одному на диагональ:
+
+   ```
+   germes-<версия>-35in.zip   3.5"  (480x320, SPI)
+   germes-<версия>-50in.zip   5.0"  (800x480, RGB)
+   germes-<версия>-70in.zip   7.0"  (800x480, RGB)
+   ```
+
+   **Образы не взаимозаменяемы:** 3.5" — SPI-панель, 5"/7" — RGB. Залитый
+   не на ту диагональ образ даёт чёрный экран и мёртвый тач. Нужна одна
+   плата — собирай `build.bat --panel 35` (или `50`/`70`).
+
+   Вручную то же самое (пример для 3.5"):
    ```powershell
-   pio run -e elecrow-adv-35-tft
-   pio run -e elecrow-adv-35-tft -t buildfs
-   python tools\\flasher\\make_package.py --build firmware-hz\\.pio\\build\\elecrow-adv-35-tft --out germes-1.7.0 --zip
+   pio run -e elecrow-adv-35-germes
+   pio run -e elecrow-adv-35-germes -t buildfs
+   python tools\\flasher\\make_package.py --build firmware-hz\\.pio\\build\\elecrow-adv-35-germes --out germes-1.7.0-35in --panel 35 --zip
    ```
    Скрипт сам найдёт оффсет файловой системы в `partitions.bin`, штатный
    `boot_app0.bin` во фреймворке и сложит рядом `flash.json`. Имя
-   папки/архива = имя пакета (версия видна сразу).
+   папки/архива = имя пакета (версия и диагональ видны сразу).
 2. Собери `.exe` (один раз; при обновлении редактора/прошивальщика — заново):
    запусти `tools\\flasher\\build_exe.bat` → получатся `dist\\GermesFlasher.exe`
    (окно, продукт) и `dist\\GermesFlasher-CLI.exe` (консоль). Скрипт сам
@@ -26,8 +38,9 @@ ZIP-файл прошивки. В поле нужен только USB-кабе�
    сборки в GitHub Actions, **если Actions включены и доступен Windows runner**.
    Пока сборка не завершилась успешно, готового `.exe` нет. Покупателю
    впоследствии нужен **только готовый `.exe`**, не Python.
-3. На флешку: `GermesFlasher.exe` + `germes-1.7.0.zip` (+ `README-BUYER.txt`
-   покупателю, см. ниже).
+3. На флешку: `GermesFlasher.exe` + нужный `germes-<версия>-<NN>in.zip`
+   (+ `README-BUYER.txt` покупателю, см. ниже). Флешер показывает строку
+   «Плата: 3.5" (480x320)» до начала записи — сверь её с прибором в руках.
 
 ## В поле (на каждое устройство)
 

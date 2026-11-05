@@ -83,6 +83,13 @@ out = os.path.join(TMP, "out")
 check("main-exit", poi.main(["--game", gd, "--out", out]) == 0)
 check("main-map", os.path.getsize(os.path.join(out, "map.rgb565")) == 960 * 640 * 2)
 check("main-preview", os.path.getsize(os.path.join(out, "map_preview.rgb565")) == 800 * 480 * 2)
+# 3.5": свой обзор 480x320 - у неё другой экран и мало PSRAM.
+out35 = os.path.join(TMP, "out35")
+rc = poi.main(["--game", gd, "--out", out35, "--panel", "35"])
+check("main-35-exit", rc == 0)
+check("main-35-preview", os.path.getsize(os.path.join(out35, "map_preview.rgb565")) == 480 * 320 * 2)
+check("panel-preview-table",
+      poi.PANEL_PREVIEW["35"] == (480, 320) and poi.PANEL_PREVIEW["70"] == (800, 480))
 with open(os.path.join(out, "pois.csv"), encoding="utf-8") as f:
     csv = f.read()
 check("main-csv", csv == "B001|2|Воронка|1000|0|Командир|Не подходить.\n", csv)

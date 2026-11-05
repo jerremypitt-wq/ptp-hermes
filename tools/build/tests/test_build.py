@@ -117,6 +117,49 @@ r = subprocess.run([sys.executable, os.path.join(BUILD_DIR, "package.py"), "--he
                    capture_output=True, text=True)
 check("package-help", r.returncode == 0 and "шаг 2 из 2" in r.stdout, r.stdout + r.stderr)
 
+print("== три отдельные сборки: 3.5\" / 5.0\" / 7.0\" ==")
+check("panels-three", sorted(build.ENVS) == ["35", "50", "70"], str(build.ENVS))
+check("panels-tables", set(build.PANEL_NAMES) == set(build.PANEL_ORDER) == set(build.ENVS))
+for key, env in build.ENVS.items():
+    # Каждая диагональ - свой env: один общий env дал бы один образ на все экраны.
+    check(f"panel-env-unique-{key}", build.panel_of_env(env) == key, f"{env} -> {build.panel_of_env(env)}")
+check("panel-of-env-unknown", build.panel_of_env("elecrow-adv-99-germes") is None)
+
+# env в дереве Meshtastic и метка панели: 5" и 7" делят один env (CROW_SELECT),
+# 3.5" - отдельный (SPI), поэтому проверяем именно метку, а не env.
+check("panel-marks-distinct", len(set(build.PANEL_MARK.values())) == 3, str(build.PANEL_MARK))
+check("mesh-env-35", build.MESH_ENV["35"] == "elecrow-adv-35-tft", build.MESH_ENV["35"])
+check("mesh-env-big", build.MESH_ENV["50"] == build.MESH_ENV["70"])
+
+# Оверлей обязан получить панель: раньше fw/overlay.py звался без --panel и
+# по умолчанию клал config.h от 7.0" даже при сборке 3.5"/5".
+ov_src = open(os.path.join(REPO, "fw", "overlay.py"), encoding="utf-8").read()
+build_src = open(os.path.join(BUILD_DIR, "build.py"), encoding="utf-8").read()
+check("overlay-gets-panel", '"--panel", panel' in build_src, "overlay без --panel")
+check("overlay-detect-fn", "def detect_panel(" in ov_src)
+# detect_panel - эвристика по имени env: проверяем на настоящих именах,
+# включая env Meshtastic (elecrow-adv1-43-50-70-tft) и мусор.
+ov_mod = load_mod("hzoverlay", os.path.join(REPO, "fw", "overlay.py"))
+for nm, want in (("elecrow-adv-35-germes", "35"), ("elecrow-adv-50-germes", "50"),
+                 ("elecrow-adv-70-germes", "70"), ("elecrow-adv-35-tft", "35"),
+                 ("elecrow-adv1-43-50-70-tft", None), ("nonsense", None)):
+    check(f"detect-panel-{nm}", ov_mod.detect_panel(nm) == want,
+          f"{nm} -> {ov_mod.detect_panel(nm)}")
+check("overlay-default-none", 'default=None' in ov_src)
+
+# check_overlay_panel ловит чужой config.h: страховка от «собрал 3.5", а легла 7.0"».
+ovw = os.path.join(TMP, "ovw")
+os.makedirs(os.path.join(ovw, "src", "germes"), exist_ok=True)
+with open(os.path.join(ovw, "src", "germes", "config.h"), "w") as f:
+    f.write("class LGFX_ELECROW_ADV_35 {};\n")
+build.check_overlay_panel(ovw, "35")
+try:
+    build.check_overlay_panel(ovw, "70")
+    check("overlay-wrong-panel", False, "no Fail raised")
+except build.Fail as e:
+    check("overlay-wrong-panel", "LGFX_ELECROW_ADV_70" in str(e)
+          and "LGFX_ELECROW_ADV_35" in str(e), str(e))
+
 print("== package.py: сквозная упаковка на синтетике ==")
 root3 = os.path.join(TMP, "root3")
 os.makedirs(os.path.join(root3, "src", "germes"), exist_ok=True)
@@ -129,10 +172,13 @@ try:
 finally:
     os.chdir(cwd)
 check("pkg-exit", code == 0)
-check("pkg-autoname", os.path.isfile(os.path.join(root3, "germes-9.9.9.zip")))
-with open(os.path.join(root3, "germes-9.9.9", "flash.json"), encoding="utf-8") as f:
+# Имя пакета содержит ДИАГОНАЛЬ: образы под разные экраны не взаимозаменяемы,
+# и по имени файла должно быть видно, какой брать.
+check("pkg-autoname", os.path.isfile(os.path.join(root3, "germes-9.9.9-70in.zip")))
+with open(os.path.join(root3, "germes-9.9.9-70in", "flash.json"), encoding="utf-8") as f:
     m = json.load(f)
-check("pkg-manifest", m["name"] == "germes-9.9.9" and len(m["parts"]) == 5, str(m))
+check("pkg-manifest", m["name"] == "germes-9.9.9-70in" and len(m["parts"]) == 5, str(m))
+check("pkg-panel-70", m.get("panel") == "70", str(m.get("panel")))
 try:
     code = pkg.main(["--out", "hz-dio", "--flash-mode", "dio"], root=root3)
 finally:
@@ -168,7 +214,7 @@ finally:
     os.chdir(cwd)
 check("pkg-mismatch-exit", code == 1)
 check("pkg-mismatch-nozip",
-      not os.path.isfile(os.path.join(root4, "germes-9.9.9.zip")))
+      not os.path.isfile(os.path.join(root4, "germes-9.9.9-70in.zip")))
 with open(os.path.join(b4, "hz_fw_version.txt"), "w") as f:
     f.write("9.9.9\n")
 try:

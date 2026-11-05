@@ -30,8 +30,15 @@ def load_build_mod():
 
 def main(argv=None, root=None):
     ap = argparse.ArgumentParser(description="ZIP-пакет прошивки (шаг 2 из 2).")
+    ap.add_argument("--panel", choices=["35", "50", "70"], default=None,
+                    help='под какую плату пакет: 35 (3.5"), 50 (5.0"), '
+                         '70 (7.0"). По умолчанию - из --env или GERMES_ENV')
+    ap.add_argument("--env", default=None,
+                    help="env PlatformIO напрямую (альтернатива --panel)")
+    ap.add_argument("--all", action="store_true",
+                    help="упаковать ВСЕ собранные панели (пропускает несобранные)")
     ap.add_argument("--out", default="",
-                    help="каталог/имя пакета (по умолчанию germes-<версия>)")
+                    help="каталог/имя пакета (по умолчанию germes-<версия>-<NN>in)")
     ap.add_argument("--name", default="", help="имя пакета в манифесте")
     ap.add_argument("--flash-mode", default="", help="оверрайд режима SPI flash")
     ap.add_argument("--flash-freq", default="", help="оверрайд частоты SPI flash")
@@ -51,25 +58,67 @@ def main(argv=None, root=None):
     print(f"Корень репозитория: {root}")
 
     ver = hzbuild.read_version(root)
+
+    # Какие панели упаковывать. Каждая диагональ - СВОЙ ZIP: образ 3.5" не
+    # встанет на 7" (SPI против RGB), и наоборот. Поэтому имя пакета и
+    # манифест всегда содержат диагональ, а не только версию.
+    if args.all:
+        panels = [p for p in hzbuild.PANEL_ORDER
+                  if os.path.isdir(os.path.join(
+                      root, hzbuild.FW_DIR_NAME, ".pio", "build", hzbuild.ENVS[p]))]
+        if not panels:
+            print("ОШИБКА: не собрана ни одна панель.\n"
+                  "Что делать: сначала шаг 1 - py -3.13 tools\\build\\build.py --all")
+            return 1
+        skipped = [p for p in hzbuild.PANEL_ORDER if p not in panels]
+        if skipped:
+            print("Пропускаю несобранные панели: " + ", ".join(skipped) + ".")
+    elif args.panel:
+        panels = [args.panel]
+    elif args.env:
+        panels = [hzbuild.panel_of_env(args.env) or "70"]
+    else:
+        env = os.environ.get("GERMES_ENV") or hzbuild.ENV
+        panels = [hzbuild.panel_of_env(env) or "70"]
+
+    if len(panels) > 1 and args.out:
+        print("ОШИБКА: --out с --all несовместим (у каждого пакета своё имя)")
+        return 1
+
+    codes = []
+    for panel in panels:
+        codes.append(package_one(args, hzbuild, root, ver, panel))
+    if len(panels) > 1:
+        print()
+        for panel, code in zip(panels, codes):
+            print(f"  {panel}: {'ок' if code == 0 else 'ОШИБКА'}")
+    return 0 if all(c == 0 for c in codes) else 1
+
+
+def package_one(args, hzbuild, root, ver, panel):
+    """Собрать один ZIP под одну диагональ. 0 - успех."""
+    env = hzbuild.ENVS[panel]
+    suffix = f"{panel}in"  # 35 -> 35in, чтобы имя читалось как «3.5 дюйма»
     if args.out:
         out = args.out
     elif ver:
-        out = f"germes-{ver}"
+        out = f"germes-{ver}-{suffix}"
     else:
         print("ОШИБКА: версию из исходников не прочитать - укажи имя явно: "
               "package.py --out germes-X.Y.Z")
         return 1
 
-    build = os.path.join(root, hzbuild.FW_DIR_NAME, ".pio", "build", hzbuild.ENV)
+    build = os.path.join(root, hzbuild.FW_DIR_NAME, ".pio", "build", env)
     if not os.path.isdir(build):
         print(f"ОШИБКА: нет каталога сборки: {build}\n"
-              "Что делать: сначала шаг 1 - py -3.13 tools\\build\\build.py")
+              f"Что делать: сначала шаг 1 - py -3.13 tools\\build\\build.py --panel {panel}")
         return 1
+    print(f"\n== Плата {panel}: {hzbuild.PANEL_NAMES[panel]} ==")
 
     if FLASHER_DIR not in sys.path:
         sys.path.insert(0, FLASHER_DIR)
     import make_package as mp  # noqa: E402
-    mk = ["--build", build, "--out", out]
+    mk = ["--build", build, "--out", out, "--panel", panel]
     if not args.no_zip:
         mk.append("--zip")
     for k in ("name", "flash-mode", "flash-freq", "flash-size", "boot-app0", "force"):

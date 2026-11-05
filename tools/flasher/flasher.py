@@ -14,6 +14,23 @@ import sys
 
 APP = "GermesFlasher"
 MANIFEST = "flash.json"
+# Диагонали, под которые собираются разные образы (см. tools/build/build.py).
+# Образ 3.5" (SPI-панель) не работает на 5"/7" (RGB) и наоборот, поэтому
+# диагональ пишется в манифест и показывается до прошивки, а не выясняется
+# «почему-то чёрный экран» уже после.
+PANEL_NAMES = {
+    "35": '3.5" (480x320)',
+    "50": '5.0" (800x480)',
+    "70": '7.0" (800x480)',
+}
+
+
+def panel_label(m):
+    """Строка «под какую плату» для логов и GUI."""
+    p = str(m.get("panel") or "")
+    if not p:
+        return "не указана (пакет старого образца)"
+    return PANEL_NAMES.get(p, p)
 
 VID_CH340 = 0x1A86  # USB-UART мост J1: консоль/логи, НЕ запись
 VID_CP210X = 0x10C4  # запасной вариант мостов
@@ -328,6 +345,7 @@ def main(argv=None):
 
     print(f"Пакет: {m.get('name', os.path.basename(pkgdir))} ({pkgdir})")
     print(f"Прошивка: v{m.get('fw_version', '?')}")
+    print(f"Плата: {panel_label(m)}")
     print(f"Порт: {port}, скорость: {baud}")
     print("Состав:")
     for p in m["parts"]:

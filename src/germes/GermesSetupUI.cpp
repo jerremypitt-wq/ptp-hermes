@@ -1236,7 +1236,6 @@ void GermesUI::buildSetDevice(void)
     lv_label_set_text(hint, "Выкл. передача = радиомолчание:\nприбор только слушает эфир.");
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
-
     lv_obj_t *apply = lv_btn_create(scr);
     GermesTheme::styleButton(apply, true);
     lv_obj_set_size(apply, lv_pct(70), 40);
@@ -1349,6 +1348,11 @@ void GermesUI::buildSetDisplay(void)
     lv_obj_set_width(setTheme, lv_pct(100));
     styleDropdownList(setTheme);
 
+    // Ориентация - ТОЛЬКО у 3.5". На 5"/7" книжной нет: RGB-панель с кадром
+    // в PSRAM, поворот ломает тайминги шины, а у 7.0" экран физически шире,
+    // чем выше (см. germesIsPortrait в GermesView.cpp). Не показываем пункт
+    // вовсе, чтобы нельзя было выбрать заведомо нерабочий режим.
+#if !GERMES_PANEL_RGB
     sectionLabel(body, "Ориентация");
     setOrientation = lv_dropdown_create(body);
     GermesTheme::styleField(setOrientation);
@@ -1356,6 +1360,7 @@ void GermesUI::buildSetDisplay(void)
     lv_dropdown_set_selected(setOrientation, cfg.orientation);
     lv_obj_set_width(setOrientation, lv_pct(100));
     styleDropdownList(setOrientation);
+#endif
 
 #if GERMES_PANEL_RGB
     // Ревизия платы: на 5"/7" яркостью и зуммером владеет STC8H1K28, и
@@ -1374,13 +1379,16 @@ void GermesUI::buildSetDisplay(void)
     styleDropdownList(setStcFamily);
 #endif
 
+#if !GERMES_PANEL_RGB
     lv_obj_t *hint = lv_label_create(body);
     lv_label_set_text(hint, "Ориентация применится после перезагрузки прибора.");
     lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP); // без переноса вылезал скроллбар
     lv_obj_set_width(hint, lv_pct(100));
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
+#endif
 
+    // Кнопка «Применить» - на всех платах (яркость/таймаут/тема есть везде).
     lv_obj_t *apply = lv_btn_create(scr);
     GermesTheme::styleButton(apply, true);
     lv_obj_set_size(apply, lv_pct(70), 40);
@@ -1414,13 +1422,18 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     GermesConfig &cfg = GermesConfig::instance();
     uint8_t oldTheme = cfg.theme;
+#if !GERMES_PANEL_RGB
     uint8_t oldOrient = cfg.orientation;
+#endif
     if (self->setBrightness)
         cfg.brightness = (uint8_t)lv_slider_get_value(self->setBrightness);
     if (self->setTimeout)
         cfg.timeoutSec = (uint16_t)kTimeouts[lv_dropdown_get_selected(self->setTimeout)].seconds;
+#if !GERMES_PANEL_RGB
+    // Поля на 5"/7" нет (см. buildSetDisplay) - там orientation всегда 0.
     if (self->setOrientation)
         cfg.orientation = (uint8_t)lv_dropdown_get_selected(self->setOrientation);
+#endif
     if (self->setTheme)
         cfg.theme = (uint8_t)lv_dropdown_get_selected(self->setTheme);
 #if GERMES_PANEL_RGB
@@ -1444,6 +1457,7 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
         dd->setBrightness(cfg.brightness);
         dd->setScreenTimeout(cfg.timeoutSec);
     }
+#if !GERMES_PANEL_RGB
     if (cfg.orientation != oldOrient) {
         self->askConfirm(
             "Перезагрузить прибор для смены ориентации?", "Да",
@@ -1464,6 +1478,7 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
             });
         return;
     }
+#endif
     if (cfg.theme != oldTheme) {
         self->toast("Тема применена");
         self->showMenu();
@@ -1528,7 +1543,6 @@ void GermesUI::buildSetBattery(void)
     lv_obj_set_width(hint, lv_pct(100));
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
-
     lv_obj_t *apply = lv_btn_create(scr);
     GermesTheme::styleButton(apply, true);
     lv_obj_set_size(apply, lv_pct(70), 40);
@@ -1628,7 +1642,6 @@ void GermesUI::buildSetPin(void)
     lv_label_set_text(hint, "Заводской PIN: 0000.\nНе забудь новый PIN!");
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
-
     lv_obj_t *apply = lv_btn_create(scr);
     GermesTheme::styleButton(apply, true);
     lv_obj_set_size(apply, lv_pct(70), 40);

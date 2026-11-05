@@ -23,6 +23,7 @@ STC_H = (ROOT / "src/germes/GermesStc.h").read_text(encoding="utf-8")
 CONFIG = (ROOT / "src/germes/GermesConfig.cpp").read_text(encoding="utf-8")
 SETUP = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
 SOUND = (ROOT / "src/germes/GermesSound.cpp").read_text(encoding="utf-8")
+VIEW_SRC = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
 
 
 class MapUiContracts(unittest.TestCase):
@@ -311,6 +312,45 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         # 3 = без STC: зуммер обязан уйти на GPIO8, иначе тишина.
         self.assertIn("FAMILY_GPIO", SOUND)
         self.assertIn("tone(", SOUND)
+
+    def test_portrait_only_on_35(self):
+        """Книжная ориентация - только 3.5" (SPI). На 5"/7" её быть не должно.
+
+        У планшета RGB-панель с кадром в PSRAM: поворот ломает тайминги шины,
+        а у 7.0" экран физически шире, чем выше. Пользователь не должен иметь
+        возможности выбрать заведомо нерабочий режим, а старый /germes.cfg
+        с orientation=1 (перенесли с 3.5") не должен ронять экран в книжную.
+        """
+        fn = VIEW_SRC.split("bool germesIsPortrait(void)", 1)[1].split("\n}", 1)[0]
+        # На RGB - жёсткий false, до чтения конфига.
+        self.assertIn("#if GERMES_PANEL_RGB", fn)
+        self.assertIn("return false;", fn.split("#else")[0])
+        self.assertLess(fn.index("return false;"), fn.index("orientation == 1"))
+        # Экран настроек: пункт скрыт на 5"/7" (guard стоит непосредственно
+        # перед sectionLabel, а не где-то раньше в файле).
+        before = SETUP.split('sectionLabel(body, "Orientation");', 1)[0] \
+            if 'sectionLabel(body, "Orientation");' in SETUP else \
+            SETUP.split('sectionLabel(body, "\u041e\u0440\u0438\u0435\u043d\u0442\u0430\u0446\u0438\u044f");', 1)[0]
+        tail = [ln for ln in before.rstrip().split("\n") if ln.strip()]
+        # Ближайший вышестоящий #if в этом же экране - это guard ориентации.
+        opens = [i for i, ln in enumerate(tail)
+                 if ln.lstrip().startswith("#if") and not ln.lstrip().startswith("#endif")]
+        last_if = max(opens)
+        self.assertEqual(tail[last_if].strip(), "#if !GERMES_PANEL_RGB", tail[last_if])
+        self.assertLess(len(tail) - last_if, 8, "guard слишком далеко от пункта")
+        # Применение настроек не предлагает перезагрузку ради ориентации.
+        apply_fn = SETUP.split("void GermesUI::cbSetApplyDisplay", 1)[1]
+        guard = apply_fn.split("if (cfg.orientation != oldOrient)")[0]
+        lines = [ln for ln in guard.rstrip().split("\n") if ln.strip()]
+        opens = [i for i, ln in enumerate(lines)
+                 if ln.lstrip().startswith("#if") and not ln.lstrip().startswith("#endif")]
+        self.assertEqual(lines[max(opens)].strip(), "#if !GERMES_PANEL_RGB",
+                         lines[max(opens)])
+        # Кнопка «Применить» остаётся на всех платах, иначе настройки не сохранить.
+        for builder in ("buildSetDisplay", "buildSetBattery"):
+            body = SETUP.split(f"void GermesUI::{builder}", 1)[1]
+            body = body.split("\nvoid GermesUI::", 1)[0]
+            self.assertIn('lv_label_set_text(al, "Применить");', body)
 
     def test_own_points_older_csv_and_direct_delivery(self):
         self.assertIn("nf != 9 && nf != 10", STORE)

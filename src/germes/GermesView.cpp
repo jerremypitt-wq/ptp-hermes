@@ -66,9 +66,25 @@ constexpr uint32_t kPoiRxTimeoutMs = 120000; // несобранное выки�
 // Вызывается из LGFX-ctor при создании драйвера - к этому моменту
 // GermesView::instance() уже выполнил GermesConfig::load(), так что
 // читаем значение из памяти, без файловой системы.
+//
+// КНИЖНАЯ ОРИЕНТАЦИЯ - ТОЛЬКО У 3.5" (SPI-панель). На 5"/7" её нет:
+//   - панель RGB с кадром в PSRAM, и поворот ломает тайминги RGB-шины;
+//   - у 7.0" физически шире, чем выше, - «книжный» экран 480x800 читался
+//     бы боком;
+//   - у планшета тач GT911 отдаёт координаты в системе панели, а порт
+//     ресета/ориентации у него общий с STC.
+// Поэтому на 5"/7" значение из конфига ИГНОРИРУЕТСЯ: если в /germes.cfg
+// осталось orientation=1 (например, файл перенесли с 3.5" или остался с
+// прежней прошивки), прибор всё равно поднимется в альбомной. Иначе
+// получился бы чёрный экран или тач не туда - без возможности войти в
+// настройки и вернуть всё назад.
 bool germesIsPortrait(void)
 {
+#if GERMES_PANEL_RGB
+    return false;
+#else
     return GermesConfig::instance().orientation == 1;
+#endif
 }
 
 GermesView &GermesView::instance(void)
@@ -76,11 +92,14 @@ GermesView &GermesView::instance(void)
     if (!gui) {
         // Конфиг грузим до создания драйвера: от него зависит ориентация.
         GermesConfig::instance().load();
+        // 3.5" - 480x320 или 320x480; 5"/7" всегда 800x480 (см. germesIsPortrait).
         uint16_t w = 480, h = 320;
+#if !GERMES_PANEL_RGB
         if (GermesConfig::instance().orientation == 1) {
             w = 320;
             h = 480;
         }
+#endif
         ILOG_INFO("Germes: creating view %dx%d", w, h);
         gui = new GermesView(nullptr, germesCreateDisplayDriver(w, h));
     }

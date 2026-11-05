@@ -346,6 +346,16 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
                  if ln.lstrip().startswith("#if") and not ln.lstrip().startswith("#endif")]
         self.assertEqual(lines[max(opens)].strip(), "#if !GERMES_PANEL_RGB",
                          lines[max(opens)])
+        # А на 3.5" переключение ОСТАЁТСЯ - это осознанное решение: там панель
+        # SPI, поворот делается средствами LovyanGFX, и режим проверен в поле.
+        self.assertIn('lv_dropdown_set_options(setOrientation, "Альбомная\\nКнижная")',
+                      SETUP)
+        self.assertIn("setOrientation, cfg.orientation", SETUP)
+        # Метрики книжного 320x480: плитки в 2 колонки x 4 ряда (не 4x2).
+        board = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
+        self.assertIn("m.menuCols = (w > h) ? 4 : 2;", board)
+        self.assertIn("m.menuRows = (w > h) ? 2 : 4;", board)
+
         # Кнопка «Применить» остаётся на всех платах, иначе настройки не сохранить.
         for builder in ("buildSetDisplay", "buildSetBattery"):
             body = SETUP.split(f"void GermesUI::{builder}", 1)[1]

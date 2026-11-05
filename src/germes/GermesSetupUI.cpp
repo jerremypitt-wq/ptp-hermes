@@ -4,6 +4,8 @@
 
 #include "germes/GermesBoard.h"
 #include "germes/GermesConfig.h"
+#include "germes/GermesDisplay.h"
+#include "germes/GermesStc.h"
 #include "germes/GermesSound.h"
 #include "germes/GermesStrings.h"
 #include "germes/GermesTheme.h"
@@ -373,7 +375,7 @@ void GermesUI::buildDossier(void)
     snprintf(groupbuf, sizeof(groupbuf), "%s", kGroups[cfg.group < kGroupCount ? cfg.group : 0]);
     Field fields[] = {
         {"Ранг", kRanks[cfg.rank < kRankCount ? cfg.rank : 0]},
-        {"Группировка", groupbuf},
+        {"Подразделение", groupbuf},
     };
     for (auto &f : fields) {
         lv_obj_t *row = lv_obj_create(body);
@@ -465,7 +467,7 @@ void GermesUI::buildDossierEdit(void)
     lv_obj_set_width(editRank, lv_pct(100));
     styleDropdownList(editRank);
 
-    sectionLabel(body, "Группировка");
+    sectionLabel(body, "Подразделение");
     editGroup = lv_dropdown_create(body);
     GermesTheme::styleField(editGroup);
     {
@@ -659,7 +661,7 @@ void GermesUI::buildSetMaster(void)
 
     GermesConfig &cfg = GermesConfig::instance();
     char chsub[64];
-    snprintf(chsub, sizeof(chsub), "Общий %u · Группа %u · Объявл. %u", cfg.generalCh, cfg.groupCh, cfg.announceCh);
+    snprintf(chsub, sizeof(chsub), "Общий %u · Подразд. %u · Объявл. %u", cfg.generalCh, cfg.groupCh, cfg.announceCh);
     struct MRow {
         const char *t;
         const char *s;
@@ -1355,6 +1357,23 @@ void GermesUI::buildSetDisplay(void)
     lv_obj_set_width(setOrientation, lv_pct(100));
     styleDropdownList(setOrientation);
 
+#if GERMES_PANEL_RGB
+    // Ревизия платы: на 5"/7" яркостью и зуммером владеет STC8H1K28, и
+    // разные ревизии понимают РАЗНЫЕ команды. Автоопределение по ACK
+    // невозможно (чип отвечает на любой байт), поэтому промах семейства
+    // выглядит как «экран не зажёгся». Если автоугадывание не сработало на
+    // конкретном приборе — семейство задаётся здесь (ключ stcFamily).
+    sectionLabel(body, "Ревизия платы (подсветка/зуммер)");
+    setStcFamily = lv_dropdown_create(body);
+    GermesTheme::styleField(setStcFamily);
+    lv_dropdown_set_options(setStcFamily, "Определять автоматически\nV1.1 (STC, 0x05…0x10)"
+                                         "\nV1.2+/V1.3+ (STC, 0…245)"
+                                         "\nV1.0 без STC (зуммер на IO8)");
+    lv_dropdown_set_selected(setStcFamily, cfg.stcFamily <= 3 ? cfg.stcFamily : 0);
+    lv_obj_set_width(setStcFamily, lv_pct(100));
+    styleDropdownList(setStcFamily);
+#endif
+
     lv_obj_t *hint = lv_label_create(body);
     lv_label_set_text(hint, "Ориентация применится после перезагрузки прибора.");
     lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP); // без переноса вылезал скроллбар
@@ -1404,6 +1423,19 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
         cfg.orientation = (uint8_t)lv_dropdown_get_selected(self->setOrientation);
     if (self->setTheme)
         cfg.theme = (uint8_t)lv_dropdown_get_selected(self->setTheme);
+#if GERMES_PANEL_RGB
+    uint8_t oldStc = cfg.stcFamily;
+    if (self->setStcFamily)
+        cfg.stcFamily = (uint8_t)lv_dropdown_get_selected(self->setStcFamily);
+    // Семейство применяется на живом драйвере сразу: перезагрузка ради
+    // этого не нужна, а «чёрный экран» чинится без выключения прибора.
+    if (cfg.stcFamily != oldStc) {
+        GermesStc &stc = GermesStc::instance();
+        stc.setAutoFamily(cfg.stcFamily);
+        stc.begin();
+        germesPanelSetBrightness(cfg.brightness);
+    }
+#endif
     cfg.save();
     self->displayDirty = false;
 

@@ -206,6 +206,7 @@ class GermesUI
     lv_obj_t *setBrightnessVal = nullptr;
     lv_obj_t *setTimeout = nullptr;
     lv_obj_t *setOrientation = nullptr;
+    lv_obj_t *setStcFamily = nullptr; // ревизия платы 5"/7" (STC8H1K28)
     lv_obj_t *setTheme = nullptr;
     lv_obj_t *setVbatScale = nullptr;
     lv_obj_t *setVbatInfo = nullptr;

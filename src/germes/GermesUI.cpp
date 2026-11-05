@@ -1027,7 +1027,7 @@ void GermesUI::buildMenu(void)
     };
     // 8 плиток ровно заполняют сетку 4x2 (альбом) и 2x4 (книжная).
     static const TileDef tiles[8] = {
-        {kGlyphGeneral, "Общий чат"}, {kGlyphGroup, "Группировка"}, {kGlyphAnnounce, "Объявления"},
+        {kGlyphGeneral, "Общий чат"}, {kGlyphGroup, "Подразделение"}, {kGlyphAnnounce, "Объявления"},
         {kGlyphContacts, "Контакты"}, {kGlyphChats, "Открытые чаты"}, {kGlyphDossier, "Досье"},
         {kGlyphSettings, "Настройки"}, {kGlyphMaps, "Карта"},
     };

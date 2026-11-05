@@ -34,6 +34,9 @@
 // включая исходники LovyanGFX, где LDF не подхватывает LittleFS
 // (fatal error: LittleFS.h: No such file or directory).
 bool germesIsPortrait(void);
+// Адрес GT911 для этой платы: 0x14 или 0x5D в зависимости от партии.
+// Определена в src/germes/GermesBoard.cpp (скан шины на старте, один раз).
+uint8_t germesTouchAddr(void);
 #endif
 
 class LGFX_ELECROW_ADV_35 : public lgfx::LGFX_Device
@@ -115,7 +118,7 @@ class LGFX_ELECROW_ADV_35 : public lgfx::LGFX_Device
             _light.config(cfg);
             _panel.setLight(&_light);
         }
-        { // Тач GT911 (SDA15 SCL16 INT47 RST48, addr 0x14)
+        { // Тач GT911 (SDA15 SCL16 INT47 RST48)
             auto cfg = _touch.config();
             // Сырые координаты GT911 на этой плате — всегда портрет 320x480;
             // в экранные их пересчитывает сам LovyanGFX по ротации панели.
@@ -130,7 +133,12 @@ class LGFX_ELECROW_ADV_35 : public lgfx::LGFX_Device
             // Wire (хоть он у нас и не стартует — I2C_SDA не задан), а тач на
             // отдельной шине гарантированно ни с чем не конфликтует.
             cfg.i2c_port = 1;
-            cfg.i2c_addr = 0x14;
+            // Адрес GT911 задаётся уровнем пина INT на фронте сброса, поэтому
+            // на разных партиях панели он разный: 0x14 (наш прежний замер) или
+            // 0x5D (то, что Elecrow указывает для CrowPanel Advance 3.5").
+            // Оба варианта рабочие - см. выбор адреса по сканированию шины
+            // в GermesPanelCtrl::detectTouchAddr().
+            cfg.i2c_addr = germesTouchAddr();
             cfg.pin_sda = 15;
             cfg.pin_scl = 16;
             cfg.freq = 400000;

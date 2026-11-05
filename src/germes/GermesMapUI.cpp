@@ -160,7 +160,7 @@ struct GmMapUi {
     lv_obj_t *formType = nullptr;
     lv_obj_t *formVis = nullptr;      // Публичная/Частная
     lv_obj_t *formDestRow = nullptr;  // строка списка назначения
-    lv_obj_t *formDest = nullptr;     // Общая/Группировка/Отправить контакту
+    lv_obj_t *formDest = nullptr;     // Общая/Подразделение/Отправить контакту
     lv_obj_t *formPeerRow = nullptr;  // строка выбора контакта
     lv_obj_t *formPeerLabel = nullptr;
     bool destRowShown = true;
@@ -1005,8 +1005,8 @@ void GermesUI::buildMapForm(void)
     sectionLabel(m->formDestRow, "Кому видна точка");
     m->formDest = lv_dropdown_create(m->formDestRow);
     GermesTheme::styleField(m->formDest);
-    lv_dropdown_set_options(m->formDest, cfg.rank < kRankOfficer ? "Группировка\nОтправить контакту"
-                                                    : "Общая\nГруппировка\nОтправить контакту");
+    lv_dropdown_set_options(m->formDest, cfg.rank < kRankOfficer ? "Подразделение\nОтправить контакту"
+                                                    : "Общая\nПодразделение\nОтправить контакту");
     lv_dropdown_set_selected(m->formDest, vDest - (cfg.rank < kRankOfficer ? 1 : 0));
     lv_obj_set_width(m->formDest, lv_pct(100));
     styleDropdownListLocal(m->formDest);

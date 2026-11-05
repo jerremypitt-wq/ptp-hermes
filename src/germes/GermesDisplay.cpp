@@ -34,11 +34,13 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesDisplay.h"
+#include "germes/GermesConfig.h"
 #include "germes/GermesStc.h"
 #include "graphics/driver/LGFXDriver.h"
 #include "util/ILog.h"
 
 #include <LovyanGFX.hpp>
+#include <Wire.h>
 
 // Класс панели - единственный источник пинов (variants/*/config.h).
 #include "config.h"
@@ -142,6 +144,22 @@ GermesLGFXDriver *gDriver = nullptr;
 DisplayDriver *germesCreateDisplayDriver(uint16_t width, uint16_t height)
 {
     ILOG_INFO("Germes: драйвер панели %s, %ux%u", profileTag(), (unsigned)width, (unsigned)height);
+#if GERMES_PANEL_RGB
+    // Ресет-цикл тача ДО создания класса панели: GT911 читает адрес и
+    // рабочее состояние в момент инициализации драйвера, и после холодного
+    // старта без импульса на GPIO1 + команды 250 он молчит (экран светится,
+    // тач мёртвый). Порядок взят из официального урока Elecrow для
+    // 4.3/5.0/7.0 (PlatformIO → LVGL_Light_Control, setup()).
+    // Шину здесь поднимаем сами: это первое обращение к I2C, до
+    // GermesBoard::beginI2C() в GermesView::init().
+    Wire.begin(15, 16, 400000);
+    GermesStc &stc = GermesStc::instance();
+    // Ревизию платы можно задать в настройках (stcFamily): автоугадывание
+    // по ACK невозможно, а промах семейства читается как «экран не зажёгся».
+    stc.setAutoFamily(GermesConfig::instance().stcFamily);
+    stc.begin();               // определить 0x30 и семейство команд
+    stc.touchResetCycle();     // 250 + импульс, пока не появится 0x5D
+#endif
     gDriver = new GermesLGFXDriver(width, height);
     return gDriver;
 }

@@ -143,6 +143,8 @@ void GermesConfig::load(void)
             timeoutSec = (uint16_t)parseInt(val, 60, 0, 3600);
         else if (!strcmp(key, "orientation"))
             orientation = (uint8_t)parseInt(val, 0, 0, 1);
+        else if (!strcmp(key, "stcFamily"))
+            stcFamily = (uint8_t)parseInt(val, 0, 0, 3);
         else if (!strcmp(key, "theme"))
             theme = (uint8_t)parseInt(val, 0, 0, (int)GermesStrings::kThemeCount - 1);
         else if (!strcmp(key, "silent"))
@@ -208,6 +210,7 @@ void GermesConfig::save(void) const
     f.printf("timeoutSec=%u\n", timeoutSec);
     f.printf("orientation=%u\n", orientation);
     f.printf("theme=%u\n", theme);
+    f.printf("stcFamily=%u\n", stcFamily);
     f.printf("silent=%u\n", silent ? 1 : 0);
     f.printf("soundSet=%u\n", soundSet);
     f.printf("vbatScale=%u\n", vbatScale);

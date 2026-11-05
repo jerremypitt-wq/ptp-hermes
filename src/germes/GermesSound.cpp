@@ -2,10 +2,12 @@
 // ПТП «Гермес» - звук уведомлений.
 //
 // Два разных пути, потому что железо разное:
-//   3.5"      - пассивный пьезо на GPIO8 ESP32: играем tone()/noTone();
-//   5"/7"     - зуммером владеет сопроцессор STC8H1K28 (пина зуммера у
-//               ESP32 на планшете нет), поэтому «мелодия» сводится к
-//               последовательности вкл/выкл одной команды в 0x30.
+//   3.5"           - пассивный пьезо на GPIO8 ESP32: tone()/noTone();
+//   5"/7" V1.2+    - зуммером владеет STC8H1K28 (пина у ESP32 нет), мелодия
+//                    сводится к последовательности вкл/выкл команды в 0x30;
+//   5"/7" V1.0     - зуммер тоже на GPIO8 (вики Elecrow: «BUZZER IO8»), а
+//                    STC ещё нет. Определяем по факту: если 0x30 молчит,
+//                    GermesStc отдаёт FAMILY_GPIO и мы играем через tone().
 //
 // Отсюда контракт мелодии: набор шагов {частота, мс}, где частота 0 - пауза.
 // На планшете частота не передаётся (STC пищалка однотонная), но ритм
@@ -42,13 +44,29 @@ const GermesSound::ToneStep kSetSingleDm[] = {{1568, 110}, {0, 0}};
 const GermesSound::ToneStep *const kSets[GermesSound::kSetCount][2] = {
     {kSetTripleMsg, kSetTripleDm}, {kSetDoubleMsg, kSetDoubleDm}, {kSetSingleMsg, kSetSingleDm}};
 
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+// Зуммер на пине ESP32 нужен и 3.5" (всегда), и 5"/7" ревизии V1.0
+// (там STC ещё нет и зуммер висит на GPIO8 - вики Elecrow, «Version 1.0»).
+bool gmUseGpioBuzzer(void)
+{
+#if GERMES_PANEL_RGB
+    return GermesStc::instance().family() == GermesStc::FAMILY_GPIO;
+#else
+    return true;
+#endif
+}
+#endif
+
 void gmToneOn(uint16_t freq)
 {
 #if GERMES_PANEL_RGB
-    // Планшет: зуммер за STC (команда 246), частота не передаётся.
-    (void)freq;
-    GermesStc::instance().buzzer(true);
-#elif defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+    if (!gmUseGpioBuzzer()) {
+        // Планшет V1.2+: зуммер за STC (команда 246), частота не передаётся.
+        GermesStc::instance().buzzer(true);
+        return;
+    }
+#endif
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
     tone(kBeepPin, freq);
 #else
     (void)freq;
@@ -58,10 +76,13 @@ void gmToneOn(uint16_t freq)
 void gmToneOff(void)
 {
 #if GERMES_PANEL_RGB
-    GermesStc::instance().buzzer(false);
-#elif defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+    if (!gmUseGpioBuzzer()) {
+        GermesStc::instance().buzzer(false);
+        return;
+    }
+#endif
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
     noTone(kBeepPin);
-#else
 #endif
 }
 
@@ -82,11 +103,13 @@ GermesSound &GermesSound::instance(void)
 
 void GermesSound::init(void)
 {
+    // Оба пути глушим всегда: лишняя команда стоит один байт по I2C, а
+    // «пищит при загрузке» - реальный сценарий после сброса, когда состояние
+    // сопроцессора (или пина) неизвестно.
 #if GERMES_PANEL_RGB
-    // Зуммер за STC: гарантированно выключаем (после сброса состояние
-    // сопроцессора неизвестно, а пищать при загрузке не хочется).
     GermesStc::instance().buzzer(false);
-#elif defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+#endif
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
     pinMode(kBeepPin, OUTPUT);
     digitalWrite(kBeepPin, LOW);
 #endif

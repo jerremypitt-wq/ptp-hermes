@@ -7,6 +7,36 @@
 #include "util/ILog.h"
 #include <Wire.h>
 
+// Адрес тача для платы 3.5". GT911 выбирает адрес по уровню INT в момент
+// сброса, и у разных партий панели он получается разным: 0x14 (наш прежний
+// замер) или 0x5D (то, что Elecrow пишет для CrowPanel Advance 3.5"). Гадать
+// нельзя - щупаем шину: если на 0x5D кто-то отвечает, берём его.
+//
+// Важно: этот адрес нужен ДО создания класса панели (LovyanGFX читает его в
+// конструкторе), поэтому функция самостоятельная и без состояния: короткий
+// скан на своей шине (порт 1, как у тача), результат глобально не кэшируется.
+uint8_t germesTouchAddr(void)
+{
+#if defined(GERMES_PANEL_35)
+    // Своя шина тача: порт 1, SDA15/SCL16 (см. variants/elecrow-adv-35).
+    static uint8_t cached = 0;
+    if (cached)
+        return cached;
+    TwoWire &bus = Wire1;
+    bus.begin(15, 16, 400000);
+    bool found5d = false;
+    bus.beginTransmission(0x5D);
+    found5d = bus.endTransmission() == 0;
+    bus.end();
+    cached = found5d ? 0x5D : 0x14; // 0x14 - проверенный в поле вариант
+    ILOG_INFO("Germes: тач GT911 - адрес 0x%02X%s", cached,
+              found5d ? " (найден на шине)" : " (по умолчанию, 0x5D не ответил)");
+    return cached;
+#else
+    return 0x5D; // у 5"/7" адрес фиксирован и подтверждён вики/схемой
+#endif
+}
+
 namespace GermesBoard {
 
 Profile profile(void)

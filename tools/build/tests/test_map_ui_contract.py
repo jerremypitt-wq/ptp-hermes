@@ -18,6 +18,11 @@ VIEW = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
 CHAT = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
 BOARD = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
 PANEL_H = (ROOT / "src/germes/GermesBoard.h").read_text(encoding="utf-8")
+STC = (ROOT / "src/germes/GermesStc.cpp").read_text(encoding="utf-8")
+STC_H = (ROOT / "src/germes/GermesStc.h").read_text(encoding="utf-8")
+CONFIG = (ROOT / "src/germes/GermesConfig.cpp").read_text(encoding="utf-8")
+SETUP = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
+SOUND = (ROOT / "src/germes/GermesSound.cpp").read_text(encoding="utf-8")
 
 
 class MapUiContracts(unittest.TestCase):
@@ -216,7 +221,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("m->draftName", UI)
         self.assertIn("m->draftComment", UI)
         self.assertIn('"Публичная\\nЧастная"', UI)
-        self.assertIn('"Общая\\nГруппировка\\nОтправить контакту"', UI)
+        self.assertIn('"Общая\\nПодразделение\\nОтправить контакту"', UI)
 
     def test_keyboard_editors_except_chat(self):
         self.assertIn("bool hasOk = (current != Screen::CHAT);", CORE)
@@ -232,7 +237,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("dots[i] = (i < n) ? '*' : '-';", CORE)
 
     def test_rank_map_destination_guard_including_old_points(self):
-        self.assertIn('cfg.rank < kRankOfficer ? "Группировка\\nОтправить контакту"', UI)
+        self.assertIn('cfg.rank < kRankOfficer ? "Подразделение\\nОтправить контакту"', UI)
         self.assertIn('if (cfg.rank < kRankOfficer && vDest == 0)', UI)  # old general point
         self.assertIn('lv_dropdown_set_selected(m->formDest, vDest - (cfg.rank < kRankOfficer ? 1 : 0))', UI)
         self.assertIn('mapFormDestination(m->formDest)', UI)
@@ -276,6 +281,36 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn('controller->requestReboot(0, ownNode);', reboot)
         self.assertIn('controller->requestReboot(3, ownNode);', reboot)
         self.assertLess(reboot.index('controller->requestReboot(0, ownNode);'), reboot.index('controller->requestReboot(3, ownNode);'))
+
+    def test_touch_reset_runs_before_panel(self):
+        """GT911 после холодного старта молчит без импульса на линии сброса.
+
+        Порядок взят из официального урока Elecrow (4.3/5.0/7.0 PlatformIO):
+        sendI2CCommand(250) -> GPIO1 LOW 120 мс -> INPUT 100 мс -> сканирование
+        0x5D. Если цикл уехал ПОСЛЕ создания класса панели, тач не поднимется:
+        драйвер читает GT911 в момент init().
+        """
+        factory = DRIVER.split("germesCreateDisplayDriver(uint16_t width", 1)[1]
+        self.assertLess(factory.index("touchResetCycle"), factory.index("new GermesLGFXDriver"))
+        self.assertIn("stc.setAutoFamily(GermesConfig::instance().stcFamily)", factory)
+        self.assertIn("send(k13Touch)", STC)
+        self.assertIn("constexpr uint8_t kTouchResetPin = 1", STC)
+        self.assertIn("delay(120)", STC)
+        self.assertIn("delay(100)", STC)
+        # Перезапуск шины внутри цикла: GT911 поднимается «с нуля».
+        self.assertIn("Wire.end()", STC)
+        self.assertIn("i2cAck(0x5D)", STC)
+
+    def test_stc_family_is_overridable(self):
+        """Промах семейства = команда 0 = погасшая подсветка, поэтому нужен ручной выбор."""
+        self.assertIn("void setAutoFamily(uint8_t mode)", STC_H)
+        self.assertIn('"stcFamily"', CONFIG)
+        self.assertIn('f.printf("stcFamily=%u\\n", stcFamily)', CONFIG)
+        self.assertIn("V1.0 без STC", SETUP)
+        self.assertIn("setStcFamily, cfg.stcFamily", SETUP)
+        # 3 = без STC: зуммер обязан уйти на GPIO8, иначе тишина.
+        self.assertIn("FAMILY_GPIO", SOUND)
+        self.assertIn("tone(", SOUND)
 
     def test_own_points_older_csv_and_direct_delivery(self):
         self.assertIn("nf != 9 && nf != 10", STORE)

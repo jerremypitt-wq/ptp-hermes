@@ -39,7 +39,7 @@ def validate_image(data):
     try:
         with Image.open(io.BytesIO(data)) as image:
             if image.format != "JPEG" or not poi_pack.valid_source_size(*image.size):
-                raise ValueError("нужен JPG с соотношением 3:2, от 480×320 до 960×640")
+                raise ValueError("нужен JPG с соотношением 3:2, от 480×320 до 1281×854")
             size = image.size
             image.load()
     except (OSError, SyntaxError, Image.DecompressionBombError) as e:

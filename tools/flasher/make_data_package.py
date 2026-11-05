@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Собрать ZIP карты/стартовых точек БЕЗ прошивки для HorizonFlasher.
+"""Собрать ZIP карты/стартовых точек БЕЗ прошивки для GermesFlasher.
 
-python tools/flasher/make_data_package.py --partitions firmware-hz/.pio/build/elecrow-adv-35-tft/partitions.bin --game games/zabytye-istorii --out horizon-map-1.8.6.zip
+python tools/flasher/make_data_package.py --partitions firmware-hz/.pio/build/elecrow-adv-35-tft/partitions.bin --game games/zabytye-istorii --out germes-map-1.8.6.zip
 """
 import argparse
 import hashlib

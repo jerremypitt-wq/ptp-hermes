@@ -1,4 +1,4 @@
-# Зависимости HorizonFlasher (пины под esptool v5: команды через дефис).
+# Зависимости GermesFlasher (пины под esptool v5: команды через дефис).
 esptool>=5.6,<6
 pyserial>=3.5
 pillow>=10,<13  # редактор JPG и сглаженного обзора внутри exe

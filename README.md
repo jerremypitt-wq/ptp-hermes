@@ -1,6 +1,6 @@
-# ПДА «Горизонт»
+# ПДА «Гермес»
 
-Прошивка ПДА «Горизонт» — коммуникатор в стиле S.T.A.L.K.E.R. для
+Прошивка ПДА «Гермес» — коммуникатор в стиле S.T.A.L.K.E.R. для
 страйкбольных ролевых игр живого действия.
 
 **Железо:** Elecrow CrowPanel Advance 3.5" (ESP32-S3) + LoRa-модуль SX1262
@@ -18,13 +18,13 @@
 сейчас не используется — J10 свободен):
 
 ```bash
-pio run -e elecrow-adv-35-horizon             # сборка
-pio run -e elecrow-adv-35-horizon -t upload   # прошивка через J2 (OTG)
+pio run -e elecrow-adv-35-germes             # сборка
+pio run -e elecrow-adv-35-germes -t upload   # прошивка через J2 (OTG)
 ```
 
 ## Документация
 
-- [docs/HORIZON.md](docs/HORIZON.md) — описание прошивки: экраны, настройки,
+- [docs/GERMES.md](docs/GERMES.md) — описание прошивки: экраны, настройки,
   мастер-пароль, интеграция с Meshtastic, хост-проверка синтаксиса
 - [docs/FIRST_BOOT.md](docs/FIRST_BOOT.md) — инструкция по первому включению
 - [docs/POWER_SUPPLY.md](docs/POWER_SUPPLY.md) — цепь питания: батарея,
@@ -36,4 +36,4 @@ pio run -e elecrow-adv-35-horizon -t upload   # прошивка через J2 (
 Репозиторий основан на [meshtastic/standalone-ui](https://github.com/meshtastic/standalone-ui)
 (MUI) и использует форк [jerremypitt-wq/device-ui](https://github.com/jerremypitt-wq/device-ui).
 Штатные окружения MUI под другие платы из `platformio.ini` удалены —
-осталось только `elecrow-adv-35-horizon`.
+осталось только `elecrow-adv-35-germes`.

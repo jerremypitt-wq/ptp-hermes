@@ -4,10 +4,10 @@
 
 Запуск из корня репозитория (каталог не важен):
   py -3.13 tools\\build\\package.py
-  py -3.13 tools\\build\\package.py --out horizon-1.7.0-dio --flash-mode dio
+  py -3.13 tools\\build\\package.py --out germes-1.7.0-dio --flash-mode dio
 или двойным кликом: package.bat
 
-Имя пакета по умолчанию - horizon-<версия из исходников>. Тонкая обёртка
+Имя пакета по умолчанию - germes-<версия из исходников>. Тонкая обёртка
 над tools/flasher/make_package.py с зафиксированными путями.
 """
 import argparse
@@ -31,7 +31,7 @@ def load_build_mod():
 def main(argv=None, root=None):
     ap = argparse.ArgumentParser(description="ZIP-пакет прошивки (шаг 2 из 2).")
     ap.add_argument("--out", default="",
-                    help="каталог/имя пакета (по умолчанию horizon-<версия>)")
+                    help="каталог/имя пакета (по умолчанию germes-<версия>)")
     ap.add_argument("--name", default="", help="имя пакета в манифесте")
     ap.add_argument("--flash-mode", default="", help="оверрайд режима SPI flash")
     ap.add_argument("--flash-freq", default="", help="оверрайд частоты SPI flash")
@@ -54,10 +54,10 @@ def main(argv=None, root=None):
     if args.out:
         out = args.out
     elif ver:
-        out = f"horizon-{ver}"
+        out = f"germes-{ver}"
     else:
         print("ОШИБКА: версию из исходников не прочитать - укажи имя явно: "
-              "package.py --out horizon-X.Y.Z")
+              "package.py --out germes-X.Y.Z")
         return 1
 
     build = os.path.join(root, hzbuild.FW_DIR_NAME, ".pio", "build", hzbuild.ENV)
@@ -105,7 +105,7 @@ def main(argv=None, root=None):
     else:
         print(f"Версии совпали: прошивка v{fw}. Пакет честный.")
     if not args.no_zip:
-        print("Дальше: HorizonFlasher.exe (поле) или "
+        print("Дальше: GermesFlasher.exe (поле) или "
               f"{sys.executable} tools\\flasher\\flasher_gui.py (исходники).")
     return 0
 

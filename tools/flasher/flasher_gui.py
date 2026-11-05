@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""HorizonFlasher GUI: окно «ZIP-пакет + порт + ПРОШИТЬ».
+"""GermesFlasher GUI: окно «ZIP-пакет + порт + ПРОШИТЬ».
 
 Запуск из исходников (любой Python 3.10+ с tkinter + requirements.txt):
   python flasher_gui.py
-Полевая сборка: build_exe.bat -> dist/HorizonFlasher.exe.
+Полевая сборка: build_exe.bat -> dist/GermesFlasher.exe.
 
 Ядро прошивки переиспользуется из flasher.py (манифест, порты, esptool),
 ZIP-пакет - из package.py. Сама запись идёт в фоновом потоке, окно живое.
@@ -27,7 +27,7 @@ import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
 import editor_data  # noqa: E402
 
-APP_TITLE = "HorizonFlasher — прошивка ПДА «Горизонт»"
+APP_TITLE = "GermesFlasher — прошивка ПДА «Гермес»"
 AUTO_PORT = "Авто"
 PCT_RE = re.compile(r"\(\s*(\d{1,3})\s*%\)")
 LOG_LINE_CAP = 5000
@@ -154,7 +154,7 @@ class FlashWorker(threading.Thread):
         if self.erase_all and self.skip_fs:
             self.fail("Полное стирание и сохранение ФС несовместимы")
             return
-        print(f"{flasher.APP}: прошивка ПДА «Горизонт»")
+        print(f"{flasher.APP}: прошивка ПДА «Гермес»")
         print(f"Пакет: {m.get('name', '?')}")
         print(f"Прошивка: v{m.get('fw_version', '?')}")
         print(f"Порт: {port}, скорость: {baud}")
@@ -554,7 +554,7 @@ def main():
             path = "(лог записать не смог)"
         try:
             messagebox.showerror(
-                "HorizonFlasher",
+                "GermesFlasher",
                 f"Непредвиденная ошибка:\n{tb[-1500:]}\n\nПолный текст: {path}",
             )
         except Exception:

@@ -38,7 +38,7 @@ class MapEditorTests(unittest.TestCase):
         p.add(sample_point())
         p.add(sample_point(959, 639))
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "test.hzmap"
+            path = Path(tmp) / "test.gmmap"
             p.save(path)
             restored = editor_data.MapProject.load(path)
             self.assertEqual(restored.image, p.image)
@@ -72,14 +72,14 @@ class MapEditorTests(unittest.TestCase):
                 p.add(sample_point(width - 1, height - 1))
                 with self.assertRaises(ValueError):
                     p.add(sample_point(width, height - 1))
-                project_file = Path(tmp) / "point.hzmap"
+                project_file = Path(tmp) / "point.gmmap"
                 p.save(project_file)
                 restored = editor_data.MapProject.load(project_file)
                 self.assertEqual((restored.width, restored.height), (width, height))
                 self.assertEqual(restored.points, p.points)
                 m = editor_data.prepare_package(restored, OFFSET, SIZE, "spiffs", tmp)
                 self.assertEqual(m["files"]["map.rgb565"]["size"],
-                                 min(width, 720) * min(height, 480) * 2)
+                                 min(width, 960) * min(height, 640) * 2)
                 self.assertEqual((Path(tmp) / "pois.csv").read_text(encoding="utf-8").split("|")[3:5],
                                  ["1000", "1000"])
 
@@ -88,8 +88,8 @@ class MapEditorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             m = editor_data.prepare_package(p, OFFSET, SIZE, "spiffs", tmp)
             self.assertEqual(m["kind"], "map-data")
-            self.assertEqual(m["files"]["map.rgb565"]["size"], 720 * 480 * 2)
-            self.assertEqual(m["files"]["map_preview.rgb565"]["size"], 480 * 320 * 2)
+            self.assertEqual(m["files"]["map.rgb565"]["size"], 960 * 640 * 2)
+            self.assertEqual(m["files"]["map_preview.rgb565"]["size"], 800 * 480 * 2)
             rows = (Path(tmp) / "pois.csv").read_text(encoding="utf-8").splitlines()
             self.assertEqual(rows[0], "B001|1|Бар|386|172|Мастер|Тихое место")
             self.assertEqual(rows[1].split("|")[3:5], ["1000", "1000"])
@@ -103,11 +103,11 @@ class MapEditorTests(unittest.TestCase):
                       cache_size=512, lookahead_size=128)
         fs.format()
         fs.mount()
-        fs.makedirs("/hzmap", exist_ok=True)
-        for name, body in (("/hzmap/my.csv", b"my points"),
-                           ("/hzmap/net.csv", b"received points"),
-                           ("/hzmap/pois.csv", b"old baked"),
-                           ("/hzmap/map.rgb565", b"old map"),
+        fs.makedirs("/gmmap", exist_ok=True)
+        for name, body in (("/gmmap/my.csv", b"my points"),
+                           ("/gmmap/net.csv", b"received points"),
+                           ("/gmmap/pois.csv", b"old baked"),
+                           ("/gmmap/map.rgb565", b"old map"),
                            ("/chat.log", b"private chat")):
             with fs.open(name, "wb") as f:
                 f.write(body)
@@ -141,15 +141,15 @@ class MapEditorTests(unittest.TestCase):
             self.assertEqual(calls[1][1][calls[1][1].index("--before") + 1], "no-reset")
             checkfs, _ = data_update.mount_existing(bytes(flash), SIZE)
             try:
-                for name, body in (("/hzmap/my.csv", b"my points"),
-                                   ("/hzmap/net.csv", b"received points"),
+                for name, body in (("/gmmap/my.csv", b"my points"),
+                                   ("/gmmap/net.csv", b"received points"),
                                    ("/chat.log", b"private chat")):
                     with checkfs.open(name, "rb") as f:
                         self.assertEqual(f.read(), body)
-                with checkfs.open("/hzmap/pois.csv", "rb") as f:
+                with checkfs.open("/gmmap/pois.csv", "rb") as f:
                     self.assertTrue(f.read().startswith("B001|1|Бар|386|172|".encode()))
-                with checkfs.open("/hzmap/map.rgb565", "rb") as f:
-                    self.assertEqual(len(f.read()), 720 * 480 * 2)
+                with checkfs.open("/gmmap/map.rgb565", "rb") as f:
+                    self.assertEqual(len(f.read()), 960 * 640 * 2)
             finally:
                 checkfs.unmount()
         finally:

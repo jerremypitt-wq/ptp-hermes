@@ -82,7 +82,7 @@ check("auto-bridge-hint", "J2" in note and "CH340" in note, note)
 
 print("== FlashWorker (мок esptool) ==")
 MANY = {
-    "name": "horizon-test", "chip": "esp32s3", "flash_mode": "qio",
+    "name": "germes-test", "chip": "esp32s3", "flash_mode": "qio",
     "flash_freq": "80m", "flash_size": "16MB", "baud": 921600,
     "parts": [
         {"offset": 0x0, "file": "/tmp/fake/bootloader.bin", "tag": ""},
@@ -225,7 +225,7 @@ def write_pkg(root):
                      ("littlefs.bin", b"L" * 500)):
         with open(os.path.join(root, fn), "wb") as f:
             f.write(body)
-    m = {"name": "horizon-1.7.0-test", "chip": "esp32s3", "flash_mode": "qio",
+    m = {"name": "germes-1.7.0-test", "chip": "esp32s3", "flash_mode": "qio",
          "flash_freq": "80m", "flash_size": "16MB", "baud": 921600,
          "parts": [{"offset": "0x0", "file": "bootloader.bin"},
                    {"offset": "0x10000", "file": "firmware.bin"},
@@ -246,10 +246,10 @@ def make_zip(zippath, arcdir, srcdir):
 
 src = write_pkg(os.path.join(TMP, "src"))
 z1 = os.path.join(TMP, "nested.zip")
-make_zip(z1, "horizon-1.7.0", src)
+make_zip(z1, "germes-1.7.0", src)
 with zpkg.ZipPackage(z1) as p:
     check("zip-nested-ok", p.ok, p.error or "")
-    check("zip-summary", "horizon-1.7.0-test" in p.summary() and "0x010000" in p.summary()
+    check("zip-summary", "germes-1.7.0-test" in p.summary() and "0x010000" in p.summary()
           and "[FS]" in p.summary() and "Прошивка: v?" in p.summary(), p.summary())
     check("zip-manifest-parts", len(p.manifest["parts"]) == 3
           and p.manifest["parts"][1]["offset"] == 0x10000)
@@ -283,7 +283,7 @@ with zpkg.ZipPackage(z5) as p:
 z6 = os.path.join(TMP, "slip.zip")
 with zipfile.ZipFile(z6, "w") as zf:
     zf.writestr("../../evil.txt", "x")
-    zf.writestr("horizon-1.7.0/flash.json", "{}")
+    zf.writestr("germes-1.7.0/flash.json", "{}")
 evil_probe = os.path.join(tempfile.gettempdir(), "evil.txt")
 try:
     os.remove(evil_probe)
@@ -296,7 +296,7 @@ check("zip-slip-noevil", not os.path.exists(evil_probe))
 src7 = write_pkg(os.path.join(TMP, "src7"))
 os.remove(os.path.join(src7, "firmware.bin"))
 z7 = os.path.join(TMP, "missingbin.zip")
-make_zip(z7, "horizon-1.7.0", src7)
+make_zip(z7, "germes-1.7.0", src7)
 with zpkg.ZipPackage(z7) as p:
     check("zip-missing-bin", not p.ok and "firmware.bin" in p.error, p.error or "")
 
@@ -317,16 +317,16 @@ end = struct.pack("<HBBII16sI", 0xFFFF, 0, 0, 0, 0, b"\0" * 16, 0)
 with open(os.path.join(BUILD, "partitions.bin"), "wb") as f:
     f.write(rec + end + b"\xff" * (0x1000 - 64))
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
-                    "--build", BUILD, "--out", os.path.join(TMP, "horizon-9.9.9-test"),
+                    "--build", BUILD, "--out", os.path.join(TMP, "germes-9.9.9-test"),
                     "--zip"], capture_output=True, text=True)
 check("mkzip-exit", r.returncode == 0, (r.stdout or "") + (r.stderr or ""))
 check("mkzip-offset", output_has(r, "0xc90000"), r.stdout or "")
-zp = os.path.join(TMP, "horizon-9.9.9-test.zip")
+zp = os.path.join(TMP, "germes-9.9.9-test.zip")
 check("mkzip-file", os.path.isfile(zp))
 with zipfile.ZipFile(zp) as zf:
     names = zf.namelist()
-check("mkzip-content", "horizon-9.9.9-test/flash.json" in names
-      and "horizon-9.9.9-test/firmware.bin" in names, str(names))
+check("mkzip-content", "germes-9.9.9-test/flash.json" in names
+      and "germes-9.9.9-test/firmware.bin" in names, str(names))
 with zpkg.ZipPackage(zp) as p:
     check("mkzip-roundtrip", p.ok, p.error or "")
 
@@ -345,7 +345,7 @@ with open(os.path.join(BUILD, "partitions.bin"), "rb") as f:
     pbin = f.read()
 with open(os.path.join(BUILD2, "partitions.bin"), "wb") as f:
     f.write(pbin)
-OUT2 = os.path.join(TMP, "horizon-ver")
+OUT2 = os.path.join(TMP, "germes-ver")
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
                     "--build", BUILD2, "--out", OUT2], capture_output=True, text=True)
 check("ver-exit", r.returncode == 0, (r.stdout or "") + (r.stderr or ""))
@@ -367,7 +367,7 @@ os.utime(new, (1900000000, 1900000000))
 for fn, body in (("bootloader.bin", b"C" * 256), ("partitions.bin", pbin)):
     with open(os.path.join(BUILD3, fn), "wb") as f:
         f.write(body)
-OUT3 = os.path.join(TMP, "horizon-stale")
+OUT3 = os.path.join(TMP, "germes-stale")
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
                     "--build", BUILD3, "--out", OUT3, "--no-fs"], capture_output=True, text=True)
 check("ver-stale-exit", r.returncode == 0, (r.stdout or "") + (r.stderr or ""))
@@ -382,12 +382,12 @@ for fn, body in (("bootloader.bin", b"C" * 256), ("partitions.bin", pbin)):
     with open(os.path.join(BUILD4, fn), "wb") as f:
         f.write(body)
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
-                    "--build", BUILD4, "--out", os.path.join(TMP, "horizon-fact"), "--no-fs"],
+                    "--build", BUILD4, "--out", os.path.join(TMP, "germes-fact"), "--no-fs"],
                    capture_output=True, text=True)
 check("ver-factory-ignored", r.returncode == 1 and output_has(r, "firmware.bin"), r.stdout or "")
 
 print("== make_package: оверрайды flash-параметров ==")
-OUTP = os.path.join(TMP, "horizon-params")
+OUTP = os.path.join(TMP, "germes-params")
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
                     "--build", BUILD2, "--out", OUTP, "--no-fs",
                     "--flash-mode", "dio", "--flash-freq", "40m", "--flash-size", "8MB"],
@@ -398,7 +398,7 @@ with open(os.path.join(OUTP, "flash.json"), encoding="utf-8") as f:
     mp = json.load(f)
 check("prm-manifest", mp["flash_mode"] == "dio" and mp["flash_freq"] == "40m"
       and mp["flash_size"] == "8MB" and mp["chip"] == "esp32s3", str(mp))
-OUTD = os.path.join(TMP, "horizon-defaults")
+OUTD = os.path.join(TMP, "germes-defaults")
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
                     "--build", BUILD2, "--out", OUTD, "--no-fs"],
                    capture_output=True, text=True)
@@ -407,7 +407,7 @@ with open(os.path.join(OUTD, "flash.json"), encoding="utf-8") as f:
     md = json.load(f)
 check("prm-defaults", md["flash_mode"] == "dio" and md["flash_freq"] == "80m"
       and md["flash_size"] == "16MB", str(md))
-OUTQ = os.path.join(TMP, "horizon-qio")
+OUTQ = os.path.join(TMP, "germes-qio")
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
                     "--build", BUILD2, "--out", OUTQ, "--no-fs",
                     "--flash-mode", "qio"],
@@ -423,7 +423,7 @@ shutil.rmtree(BUILD_S, ignore_errors=True)
 shutil.copytree(BUILD2, BUILD_S)
 with open(os.path.join(BUILD_S, "hz_fw_version.txt"), "w") as f:
     f.write("9.9.9\n")
-OUTS = os.path.join(TMP, "horizon-stamp")
+OUTS = os.path.join(TMP, "germes-stamp")
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
                     "--build", BUILD_S, "--out", OUTS, "--no-fs", "--zip"],
                    capture_output=True, text=True)
@@ -436,7 +436,7 @@ with zpkg.ZipPackage(OUTS + ".zip") as p:
     check("stamp-summary", p.ok and "v9.9.9" in p.summary(),
           p.summary() if p.ok else p.error)
 os.remove(os.path.join(BUILD_S, "hz_fw_version.txt"))
-OUTU = os.path.join(TMP, "horizon-nostamp")
+OUTU = os.path.join(TMP, "germes-nostamp")
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
                     "--build", BUILD_S, "--out", OUTU, "--no-fs"],
                    capture_output=True, text=True)

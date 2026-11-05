@@ -1,0 +1,217 @@
+#include "germes_target.h"
+// ПТП «Гермес» - драйверы панелей CrowPanel Advance 3.5"/5.0"/7.0".
+//
+// ЕДИНСТВЕННАЯ единица трансляции с LovyanGFX (см. GermesDisplay.h).
+// Хостовый syntax-check её пропускает - она проверяется только сборкой.
+//
+// Что здесь собрано:
+//   1) панель из variants/<плата>/config.h (там же пины и тайминги);
+//   2) GermesLGFXDriver - наследник LGFXDriver: яркость у 5"/7" уходит в
+//      STC8H1K28 (у ESP32 пина подсветки там НЕТ), у 3.5" - в Light_PWM;
+//      плюс поворот панели для экрана карты (только SPI-панель).
+//
+// Пины и тайминги сверены по трём источникам:
+//   - официальный LovyanGFX_Driver.h Elecrow для 5"/7" (V1.0..V1.5);
+//   - стоковый вариант Meshtastic `elecrow_panel` (env elecrow-adv1-43-50-70-tft):
+//     радио CS=0, SCK=5, MISO=4, MOSI=6, RESET=19, DIO1=20, BUSY=2;
+//   - схема V1.5 (.sch из репозитория Elecrow): J9/J11 идут через ключи
+//     CH486F (U9/U11) на IO4/5/6/19/20, канал выбирает DIP S0/S1 («01» =
+//     wireless), STC8H1K28 (U13) на IO15/IO16, BM8563 (U4) там же,
+//     тач GT911 - 0x5D, усилитель - NS4168 (U10).
+//
+// Ревизии: у V1.0 подсветка/зуммер были на PCA9557 (0x18)/GPIO, с V1.2 -
+// на STC8H1K28 (0x30). Чип определяется в рантайме (GermesStc), поэтому
+// одна сборка работает и на старых, и на новых платах.
+//
+// Сон экрана: у драйвера device-ui таймаут ВЫКЛЮЧЕН (screenTimeout=0). Он
+// гасит экран через Light/blankscreen, а на 5"/7" подсветкой владеет STC -
+// штатный путь там даёт «чёрный экран без возврата». Гермес гасит
+// подсветку сам из UI (охранник сна) командой в STC.
+//
+// ПРОВЕРИТЬ ПО ПРИБОРУ: частота пиксель-клока 14 МГц (у вендора 21 МГц) и
+// поведение сна на 5"/7"; жёсткий сброс тача делает STC (TP_RST = P1.7).
+
+#ifdef GERMES_UI
+
+#include "germes/GermesDisplay.h"
+#include "germes/GermesStc.h"
+#include "graphics/driver/LGFXDriver.h"
+#include "util/ILog.h"
+
+#include <LovyanGFX.hpp>
+
+// Класс панели - единственный источник пинов (variants/*/config.h).
+#include "config.h"
+
+// Класс берётся из профиля; имена разные, чтобы в логе сборки и в ошибках
+// компилятора сразу было видно, под какую плату компилируется код.
+#if defined(GERMES_PANEL_50)
+using GermesPanel = LGFX_ELECROW_ADV_50;
+#elif defined(GERMES_PANEL_35)
+using GermesPanel = LGFX_ELECROW_ADV_35;
+#else
+using GermesPanel = LGFX_ELECROW_ADV_70;
+#endif
+
+namespace {
+
+// Профиль панели для логов и «О ПТП».
+const char *profileTag(void)
+{
+#if defined(GERMES_PANEL_35)
+    return "Advance 3.5\" (SPI ILI9488)";
+#elif defined(GERMES_PANEL_50)
+    return "Advance 5.0\" (RGB)";
+#else
+    return "Advance 7.0\" (RGB)";
+#endif
+}
+
+bool gPanelReady = false;
+uint8_t gBrightness = 255;
+
+} // namespace
+
+// ===========================================================================
+// Драйвер device-ui поверх LGFXDriver<панель>.
+// ===========================================================================
+class GermesLGFXDriver : public LGFXDriver<GermesPanel>
+{
+  public:
+    using LGFXDriver<GermesPanel>::LGFXDriver;
+
+    void init(DeviceGUI *gui) override
+    {
+        LGFXDriver<GermesPanel>::init(gui);
+        // Таймаут экрана - наш (охранник сна в UI), а не штатный: на 5"/7"
+        // штатный путь гасит панель без участия STC и экран не возвращается.
+        LGFXDriver<GermesPanel>::setScreenTimeout(0);
+        gPanelReady = true;
+        // Подсветку поднять сразу: после сброса STC держит её выключенной.
+        germesPanelSetBrightness(gBrightness ? gBrightness : 200);
+    }
+
+    // Яркость. У 3.5" - штатный Light_PWM. У 5"/7" Light нет (подсветкой
+    // владеет STC), поэтому базовый метод трогать бессмысленно: сообщаем
+    // яркость в STC и запоминаем её для возврата из сна.
+    void setBrightness(uint8_t level) override
+    {
+#if GERMES_PANEL_RGB
+        gBrightness = level;
+        GermesStc::instance().setBrightness(level);
+#else
+        LGFXDriver<GermesPanel>::setBrightness(level);
+        gBrightness = level;
+#endif
+    }
+
+    // Штатный таймаут отключён - пустая реализация, чтобы device-ui не гасил
+    // панель в обход STC.
+    void setScreenTimeout(uint16_t timeout) override
+    {
+        (void)timeout;
+        LGFXDriver<GermesPanel>::setScreenTimeout(0);
+    }
+
+#if !GERMES_PANEL_RGB
+    // 3.5" (SPI): экран карты временно уходит в альбом.
+    void mapLandscape(bool enabled)
+    {
+        if (!germesIsPortrait() || enabled == mapMode)
+            return;
+        mapMode = enabled;
+        {
+            ISpiLock::Guard bus; // панель на общей SPI-шине
+            this->tft->setRotation(enabled ? 3 : 0);
+        }
+        lv_display_set_resolution(this->getDisplay(), enabled ? 480 : 320, enabled ? 320 : 480);
+    }
+
+  private:
+    bool mapMode = false;
+#endif
+};
+
+namespace {
+GermesLGFXDriver *gDriver = nullptr;
+} // namespace
+
+// ===========================================================================
+// Публичный интерфейс (GermesDisplay.h / GermesPanelCtrl.h)
+// ===========================================================================
+DisplayDriver *germesCreateDisplayDriver(uint16_t width, uint16_t height)
+{
+    ILOG_INFO("Germes: драйвер панели %s, %ux%u", profileTag(), (unsigned)width, (unsigned)height);
+    gDriver = new GermesLGFXDriver(width, height);
+    return gDriver;
+}
+
+int16_t germesPanelWidth(void)
+{
+    return GermesPanel::kNativeW;
+}
+
+int16_t germesPanelHeight(void)
+{
+    return GermesPanel::kNativeH;
+}
+
+bool germesPanelReady(void)
+{
+    return gPanelReady;
+}
+
+bool germesPanelIsSpi(void)
+{
+    return GERMES_PANEL_RGB == 0;
+}
+
+void germesPanelSetBrightness(uint8_t level)
+{
+    gBrightness = level;
+    if (!gDriver)
+        return;
+#if GERMES_PANEL_RGB
+    // 5"/7": единственный путь к подсветке - STC8H1K28 по I2C.
+    GermesStc::instance().setBrightness(level);
+#else
+    gDriver->LGFXDriver<GermesPanel>::setBrightness(level);
+#endif
+}
+
+uint8_t germesPanelBrightness(void)
+{
+    return gBrightness;
+}
+
+void germesPanelBacklight(bool on)
+{
+#if GERMES_PANEL_RGB
+    GermesStc::instance().backlight(on);
+#else
+    if (gDriver)
+        gDriver->LGFXDriver<GermesPanel>::setBrightness(on ? (gBrightness ? gBrightness : 200) : 0);
+#endif
+}
+
+bool germesPanelBacklightOn(void)
+{
+#if GERMES_PANEL_RGB
+    return gBrightness > 0 || GermesStc::instance().present();
+#else
+    return true;
+#endif
+}
+
+void germesSetMapLandscape(DisplayDriver *d, bool enabled)
+{
+#if !GERMES_PANEL_RGB
+    if (d && d == gDriver)
+        gDriver->mapLandscape(enabled);
+#else
+    (void)d;
+    (void)enabled; // RGB-панели на карте не поворачиваются
+#endif
+}
+
+#endif // GERMES_UI

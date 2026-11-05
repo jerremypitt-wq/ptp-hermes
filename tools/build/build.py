@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Сборка прошивки Горизонта в 1 команду (шаг 1 из 2).
+"""Сборка прошивки Гермеса в 1 команду (шаг 1 из 2).
 
 Запуск из корня репозитория (каталог не важен - скрипт сам встанет в корень):
   py -3.13 tools\\build\\build.py
@@ -20,7 +20,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FLASHER_DIR = os.path.abspath(os.path.join(HERE, "..", "flasher"))
 
 FW_DIR_NAME = "firmware-hz"
-ENV = "elecrow-adv-35-tft"
+# env по умолчанию: командирский комплект 7.0". Другие платы - через
+# переменную окружения GERMES_ENV или аргумент --env (см. ENVS).
+ENVS = {
+    "35": "elecrow-adv-35-germes",
+    "50": "elecrow-adv-50-germes",
+    "70": "elecrow-adv-70-germes",
+}
+ENV = os.environ.get("GERMES_ENV") or ENVS["70"]
 FW_TAG = "v2.8.1.8e6a88d"
 FW_URL = "https://github.com/meshtastic/firmware"
 # Точный пин: этим ядром собрана рабочая 1.7.4 (build+buildfs+прошивка+загрузка).
@@ -117,10 +124,10 @@ def ensure_tree(root):
 
 
 def overlay_ok(fw):
-    h = os.path.join(fw, "src", "horizon", "horizon_target.h")
+    h = os.path.join(fw, "src", "germes", "germes_target.h")
     try:
         with open(h, encoding="utf-8", errors="replace") as f:
-            return "HORIZON_PACKET_LINK" in f.read()
+            return "GERMES_PACKET_LINK" in f.read()
     except OSError:
         return False
 
@@ -131,15 +138,15 @@ def ensure_overlay(root, fw, py):
         raise Fail("pio pkg install не удался (сеть? VPN?).\n"
                    "Что делать: выключи VPN и повтори команду.")
     # Оверлей - ВСЕГДА заново: пропуск при «на месте» замораживал исходники
-    # Горизонта в firmware-hz на первой применённой версии (эпоха 1.7.0) -
+    # Гермеса в firmware-hz на первой применённой версии (эпоха 1.7.0) -
     # компилятор не видел правки 1.7.1+. overlay.py идемпотентен
     # (перекопирование + бекап tftSetup только в первый раз), повтор безопасен.
-    print("Синхронизирую оверлей Горизонта (fw/overlay.py)...")
+    print("Синхронизирую оверлей Гермеса (fw/overlay.py)...")
     ov = os.path.join(root, "fw", "overlay.py")
     code = run_stream([py, ov, "--fw", fw], root)
     if code != 0 or not overlay_ok(fw):
         raise Fail("Оверлей не применился. Пришли вывод целиком.")
-    print("Оверлей синхронен (HORIZON_PACKET_LINK).")
+    print("Оверлей синхронен (GERMES_PACKET_LINK).")
 
 
 # Игровой пакет по умолчанию (каталог games/<имя>: map.jpg + pois.txt).
@@ -160,11 +167,11 @@ def ensure_pillow(py):
 
 
 def ensure_gamepack(root, fw):
-    """Сконвертировать игровой пакет в data/hzmap (до buildfs)."""
+    """Сконвертировать игровой пакет в data/gmmap (до buildfs)."""
     game = os.path.join(root, "games", GAME_PACK)
     if not os.path.isfile(os.path.join(game, "map.jpg")):
         raise Fail(f"Нет игрового пакета: {game} (нужны map.jpg + pois.txt).")
-    out = os.path.join(fw, "data", "hzmap")
+    out = os.path.join(fw, "data", "gmmap")
     tool = os.path.join(HERE, "poi_pack.py")
     code = run_stream([sys.executable, tool, "--game", game, "--out", out], root)
     if code != 0:
@@ -246,23 +253,29 @@ def _version_in(path):
 
 
 def read_overlay_version(fw):
-    """Версия Горизонта в ОВЕРЛЕЕ (то, что реально увидит компилятор).
+    """Версия Гермеса в ОВЕРЛЕЕ (то, что реально увидит компилятор).
 
     Штамп сборки берётся отсюда, а не из корня репозитория: иначе рассинхрон
     оверлея даст «честный» пакет со старьём внутри. None если не нашли.
     """
-    return _version_in(os.path.join(fw, "src", "horizon", "HorizonStrings.h"))
+    return _version_in(os.path.join(fw, "src", "germes", "GermesStrings.h"))
 
 
 def read_version(root):
-    """Версия Горизонта из исходников (для имени пакета). None если не нашли."""
-    return _version_in(os.path.join(root, "src", "horizon", "HorizonStrings.h"))
+    """Версия Гермеса из исходников (для имени пакета). None если не нашли."""
+    return _version_in(os.path.join(root, "src", "germes", "GermesStrings.h"))
 
 
 def main(argv=None, root=None):
-    ap = argparse.ArgumentParser(description="Сборка прошивки Горизонта (шаг 1 из 2).")
-    ap.parse_args(argv)
+    global ENV
+    ap = argparse.ArgumentParser(description="Сборка прошивки ПТП «Гермес» (шаг 1 из 2).")
+    ap.add_argument("--env", choices=sorted(ENVS.values()),
+                    help="какая плата: 35 (3.5\" SPI), 50 (5.0\" RGB), 70 (7.0\" RGB, по умолчанию)")
+    args = ap.parse_args(argv)
+    if args.env:
+        ENV = args.env
     root = root or root_of_repo()
+    print(f"Плата (env PlatformIO): {ENV}")
     os.chdir(root)
     print(f"Корень репозитория: {root}")
     try:
@@ -287,7 +300,7 @@ def main(argv=None, root=None):
         print("\nПрервано пользователем.")
         return 1
     ver = read_version(root) or "?"
-    print(f"\nШАГ 1 ГОТОВ. Версия Горизонта в исходниках: {ver}.")
+    print(f"\nШАГ 1 ГОТОВ. Версия Гермеса в исходниках: {ver}.")
     print("Шаг 2 (ZIP-пакет): py -3.13 tools\\build\\package.py")
     return 0
 

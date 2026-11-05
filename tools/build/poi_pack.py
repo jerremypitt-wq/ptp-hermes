@@ -6,7 +6,8 @@
   py -3.13 tools\\build\\poi_pack.py --game games/zabytye-istorii --out <каталог>
 Обычно вызывается сам из build.py (ensure_gamepack) - руками не нужен.
 
-Проверки (лимиты из docs/MAP_ORDER.md + docs/MAP.md): JPG 3:2 от 480x320 до 960x640;
+Проверки (лимиты из docs/MAP_ORDER.md + docs/MAP.md): JPG 3:2 от 480x320 до 1280x854;
+в прошивку пишется не более 960x640 (планшет 800x480 читает исходник при зуме).
 типы строго из списка 5; имя <=20, комментарий <=150 символов; X 0-479, Y 0-319 для старых pois.txt;
 без '|' и переводов строк; точек <=50. Координаты переводятся в тысячные доли,
 ID стартовых точек: B001, B002, ... Нужен Pillow (build.py ставит сам).
@@ -17,24 +18,45 @@ import re
 import struct
 import sys
 
-MAP_W, MAP_H = 720, 480  # максимум нового файла на ПДА
+# Максимум записываемого файла карты. 960x640 - «двойной запас» под планшет:
+# экран 800x480 при зуме 2x требует 1600x960 исходника, но такой RGB565
+# весит 3 МБ на файл и не влезает в LittleFS вместе с историей чатов.
+# Поэтому на планшете карта рисуется из 960x640 - на 800x480 это 1.2x запас,
+# а на предельном зуме 3x видны уже пиксели (осознанный компромисс по памяти).
+MAP_W, MAP_H = 960, 640
 LEGACY_W, LEGACY_H = 480, 320
-MAX_SOURCE_W, MAX_SOURCE_H = 960, 640  # 960x640 старых проектов уменьшаем при записи
+# Обзор для масштаба 1x. Раньше он был ровно 480x320 - под экран 3.5".
+# На планшете 1x = 800x480 (cover), и обзор 480x320 на нём мылит: карта
+# растягивается в 1.67 раза. Поэтому обзор пишем 800x480 (3:2 ровно),
+# а прошивка 3.5" по-прежнему берёт из него первые 480x320 - старый путь
+# остаётся рабочим без перезаливки данных.
+PREVIEW_W, PREVIEW_H = 800, 480
+# Верхняя граница источника: 3:2-размеры 1280x852 (не 854 - 1280*2/3 не целое,
+# поэтому берём 1281x854 как предел и 1280x852 как «круглый» максимальный).
+MAX_SOURCE_W, MAX_SOURCE_H = 1281, 854
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 
 def valid_source_size(w, h):
+    """Источник: 3:2 (W кратно 3, H = 2/3 W) от 480x320 до 1281x854.
+
+    Ограничения по площади файла: RGB565 большего размера не влезет в
+    LittleFS рядом с историей чатов (см. docs/MAP.md).
+    """
     return LEGACY_W <= w <= MAX_SOURCE_W and 3 * h == 2 * w
 
 
 def output_size(w, h):
     if not valid_source_size(w, h):
-        raise PoiError(f"карта {w}x{h}: нужен JPG 3:2 от 480×320 до 960×640")
+        raise PoiError(f"карта {w}x{h}: нужен JPG 3:2 от 480×320 до 1281×854")
     if w > MAP_W:
+        # Приводим к 3:2, кратному 160: 1280x854 -> 960x640.
         return MAP_W, MAP_H
     return w, h
 
-TYPES = ["Точка интереса", "База", "Опасность", "Аномалия", "Схрон"]
+# Порядок = GmPoiType (docs/MAP.md §1.3) и GermesStrings::kPoiTypes.
+# Милсим: КП, огневая точка, мина/растяжка, техника.
+TYPES = ["Точка интереса", "КП", "Огневая точка", "Мина/растяжка", "Техника"]
 MAX_POINTS = 50
 MAX_NAME = 20
 MAX_COMMENT = 150
@@ -94,7 +116,7 @@ def parse_pois_txt(path, coord_w=LEGACY_W, coord_h=LEGACY_H):
 
 
 def convert_map(src, dst, preview=None):
-    """JPG 3:2 -> RGB565 LE (не более 720x480) и обзор 480x320."""
+    """JPG 3:2 -> RGB565 LE (не более 960x640) и обзор 800x480 (3:2)."""
     try:
         from PIL import Image  # noqa: E402 - тяжёлая зависимость, только здесь
     except ImportError:
@@ -127,7 +149,7 @@ def convert_map(src, dst, preview=None):
         return len(out)
 
     if preview is not None:
-        write_rgb565(im.resize((LEGACY_W, LEGACY_H), Image.Resampling.LANCZOS), preview)
+        write_rgb565(im.resize((PREVIEW_W, PREVIEW_H), Image.Resampling.LANCZOS), preview)
     if im.size != target:
         im = im.resize(target, Image.Resampling.LANCZOS)
     return write_rgb565(im, dst)
@@ -161,7 +183,7 @@ def main(argv=None):
                 raise PoiError("--poi-coordinates: укажи map или WxH (например, 624x416)")
             coords = tuple(map(int, match.groups()))
         if not valid_source_size(*coords):
-            raise PoiError("--poi-coordinates: нужны размеры 3:2 от 480×320 до 960×640")
+            raise PoiError("--poi-coordinates: нужны размеры 3:2 от 480×320 до 1281×854")
         pois = parse_pois_txt(os.path.join(args.game, "pois.txt"), *coords)
         os.makedirs(args.out, exist_ok=True)
         nbytes = convert_map(os.path.join(args.game, "map.jpg"),

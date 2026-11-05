@@ -41,11 +41,16 @@ def validate_manifest(m, pkgdir):
             raise ValueError(f"не совпала контрольная сумма {fn}")
     raw_size = files["map.rgb565"]["size"]
     # Размер RGB565 однозначно задаёт геометрию при строго 3:2: 12*k*k.
-    # Новая заливка ограничена 720×480; прежние 960×640 уже на ПДА читаются,
-    # но новые пакеты такого размера создавать/записывать не разрешаем.
-    if (raw_size not in (12 * k * k for k in range(160, 241)) or
-            files["map_preview.rgb565"]["size"] != 480 * 320 * 2):
-        raise ValueError("неверный размер карты (3:2, 480×320–720×480) или обзора")
+    # Допустимые размеры: 480x320 ... 960x640 (см. tools/build/poi_pack.py).
+    # k = ширина/3, то есть от 160 до 320.
+    #
+    # Обзор принимаем двух размеров: 800x480 (пакеты 2.0 под планшет) и
+    # 480x320 (пакеты прежних версий - прошивка их тоже читает, поэтому
+    # старый ZIP данных не должен считаться битым).
+    preview_size = files["map_preview.rgb565"]["size"]
+    if (raw_size not in (12 * k * k for k in range(160, 321)) or
+            preview_size not in (800 * 480 * 2, 480 * 320 * 2)):
+        raise ValueError("неверный размер карты (3:2, 480×320–960×640) или обзора")
     # Точки всегда проверяются даже при загрузке одной карты: нельзя выдавать
     # пакет с повреждённой частью за проверенный.
     text = (Path(pkgdir) / "pois.csv").read_text(encoding="utf-8")
@@ -87,23 +92,23 @@ def patch_image(image, size, pkgdir, selected):
     if len(image) != size:
         raise ValueError("размер прочитанного образа неверен")
     fs, ctx = mount_existing(image, size)
-    replaced = {"/hzmap/" + name for group in selected for name in FILES[group]}
+    replaced = {"/gmmap/" + name for group in selected for name in FILES[group]}
     try:
         preserved = snapshot_unselected(fs, replaced)
-        # Работаем только с этими файлами. /hzmap/my.csv, net.csv, del.csv,
+        # Работаем только с этими файлами. /gmmap/my.csv, net.csv, del.csv,
         # чаты, настройки, любые неизвестные файлы остаются внутри образа.
-        fs.makedirs("/hzmap", exist_ok=True)
+        fs.makedirs("/gmmap", exist_ok=True)
         expected = {}
         for group in ("map", "points"):
             if group not in selected:
                 continue
             for name in FILES[group]:
                 data = (Path(pkgdir) / name).read_bytes()
-                with fs.open("/hzmap/" + name, "wb") as f:
+                with fs.open("/gmmap/" + name, "wb") as f:
                     f.write(data)
                 expected[name] = hashlib.sha256(data).hexdigest()
         for name, digest in expected.items():
-            with fs.open("/hzmap/" + name, "rb") as f:
+            with fs.open("/gmmap/" + name, "rb") as f:
                 if hashlib.sha256(f.read()).hexdigest() != digest:
                     raise ValueError(f"проверка после замены не прошла: {name}")
     finally:
@@ -115,7 +120,7 @@ def patch_image(image, size, pkgdir, selected):
         if snapshot_unselected(checkfs, replaced) != preserved:
             raise ValueError("пользовательские файлы изменились; запись запрещена")
         for name, digest in expected.items():
-            with checkfs.open("/hzmap/" + name, "rb") as f:
+            with checkfs.open("/gmmap/" + name, "rb") as f:
                 if hashlib.sha256(f.read()).hexdigest() != digest:
                     raise ValueError(f"проверка нового образа не прошла: {name}")
     finally:
@@ -140,7 +145,7 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
     selected = set(selected)
     if not selected or not selected <= set(FILES):
         raise ValueError("выбери карту и/или точки")
-    root = Path(backup_dir) if backup_dir else Path.home() / "Documents" / "HorizonBackups"
+    root = Path(backup_dir) if backup_dir else Path.home() / "Documents" / "GermesBackups"
     root.mkdir(parents=True, exist_ok=True)
     # Проверить доступ к папке ДО подключения/чтения.
     with tempfile.TemporaryFile(dir=root):

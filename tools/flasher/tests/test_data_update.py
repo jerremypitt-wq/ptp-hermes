@@ -27,7 +27,7 @@ class DataUpdateTests(unittest.TestCase):
         cls.root = Path(cls.tmp.name)
         cls.pkg = cls.root / "pack"
         cls.pkg.mkdir()
-        cls.new = {"map.rgb565": b"M" * (720 * 480 * 2),
+        cls.new = {"map.rgb565": b"M" * (960 * 640 * 2),
                    "map_preview.rgb565": b"V" * (480 * 320 * 2),
                    "pois.csv": "B001|1|Бар|386|172|Мастер|\n".encode()}
         files = {}
@@ -43,11 +43,11 @@ class DataUpdateTests(unittest.TestCase):
                       cache_size=512, lookahead_size=128)
         fs.format()
         fs.mount()
-        fs.makedirs("/hzmap", exist_ok=True)
+        fs.makedirs("/gmmap", exist_ok=True)
         fs.makedirs("/chats", exist_ok=True)
-        cls.old = {"/hzmap/map.rgb565": b"old-map", "/hzmap/pois.csv": b"old-points",
-                   "/hzmap/my.csv": b"my points", "/hzmap/net.csv": b"net points",
-                   "/hzmap/del.csv": b"tombstones", "/chats/private.txt": b"private chat",
+        cls.old = {"/gmmap/map.rgb565": b"old-map", "/gmmap/pois.csv": b"old-points",
+                   "/gmmap/my.csv": b"my points", "/gmmap/net.csv": b"net points",
+                   "/gmmap/del.csv": b"tombstones", "/chats/private.txt": b"private chat",
                    "/settings.txt": b"settings"}
         for path, value in cls.old.items():
             with fs.open(path, "wb") as f:
@@ -76,7 +76,7 @@ class DataUpdateTests(unittest.TestCase):
                         with fs.open(path, "rb") as f:
                             self.assertEqual(f.read(), expected, path)
                     if "map" in selected:
-                        with fs.open("/hzmap/map_preview.rgb565", "rb") as f:
+                        with fs.open("/gmmap/map_preview.rgb565", "rb") as f:
                             self.assertEqual(f.read(), self.new["map_preview.rgb565"])
                 finally:
                     fs.unmount()
@@ -84,7 +84,7 @@ class DataUpdateTests(unittest.TestCase):
 
     def test_map_geometry_rejected_before_write(self):
         import copy
-        for bad in (720 * 480 * 2 + 2, 960 * 640 * 2, 480 * 320 * 2 - 12):
+        for bad in (960 * 640 * 2 + 12, 480 * 320 * 2 - 12, 12 * 161 * 161 + 2):
             m = copy.deepcopy(self.manifest)
             m["files"]["map.rgb565"]["size"] = bad
             with self.subTest(size=bad), self.assertRaisesRegex(ValueError, "размер"):
@@ -126,7 +126,7 @@ class DataUpdateTests(unittest.TestCase):
             self.assertTrue(pack.ok, pack.error)
             self.assertEqual(pack.manifest["fs_size"], SIZE)
             self.assertEqual(pack.manifest["fs_label"], "spiffs")
-            self.assertEqual(pack.manifest["files"]["map.rgb565"]["size"], 720 * 480 * 2)
+            self.assertEqual(pack.manifest["files"]["map.rgb565"]["size"], 960 * 640 * 2)
             self.assertEqual((Path(pack.pkgdir) / "pois.csv").read_text(encoding="utf-8").splitlines()[0].split("|")[3], "386")
 
     def test_bad_image_backed_up_but_not_written(self):
@@ -186,7 +186,7 @@ class DataUpdateTests(unittest.TestCase):
             try:
                 with fs.open("/chats/private.txt", "rb") as f:
                     self.assertEqual(f.read(), b"private chat")
-                with fs.open("/hzmap/pois.csv", "rb") as f:
+                with fs.open("/gmmap/pois.csv", "rb") as f:
                     self.assertEqual(f.read(), self.new["pois.csv"])
             finally:
                 fs.unmount()

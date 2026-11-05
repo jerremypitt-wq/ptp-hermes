@@ -9,8 +9,17 @@
 # Дерево форка (клонируется само при сборке) и пакеты (строятся сами) -
 # в репозиторий им нельзя: сотни мегабайт + мусор в git status.
 firmware-hz/
+germes-*/
+germes-*.zip
 horizon-*/
 horizon-*.zip
+
+# Хостовый чек (tools/build/check.sh): заголовки LVGL/device-ui/nanopb и
+# заглушки ESP-IDF качаются/строятся локально - в git не нужны.
+.checkdeps/
+
+# Служебные картинки предпросмотра значков (tools/preview_icons.py)
+.arena_icons_preview.png
 
 # Python / PyInstaller (tools/flasher)
 __pycache__/

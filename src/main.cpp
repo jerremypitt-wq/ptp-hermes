@@ -6,8 +6,8 @@
 #include "comms/LinuxSerialClient.h"
 #include "comms/SerialClient.h"
 #include "comms/UARTClient.h"
-#if defined(HORIZON_UI)
-#include "horizon/HorizonView.h"
+#if defined(GERMES_UI)
+#include "germes/GermesView.h"
 #else
 #include "graphics/DeviceScreen.h"
 #endif
@@ -19,8 +19,8 @@
 #include "LittleFS.h"
 #define FSCom LittleFS
 // Не форматировать автоматически при сбое монтирования: это стирает чаты,
-// свои и принятые точки. Новому ПДА ФС ставится флешером по явной галочке.
-#if defined(HORIZON_UI)
+// свои и принятые точки. Новому прибору ФС ставится флешером по явной галочке.
+#if defined(GERMES_UI)
 #define FSBegin() LittleFS.begin(false)
 #else
 #define FSBegin() LittleFS.begin(true)
@@ -32,8 +32,8 @@
 #endif
 
 // this is pulled in by the device-ui library
-#if defined(HORIZON_UI)
-const char *firmware_version = "1.0.0-horizon";
+#if defined(GERMES_UI)
+const char *firmware_version = "1.0.0-germes";
 #else
 const char *firmware_version = "2.8.0";
 #endif
@@ -60,8 +60,8 @@ class DummyClient : public IClientBase
 #endif
 
 IClientBase *client = nullptr;
-#if defined(HORIZON_UI)
-HorizonView *screen = nullptr;
+#if defined(GERMES_UI)
+GermesView *screen = nullptr;
 #else
 DeviceScreen *screen = nullptr;
 #endif
@@ -221,8 +221,8 @@ void setup()
 #else
     client = new UARTClient();
 #endif
-#if defined(HORIZON_UI)
-    screen = &HorizonView::instance();
+#if defined(GERMES_UI)
+    screen = &GermesView::instance();
 #else
     screen = &DeviceScreen::create();
 #endif
@@ -261,7 +261,7 @@ void setup()
 void loop()
 {
     screen->task_handler();
-#if defined(HORIZON_UI)
+#if defined(GERMES_UI)
     delay(5); // yield, do not remove
 #else
     screen->sleep(5);

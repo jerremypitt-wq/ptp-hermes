@@ -1,8 +1,8 @@
 #pragma once
 // variants/elecrow-adv-35/config.h — плата Elecrow CrowPanel Advance 3.5"
-// для репозитория standalone-ui / ПДА «Горизонт».
+// для репозитория standalone-ui / ПТП «Гермес».
 //
-// Дисплей: ILI9488 (SPI) 480x320 ландшафт (или 320x480 книжный для Горизонта)
+// Дисплей: ILI9488 (SPI) 480x320 ландшафт (или 320x480 книжный)
 // Тач:     GT911 (I2C) addr 0x14
 // Пины и тайминги сверены с официальным LovyanGFX_Driver.h Elecrow (V1.2/1.3/1.4,
 // lesson-03 3_5LVGL) и схемой V1.4: RST LCD = GPIO2, BL = GPIO38 (active-high).
@@ -10,7 +10,7 @@
 // на 180 градусов — тогда нужен 2); тач на i2c_port=1 (у вендора 0, но шина 1
 // свободна от Arduino Wire и потому безопаснее — см. комментарий ниже).
 //
-// Этот файл инклудится явно там, где нужен класс панели (HorizonDisplay.cpp,
+// Этот файл инклудится явно там, где нужен класс панели (GermesDisplay.cpp,
 // фабрика device-ui после применения docs/patches/device-ui-elecrow35-factory.patch).
 // Глобальный -include НЕ используется (ломал LDF и давал конфликт `fonts`).
 // C++-код спрятан за #ifdef __cplusplus, чтобы не ломать Си-файлы.
@@ -21,15 +21,19 @@
 // Keep C translation units from parsing the C++-only LovyanGFX headers
 // and class declaration.
 #ifdef __cplusplus
+#define LGFX_USE_V1
 #include <LovyanGFX.hpp>
+// Light_PWM и Bus_SPI живут в платформенных заголовках ESP32 (на других
+// платформах LovyanGFX их не объявляет).
+#include <lgfx/v1/platforms/esp32/Light_PWM.hpp>
 
-#if defined(HORIZON_UI)
-// Определена в src/horizon/HorizonView.cpp: возвращает orientation из уже
-// загруженного в память HorizonConfig. Именно extern-функция, а не чтение
+#if defined(GERMES_UI)
+// Определена в src/germes/GermesView.cpp: возвращает orientation из уже
+// загруженного в память GermesConfig. Именно extern-функция, а не чтение
 // файла: этот заголовок force-include'ится во все единицы трансляции,
 // включая исходники LovyanGFX, где LDF не подхватывает LittleFS
 // (fatal error: LittleFS.h: No such file or directory).
-bool horizonIsPortrait(void);
+bool germesIsPortrait(void);
 #endif
 
 class LGFX_ELECROW_ADV_35 : public lgfx::LGFX_Device
@@ -45,13 +49,17 @@ class LGFX_ELECROW_ADV_35 : public lgfx::LGFX_Device
     uint16_t screenHeight = 320;
 
     // This display has touch input but no physical button exposed by this driver.
+    // «Натуральный» размер панели (до поворота): используется метриками UI.
+    static constexpr uint16_t kNativeW = 480;
+    static constexpr uint16_t kNativeH = 320;
+
     bool hasButton(void) { return false; }
 
     LGFX_ELECROW_ADV_35(void)
     {
         bool portrait = false;
-#if defined(HORIZON_UI)
-        portrait = horizonIsPortrait();
+#if defined(GERMES_UI)
+        portrait = germesIsPortrait();
 #endif
         { // SPI-шина дисплея (из firmware-варианта: SCK42 MOSI39 DC41 CS40)
             auto cfg = _bus.config();

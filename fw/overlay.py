@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
-"""Оверлей ПДА «Горизонт» поверх дерева прошивки Meshtastic.
+"""Оверлей ПДА «Гермес» поверх дерева прошивки Meshtastic.
 
 Копирование файлов + безопасный патч FSCommon.h - БЕЗ правок platformio.ini
-и БЕЗ форка прошивки. Патч обратим: сохраняется FSCommon.h.stock-horizon.
-Сборка после наложения - стоковым env: pio run -e elecrow-adv-35-tft.
+и БЕЗ форка прошивки. Патч обратим: сохраняется FSCommon.h.stock-germes.
+Сборка после наложения - стоковым env Meshtastic для нужной панели Elecrow.
+Раньше это был 3.5", теперь проект живёт на планшетах: env и класс панели
+выбираются флагом --panel (35/50/70), по умолчанию 70 (7.0" Advance).
 
 Что копируется (подробности в fw/README.md):
- 1. src/horizon/*.h|*.cpp|*.c       -> <fw>/src/horizon/
- 2. fw/vendor/**                     -> <fw>/src/horizon/** (NodeStore, с подпапками)
- 3. variants/elecrow-adv-35/config.h -> <fw>/src/horizon/config.h (класс панели)
- 4. fw/horizon_target_firmware.h      -> <fw>/src/horizon/horizon_target.h (вкус!)
- 5. fw/tftSetup_horizon.cpp          -> <fw>/src/graphics/tftSetup.cpp (бекап .stock)
+ 1. src/germes/*.h|*.cpp|*.c       -> <fw>/src/germes/
+ 2. fw/vendor/**                     -> <fw>/src/germes/** (NodeStore, с подпапками)
+ 3. variants/elecrow-adv-{35,50,70}/config.h -> <fw>/src/germes/config.h (класс панели)
+ 4. fw/germes_target_firmware.h      -> <fw>/src/germes/germes_target.h (вкус!)
+ 5. fw/tftSetup_germes.cpp          -> <fw>/src/graphics/tftSetup.cpp (бекап .stock)
  6. FSCommon.h: не форматировать ФС при сбое монтирования (с бекапом).
  7. Boot-заливка в установленном device-ui: зелёный -> чёрный (идемпотентно).
 
 Использование (Windows, PowerShell, из клона прошивки на теге v2.8.1):
-  pio pkg install -e elecrow-adv-35-tft
-  python C:\\path\\to\\pda-horizon\\fw\\overlay.py --fw .
-  pio run -e elecrow-adv-35-tft
+  pio pkg install -e elecrow-adv1-43-50-70-tft
+  python C:\\path\\to\\ptp-germes\\fw\\overlay.py --fw . --panel 70
+  pio run -e elecrow-adv1-43-50-70-tft
 
 Откат: overlay.py --fw . --revert
 """
@@ -30,12 +32,20 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FW_PIN_TAG = "v2.8.1"
 DEVICEUI_PIN = "f77bb709cd83449467520d14344308c63690b624"  # device-ui в прошивке v2.8.1
-ENV = "elecrow-adv-35-tft"
+# Стоковые env Meshtastic, которые умеют панели Elecrow series Advance.
+# 3.5" - старый отдельный env, 5"/7" - общий env с CROW_SELECT.
+ENVS = {
+    "35": "elecrow-adv-35-tft",
+    "50": "elecrow-adv1-43-50-70-tft",
+    "70": "elecrow-adv1-43-50-70-tft",
+}
+PANEL = "70"
+ENV = ENVS[PANEL]
 
 BOOT_OLD = "color565(0x3D, 0xDA, 0x83)"
 BOOT_NEW = "color565(0x00, 0x00, 0x00)"
 FS_OLD = b"#define FSBegin() FSCom.begin(true) // format on failure"
-FS_SAFE = b"#define FSBegin() FSCom.begin(false) // Horizon: preserve user data on mount failure"
+FS_SAFE = b"#define FSBegin() FSCom.begin(false) // Germes: preserve user data on mount failure"
 
 
 def copy_tree(src, dst, dry):
@@ -54,23 +64,29 @@ def copy_tree(src, dst, dry):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Horizon overlay over meshtastic-firmware tree")
+    ap = argparse.ArgumentParser(description="Germes overlay over meshtastic-firmware tree")
     ap.add_argument("--fw", required=True, help="корень дерева прошивки (клон на теге v2.8.1)")
     ap.add_argument("--revert", action="store_true", help="откатить оверлей")
     ap.add_argument("--dry-run", action="store_true", help="только показать действия")
     ap.add_argument("--force", action="store_true", help="игнорировать несовпадение пина device-ui")
     ap.add_argument("--no-bootpatch", action="store_true", help="не трогать libdeps (boot-заливка)")
+    ap.add_argument("--panel", choices=sorted(ENVS), default=PANEL,
+                    help="какая панель Elecrow Advance: 35 (3.5\"), 50 (5.0\"), 70 (7.0\", по умолчанию)")
     args = ap.parse_args()
+    global ENV
+    ENV = ENVS[args.panel]
+    variant = {"35": "elecrow-adv-35", "50": "elecrow-adv-50", "70": "elecrow-adv-70"}[args.panel]
+    print(f"Панель: CrowPanel Advance {args.panel[0]}.{args.panel[1]}\" (env {ENV})")
 
     fw = os.path.abspath(args.fw)
     if not os.path.isdir(os.path.join(fw, "src", "graphics")):
         sys.exit(f"ОШИБКА: {fw} не похоже на дерево прошивки (нет src/graphics)")
 
-    horizon_dst = os.path.join(fw, "src", "horizon")
+    germes_dst = os.path.join(fw, "src", "germes")
     tft_dst = os.path.join(fw, "src", "graphics", "tftSetup.cpp")
     tft_stock = tft_dst + ".stock"
     fs_header = os.path.join(fw, "src", "FSCommon.h")
-    fs_stock = fs_header + ".stock-horizon"
+    fs_stock = fs_header + ".stock-germes"
 
     if args.revert:
         if os.path.isfile(tft_stock):
@@ -84,11 +100,11 @@ def main():
             if not args.dry_run:
                 shutil.copy2(fs_stock, fs_header)
                 os.remove(fs_stock)
-            print("  revert src/FSCommon.h из .stock-horizon")
-        if os.path.isdir(horizon_dst):
+            print("  revert src/FSCommon.h из .stock-germes")
+        if os.path.isdir(germes_dst):
             if not args.dry_run:
-                shutil.rmtree(horizon_dst)
-            print("  удалён src/horizon")
+                shutil.rmtree(germes_dst)
+            print("  удалён src/germes")
         print("Готово. Boot-патч в .pio/libdeps НЕ откатывается (безвреден для стока).")
         return
 
@@ -117,24 +133,24 @@ def main():
         sys.exit("ОШИБКА: FSCommon.h изменён; не рискуем подменить логику ФС")
 
     total = 0
-    print("1) src/horizon -> src/horizon:")
-    total += copy_tree(os.path.join(REPO, "src", "horizon"), horizon_dst, args.dry_run)
-    print("2) fw/vendor -> src/horizon (NodeStore):")
-    total += copy_tree(os.path.join(REPO, "fw", "vendor"), horizon_dst, args.dry_run)
-    print("3) config.h (класс панели LGFX_ELECROW_ADV_35):")
+    print("1) src/germes -> src/germes:")
+    total += copy_tree(os.path.join(REPO, "src", "germes"), germes_dst, args.dry_run)
+    print("2) fw/vendor -> src/germes (NodeStore):")
+    total += copy_tree(os.path.join(REPO, "fw", "vendor"), germes_dst, args.dry_run)
+    print(f"3) config.h (класс панели из {variant}):")
     if not args.dry_run:
-        shutil.copy2(os.path.join(REPO, "variants", "elecrow-adv-35", "config.h"),
-                     os.path.join(horizon_dst, "config.h"))
+        shutil.copy2(os.path.join(REPO, "variants", variant, "config.h"),
+                     os.path.join(germes_dst, "config.h"))
     print("  copy config.h")
     total += 1
-    print("4) вкус прошивки (HORIZON_PACKET_LINK):")
+    print("4) вкус прошивки (GERMES_PACKET_LINK):")
     if not args.dry_run:
-        shutil.copy2(os.path.join(REPO, "fw", "horizon_target_firmware.h"),
-                     os.path.join(horizon_dst, "horizon_target.h"))
-    print("  copy horizon_target.h (firmware)")
+        shutil.copy2(os.path.join(REPO, "fw", "germes_target_firmware.h"),
+                     os.path.join(germes_dst, "germes_target.h"))
+    print("  copy germes_target.h (firmware)")
     total += 1
     print("5) клей tftSetup:")
-    glue = os.path.join(REPO, "fw", "tftSetup_horizon.cpp")
+    glue = os.path.join(REPO, "fw", "tftSetup_germes.cpp")
     need_backup = os.path.isfile(tft_dst) and not os.path.isfile(tft_stock)
     if need_backup and not args.dry_run:
         with open(tft_dst, "rb") as f:
@@ -160,7 +176,7 @@ def main():
                 shutil.copy2(fs_header, fs_stock)
             with open(fs_header, "wb") as f:
                 f.write(fs_text.replace(FS_OLD, FS_SAFE))
-        print("  patched FSBegin(false), сохранён оригинал .stock-horizon")
+        print("  patched FSBegin(false), сохранён оригинал .stock-germes")
     else:
         print("  уже безопасно (FSBegin(false))")
     total += 1

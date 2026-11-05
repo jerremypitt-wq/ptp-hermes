@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""HorizonFlasher - полевая прошивка ПДА «Горизонт» (ESP32-S3) без VSCode и интернета.
+"""GermesFlasher - полевая прошивка ПДА «Гермес» (ESP32-S3) без VSCode и интернета.
 
 В поле рядом с программой лежит папка пакета прошивки (flash.json + .bin,
 готовится дома через make_package.py), плата подключена к J2 (OTG, верхний USB-C).
@@ -12,7 +12,7 @@ import json
 import os
 import sys
 
-APP = "HorizonFlasher"
+APP = "GermesFlasher"
 MANIFEST = "flash.json"
 
 VID_CH340 = 0x1A86  # USB-UART мост J1: консоль/логи, НЕ запись
@@ -271,7 +271,7 @@ def pause_if_needed(args):
 def main(argv=None):
     win_console_utf8()
     ap = argparse.ArgumentParser(
-        prog=APP, description="Полевая прошивка ПДА «Горизонт» через J2 (OTG), без VSCode и интернета."
+        prog=APP, description="Полевая прошивка ПДА «Гермес» через J2 (OTG), без VSCode и интернета."
     )
     ap.add_argument("--package", help="папка пакета прошивки (по умолчанию - автопоиск рядом)")
     ap.add_argument("--port", help="COM-порт (по умолчанию - автоопределение)")
@@ -298,7 +298,7 @@ def main(argv=None):
             print(f"  {describe(p)}")
         return 0
 
-    print(f"{APP}: прошивка ПДА «Горизонт»")
+    print(f"{APP}: прошивка ПДА «Гермес»")
     pkgdir, err = find_package(args.package)
     if err:
         print(f"ОШИБКА: {err}")

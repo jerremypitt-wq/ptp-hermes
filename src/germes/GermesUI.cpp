@@ -1,0 +1,1533 @@
+#include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
+// ПТП «Гермес» - ядро интерфейса: каркас, заставка, меню, тосты, PIN, клавиатура.
+#ifdef GERMES_UI
+
+#include "germes/GermesUI.h"
+#include "germes/GermesBoard.h"
+#include "germes/GermesPanelCtrl.h"
+#include "germes/GermesConfig.h"
+#include "germes/GermesDisplay.h"
+#include "germes/GermesLogo.h"
+#include "germes/GermesStrings.h"
+#include "germes/GermesTheme.h"
+#include "germes/GermesView.h"
+#include "util/ILog.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+#include "Arduino.h"
+#endif
+
+namespace {
+// Геометрия экрана - из GermesBoard::ui() (см. GermesBoard.h): на 5"/7"
+// (800x480) статусбар/шапка/строка ввода крупнее, на 3.5" - прежние числа.
+inline int16_t gStatusH() { return GermesBoard::ui().statusH; }
+inline int16_t gHeaderH() { return GermesBoard::ui().headerH; }
+inline int16_t gInputH() { return GermesBoard::ui().inputH; }
+inline int16_t gRowH() { return GermesBoard::ui().rowH; }
+inline int16_t gPad() { return GermesBoard::ui().pad; }
+} // namespace
+
+using namespace GermesStrings;
+
+namespace {
+} // namespace
+
+uint32_t GermesUI::nowMs(void)
+{
+    return lv_tick_get();
+}
+
+GermesUI::GermesUI(GermesView *v) : view(v)
+{
+}
+
+int16_t GermesUI::W(void)
+{
+    lv_display_t *d = lv_display_get_default();
+    return d ? (int16_t)lv_display_get_horizontal_resolution(d) : 480;
+}
+
+int16_t GermesUI::H(void)
+{
+    lv_display_t *d = lv_display_get_default();
+    return d ? (int16_t)lv_display_get_vertical_resolution(d) : 320;
+}
+
+bool GermesUI::isPortrait(void)
+{
+    return H() > W();
+}
+
+// ---------------- каркас ----------------
+
+void GermesUI::init(void)
+{
+    lastTickMs = nowMs();
+    lastSlowMs = lastTickMs;
+    showBoot();
+}
+
+void GermesUI::clearScreen(Screen s)
+{
+    // Закрыть всё временное
+    closeModal();
+    if (toastBtn) {
+        lv_obj_delete(toastBtn);
+        toastBtn = nullptr;
+        toastLabel = nullptr;
+    }
+    kbd = nullptr;
+    kbdMatrix = nullptr;
+    kbdTarget = nullptr;
+    stTime = stOnline = stUnread = stBatt = stLink = nullptr;
+    bootBar = nullptr;
+    bootStatus = nullptr;
+    chatList = nullptr;
+    chatInput = nullptr;
+    chatSub = nullptr;
+    chatSendBtn = nullptr;
+    contactsList = nullptr;
+    contactsFavLabel = nullptr;
+    contactPane = nullptr;
+    editName = editCall = editRank = editGroup = nullptr;
+    setDetailCh = setDetailName = setDetailKey = nullptr;
+    setRegion = setPreset = setHops = setRole = setTx = nullptr;
+    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = nullptr;
+    pinOld = pinNew1 = pinNew2 = nullptr;
+    timeHVal = timeMVal = timeDVal = timeMoVal = timeYVal = timeCur = nullptr;
+    detList = detSub = nullptr;
+    toolNav = toolPane = nullptr; // панели инструментов умирают вместе с экраном
+    scanBig = scanPct = scanProg = nullptr;
+    routeStatus = routeBox = nullptr;
+    statsList = statsSub = nullptr;
+    logList = nullptr;
+    for (int i = 0; i < 7; i++)
+        menuBadges[i] = nullptr;
+    kbdShift = false;
+    // Охранник сна живёт на lv_layer_top и смену экрана не переживает.
+    hideSleepGuard();
+    kbdSuppressClick = false;
+    // Карта: виджеты умерли со старым экраном всегда, а буферы живут между MAP и MAP_FORM.
+    mapDropWidgets();
+    // При выборе получателя открываем экран контактов, но черновик формы
+    // и буферы карты должны пережить переход туда и обратно.
+    if (s != Screen::MAP && s != Screen::MAP_FORM && !(s == Screen::CONTACTS && mapPickMode))
+        mapCleanup();
+    // После карты экран формы/контактов/меню возвращается к настройке прибора.
+    // Это же срабатывает при ошибке чтения файла карты до создания экрана MAP.
+    if (s != Screen::MAP)
+        germesSetMapLandscape(view->getDisplayDriver(), false);
+
+    current = s;
+    lv_obj_t *old = scr;
+    scr = lv_obj_create(nullptr);
+    GermesTheme::styleScreen(scr);
+    lv_obj_set_size(scr, lv_pct(100), lv_pct(100));
+    lv_scr_load(scr);
+    if (old)
+        lv_obj_delete(old);
+}
+
+lv_obj_t *GermesUI::addStatusBar(lv_obj_t *parent)
+{
+    lv_obj_t *bar = lv_obj_create(parent);
+    GermesTheme::styleHeader(bar);
+    lv_obj_set_size(bar, lv_pct(100), gStatusH());
+    lv_obj_set_pos(bar, 0, 0);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(bar, gPad(), LV_PART_MAIN);
+    lv_obj_set_style_border_width(bar, 1, LV_PART_MAIN);
+
+    const lv_font_t *f = GermesTheme::fontSmall();
+    const GermesBoard::Metrics &sm = GermesBoard::ui();
+    const GermesPalette &sp = GermesTheme::current();
+    stBattIcon = nullptr;
+    stLinkIcon = nullptr;
+
+    // Порядок слева направо: время | в сети | непрочитанные | батарея | эфир.
+    // На планшете батарея и эфир - пара «значок + подпись» в контейнере: без
+    // него SPACE_BETWEEN разнёс бы значок и цифру по разным краям.
+    stTime = lv_label_create(bar);
+    lv_label_set_text(stTime, "--:--");
+    lv_obj_set_style_text_font(stTime, f, LV_PART_MAIN);
+    stOnline = lv_label_create(bar);
+    lv_label_set_text(stOnline, "");
+    lv_obj_set_style_text_font(stOnline, f, LV_PART_MAIN);
+    stUnread = lv_label_create(bar);
+    lv_obj_set_style_text_font(stUnread, f, LV_PART_MAIN);
+
+    // Общий стиль «пары»: прозрачный контейнер в строку.
+    auto pairBox = [&]() {
+        lv_obj_t *g = lv_obj_create(bar);
+        lv_obj_set_style_bg_opa(g, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(g, 0, LV_PART_MAIN);
+        lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(g, sm.gap / 2, LV_PART_MAIN);
+        lv_obj_set_size(g, LV_SIZE_CONTENT, LV_PART_MAIN);
+        return g;
+    };
+
+    if (!sm.compact) {
+        // Планшет: пиктограммы (эмодзи-шрифта нет).
+        const int16_t isz = sm.statusH - 10;
+        lv_obj_t *gb = pairBox();
+        stBattIcon = GermesTheme::icon(gb, GermesIcon::Battery, isz, sp.ok);
+        stBatt = lv_label_create(gb);
+        lv_obj_set_style_text_font(stBatt, f, LV_PART_MAIN);
+        lv_obj_t *gl = pairBox();
+        stLinkIcon = GermesTheme::icon(gl, GermesIcon::Radio, isz, sp.ok);
+        stLink = lv_label_create(gl);
+        lv_obj_set_style_text_font(stLink, f, LV_PART_MAIN);
+    } else {
+        // 3.5": как было - только текст.
+        stBatt = lv_label_create(bar);
+        lv_obj_set_style_text_font(stBatt, f, LV_PART_MAIN);
+        stLink = lv_label_create(bar);
+        lv_obj_set_style_text_font(stLink, f, LV_PART_MAIN);
+    }
+    refreshStatus();
+    return bar;
+}
+
+void GermesUI::refreshStatus(void)
+{
+    if (!stTime)
+        return;
+    char buf[48];
+    const GermesPalette &p = GermesTheme::current();
+    // время
+    fmtTime(view->getActTime(), buf, sizeof(buf));
+    // Тильда: время восстановлено из файла и ещё не уточнено по сети.
+    // На планшете вместо эмодзи-часов - текстовое время (пиктограмма часов
+    // стоит слева отдельным значком, эмодзи-шрифта там нет).
+    if (GermesBoard::ui().compact)
+        lv_label_set_text_fmt(stTime, view->timeUncertain() ? "%s ~%s" : "%s %s", kGlyphClock, buf);
+    else
+        lv_label_set_text_fmt(stTime, view->timeUncertain() ? "~%s" : "%s", buf);
+    // онлайн
+    lv_label_set_text_fmt(stOnline, "В сети: %u", (unsigned)view->onlineCount());
+    // непрочитанные (только привязанные чаты + лички)
+    uint32_t u = visibleUnread();
+    if (u > 0 && GermesBoard::ui().compact)
+        lv_label_set_text_fmt(stUnread, "%s %u", kGlyphMail, (unsigned)u);
+    else if (u > 0)
+        lv_label_set_text_fmt(stUnread, "ПОЧТА %u", (unsigned)u);
+    else
+        lv_label_set_text(stUnread, "");
+    // батарея
+    int b = view->myBattery();
+    if (stBattIcon && lv_obj_is_valid(stBattIcon))
+        lv_obj_set_style_image_recolor(stBattIcon, gmColor(b >= 0 && b <= 20 ? p.danger : p.ok), LV_PART_MAIN);
+    if (b >= 0)
+        lv_label_set_text_fmt(stBatt, "%d%%", b);
+    else
+        lv_label_set_text(stBatt, "--%");
+    // связь
+    if (stLinkIcon && lv_obj_is_valid(stLinkIcon))
+        lv_obj_set_style_image_recolor(stLinkIcon, gmColor(view->radioConnected() ? p.ok : p.danger),
+                                       LV_PART_MAIN);
+    if (view->radioConnected()) {
+        lv_label_set_text(stLink, "MESH");
+        lv_obj_set_style_text_color(stLink, gmColor(p.ok), LV_PART_MAIN);
+    } else {
+        lv_label_set_text(stLink, "OFFLINE");
+        lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
+    }
+}
+
+lv_obj_t *GermesUI::addNavHeader(lv_obj_t *parent, const char *title, const char *sub)
+{
+    lv_obj_t *hdr = lv_obj_create(parent);
+    GermesTheme::styleHeader(hdr);
+    lv_obj_set_size(hdr, lv_pct(100), gHeaderH());
+    lv_obj_set_pos(hdr, 0, gStatusH());
+    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+
+    const GermesBoard::Metrics &m = GermesBoard::ui();
+    lv_obj_t *back = lv_btn_create(hdr);
+    GermesTheme::styleButton(back, true);
+    // Кнопка «назад» - во всю высоту шапки минус отступы: на планшете
+    // палец в перчатке должен попадать без прицеливания.
+    lv_obj_set_size(back, m.backW, m.headerH - 2 * m.gap);
+    lv_obj_align(back, LV_ALIGN_LEFT_MID, m.pad / 2, 0);
+    lv_obj_t *bl = lv_label_create(back);
+    lv_label_set_text(bl, "<");
+    lv_obj_set_style_text_font(bl, GermesTheme::fontBig(), LV_PART_MAIN);
+    lv_obj_center(bl);
+    lv_obj_add_event_cb(back, cbBack, LV_EVENT_CLICKED, this);
+
+    const int16_t textX = m.backW + m.pad;
+    lv_obj_t *t = lv_label_create(hdr);
+    lv_label_set_text(t, title);
+    lv_obj_set_style_text_font(t, GermesTheme::fontMedium(), LV_PART_MAIN);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(t, lv_pct(100) - textX - m.pad);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, textX, sub ? -(m.headerH / 5) : 0);
+
+    if (sub) {
+        chatSub = lv_label_create(hdr);
+        lv_label_set_text(chatSub, sub);
+        lv_obj_set_style_text_font(chatSub, GermesTheme::fontSmall(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(chatSub, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
+        lv_obj_set_width(chatSub, lv_pct(100) - textX - m.pad);
+        lv_label_set_long_mode(chatSub, LV_LABEL_LONG_DOT);
+        lv_obj_align(chatSub, LV_ALIGN_LEFT_MID, textX, m.headerH / 5);
+    } else {
+        chatSub = nullptr;
+    }
+    return hdr;
+}
+
+lv_obj_t *GermesUI::addFooterHint(lv_obj_t *parent, const char *text)
+{
+    lv_obj_t *f = lv_label_create(parent);
+    lv_label_set_text(f, text);
+    lv_obj_set_style_text_font(f, GermesTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(f, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
+    lv_obj_set_width(f, lv_pct(100));
+    lv_obj_set_style_text_align(f, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_align(f, LV_ALIGN_BOTTOM_MID, 0, -4);
+    return f;
+}
+
+// ---------------- тосты ----------------
+
+void GermesUI::toast(const char *fmt, ...)
+{
+    char buf[220];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+
+    if (!toastBtn || !lv_obj_is_valid(toastBtn)) {
+        toastBtn = lv_btn_create(lv_layer_top());
+        GermesTheme::styleButton(toastBtn, true);
+        lv_obj_set_width(toastBtn, lv_pct(92));
+        lv_obj_set_height(toastBtn, LV_SIZE_CONTENT);
+        lv_obj_set_style_min_height(toastBtn, 34, LV_PART_MAIN);
+        lv_obj_remove_flag(toastBtn, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(toastBtn, LV_ALIGN_BOTTOM_MID, 0, -8);
+        toastLabel = lv_label_create(toastBtn);
+        lv_label_set_long_mode(toastLabel, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(toastLabel, lv_pct(100));
+        lv_obj_set_style_text_align(toastLabel, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_add_event_cb(toastBtn, cbToast, LV_EVENT_CLICKED, this);
+        lv_obj_move_foreground(toastBtn);
+    }
+    toastHasTarget = false;
+    if (toastBtn && lv_obj_is_valid(toastBtn))
+        lv_obj_remove_flag(toastBtn, LV_OBJ_FLAG_CLICKABLE); // инфо-тост: tap'ы проваливаются в список под ним
+    lv_label_set_text(toastLabel, buf);
+    lv_obj_remove_flag(toastBtn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(toastBtn);
+    toastUntil = nowMs() + 2300;
+}
+
+bool GermesUI::fingerDown(void)
+{
+    // lv_indev_get_act() годен только внутри обработчика событий (в тике -
+    // NULL), поэтому опрашиваем устройства ввода напрямую.
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_state(indev) == LV_INDEV_STATE_PRESSED)
+            return true;
+    }
+    return false;
+}
+
+void GermesUI::cbToast(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    if (self->toastHasTarget) {
+        bool isCh = self->toastIsChannel;
+        uint8_t ch = self->toastCh;
+        uint32_t peer = self->toastPeer;
+        self->toastHasTarget = false;
+        if (self->toastBtn)
+            lv_obj_add_flag(self->toastBtn, LV_OBJ_FLAG_HIDDEN);
+        if (isCh)
+            self->showChatChannel(ch);
+        else
+            self->showChatDm(peer);
+    } else if (self->toastBtn) {
+        lv_obj_add_flag(self->toastBtn, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+
+
+// ---------------- модальные окна ----------------
+
+void GermesUI::closeModal(void)
+{
+    if (modal) {
+        if (lv_obj_is_valid(modal))
+            lv_obj_delete(modal);
+        modal = nullptr;
+    }
+    pinDots = nullptr;
+    pinOk = nullptr;
+    confirmOk = nullptr;
+}
+
+void GermesUI::askPin(const char *prompt, std::function<void(void)> onOk)
+{
+    closeModal();
+    pinEntry.clear();
+    pinOk = onOk;
+    const GermesPalette &p = GermesTheme::current();
+
+    modal = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(modal, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_bg_color(modal, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(modal, LV_OPA_70, LV_PART_MAIN);
+    lv_obj_set_style_border_width(modal, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(modal, 0, LV_PART_MAIN);
+
+    int32_t pw = isPortrait() ? lv_pct(86) : 300;
+    lv_obj_t *panel = lv_obj_create(modal);
+    GermesTheme::stylePanel(panel);
+    lv_obj_set_size(panel, pw, LV_SIZE_CONTENT);
+    lv_obj_center(panel);
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(panel, 10, LV_PART_MAIN);
+    lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *t = lv_label_create(panel);
+    lv_label_set_text(t, prompt);
+    lv_obj_set_style_text_font(t, GermesTheme::fontMedium(), LV_PART_MAIN);
+
+    pinDots = lv_label_create(panel);
+    lv_label_set_text(pinDots, "----");
+    lv_obj_set_style_text_font(pinDots, GermesTheme::fontBig(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(pinDots, gmColor(p.accent), LV_PART_MAIN);
+
+    static const char *keys[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "<"};
+    lv_obj_t *grid = lv_obj_create(panel);
+    lv_obj_set_size(grid, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(grid, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(grid, 0, LV_PART_MAIN);
+    static lv_coord_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static lv_coord_t row_dsc[] = {44, 44, 44, 44, LV_GRID_TEMPLATE_LAST};
+    lv_obj_set_layout(grid, LV_LAYOUT_GRID);
+    lv_obj_set_style_grid_column_dsc_array(grid, col_dsc, LV_PART_MAIN);
+    lv_obj_set_style_grid_row_dsc_array(grid, row_dsc, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(grid, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(grid, 6, LV_PART_MAIN);
+    for (int i = 0; i < 12; i++) {
+        lv_obj_t *b = lv_btn_create(grid);
+        GermesTheme::styleButton(b, false);
+        lv_obj_set_grid_cell(b, LV_GRID_ALIGN_STRETCH, i % 3, 1, LV_GRID_ALIGN_STRETCH, i / 3, 1);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, keys[i]);
+        lv_obj_set_style_text_font(l, GermesTheme::fontMedium(), LV_PART_MAIN);
+        lv_obj_center(l);
+        lv_obj_set_user_data(b, (void *)keys[i]);
+        lv_obj_add_event_cb(b, cbPinBtn, LV_EVENT_CLICKED, this);
+    }
+
+    lv_obj_t *row = lv_obj_create(panel);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE); // кнопки всегда помещаются
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *cancel = lv_btn_create(row);
+    GermesTheme::styleButton(cancel, false);
+    lv_obj_set_size(cancel, 110, 40);
+    lv_obj_t *cl = lv_label_create(cancel);
+    lv_label_set_text(cl, "Отмена");
+    lv_obj_center(cl);
+    lv_obj_add_event_cb(cancel, cbConfirmCancel, LV_EVENT_CLICKED, this);
+
+    lv_obj_t *ok = lv_btn_create(row);
+    GermesTheme::styleButton(ok, true);
+    lv_obj_set_size(ok, 110, 40);
+    lv_obj_t *ol = lv_label_create(ok);
+    lv_label_set_text(ol, "OK");
+    lv_obj_center(ol);
+    lv_obj_set_user_data(ok, (void *)"OK");
+    lv_obj_add_event_cb(ok, cbPinBtn, LV_EVENT_CLICKED, this);
+}
+
+void GermesUI::pinPress(const char *key)
+{
+    if (!key)
+        return;
+    if (!strcmp(key, "C")) {
+        pinEntry.clear();
+    } else if (!strcmp(key, "<")) {
+        if (!pinEntry.empty())
+            pinEntry.pop_back();
+    } else if (!strcmp(key, "OK")) {
+        if (GermesConfig::instance().checkPin(pinEntry.c_str())) {
+            auto cb = pinOk;
+            closeModal();
+            if (cb)
+                cb();
+        } else {
+            pinEntry.clear();
+            toast("Неверный PIN");
+        }
+    } else if (pinEntry.size() < 8) {
+        pinEntry += key;
+    }
+    if (pinDots && lv_obj_is_valid(pinDots)) {
+        // Маска: ---- -> *--- -> **-- -> ***- -> ****. PIN длиннее 4 цифр
+        // (до 8) - слоты дорастают до длины ввода.
+        char dots[10];
+        size_t n = pinEntry.size();
+        size_t slots = n > 4 ? n : 4;
+        if (slots > 8)
+            slots = 8;
+        for (size_t i = 0; i < slots; i++)
+            dots[i] = (i < n) ? '*' : '-';
+        dots[slots] = '\0';
+        lv_label_set_text(pinDots, dots);
+    }
+}
+
+void GermesUI::cbPinBtn(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    const char *key = (const char *)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    self->pinPress(key);
+}
+
+void GermesUI::askConfirm(const char *text, const char *okLabel, std::function<void(void)> onOk,
+                    std::function<void(void)> onCancel)
+{
+    closeModal();
+    confirmOk = onOk;
+    confirmCancel = onCancel;
+
+    modal = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(modal, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_bg_color(modal, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(modal, LV_OPA_70, LV_PART_MAIN);
+    lv_obj_set_style_border_width(modal, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(modal, 0, LV_PART_MAIN);
+
+    int32_t pw = isPortrait() ? lv_pct(90) : 360;
+    lv_obj_t *panel = lv_obj_create(modal);
+    GermesTheme::stylePanel(panel);
+    lv_obj_set_size(panel, pw, LV_SIZE_CONTENT);
+    lv_obj_center(panel);
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(panel, 12, LV_PART_MAIN);
+    lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE); // диалог компактный - скролл не нужен
+
+    lv_obj_t *t = lv_label_create(panel);
+    lv_label_set_text(t, text);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(t, lv_pct(100));
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+
+    lv_obj_t *row = lv_obj_create(panel);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE); // кнопки всегда помещаются
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *cancel = lv_btn_create(row);
+    GermesTheme::styleButton(cancel, false);
+    lv_obj_set_size(cancel, 110, 40);
+    lv_obj_t *cl = lv_label_create(cancel);
+    lv_label_set_text(cl, "Отмена");
+    lv_obj_center(cl);
+    lv_obj_add_event_cb(cancel, cbConfirmCancel, LV_EVENT_CLICKED, this);
+
+    lv_obj_t *ok = lv_btn_create(row);
+    GermesTheme::styleButton(ok, true);
+    lv_obj_set_size(ok, 110, 40);
+    lv_obj_t *ol = lv_label_create(ok);
+    lv_label_set_text(ol, okLabel);
+    lv_obj_center(ol);
+    lv_obj_add_event_cb(ok, cbConfirmOk, LV_EVENT_CLICKED, this);
+}
+
+void GermesUI::cbConfirmOk(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    auto cb = self->confirmOk;
+    self->closeModal();
+    if (cb)
+        cb();
+}
+
+void GermesUI::cbConfirmCancel(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    auto cb = self->confirmCancel;
+    self->confirmCancel = nullptr;
+    self->closeModal();
+    if (cb)
+        cb();
+}
+
+void GermesUI::cbModalBlock(lv_event_t *e)
+{
+    (void)e;
+}
+
+// ---------------- клавиатура ----------------
+
+namespace {
+// Раскладки: ровно kKbdCols*kKbdRows ключей, пустых клеток нет.
+// Широкая клавиша пишется дубликатами подряд и склеивается (см. kbdSetLayout).
+// Служебные клавиши - все в нижнем ряду: переключатель раскладки, "Aa",
+// "123"/"АБВ", пробел, знаки. В чатах справа "<<" (отправка отдельно);
+// в остальных редакторах справа OK, слева от неё "<<". "Aa" - Shift
+// разового действия, двойной тап - CapsLock.
+// RU - ЙЦУКЕН; "х", "ю" - в третьем ряду, десяток добирает "э";
+// в обычных экранах запятая - в нижнем ряду рядом с "<<".
+const char *const kKbdEn[] = {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", //
+                              "a", "s", "d", "f", "g", "h", "j", "k", "l", "m", //
+                              "'", "z", "x", "c", "v", "b", "n", "-", "?", "!", //
+                              "RU", "Aa", "123", " ", " ", " ", " ", ",", ".", "<<"};
+const char *const kKbdEnShift[] = {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", //
+                                   "A", "S", "D", "F", "G", "H", "J", "K", "L", "M", //
+                                   "'", "Z", "X", "C", "V", "B", "N", "-", "?", "!", //
+                                   "RU", "Aa", "123", " ", " ", " ", " ", ",", ".", "<<"};
+const char *const kKbdRu[] = {"й", "ц", "у", "к", "е", "н", "г", "ш", "щ", "з", //
+                              "ф", "ы", "в", "а", "п", "р", "о", "л", "д", "ж", //
+                              "я", "ч", "с", "м", "и", "т", "б", "ю", "х", "э", //
+                              "EN", "Aa", "123", " ", " ", " ", " ", "ь", ",", "<<"};
+const char *const kKbdRuShift[] = {"Й", "Ц", "У", "К", "Е", "Н", "Г", "Ш", "Щ", "З", //
+                                   "Ф", "Ы", "В", "А", "П", "Р", "О", "Л", "Д", "Ж", //
+                                   "Я", "Ч", "С", "М", "И", "Т", "Б", "Ю", "Х", "Э", //
+                                   "EN", "Aa", "123", " ", " ", " ", " ", "Ь", ",", "<<"};
+const char *const kKbdNum[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", //
+                               "-", "/", ":", ";", "(", ")", "+", "=", "*", "_", //
+                               ",", "?", "!", ".", "@", "#", "%", "'", "\"", "\\", //
+                               "АБВ", "$", "&", " ", " ", " ", " ", " ", "^", "<<"};
+// Карта (MAP_FORM): в русской раскладке запятой нет; OK справа.
+const char *const kKbdRuMap[] = {"й", "ц", "у", "к", "е", "н", "г", "ш", "щ", "з", //
+                                 "ф", "ы", "в", "а", "п", "р", "о", "л", "д", "ж", //
+                                 "я", "ч", "с", "м", "и", "т", "б", "ю", "х", "э", //
+                                 "EN", "Aa", "123", " ", " ", " ", " ", "ь", "OK", "<<"};
+const char *const kKbdRuShiftMap[] = {"Й", "Ц", "У", "К", "Е", "Н", "Г", "Ш", "Щ", "З", //
+                                      "Ф", "Ы", "В", "А", "П", "Р", "О", "Л", "Д", "Ж", //
+                                      "Я", "Ч", "С", "М", "И", "Т", "Б", "Ю", "Х", "Э", //
+                                      "EN", "Aa", "123", " ", " ", " ", " ", "Ь", "OK", "<<"};
+constexpr int kKbdCols = 10;
+constexpr int kKbdRows = 4;
+static_assert(sizeof(kKbdEn) / sizeof(kKbdEn[0]) == (size_t)(kKbdCols * kKbdRows), "EN map size");
+static_assert(sizeof(kKbdEnShift) / sizeof(kKbdEnShift[0]) == (size_t)(kKbdCols * kKbdRows),
+              "EN-shift map size");
+static_assert(sizeof(kKbdRu) / sizeof(kKbdRu[0]) == (size_t)(kKbdCols * kKbdRows), "RU map size");
+static_assert(sizeof(kKbdRuShift) / sizeof(kKbdRuShift[0]) == (size_t)(kKbdCols * kKbdRows),
+              "RU-shift map size");
+static_assert(sizeof(kKbdNum) / sizeof(kKbdNum[0]) == (size_t)(kKbdCols * kKbdRows), "NUM map size");
+static_assert(sizeof(kKbdRuMap) / sizeof(kKbdRuMap[0]) == (size_t)(kKbdCols * kKbdRows),
+              "RU map size");
+static_assert(sizeof(kKbdRuShiftMap) / sizeof(kKbdRuShiftMap[0]) == (size_t)(kKbdCols * kKbdRows),
+              "RU shift map size");
+// Долгое нажатие: альтернативная буква (ё/ъ не влезли в сетку 10x4).
+const char *kbdLongAlt(const char *key)
+{
+    if (!strcmp(key, "е"))
+        return "ё";
+    if (!strcmp(key, "Е"))
+        return "Ё";
+    if (!strcmp(key, "ь"))
+        return "ъ";
+    if (!strcmp(key, "Ь"))
+        return "Ъ";
+    return nullptr;
+}
+} // namespace
+
+void GermesUI::kbdShow(lv_obj_t *ta)
+{
+    kbdTarget = ta;
+    if (kbd && lv_obj_is_valid(kbd)) {
+        lv_obj_remove_flag(kbd, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        kbd = lv_obj_create(scr);
+        GermesTheme::styleKeyboard(kbd);
+        // Тапы по клавиатуре не должны снимать фокус с поля ввода: иначе
+        // DEFOCUSED закроет клавиатуру раньше, чем обработается нажатие.
+        lv_obj_remove_flag(kbd, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+        // Высота панели - из метрик: 240 px на планшете, 150 на 3.5".
+        // В книжной ориентации 3.5" клавиатура была выше - сохраняем это.
+        const GermesBoard::Metrics &km = GermesBoard::ui();
+        int16_t kh = km.kbdH;
+        if (km.compact && isPortrait())
+            kh = 190;
+        lv_obj_set_size(kbd, lv_pct(100), kh);
+        // В чате - над строкой ввода, иначе - у нижнего края. В двухпанельном
+        // режиме клавиатура идёт только под панелью переписки: список слева
+        // остаётся виден и по нему можно переключать диалог.
+        const GermesBoard::Metrics &km2 = GermesBoard::ui();
+        const int16_t kx = km2.twoPane ? (W() - km2.paneSplit) / 2 + km2.paneSplit / 2 : 0;
+        if (km2.twoPane)
+            lv_obj_set_width(kbd, W() - km2.paneSplit);
+        if (current == Screen::CHAT)
+            lv_obj_align(kbd, LV_ALIGN_BOTTOM_MID, kx, -gInputH());
+        else
+            lv_obj_align(kbd, LV_ALIGN_BOTTOM_MID, 0, 0);
+        kbdSetLayout(kbdLayout);
+    }
+    // В чате сжать список сообщений
+    if (current == Screen::CHAT && chatList && lv_obj_is_valid(chatList)) {
+        int16_t kh = (int16_t)lv_obj_get_height(kbd);
+        int16_t top = gStatusH() + gHeaderH() + 2;
+        lv_obj_set_pos(chatList, 0, top);
+        lv_obj_set_size(chatList, lv_pct(100), H() - top - gInputH() - kh - 4);
+    }
+}
+
+void GermesUI::kbdHide(void)
+{
+    if (kbd && lv_obj_is_valid(kbd))
+        lv_obj_add_flag(kbd, LV_OBJ_FLAG_HIDDEN);
+    kbdTarget = nullptr;
+    kbdCaps = false; // скрыли - CapsLock забыт
+    if (current == Screen::CHAT && chatList && lv_obj_is_valid(chatList)) {
+        int16_t top = gStatusH() + gHeaderH() + 2;
+        lv_obj_set_pos(chatList, 0, top);
+        lv_obj_set_size(chatList, lv_pct(100), H() - top - gInputH() - 4);
+    }
+}
+
+bool GermesUI::kbdVisible(void) const
+{
+    return kbd && lv_obj_is_valid(kbd) && !lv_obj_has_flag(kbd, LV_OBJ_FLAG_HIDDEN);
+}
+
+void GermesUI::kbdSetLayout(uint8_t layout)
+{
+    kbdLayout = layout % 3;
+    if (!kbd || !lv_obj_is_valid(kbd))
+        return;
+    lv_obj_clean(kbd);
+    // В форме точки - своя кириллица без запятой. Чат сохраняет кнопку
+    // отправки и прежнюю клавиатуру без OK.
+    bool mapMode = (current == Screen::MAP_FORM);
+    bool hasOk = (current != Screen::CHAT);
+    const char *const *map = kKbdEn;
+    if (kbdLayout == 1)
+        map = mapMode ? (kbdShift ? kKbdRuShiftMap : kKbdRuMap) : (kbdShift ? kKbdRuShift : kKbdRu);
+    else if (kbdLayout == 2)
+        map = kKbdNum; // у цифр Shift нет
+    else if (kbdShift)
+        map = kKbdEnShift;
+
+    static lv_coord_t col_dsc[kKbdCols + 1];
+    static lv_coord_t row_dsc[kKbdRows + 1];
+    for (int i = 0; i < kKbdCols; i++)
+        col_dsc[i] = LV_GRID_FR(1);
+    col_dsc[kKbdCols] = LV_GRID_TEMPLATE_LAST;
+    for (int i = 0; i < kKbdRows; i++)
+        row_dsc[i] = LV_GRID_FR(1);
+    row_dsc[kKbdRows] = LV_GRID_TEMPLATE_LAST;
+
+    lv_obj_set_layout(kbd, LV_LAYOUT_GRID);
+    lv_obj_set_style_grid_column_dsc_array(kbd, col_dsc, LV_PART_MAIN);
+    lv_obj_set_style_grid_row_dsc_array(kbd, row_dsc, LV_PART_MAIN);
+
+    // Эффективная раскладка: сокращаем пробел на одну ячейку, но сохраняем
+    // знаки препинания; при склейке пробела сравнивать именно итоговые клавиши.
+    const char *keys[kKbdCols * kKbdRows];
+    for (int i = 0; i < kKbdCols * kKbdRows; i++) {
+        keys[i] = map[i];
+        if (!hasOk)
+            continue;
+        if (i == 39)
+            keys[i] = "OK";
+        else if (i == 38)
+            keys[i] = "<<";
+        else if (kbdLayout == 0 && i == 36)
+            keys[i] = ".";
+        else if (kbdLayout == 1 && !mapMode && i == 36)
+            keys[i] = ",";
+        else if (kbdLayout == 2 && i == 37)
+            keys[i] = "^";
+    }
+    int cells = kKbdCols * kKbdRows;
+    for (int i = 0; i < cells; i++) {
+        const char *key = keys[i];
+        if (!key || !*key)
+            continue;
+        bool wide = !strcmp(key, " ");
+        int col = i % kKbdCols;
+        int row = i / kKbdCols;
+        if (col > 0 && keys[i - 1] && !strcmp(keys[i - 1], key))
+            continue; // хвост широкой кнопки
+        int span = 1;
+        for (int j = i + 1; j < (row + 1) * kKbdCols && keys[j] && !strcmp(keys[j], key); j++)
+            span++;
+        lv_obj_t *b = lv_btn_create(kbd);
+        // Служебные клавиши - акцентным цветом, как раньше OK. Взведённый
+        // Shift виден сам по себе: вся сетка показывает заглавные.
+        bool service = wide || !strcmp(key, "123") || !strcmp(key, "АБВ") || !strcmp(key, "EN") ||
+                       !strcmp(key, "RU") || !strcmp(key, "Aa") || !strcmp(key, "<<") ||
+                       !strcmp(key, "OK");
+        GermesTheme::styleButton(b, service);
+        // Клавиши не отбирают фокус у поля ввода (см. kbdShow).
+        lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+        lv_obj_set_grid_cell(b, LV_GRID_ALIGN_STRETCH, col, span, LV_GRID_ALIGN_STRETCH, row, 1);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, !strcmp(key, " ") ? "ПРОБЕЛ" : key);
+        // Служебные клавиши - мелким шрифтом (длинные подписи), буквы - основным.
+        // На планшете буква должна быть крупной: по ней палец и попадает.
+        if (service)
+            lv_obj_set_style_text_font(l, GermesTheme::fontSmall(), LV_PART_MAIN);
+        else if (!GermesBoard::ui().compact)
+            lv_obj_set_style_text_font(l, GermesTheme::fontNormal(), LV_PART_MAIN);
+        lv_obj_center(l);
+        lv_obj_set_user_data(b, (void *)key);
+        lv_obj_add_event_cb(b, cbKbd, LV_EVENT_CLICKED, this);
+        lv_obj_add_event_cb(b, cbKbdLong, LV_EVENT_LONG_PRESSED, this);
+    }
+}
+
+void GermesUI::kbdPress(const char *txt)
+{
+    if (!txt)
+        return;
+    if (!strcmp(txt, "RU")) {
+        kbdShift = false;
+        kbdCaps = false;
+        kbdSetLayout(1);
+        return;
+    }
+    if (!strcmp(txt, "EN")) {
+        kbdShift = false;
+        kbdCaps = false;
+        kbdSetLayout(0);
+        return;
+    }
+    if (!strcmp(txt, "АБВ")) {
+        kbdShift = false;
+        kbdCaps = false;
+        kbdSetLayout(kbdPrevAlpha); // назад к буквам, где были
+        return;
+    }
+    if (!strcmp(txt, "123")) {
+        kbdShift = false;
+        kbdCaps = false;
+        if (kbdLayout != 2)
+            kbdPrevAlpha = kbdLayout; // запомнить, куда возвращаться
+        kbdSetLayout(2);
+        return;
+    }
+    if (!strcmp(txt, "Aa")) {
+        // Одиночный тап - Shift разового действия (в 123 не работает -
+        // там его нет); двойной тап - CapsLock до следующего тапа.
+        if (kbdLayout != 2) {
+            uint32_t now = nowMs();
+            if (kbdCaps) {
+                kbdCaps = false;
+                kbdShift = false;
+            } else if (kbdShift && (now - kbdAaLastMs) < kKbdDoubleTapMs) {
+                kbdCaps = true;
+            } else {
+                kbdShift = !kbdShift;
+            }
+            kbdAaLastMs = now;
+            kbdSetLayout(kbdLayout);
+        }
+        return;
+    }
+    if (!strcmp(txt, "OK")) {
+        kbdHide(); // все редакторы, кроме чатов с кнопкой отправки
+        return;
+    }
+    if (!kbdTarget || !lv_obj_is_valid(kbdTarget))
+        return;
+    if (!strcmp(txt, "<<")) {
+        lv_textarea_delete_char(kbdTarget);
+        return;
+    }
+    lv_textarea_add_text(kbdTarget, txt);
+    if (kbdShift && !kbdCaps) {
+        // Shift разовый: после вставленного символа - назад к строчным.
+        // CapsLock (двойной тап по Аа) держится до тапа по Аа.
+        kbdShift = false;
+        kbdSetLayout(kbdLayout);
+    }
+}
+
+void GermesUI::cbKbd(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    if (self->kbdSuppressClick) {
+        // Долгое нажатие уже вставило альтернативный символ.
+        self->kbdSuppressClick = false;
+        return;
+    }
+    const char *key = (const char *)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    self->kbdPress(key);
+}
+
+void GermesUI::cbKbdLong(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    const char *key = (const char *)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    const char *alt = key ? kbdLongAlt(key) : nullptr;
+    if (alt && self->kbdTarget && lv_obj_is_valid(self->kbdTarget)) {
+        lv_textarea_add_text(self->kbdTarget, alt);
+        self->kbdSuppressClick = true; // грядущий CLICKED пропустить
+    }
+}
+
+// ---------------- охранник сна ----------------
+
+void GermesUI::showSleepGuard(void)
+{
+    if (sleepGuard && lv_obj_is_valid(sleepGuard))
+        return;
+    // Экран гасим физически (подсветка через STC на 5"/7", Light_PWM на 3.5"),
+    // а не только перехватываем нажатие: в поле важно не жечь батарею и не
+    // светить позицию. Пробуждение - первым же касанием (cbSleepWake).
+    GermesPanelCtrl::backlight(false);
+    sleepGuard = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(sleepGuard, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_bg_opa(sleepGuard, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(sleepGuard, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(sleepGuard, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(sleepGuard, cbSleepWake, LV_EVENT_PRESSED, this);
+    lv_obj_move_foreground(sleepGuard);
+}
+
+void GermesUI::hideSleepGuard(void)
+{
+    if (sleepGuard) {
+        GermesPanelCtrl::backlight(true);
+        if (lv_obj_is_valid(sleepGuard))
+            lv_obj_delete(sleepGuard);
+        sleepGuard = nullptr;
+    }
+}
+
+void GermesUI::cbSleepWake(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    // Удаление на PRESSED гарантирует: отпущенная кнопка уже мертва,
+    // CLICKED никуда не уйдёт - нажатие только будит устройство.
+    GermesPanelCtrl::backlight(true);
+    self->hideSleepGuard();
+}
+
+// ---------------- заставка ----------------
+
+void GermesUI::showBoot(void)
+{
+    clearScreen(Screen::BOOT);
+    bootMs = nowMs();
+    const GermesPalette &p = GermesTheme::current();
+
+    lv_obj_t *box = lv_obj_create(scr);
+    lv_obj_set_size(box, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(box, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(box, 6, LV_PART_MAIN);
+
+    // Логотип (бинарник собран bin/make_logo.py из assets/germes-logo.png).
+    lv_obj_t *logo = lv_image_create(box);
+    lv_image_set_src(logo, &gmLogo);
+    // Лого - альфа-маска (A8 без фона): красим в акцент текущей темы.
+    lv_obj_set_style_image_recolor(logo, gmColor(p.accent), LV_PART_MAIN);
+    lv_obj_set_style_image_recolor_opa(logo, LV_OPA_COVER, LV_PART_MAIN);
+
+    lv_obj_t *name = lv_label_create(box);
+    lv_label_set_text(name, kAppName);
+    lv_obj_set_style_text_font(name, GermesTheme::fontBig(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(name, gmColor(p.accent), LV_PART_MAIN);
+
+    lv_obj_t *sub = lv_label_create(box);
+    lv_label_set_text(sub, kAppSub);
+    lv_obj_set_style_text_font(sub, GermesTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(sub, gmColor(p.textDim), LV_PART_MAIN);
+
+    bootBar = lv_bar_create(box);
+    lv_obj_set_size(bootBar, isPortrait() ? 220 : 300, 10);
+    lv_bar_set_range(bootBar, 0, 100);
+    lv_bar_set_value(bootBar, 5, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(bootBar, gmColor(p.panel), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bootBar, gmColor(p.accent), LV_PART_INDICATOR);
+
+    bootStatus = lv_label_create(box);
+#ifdef GERMES_PACKET_LINK
+    lv_label_set_text(bootStatus, "Запуск...");
+#else
+    lv_label_set_text(bootStatus, "Подключение к радиомодулю...");
+#endif
+    lv_obj_set_style_text_font(bootStatus, GermesTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(bootStatus, gmColor(p.textDim), LV_PART_MAIN);
+
+    lv_obj_t *ver = lv_label_create(box);
+    lv_label_set_text_fmt(ver, "прошивка %s", kFirmwareVersion);
+    lv_obj_set_style_text_font(ver, GermesTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ver, gmColor(p.textDim), LV_PART_MAIN);
+}
+
+// ---------------- меню ----------------
+
+void GermesUI::showMenu(void)
+{
+    buildMenu();
+}
+
+void GermesUI::buildMenu(void)
+{
+    clearScreen(Screen::MENU);
+    const GermesPalette &p = GermesTheme::current();
+    GermesConfig &cfg = GermesConfig::instance();
+
+    addStatusBar(scr);
+
+    const GermesBoard::Metrics &m = GermesBoard::ui();
+    // Заголовок с позывным. На планшете он выше: там три уровня
+    // («позывной» // подразделение // звание) читаются глазом с метра.
+    const int16_t titleH = m.compact ? 30 : 44;
+    lv_obj_t *title = lv_obj_create(scr);
+    GermesTheme::styleHeader(title);
+    lv_obj_set_size(title, lv_pct(100), titleH);
+    lv_obj_set_pos(title, 0, gStatusH());
+    lv_obj_remove_flag(title, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *tl = lv_label_create(title);
+    // Титул: «позывной» // подразделение // звание. Ширина фиксирована,
+    // длинный позывной уходит в точки, а не под край экрана.
+    lv_label_set_text_fmt(tl, "\"%s\" // %s // %s", cfg.callsign,
+                          kGroups[cfg.group < kGroupCount ? cfg.group : 0],
+                          kRanks[cfg.rank < kRankCount ? cfg.rank : 0]);
+    lv_obj_set_width(tl, W() - 2 * m.pad);
+    lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(tl, m.compact ? GermesTheme::fontNormal() : GermesTheme::fontMedium(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(tl, gmColor(p.accent), LV_PART_MAIN);
+    lv_obj_align(tl, LV_ALIGN_LEFT_MID, m.pad, 0);
+
+    struct TileDef {
+        const char *glyph;
+        const char *label;
+    };
+    // 8 плиток ровно заполняют сетку 4x2 (альбом) и 2x4 (книжная).
+    static const TileDef tiles[8] = {
+        {kGlyphGeneral, "Общий чат"}, {kGlyphGroup, "Группировка"}, {kGlyphAnnounce, "Объявления"},
+        {kGlyphContacts, "Контакты"}, {kGlyphChats, "Открытые чаты"}, {kGlyphDossier, "Досье"},
+        {kGlyphSettings, "Настройки"}, {kGlyphMaps, "Карта"},
+    };
+
+    // Сетка плиток: число колонок/рядов - из метрик. На 800x480 это
+    // 4x2 крупных плиток ~190x170, на 480x320 - прежние 4x2 мелких.
+    int cols = isPortrait() ? m.menuRows : m.menuCols;
+    int16_t top = gStatusH() + titleH + m.gap;
+    int16_t bottom = m.footerH + m.gap;
+    lv_obj_t *grid = lv_obj_create(scr);
+    lv_obj_set_pos(grid, 0, top);
+    lv_obj_set_size(grid, lv_pct(100), H() - top - bottom);
+    lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(grid, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(grid, m.pad, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(grid, m.gap, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(grid, m.gap, LV_PART_MAIN);
+
+    static lv_coord_t col4[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static lv_coord_t col2[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static lv_coord_t row2[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static lv_coord_t row4[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    lv_obj_set_layout(grid, LV_LAYOUT_GRID);
+    if (isPortrait()) {
+        lv_obj_set_style_grid_column_dsc_array(grid, col2, LV_PART_MAIN);
+        lv_obj_set_style_grid_row_dsc_array(grid, row4, LV_PART_MAIN);
+    } else {
+        lv_obj_set_style_grid_column_dsc_array(grid, col4, LV_PART_MAIN);
+        lv_obj_set_style_grid_row_dsc_array(grid, row2, LV_PART_MAIN);
+    }
+
+    for (int i = 0; i < 8; i++) {
+        int col = i % cols;
+        int row = i / cols;
+        lv_obj_t *t = lv_btn_create(grid);
+        GermesTheme::styleTile(t);
+        lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, col, 1, LV_GRID_ALIGN_STRETCH, row, 1);
+        // акцентная верхняя кромка
+        lv_obj_set_style_border_color(t, gmColor(p.accent), LV_PART_MAIN);
+        lv_obj_set_style_border_width(t, 3, LV_PART_MAIN);
+        lv_obj_set_style_border_side(t, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
+
+        // Значок: эмодзи (шрифты 12/14 Гермеса) или векторный (планшет).
+        // Векторный рисуется линиями темы - он одинаково чёткий на любом
+        // увеличении и не зависит от того, попал ли emoji в шрифт.
+        const int16_t glyphDy = m.compact ? (isPortrait() ? -16 : -12) : -26;
+        if (m.menuGlyph && m.compact) {
+            lv_obj_t *g = lv_label_create(t);
+            lv_label_set_text(g, tiles[i].glyph);
+            lv_obj_set_style_text_font(g, GermesTheme::fontNormal(), LV_PART_MAIN);
+            lv_obj_set_style_text_color(g, gmColor(p.accent), LV_PART_MAIN);
+            lv_obj_align(g, LV_ALIGN_CENTER, 0, glyphDy);
+        } else {
+            lv_obj_t *g = GermesTheme::icon(t, (GermesIcon::Id)(GermesIcon::GeneralChat + i),
+                                           m.compact ? 22 : 34, p.accent);
+            lv_obj_align(g, LV_ALIGN_CENTER, 0, glyphDy);
+        }
+
+        lv_obj_t *l = lv_label_create(t);
+        lv_label_set_text(l, tiles[i].label);
+        lv_obj_set_style_text_font(l, m.compact ? GermesTheme::fontNormal() : GermesTheme::fontMedium(),
+                                   LV_PART_MAIN);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_width(l, lv_pct(94));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_align(l, LV_ALIGN_CENTER, 0, m.compact ? (isPortrait() ? 18 : 14) : 26);
+
+        // бейдж непрочитанных (только у чатов)
+        if (i <= 4) {
+            lv_obj_t *b = lv_label_create(t);
+            lv_obj_set_style_bg_color(b, gmColor(p.accent), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_text_color(b, gmColor(p.accentText), LV_PART_MAIN);
+            lv_obj_set_style_text_font(b, GermesTheme::fontSmall(), LV_PART_MAIN);
+            lv_obj_set_style_radius(b, 9, LV_PART_MAIN);
+            lv_obj_set_style_pad_hor(b, 6, LV_PART_MAIN);
+            lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -4, 4);
+            lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+            menuBadges[i] = b;
+        }
+        lv_obj_set_user_data(t, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(t, cbTile, LV_EVENT_CLICKED, this);
+    }
+
+    char footer[80];
+    snprintf(footer, sizeof(footer), "%s v.%s", kAppName, kFirmwareVersion);
+    addFooterHint(scr, footer);
+    refreshMenuBadges();
+    refreshStatus();
+}
+
+void GermesUI::refreshMenuBadges(void)
+{
+    if (current != Screen::MENU)
+        return;
+    GermesConfig &cfg = GermesConfig::instance();
+    GermesStore &st = view->getStore();
+    uint32_t counts[5] = {0};
+    const GermesConvo *c0 = st.findChannelConvo(cfg.generalCh);
+    const GermesConvo *c1 = st.findChannelConvo(cfg.groupCh);
+    const GermesConvo *c2 = st.findChannelConvo(cfg.announceCh);
+    // Если два раздела смотрят в один канал - показать счётчик один раз
+    counts[0] = c0 ? c0->unread : 0;
+    counts[1] = (c1 && cfg.groupCh != cfg.generalCh) ? c1->unread : 0;
+    counts[2] = (c2 && cfg.announceCh != cfg.generalCh && cfg.announceCh != cfg.groupCh) ? c2->unread : 0;
+    counts[4] = st.unreadDms();
+    for (int i = 0; i < 5; i++) {
+        if (i == 3)
+            continue; // у контактов бейджа нет
+        lv_obj_t *b = menuBadges[i];
+        if (!b || !lv_obj_is_valid(b))
+            continue;
+        if (counts[i] > 0) {
+            char buf[16];
+            snprintf(buf, sizeof(buf), "%u", (unsigned)(counts[i] > 99 ? 99 : counts[i]));
+            lv_label_set_text(b, buf);
+            lv_obj_remove_flag(b, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+void GermesUI::cbTile(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    int id = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    GermesConfig &cfg = GermesConfig::instance();
+    switch (id) {
+    case 0:
+        self->showChatChannel(cfg.generalCh);
+        break;
+    case 1:
+        self->showChatChannel(cfg.groupCh);
+        break;
+    case 2:
+        self->showChatChannel(cfg.announceCh);
+        break;
+    case 3:
+        self->showContacts();
+        break;
+    case 4:
+        self->showOpenChats();
+        break;
+    case 5:
+        self->showDossier();
+        break;
+    case 6:
+        self->showSettings(); // вход свободный, под PIN только раздел «Мастер»
+        break;
+    case 7:
+        self->showMap();
+        break;
+    default:
+        break;
+    }
+}
+
+void GermesUI::cbBack(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    // Сохранить яркость/таймаут при выходе с экрана дисплея
+    if (self->displayDirty) {
+        GermesConfig::instance().save();
+        self->displayDirty = false;
+    }
+    switch (self->current) {
+    case Screen::SET_CHANNEL_DETAIL:
+        self->buildSetChannels();
+        break;
+    case Screen::CONTACT_CARD:
+        self->buildContacts();
+        break;
+    case Screen::CONTACTS:
+        if (self->mapPickMode) {
+            self->mapPickMode = false; // выбор отменён - назад в форму
+            self->buildMapForm();
+        } else {
+            self->showMenu();
+        }
+        break;
+    case Screen::SET_CHANNELS:
+        // Выход из «Каналы чатов»: перезагрузку спрашивать только если были
+        // реальные изменения имени/ключа на радио. Один раз - дальше молча.
+        if (self->channelsDirty) {
+            self->channelsDirty = false;
+#ifdef GERMES_PACKET_LINK
+            self->askConfirm(
+                "Перезагрузить прибор, чтобы ключи вступили в силу?", "Да",
+                [self]() {
+                    self->view->rebootNode();
+                    self->toast("Прибор перезагружается...");
+                },
+                [self]() { self->showMaster(); });
+#else
+            self->askConfirm(
+                "Перезагрузить радиомодуль, чтобы ключи вступили в силу?", "Да",
+                [self]() {
+                    self->view->rebootNode();
+                    self->toast("Узел перезагружается...");
+                },
+                [self]() { self->showMaster(); });
+#endif
+            break;
+        }
+        self->showMaster();
+        break;
+    case Screen::SET_DEVICE:
+    case Screen::SET_PIN:
+    case Screen::SET_RESET:
+    case Screen::SET_TOOLS:
+        self->showMaster();
+        break;
+    case Screen::SET_BATTERY:
+        self->showMaster();
+        break;
+    case Screen::SET_MASTER:
+    case Screen::SET_DISPLAY:
+    case Screen::SET_ABOUT:
+    case Screen::SET_TIME:
+    case Screen::SET_SOUND:
+        self->showSettings();
+        break;
+    case Screen::TOOL_SCAN:
+        self->view->stopScan();
+        self->buildToolPick();
+        break;
+    case Screen::TOOL_ROUTE:
+        self->view->stopTrace();
+        self->buildToolPick();
+        break;
+    case Screen::TOOL_DETECTOR:
+    case Screen::TOOL_PICK:
+    case Screen::TOOL_STATS:
+    case Screen::TOOL_LOG:
+        self->buildSetTools();
+        break;
+    case Screen::DOSSIER_EDIT:
+        self->showDossier();
+        break;
+    case Screen::MAP_FORM:
+        self->showMap();
+        break;
+    default:
+        self->showMenu();
+        break;
+    }
+}
+
+// ---------------- входящие сообщения ----------------
+
+uint32_t GermesUI::visibleUnread(void)
+{
+    GermesConfig &cfg = GermesConfig::instance();
+    GermesStore &st = view->getStore();
+    uint32_t u = st.unreadDms();
+    const GermesConvo *c0 = st.findChannelConvo(cfg.generalCh);
+    const GermesConvo *c1 = st.findChannelConvo(cfg.groupCh);
+    const GermesConvo *c2 = st.findChannelConvo(cfg.announceCh);
+    if (c0)
+        u += c0->unread;
+    if (c1 && cfg.groupCh != cfg.generalCh)
+        u += c1->unread;
+    if (c2 && cfg.announceCh != cfg.generalCh && cfg.announceCh != cfg.groupCh)
+        u += c2->unread;
+    return u;
+}
+
+static bool isMappedChannel(uint8_t ch)
+{
+    GermesConfig &cfg = GermesConfig::instance();
+    return ch == cfg.generalCh || ch == cfg.groupCh || ch == cfg.announceCh;
+}
+
+void GermesUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *text, uint32_t msgtime)
+{
+    bool isBroadcast = (to == 0xFFFFFFFFu);
+    // Шум с непривязанных каналов - тихо в хранилище, без тостов
+    if (isBroadcast && !isMappedChannel(ch))
+        return;
+    bool isOpen = false;
+    if (current == Screen::CHAT) {
+        if (chatIsChannel && isBroadcast && ch == chatCh)
+            isOpen = true;
+        else if (!chatIsChannel && !isBroadcast && (from == chatPeer || to == chatPeer))
+            isOpen = true;
+    }
+    if (isOpen) {
+        appendChatBubble(from, text, msgtime, from == view->getMyNodeNum());
+        GermesStore &st = view->getStore();
+        if (chatIsChannel)
+            st.markRead(st.channelConvo(chatCh));
+        else
+            st.markRead(st.dmConvo(chatPeer));
+        refreshStatus();
+        return;
+    }
+    // Тост с переходом
+    char preview[72];
+    copyUtf8(preview, sizeof(preview), text ? text : ""); // не рвать UTF-8 на границе
+    // убрать переносы строк
+    for (char *p = preview; *p; p++) {
+        if (*p == '\n' || *p == '\r')
+            *p = ' ';
+    }
+    const char *who = view->displayName(from);
+    if (isBroadcast)
+        toast("%s %s [%s]: %s", kGlyphMail, who, view->channelLabel(ch), preview);
+    else
+        toast("%s %s (лично): %s", kGlyphMail, who, preview);
+    toastHasTarget = true;
+    if (toastBtn && lv_obj_is_valid(toastBtn))
+        lv_obj_add_flag(toastBtn, LV_OBJ_FLAG_CLICKABLE); // тост-навигация: ловить tap
+    toastIsChannel = isBroadcast;
+    toastCh = ch;
+    toastPeer = (from == view->getMyNodeNum()) ? to : from;
+    refreshStatus();
+    refreshMenuBadges();
+}
+
+// ---------------- tick ----------------
+
+void GermesUI::tick(void)
+{
+    uint32_t now = nowMs();
+    if (now - lastTickMs < 200)
+        return;
+    lastTickMs = now;
+
+    // скрыть тост
+    if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN)) {
+        if ((int32_t)(now - toastUntil) >= 0)
+            lv_obj_add_flag(toastBtn, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    // Форма точки: строки назначения/контакта следуют за списками (без событий LVGL).
+    if (current == Screen::MAP_FORM)
+        mapSyncFormRows();
+
+    if (current == Screen::BOOT) {
+        if (bootBar && lv_obj_is_valid(bootBar)) {
+            int v = (int)((now - bootMs) / 40) % 100;
+            lv_bar_set_value(bootBar, v, LV_ANIM_OFF);
+        }
+        if (bootStatus && lv_obj_is_valid(bootStatus)) {
+            if (view->radioConnected())
+                lv_label_set_text(bootStatus, "Загрузка данных...");
+            else if (now - bootMs > 6000)
+#ifdef GERMES_PACKET_LINK
+                lv_label_set_text(bootStatus, "Ожидание mesh...");
+#else
+                lv_label_set_text(bootStatus, "Ожидание радиомодуля...");
+#endif
+        }
+        if (now - bootMs > 1500 && view->bootReady())
+            showMenu();
+        return;
+    }
+
+    // Охранник сна: показывать поверх всего, когда дисплей уснул по таймауту.
+    // Первое нажатие попадёт в него (и разбудит подсветку), а не в меню.
+    {
+        uint16_t t = GermesConfig::instance().timeoutSec;
+        if (t > 0) {
+            uint32_t inact = lv_display_get_inactive_time(lv_display_get_default());
+            if (inact >= (uint32_t)t * 1000)
+                showSleepGuard();
+            else
+                hideSleepGuard();
+        } else {
+            hideSleepGuard();
+        }
+    }
+
+    // медленные обновления раз в секунду
+    if (now - lastSlowMs >= 1000) {
+        lastSlowMs = now;
+        refreshStatus();
+        refreshMenuBadges();
+        view->pollTools(now);
+        refreshTools();
+        if (now - lastTimeSaveMs >= 15000) {
+            lastTimeSaveMs = now;
+            view->persistTime(); // часы переживут перезагрузку (давность не хуже 15 с)
+        }
+        if (current == Screen::SET_TIME && timeCur && lv_obj_is_valid(timeCur)) {
+            char tb[16];
+            fmtTime(view->getActTime(), tb, sizeof(tb));
+            lv_label_set_text_fmt(timeCur, "Сейчас: %s", tb);
+        }
+        if (view->takeMsgsDirty()) {
+            if (current == Screen::OPENCHATS) {
+                // Не пересобирать список под пальцем, иначе tap теряется
+                // (та же гонка, что была в контактах).
+                if (!fingerDown()) {
+                    // Пересборка только при реальных изменениях личек,
+                    // иначе дёргаем весь экран на каждое сообщение в канале.
+                    if (view->getStore().dmRev != openRevShown)
+                        buildOpenChats();
+                } else
+                    view->pokeMsgsDirty(); // флаг съеден выше - вернуть, попробуем позже
+            } else if (current == Screen::CHAT) {
+                // Пересборка только при изменениях открытого диалога: новые
+                // пузыри уже добавлены инкрементально (onMessage/sendChatInput),
+                // чужие диалоги и ACK по ним этот экран не трогают.
+                GermesStore &st = view->getStore();
+                const GermesConvo *c =
+                    chatIsChannel ? st.findChannelConvo(chatCh) : st.findDmConvo(chatPeer);
+                if (!c || c->rev != chatRevShown)
+                    rebuildChatList();
+            }
+            refreshMenuBadges();
+        }
+        if (view->takeNodesDirty() || view->takeChannelsDirty()) {
+            if (current == Screen::CONTACTS && now - lastContactsMs >= 3000) {
+                lastContactsMs = now;
+                // Не пересобирать список под пальцем: кнопка удаляется между
+                // press и release, tap теряется и контакт открывается только
+                // со второго нажатия. Пропускаем этот цикл, попробуем через 3 с.
+                // Старый гард через lv_indev_get_act() был no-op (в тике он NULL):
+                // опрашиваем indev напрямую через fingerDown().
+                if (!fingerDown())
+                    rebuildContactsList();
+                else
+                    view->pokeNodesDirty(); // флаг съеден выше - вернуть, попробуем позже
+            }
+            else if (current == Screen::CHAT && !chatIsChannel) {
+                // обновить подпись лички (last heard)
+                if (chatSub && lv_obj_is_valid(chatSub)) {
+                    char buf[64];
+                    const NodeRecord *r = view->getNodes().find(chatPeer);
+                    if (r) {
+                        char lh[24];
+                        fmtLastHeard(view, r->lastHeard, lh, sizeof(lh));
+                        snprintf(buf, sizeof(buf), "%s · %s", view->nodeShortName(chatPeer), lh);
+                    } else {
+                        snprintf(buf, sizeof(buf), "0x%08X", (unsigned)chatPeer);
+                    }
+                    lv_label_set_text(chatSub, buf);
+                }
+            }
+        }
+    }
+}
+
+// ---------------- утилиты ----------------
+
+void GermesUI::formatSender(uint32_t node, char *out, size_t cap)
+{
+    const GermesDossierInfo *d = view->getStore().findDossier(node);
+    if (d && d->callsign[0]) {
+        const char *r = kRanks[d->rank < kRankCount ? d->rank : 0];
+        snprintf(out, cap, "%s, %s", d->callsign, r);
+    } else {
+        snprintf(out, cap, "%s", view->displayName(node));
+    }
+}
+
+void GermesUI::fmtTime(uint32_t t, char *out, size_t cap)
+{
+    if (t < 1000000) {
+        snprintf(out, cap, "--:--");
+        return;
+    }
+    time_t tt = (time_t)t;
+    struct tm tmv;
+    gmtime_r(&tt, &tmv);
+    snprintf(out, cap, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+}
+
+void GermesUI::fmtDate(uint32_t t, char *out, size_t cap)
+{
+    if (t < 1000000) {
+        snprintf(out, cap, "--.--.----");
+        return;
+    }
+    time_t tt = (time_t)t;
+    struct tm tmv;
+    gmtime_r(&tt, &tmv);
+    snprintf(out, cap, "%02d.%02d.%04d", tmv.tm_mday, tmv.tm_mon + 1, tmv.tm_year + 1900);
+}
+
+void GermesUI::fmtLastHeard(GermesView *v, uint32_t lh, char *out, size_t cap)
+{
+    if (lh == 0) {
+        snprintf(out, cap, "не слышно");
+        return;
+    }
+    time_t now;
+    time(&now);
+    uint32_t ref = now > 1000000 ? (uint32_t)now : v->getActTime();
+    if (ref < lh || ref - lh < 90) {
+        snprintf(out, cap, "сейчас");
+    } else if (ref - lh < 3600) {
+        snprintf(out, cap, "%u мин назад", (unsigned)((ref - lh) / 60));
+    } else if (ref - lh < 86400) {
+        snprintf(out, cap, "%u ч назад", (unsigned)((ref - lh) / 3600));
+    } else {
+        snprintf(out, cap, "%u д назад", (unsigned)((ref - lh) / 86400));
+    }
+}
+
+#endif // GERMES_UI

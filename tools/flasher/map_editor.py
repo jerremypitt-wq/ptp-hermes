@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Редактор общей карты и стартовых точек внутри HorizonFlasher.exe."""
+"""Редактор общей карты и стартовых точек внутри GermesFlasher.exe."""
 import io
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -15,7 +15,7 @@ class MapEditor(tk.Toplevel):
 
     def __init__(self, parent, on_upload):
         super().__init__(parent)
-        self.title("Горизонт — редактор карты и стартовых точек")
+        self.title("Гермес — редактор карты и стартовых точек")
         width = max(900, min(1180, self.winfo_screenwidth() - 60))
         height = max(620, min(790, self.winfo_screenheight() - 100))
         self.geometry(f"{width}x{height}")
@@ -63,7 +63,7 @@ class MapEditor(tk.Toplevel):
         frame.columnconfigure(0, weight=1)
         self.canvas = tk.Canvas(frame, bg="#252525", highlightthickness=0, cursor="crosshair")
         self.canvas.grid(row=0, column=0, sticky="nsew")
-        sx = ttk.Scrollbar(frame, orient=tk.HORIZONTAL, command=self.canvas.xview)
+        sx = ttk.Scrollbar(frame, orient=tk.GERMESTAL, command=self.canvas.xview)
         sy = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=self.canvas.yview)
         self.canvas.configure(xscrollcommand=sx.set, yscrollcommand=sy.set)
         sx.grid(row=1, column=0, sticky="ew")
@@ -118,7 +118,7 @@ class MapEditor(tk.Toplevel):
         self.apply_btn = ttk.Button(buttons, text="Добавить / сохранить точку", command=self.apply)
         self.apply_btn.pack(side=tk.LEFT, padx=2)
         ttk.Button(buttons, text="Удалить точку", command=self.delete).pack(side=tk.LEFT, padx=2)
-        self.status = tk.StringVar(value="Открой JPG 3:2 от 480×320 до 960×640 или сохранённый проект.")
+        self.status = tk.StringVar(value="Открой JPG 3:2 от 480×320 до 1281×854 или сохранённый проект.")
         ttk.Label(self, textvariable=self.status, wraplength=1050).pack(fill=tk.X, padx=12, pady=6)
 
     def set_status(self, text):
@@ -145,14 +145,14 @@ class MapEditor(tk.Toplevel):
         self._redraw_image()
         self._refresh_list()
         out_w, out_h = editor_data.poi_pack.output_size(project.width, project.height)
-        self.set_status(f"JPG {project.width}×{project.height}; на ПДА: {out_w}×{out_h} "
-                        f"(не более 720×480). Точек: {len(project.points)}. "
+        self.set_status(f"JPG {project.width}×{project.height}; на планшете: {out_w}×{out_h} "
+                        f"(не более 960×640). Точек: {len(project.points)}. "
                         "Щёлкни по пустому месту и заполни карточку справа.")
 
     def open_jpg(self):
         if self.busy or not self._discard_ok():
             return
-        path = filedialog.askopenfilename(parent=self, title="Открой JPG 3:2 (от 480×320 до 960×640)",
+        path = filedialog.askopenfilename(parent=self, title="Открой JPG 3:2 (от 480×320 до 1281×854)",
                                           filetypes=[("JPEG", "*.jpg *.jpeg"), ("Все файлы", "*.*")])
         if path:
             try:
@@ -164,7 +164,7 @@ class MapEditor(tk.Toplevel):
         if self.busy or not self._discard_ok():
             return
         path = filedialog.askopenfilename(parent=self, title="Открой проект карты",
-                                          filetypes=[("Проект Горизонта", "*.hzmap"), ("Все файлы", "*.*")])
+                                          filetypes=[("Проект Гермеса", "*.hzmap"), ("Все файлы", "*.*")])
         if path:
             try:
                 self._set_project(editor_data.MapProject.load(path), path)
@@ -176,7 +176,7 @@ class MapEditor(tk.Toplevel):
             return False
         path = self.project_path or filedialog.asksaveasfilename(
             parent=self, title="Сохранить редактируемый проект", defaultextension=".hzmap",
-            filetypes=[("Проект Горизонта", "*.hzmap")])
+            filetypes=[("Проект Гермеса", "*.hzmap")])
         if not path:
             return False
         try:

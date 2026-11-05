@@ -48,22 +48,22 @@ check("py-no-39", not build.python_ok((3, 9, 9)))
 check("py-no-315", not build.python_ok((3, 15, 0)))
 check("py-no-27", not build.python_ok((2, 7, 18)))
 
-hdr = os.path.join(TMP, "src", "horizon")
+hdr = os.path.join(TMP, "src", "germes")
 os.makedirs(hdr, exist_ok=True)
-with open(os.path.join(hdr, "HorizonStrings.h"), "w") as f:
+with open(os.path.join(hdr, "GermesStrings.h"), "w") as f:
     f.write('constexpr const char *kFirmwareVersion = "1.7.0";\n')
 check("version-read", build.read_version(TMP) == "1.7.0")
 check("version-missing", build.read_version(os.path.join(TMP, "nope")) is None)
 
 fw = os.path.join(TMP, "fw1")
-os.makedirs(os.path.join(fw, "src", "horizon"), exist_ok=True)
-with open(os.path.join(fw, "src", "horizon", "horizon_target.h"), "w") as f:
-    f.write("#define HORIZON_PACKET_LINK 1\n")
+os.makedirs(os.path.join(fw, "src", "germes"), exist_ok=True)
+with open(os.path.join(fw, "src", "germes", "germes_target.h"), "w") as f:
+    f.write("#define GERMES_PACKET_LINK 1\n")
 check("overlay-ok", build.overlay_ok(fw))
 check("overlay-no-dir", not build.overlay_ok(os.path.join(TMP, "fw-missing")))
 fw2 = os.path.join(TMP, "fw2")
-os.makedirs(os.path.join(fw2, "src", "horizon"), exist_ok=True)
-with open(os.path.join(fw2, "src", "horizon", "horizon_target.h"), "w") as f:
+os.makedirs(os.path.join(fw2, "src", "germes"), exist_ok=True)
+with open(os.path.join(fw2, "src", "germes", "germes_target.h"), "w") as f:
     f.write("// stock\n")
 check("overlay-stock", not build.overlay_ok(fw2))
 
@@ -119,8 +119,8 @@ check("package-help", r.returncode == 0 and "шаг 2 из 2" in r.stdout, r.std
 
 print("== package.py: сквозная упаковка на синтетике ==")
 root3 = os.path.join(TMP, "root3")
-os.makedirs(os.path.join(root3, "src", "horizon"), exist_ok=True)
-with open(os.path.join(root3, "src", "horizon", "HorizonStrings.h"), "w") as f:
+os.makedirs(os.path.join(root3, "src", "germes"), exist_ok=True)
+with open(os.path.join(root3, "src", "germes", "GermesStrings.h"), "w") as f:
     f.write('constexpr const char *kFirmwareVersion = "9.9.9";\n')
 craft_build(os.path.join(root3, "firmware-hz", ".pio", "build", build.ENV), versioned=True)
 cwd = os.getcwd()
@@ -129,10 +129,10 @@ try:
 finally:
     os.chdir(cwd)
 check("pkg-exit", code == 0)
-check("pkg-autoname", os.path.isfile(os.path.join(root3, "horizon-9.9.9.zip")))
-with open(os.path.join(root3, "horizon-9.9.9", "flash.json"), encoding="utf-8") as f:
+check("pkg-autoname", os.path.isfile(os.path.join(root3, "germes-9.9.9.zip")))
+with open(os.path.join(root3, "germes-9.9.9", "flash.json"), encoding="utf-8") as f:
     m = json.load(f)
-check("pkg-manifest", m["name"] == "horizon-9.9.9" and len(m["parts"]) == 5, str(m))
+check("pkg-manifest", m["name"] == "germes-9.9.9" and len(m["parts"]) == 5, str(m))
 try:
     code = pkg.main(["--out", "hz-dio", "--flash-mode", "dio"], root=root3)
 finally:
@@ -155,8 +155,8 @@ check("pkg-noroot-clean", code == 1)
 
 print("== package.py: сверка версии бинаря ==")
 root4 = os.path.join(TMP, "root4")
-os.makedirs(os.path.join(root4, "src", "horizon"), exist_ok=True)
-with open(os.path.join(root4, "src", "horizon", "HorizonStrings.h"), "w") as f:
+os.makedirs(os.path.join(root4, "src", "germes"), exist_ok=True)
+with open(os.path.join(root4, "src", "germes", "GermesStrings.h"), "w") as f:
     f.write('constexpr const char *kFirmwareVersion = "9.9.9";\n')
 b4 = craft_build(os.path.join(root4, "firmware-hz", ".pio", "build", build.ENV),
                  versioned=True)
@@ -168,7 +168,7 @@ finally:
     os.chdir(cwd)
 check("pkg-mismatch-exit", code == 1)
 check("pkg-mismatch-nozip",
-      not os.path.isfile(os.path.join(root4, "horizon-9.9.9.zip")))
+      not os.path.isfile(os.path.join(root4, "germes-9.9.9.zip")))
 with open(os.path.join(b4, "hz_fw_version.txt"), "w") as f:
     f.write("9.9.9\n")
 try:
@@ -260,7 +260,7 @@ code = gui.main()
 check("fatal-code", code == 1)
 check("fatal-log", os.path.isfile(fixed)
       and "трагедия в конструкторе" in open(fixed, encoding="utf-8").read())
-check("fatal-dialog", shown and shown[0][0] == "HorizonFlasher", str(shown))
+check("fatal-dialog", shown and shown[0][0] == "GermesFlasher", str(shown))
 
 print("== fw/overlay.py: идемпотентность и ресинк ==")
 ovmod = load_mod("hzoverlay", os.path.join(REPO, "fw", "overlay.py"))
@@ -276,15 +276,15 @@ OVP = os.path.join(REPO, "fw", "overlay.py")
 r = subprocess.run([sys.executable, OVP, "--fw", fwroot],
                    capture_output=True, text=True)
 check("ov-exit1", r.returncode == 0, r.stdout + r.stderr)
-hzdst = os.path.join(fwroot, "src", "horizon")
+hzdst = os.path.join(fwroot, "src", "germes")
 check("ov-marker", build.overlay_ok(fwroot))
 fs_header = os.path.join(fwroot, "src", "FSCommon.h")
 check("ov-fs-safe", ovmod.FS_SAFE in open(fs_header, "rb").read())
-check("ov-fs-backup", ovmod.FS_OLD in open(fs_header + ".stock-horizon", "rb").read())
-check("ov-target", os.path.isfile(os.path.join(hzdst, "horizon_target.h")))
-with open(os.path.join(REPO, "src", "horizon", "HorizonStrings.h"), "rb") as f:
+check("ov-fs-backup", ovmod.FS_OLD in open(fs_header + ".stock-germes", "rb").read())
+check("ov-target", os.path.isfile(os.path.join(hzdst, "germes_target.h")))
+with open(os.path.join(REPO, "src", "germes", "GermesStrings.h"), "rb") as f:
     real_hz = f.read()
-with open(os.path.join(hzdst, "HorizonStrings.h"), "rb") as f:
+with open(os.path.join(hzdst, "GermesStrings.h"), "rb") as f:
     check("ov-version", f.read() == real_hz)
 check("ov-readver", build.read_overlay_version(fwroot) == build.read_version(REPO))
 stock = os.path.join(fwroot, "src", "graphics", "tftSetup.cpp.stock")
@@ -296,20 +296,20 @@ check("ov-exit2", r.returncode == 0, r.stdout + r.stderr)
 check("ov-stock-once", open(stock, encoding="utf-8").read() == "// stock tft\n")
 check("ov-fs-idempotent", ovmod.FS_SAFE in open(fs_header, "rb").read())
 # Регрессия «замороженный оверлей»: протухшая копия обязана затоптаться повтором.
-with open(os.path.join(hzdst, "HorizonStrings.h"), "w") as f:
+with open(os.path.join(hzdst, "GermesStrings.h"), "w") as f:
     f.write('constexpr const char *kFirmwareVersion = "0.0.0";\n')
 r = subprocess.run([sys.executable, OVP, "--fw", fwroot],
                    capture_output=True, text=True)
 check("ov-exit3", r.returncode == 0, r.stdout + r.stderr)
-with open(os.path.join(hzdst, "HorizonStrings.h"), "rb") as f:
+with open(os.path.join(hzdst, "GermesStrings.h"), "rb") as f:
     check("ov-resync", f.read() == real_hz)
 r = subprocess.run([sys.executable, OVP, "--fw", fwroot, "--revert"],
                    capture_output=True, text=True)
 check("ov-revert-exit", r.returncode == 0, r.stdout + r.stderr)
 check("ov-fs-revert", ovmod.FS_OLD in open(fs_header, "rb").read()
-      and not os.path.exists(fs_header + ".stock-horizon"))
+      and not os.path.exists(fs_header + ".stock-germes"))
 
-print("== build.py: игровой пакет в data/hzmap ==")
+print("== build.py: игровой пакет в data/gmmap ==")
 try:
     from PIL import Image as _Im
     _has_pil = True
@@ -321,14 +321,15 @@ gdir = os.path.join(groot, "games", build.GAME_PACK)
 os.makedirs(gdir, exist_ok=True)
 _Im.new("RGB", (960, 640), (1, 2, 3)).save(os.path.join(gdir, "map.jpg"))
 with open(os.path.join(gdir, "pois.txt"), "w", encoding="utf-8") as f:
-    f.write("1. База, Тест, x10, y20, Мастер, Проверка.\n")
+    f.write("1. КП, Тест, x10, y20, Командир, Проверка.\n")
 fwdir = os.path.join(groot, "firmware-hz")
 os.makedirs(fwdir, exist_ok=True)
 build.ensure_gamepack(groot, fwdir)
-hz = os.path.join(fwdir, "data", "hzmap")
-check("gp-map", os.path.getsize(os.path.join(hz, "map.rgb565")) == 720 * 480 * 2)
+hz = os.path.join(fwdir, "data", "gmmap")
+# 960x640 - максимальный размер карты (планшет 800x480 + запас на зум).
+check("gp-map", os.path.getsize(os.path.join(hz, "map.rgb565")) == 960 * 640 * 2)
 with open(os.path.join(hz, "pois.csv"), encoding="utf-8") as f:
-    check("gp-csv", f.read() == "B001|1|Тест|21|63|Мастер|Проверка.\n", f.read()[:60])
+    check("gp-csv", f.read() == "B001|1|Тест|21|63|Командир|Проверка.\n", f.read()[:60])
 try:
     build.ensure_gamepack(os.path.join(TMP, "gameroot-nogame"), fwdir)
     check("gp-missing", False, "no Fail raised")

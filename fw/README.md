@@ -1,17 +1,17 @@
-# «Горизонт» в дереве прошивки Meshtastic (single-MCU)
+# «Гермес» в дереве прошивки Meshtastic (single-MCU)
 
 Комплектная плата Elecrow CrowPanel Advance 3.5 + SX1262 — это single-MCU:
 радио висит на SPI того же ESP32-S3, отдельного радиомодуля с UART нет.
-Поэтому «Горизонт» собирается прямо в дереве `meshtastic/firmware`
+Поэтому «Гермес» собирается прямо в дереве `meshtastic/firmware`
 стоковым окружением `elecrow-adv-35-tft`, а данные берёт по внутреннему
 PacketAPI (PacketServer + PacketClient) вместо UART-клиента.
 
 `fw/overlay.py` — инструмент переноса: копирует файлы и точечно меняет
 `src/FSCommon.h` (отключает автоформатирование при сбое ФС, оригинал сохраняет
-в `.stock-horizon`). Без форка и без правок её `platformio.ini`. Вкус сборки
-переключается перезаписываемым `horizon_target.h` (флаг `HORIZON_PACKET_LINK`).
+в `.stock-germes`). Без форка и без правок её `platformio.ini`. Вкус сборки
+переключается перезаписываемым `germes_target.h` (флаг `GERMES_PACKET_LINK`).
 Слот радиоплагина на плате — J9+J11 (распиновка и нюансы: ключ U8/IO45,
-общий CS/BOOT, общий I2C с тачем — в `docs/HORIZON.md`, раздел single-MCU).
+общий CS/BOOT, общий I2C с тачем — в `docs/GERMES.md`, раздел single-MCU).
 
 ## Пины (проверено)
 
@@ -23,8 +23,8 @@ PacketAPI (PacketServer + PacketClient) вместо UART-клиента.
 | LVGL в device-ui | v9.3.0 |
 | PlatformIO | 6.1.19+ (проверено на 6.2.0; ставится сам через build.bat) |
 
-Все `meshtastic_*`-символы, используемые Горизонтом, на месте в генерации
-v2.8.1; дрейф API форк→f77 закрыт `#ifdef HORIZON_PACKET_LINK` (плоские
+Все `meshtastic_*`-символы, используемые Гермесом, на месте в генерации
+v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (плоские
 `setMyInfo`/`updateMetrics`, без `hasKnownNodeForPacket`, гард от затирания
 имени заглушкой «Meshtastic XXXX»).
 
@@ -35,7 +35,7 @@ v2.8.1; дрейф API форк→f77 закрыт `#ifdef HORIZON_PACKET_LINK` 
 
 ```powershell
 .\build.bat    # клон дерева, PlatformIO, оверлей, сборка, buildfs, контроль выхлопа
-.\package.bat  # ZIP-пакет horizon-<версия>.zip для флэшера
+.\package.bat  # ZIP-пакет germes-<версия>.zip для флэшера
 ```
 
 Вручную (то же самое по шагам):
@@ -44,10 +44,10 @@ v2.8.1; дрейф API форк→f77 закрыт `#ifdef HORIZON_PACKET_LINK` 
 git clone --branch v2.8.1.8e6a88d --depth 1 https://github.com/meshtastic/firmware firmware-hz
 cd firmware-hz
 pio pkg install -e elecrow-adv-35-tft
-python C:\path\to\pda-horizon\fw\overlay.py --fw .
+python C:\path\to\pda-germes\fw\overlay.py --fw .
 pio run -e elecrow-adv-35-tft
-# проверка, что собрался именно Горизонт, а не стоковый MUI:
-Select-String "HORIZON_PACKET_LINK" .\src\horizon\horizon_target.h
+# проверка, что собрался именно Гермес, а не стоковый MUI:
+Select-String "GERMES_PACKET_LINK" .\src\germes\germes_target.h
 # заливка в ПДА, подключённый по USB (J1), и просмотр логов загрузки:
 pio run -e elecrow-adv-35-tft -t upload
 pio device monitor -b 115200
@@ -62,34 +62,34 @@ pio device monitor -b 115200
 
 Проверка без сборки: `overlay.py --fw . --dry-run`. Откат оверлея:
 `overlay.py --fw . --revert` (восстановит `tftSetup.cpp` из `.stock`,
-удалит `src/horizon`; boot-патч в `.pio` не откатывается — он безвреден
+удалит `src/germes`; boot-патч в `.pio` не откатывается — он безвреден
 и для стокового UI).
 
 ## Карта файлов
 
 | Источник (этот репозиторий) | Назначение в дереве прошивки |
 |---|---|
-| `src/horizon/*.{h,cpp,c}` | `src/horizon/` (весь UI как есть) |
-| `fw/vendor/graphics/common/NodeStore.*` | `src/horizon/graphics/common/` (нет в апстриме) |
-| `variants/elecrow-adv-35/config.h` | `src/horizon/config.h` (класс панели, тач 0x14) |
-| `fw/horizon_target_firmware.h` | `src/horizon/horizon_target.h` (флаг `HORIZON_PACKET_LINK`) |
-| `fw/tftSetup_horizon.cpp` | `src/graphics/tftSetup.cpp` (клей; оригинал → `.stock`) |
-| `src/FSCommon.h` апстрима | `FSBegin(false)` вместо автоформата (оригинал → `.stock-horizon`) |
+| `src/germes/*.{h,cpp,c}` | `src/germes/` (весь UI как есть) |
+| `fw/vendor/graphics/common/NodeStore.*` | `src/germes/graphics/common/` (нет в апстриме) |
+| `variants/elecrow-adv-35/config.h` | `src/germes/config.h` (класс панели, тач 0x14) |
+| `fw/germes_target_firmware.h` | `src/germes/germes_target.h` (флаг `GERMES_PACKET_LINK`) |
+| `fw/tftSetup_germes.cpp` | `src/graphics/tftSetup.cpp` (клей; оригинал → `.stock`) |
+| `src/FSCommon.h` апстрима | `FSBegin(false)` вместо автоформата (оригинал → `.stock-germes`) |
 
-Почему это работает без правок ini: `src/horizon/` компилируется общим
-`src_filter +<*>`; quoted-инклуды (`"config.h"`, `"horizon_target.h"`,
+Почему это работает без правок ini: `src/germes/` компилируется общим
+`src_filter +<*>`; quoted-инклуды (`"config.h"`, `"germes_target.h"`,
 `"graphics/common/NodeStore.h"`) резолвятся относительно каталога;
-`"horizon/..."`, `"meshtastic/..."`, `"mesh-pb-constants.h"` покрыты
+`"germes/..."`, `"meshtastic/..."`, `"mesh-pb-constants.h"` покрыты
 штатными `-Isrc -Isrc/mesh -Isrc/mesh/generated`; `"fonts.h"` подтягивает
 extra-скрипт самого device-ui по `-D VIEW_320x240`; логи `ILOG_*` едут через
 глобальные `USE_LOG_DEBUG` + `LOG_DEBUG_INC` варианта.
 
 ## Осознанные отличия от стока
 
-- Экземпляр DeviceScreen не создаётся (экраном владеет HorizonView);
+- Экземпляр DeviceScreen не создаётся (экраном владеет GermesView);
   `deviceScreen = nullptr` существует только как символ для WakeKey.cpp.
 - Нет обсерверов light sleep (привязаны к методам DeviceScreen).
-  Яркость/таймаут рулит сам DisplayDriver по настройкам Горизонта.
+  Яркость/таймаут рулит сам DisplayDriver по настройкам Гермеса.
 - Тач GT911: в конфиге 0x14, но драйвер LovyanGFX при отсутствии ответа сам
   перебирает 0x14/0x5D — на комплектном железе чип отвечает на **0x5D**
   (видно и в скане I2C самой прошивки), тач работает без правок.
@@ -138,7 +138,7 @@ extra-скрипт самого device-ui по `-D VIEW_320x240`; логи `ILOG
   `*_PROXY` и «Параметры → Сеть → Прокси» Windows) и повторить сборку.
 - Overlay ругается на пин device-ui → дерево не на v2.8.1 (либо `--force`
   на свой риск: API могло уплыть).
-- `HORIZON_PACKET_LINK` не задан (собрался UART-вкус в прошивке: вечное
-  «Нет связи») → шаг 4 не применился; проверить `src/horizon/horizon_target.h`.
+- `GERMES_PACKET_LINK` не задан (собрался UART-вкус в прошивке: вечное
+  «Нет связи») → шаг 4 не применился; проверить `src/germes/germes_target.h`.
 - Пустой экран после прошивки → сначала проверить стоковый `.bin` с сайта
   Meshtastic (диагностика железа), затем `pio device monitor`.

@@ -8,6 +8,9 @@
 которой я сейчас стою». Поэтому сначала надо убедиться, что вы стоите на
 `arena/d3ef485d-ptp-hermes`, а не на `main`.
 
+Если `git switch arena/d3ef485d-ptp-hermes` отвечает
+**`fatal: invalid reference`** — сразу в раздел 2, пункт «invalid reference».
+
 Ветки в репозитории:
 
 | ветка | что в ней |
@@ -54,6 +57,49 @@ git pull
 `git switch` не даст переключиться, если есть незакоммиченные правки, —
 это защита, а не ошибка (см. раздел 4).
 
+### «fatal: invalid reference: arena/d3ef485d-ptp-hermes» (после `git fetch`)
+
+Значит, ваш клон **не знает про эту ветку вообще**, и `fetch origin` тут не
+помогает. Причина: папку когда-то склонировали в режиме «одна ветка»
+(`git clone --single-branch`, а также `--depth 1` у старых версий git) —
+тогда `git fetch` настроен забирать только `main`, сколько его ни запускай.
+
+Проверить:
+
+```powershell
+git config --get remote.origin.fetch
+```
+
+Плохо (только main):
+
+```
++refs/heads/main:refs/remotes/origin/main
+```
+
+Хорошо (все ветки):
+
+```
++refs/heads/*:refs/remotes/origin/*
+```
+
+**Починка — две команды:**
+
+```powershell
+git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
+git fetch origin
+git switch arena/d3ef485d-ptp-hermes
+```
+
+Проверено на чистом клоне ровно с такой ошибкой: после этих двух команд
+ветка появляется и переключается.
+
+Если и это не сработало, забрать ветку точечно (создаст её локально):
+
+```powershell
+git fetch origin arena/d3ef485d-ptp-hermes:refs/remotes/origin/arena/d3ef485d-ptp-hermes
+git switch -c arena/d3ef485d-ptp-hermes --track origin/arena/d3ef485d-ptp-hermes
+```
+
 ### Если просят «укажи ветку»
 
 Git не знает, что тянуть (`There is no tracking information for the current
@@ -90,7 +136,26 @@ Test-Path docs\GERMES.md, docs\screens\menu_800x480.png, tools\build\check.sh
 
 ---
 
-## 4. Если `git pull` отказывается: «local changes would be overwritten»
+## 4. Свои локальные коммиты на `main` — что с ними делать
+
+Бывает так: папка на `main`, там появился локальный коммит (например,
+`Your branch is ahead of 'origin/main' by 1 commit`). Переключение на нашу
+ветку при этом обычно проходит (коммит остаётся в `main`), но лучше
+понимать, что с ним:
+
+```powershell
+git log --oneline main -3          # что это за коммит
+git switch arena/d3ef485d-ptp-hermes
+git merge main                     # перенести свой коммит в нашу ветку
+```
+
+или, если он там не нужен, — просто оставить в `main` и вернуться к нему
+позже (`git switch main`).
+
+**Никогда не делайте `git push origin main`**, пока PR #1 не влит: это
+отправит ваши локальные коммиты в общую базу.
+
+## 5. Если `git pull` отказывается: «local changes would be overwritten»
 
 Это значит, что вы (или сборка) изменили файлы, которые ветка тоже меняет.
 `pull` не хочет их молча затирать.
@@ -135,7 +200,7 @@ git clean -fd                # плюс удалить новые файлы, к
 
 ---
 
-## 5. PowerShell: частые грабли
+## 6. PowerShell: частые грабли
 
 - **`git` не найден** — поставьте Git for Windows (git-scm.com), затем
   закройте и откройте PowerShell заново.
@@ -162,7 +227,7 @@ git clean -fd                # плюс удалить новые файлы, к
 
 ---
 
-## 6. Полезное на каждый день
+## 7. Полезное на каждый день
 
 ```powershell
 git status                 # где я, что изменено

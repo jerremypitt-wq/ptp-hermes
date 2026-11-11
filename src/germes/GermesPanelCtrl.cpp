@@ -1,5 +1,5 @@
 #include "germes_target.h"
-// ПТП «Гермес» - управление панелью без LovyanGFX (см. GermesPanelCtrl.h).
+// ПТК «Гермес» - управление панелью без LovyanGFX (см. GermesPanelCtrl.h).
 #ifdef GERMES_UI
 
 #include "germes/GermesBoard.h"

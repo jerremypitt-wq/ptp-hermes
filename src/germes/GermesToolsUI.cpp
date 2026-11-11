@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» — инструменты Mesh: детектор эфира, сканер сигналов,
+// ПТК «Гермес» — инструменты Mesh: детектор эфира, сканер сигналов,
 // трассировка маршрута, статистика и лог пакетов.
 #ifdef GERMES_UI
 
@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <vector>
+#include "germes/GermesLangWrap.h" // перевод строк: после lvgl.h
 
 namespace {
 // Геометрия экрана - из GermesBoard::ui() (см. GermesBoard.h): на 5"/7"
@@ -112,9 +113,9 @@ void gmPortName(uint16_t port, char *out, size_t cap)
         break;
     }
     if (n)
-        snprintf(out, cap, "%s", n);
+        gsnprintf(out, cap, "%s", n);
     else
-        snprintf(out, cap, "порт %u", port);
+        gsnprintf(out, cap, "порт %u", port);
 }
 
 // Качество связи 0..100 из RSSI/SNR (формула штатного сканера device-ui,
@@ -430,9 +431,9 @@ void GermesUI::refreshDetector(void)
         if (rec && rec->lastHeard != 0) {
             char lh[24];
             fmtLastHeard(view, rec->lastHeard, lh, sizeof(lh));
-            snprintf(sub, sizeof(sub), "RSSI %d · SNR %.1f · %s", (int)rec->rssi, (double)rec->snr, lh);
+            gsnprintf(sub, sizeof(sub), "RSSI %d · SNR %.1f · %s", (int)rec->rssi, (double)rec->snr, lh);
         } else {
-            snprintf(sub, sizeof(sub), "не слышно");
+            gsnprintf(sub, sizeof(sub), "не слышно");
         }
         lv_obj_t *sl = lv_label_create(col);
         lv_label_set_text(sl, sub);
@@ -524,7 +525,7 @@ void GermesUI::buildToolPick(void)
         const NodeRecord *rec = view->getNodes().find(r.id);
         fmtLastHeard(view, rec ? rec->lastHeard : 0, lh, sizeof(lh));
         char sub[64];
-        snprintf(sub, sizeof(sub), "!%04x · %s", (unsigned)(r.id & 0xFFFF), lh);
+        gsnprintf(sub, sizeof(sub), "!%04x · %s", (unsigned)(r.id & 0xFFFF), lh);
         lv_obj_t *sl = lv_label_create(col);
         lv_label_set_text(sl, sub);
         lv_obj_set_style_text_font(sl, GermesTheme::fontSmall(), LV_PART_MAIN);
@@ -832,7 +833,7 @@ void GermesUI::refreshStats(void)
         lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
 
         char sub[64];
-        snprintf(sub, sizeof(sub), "Т%u П%u И%u М%u ТЛ%u С%u", s.txt, s.pos, s.inf, s.trc, s.tel, s.nbr);
+        gsnprintf(sub, sizeof(sub), "Т%u П%u И%u М%u ТЛ%u С%u", s.txt, s.pos, s.inf, s.trc, s.tel, s.nbr);
         lv_obj_t *sl = lv_label_create(row);
         lv_label_set_text(sl, sub);
         lv_obj_set_style_text_font(sl, GermesTheme::fontSmall(), LV_PART_MAIN);
@@ -906,10 +907,10 @@ void GermesUI::refreshLog(void)
         gmPortName(e.port, pn, sizeof(pn));
         char line[128];
         if (e.to == 0xFFFFFFFFu)
-            snprintf(line, sizeof(line), "%s %s>all ch%u %s %uБ", tb, view->nodeShortName(e.from), e.ch, pn,
+            gsnprintf(line, sizeof(line), "%s %s>all ch%u %s %uБ", tb, view->nodeShortName(e.from), e.ch, pn,
                      (unsigned)e.size);
         else
-            snprintf(line, sizeof(line), "%s %s>%s ch%u %s %uБ", tb, view->nodeShortName(e.from),
+            gsnprintf(line, sizeof(line), "%s %s>%s ch%u %s %uБ", tb, view->nodeShortName(e.from),
                      view->nodeShortName(e.to), e.ch, pn, (unsigned)e.size);
         lv_obj_t *l = lv_label_create(logList);
         lv_label_set_text(l, line);

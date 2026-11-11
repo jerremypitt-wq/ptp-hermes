@@ -1,6 +1,6 @@
 #pragma once
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - вид (View) в MVC device-ui: принимает данные от радиомодуля
+// ПТК «Гермес» - вид (View) в MVC device-ui: принимает данные от радиомодуля
 // через ViewController и отдаёт их интерфейсу GermesUI.
 
 #ifdef GERMES_UI

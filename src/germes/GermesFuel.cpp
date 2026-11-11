@@ -1,5 +1,5 @@
 #include "germes_target.h"
-// ПТП «Гермес» - топливомер MAX17048 (см. GermesFuel.h).
+// ПТК «Гермес» - топливомер MAX17048 (см. GermesFuel.h).
 #ifdef GERMES_UI
 
 #include "germes/GermesFuel.h"

@@ -1,6 +1,6 @@
 #pragma once
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - точки карты: данные, файлы, лимиты (см. docs/MAP.md).
+// ПТК «Гермес» - точки карты: данные, файлы, лимиты (см. docs/MAP.md).
 #ifdef GERMES_UI
 
 #include <stdint.h>

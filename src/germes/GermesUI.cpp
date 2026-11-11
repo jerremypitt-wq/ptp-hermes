@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - ядро интерфейса: каркас, заставка, меню, тосты, PIN, клавиатура.
+// ПТК «Гермес» - ядро интерфейса: каркас, заставка, меню, тосты, PIN, клавиатура.
 #ifdef GERMES_UI
 
 #include "germes/GermesUI.h"
@@ -7,11 +7,13 @@
 #include "germes/GermesPanelCtrl.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesDisplay.h"
+#include "germes/GermesBrand.h"
 #include "germes/GermesLogo.h"
 #include "germes/GermesStrings.h"
 #include "germes/GermesTheme.h"
 #include "germes/GermesView.h"
 #include "util/ILog.h"
+#include "germes/GermesLangWrap.h" // перевод строк: после lvgl.h
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -953,13 +955,19 @@ void GermesUI::showBoot(void)
     lv_obj_set_style_image_recolor(logo, gmColor(p.accent), LV_PART_MAIN);
     lv_obj_set_style_image_recolor_opa(logo, LV_OPA_COVER, LV_PART_MAIN);
 
+    // Название - от выбранного бренда (пункт «Лого»): у тёмной стороны
+    // CFT "Hermes", у светлой - ПТК «Гермес». Титульный экран - одно из
+    // трёх мест, где бренд вообще виден (ещё подпись в меню и «О приборе»).
+    const GermesBrand::Id brand = (GermesBrand::Id)GermesConfig::instance().brand;
     lv_obj_t *name = lv_label_create(box);
-    lv_label_set_text(name, kAppName);
+    lv_label_set_text(name, GermesBrand::title(brand));
     lv_obj_set_style_text_font(name, GermesTheme::fontBig(), LV_PART_MAIN);
     lv_obj_set_style_text_color(name, gmColor(p.accent), LV_PART_MAIN);
 
+    // Расшифровка аббревиатуры вместо общего слогана: у каждой стороны она
+    // своя, и это ровно та строка, по которой на игре видно, чей планшет.
     lv_obj_t *sub = lv_label_create(box);
-    lv_label_set_text(sub, kAppSub);
+    lv_label_set_text(sub, GermesBrand::meaning(brand));
     lv_obj_set_style_text_font(sub, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(sub, gmColor(p.textDim), LV_PART_MAIN);
 
@@ -1112,8 +1120,9 @@ void GermesUI::buildMenu(void)
         lv_obj_add_event_cb(t, cbTile, LV_EVENT_CLICKED, this);
     }
 
+    // Подпись в меню: «ПТК «Гермес» v.2.1.0.ZI» / «CFT "Hermes" v.2.1.0.ZI».
     char footer[80];
-    snprintf(footer, sizeof(footer), "%s v.%s", kAppName, kFirmwareVersion);
+    GermesBrand::footer((GermesBrand::Id)cfg.brand, kFirmwareVersion, footer, sizeof(footer));
     addFooterHint(scr, footer);
     refreshMenuBadges();
     refreshStatus();
@@ -1142,7 +1151,7 @@ void GermesUI::refreshMenuBadges(void)
             continue;
         if (counts[i] > 0) {
             char buf[16];
-            snprintf(buf, sizeof(buf), "%u", (unsigned)(counts[i] > 99 ? 99 : counts[i]));
+            gsnprintf(buf, sizeof(buf), "%u", (unsigned)(counts[i] > 99 ? 99 : counts[i]));
             lv_label_set_text(b, buf);
             lv_obj_remove_flag(b, LV_OBJ_FLAG_HIDDEN);
         } else {
@@ -1462,9 +1471,9 @@ void GermesUI::tick(void)
                     if (r) {
                         char lh[24];
                         fmtLastHeard(view, r->lastHeard, lh, sizeof(lh));
-                        snprintf(buf, sizeof(buf), "%s · %s", view->nodeShortName(chatPeer), lh);
+                        gsnprintf(buf, sizeof(buf), "%s · %s", view->nodeShortName(chatPeer), lh);
                     } else {
-                        snprintf(buf, sizeof(buf), "0x%08X", (unsigned)chatPeer);
+                        gsnprintf(buf, sizeof(buf), "0x%08X", (unsigned)chatPeer);
                     }
                     lv_label_set_text(chatSub, buf);
                 }
@@ -1480,53 +1489,53 @@ void GermesUI::formatSender(uint32_t node, char *out, size_t cap)
     const GermesDossierInfo *d = view->getStore().findDossier(node);
     if (d && d->callsign[0]) {
         const char *r = kRanks[d->rank < kRankCount ? d->rank : 0];
-        snprintf(out, cap, "%s, %s", d->callsign, r);
+        gsnprintf(out, cap, "%s, %s", d->callsign, r);
     } else {
-        snprintf(out, cap, "%s", view->displayName(node));
+        gsnprintf(out, cap, "%s", view->displayName(node));
     }
 }
 
 void GermesUI::fmtTime(uint32_t t, char *out, size_t cap)
 {
     if (t < 1000000) {
-        snprintf(out, cap, "--:--");
+        gsnprintf(out, cap, "--:--");
         return;
     }
     time_t tt = (time_t)t;
     struct tm tmv;
     gmtime_r(&tt, &tmv);
-    snprintf(out, cap, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+    gsnprintf(out, cap, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
 }
 
 void GermesUI::fmtDate(uint32_t t, char *out, size_t cap)
 {
     if (t < 1000000) {
-        snprintf(out, cap, "--.--.----");
+        gsnprintf(out, cap, "--.--.----");
         return;
     }
     time_t tt = (time_t)t;
     struct tm tmv;
     gmtime_r(&tt, &tmv);
-    snprintf(out, cap, "%02d.%02d.%04d", tmv.tm_mday, tmv.tm_mon + 1, tmv.tm_year + 1900);
+    gsnprintf(out, cap, "%02d.%02d.%04d", tmv.tm_mday, tmv.tm_mon + 1, tmv.tm_year + 1900);
 }
 
 void GermesUI::fmtLastHeard(GermesView *v, uint32_t lh, char *out, size_t cap)
 {
     if (lh == 0) {
-        snprintf(out, cap, "не слышно");
+        gsnprintf(out, cap, "не слышно");
         return;
     }
     time_t now;
     time(&now);
     uint32_t ref = now > 1000000 ? (uint32_t)now : v->getActTime();
     if (ref < lh || ref - lh < 90) {
-        snprintf(out, cap, "сейчас");
+        gsnprintf(out, cap, "сейчас");
     } else if (ref - lh < 3600) {
-        snprintf(out, cap, "%u мин назад", (unsigned)((ref - lh) / 60));
+        gsnprintf(out, cap, "%u мин назад", (unsigned)((ref - lh) / 60));
     } else if (ref - lh < 86400) {
-        snprintf(out, cap, "%u ч назад", (unsigned)((ref - lh) / 3600));
+        gsnprintf(out, cap, "%u ч назад", (unsigned)((ref - lh) / 3600));
     } else {
-        snprintf(out, cap, "%u д назад", (unsigned)((ref - lh) / 86400));
+        gsnprintf(out, cap, "%u д назад", (unsigned)((ref - lh) / 86400));
     }
 }
 

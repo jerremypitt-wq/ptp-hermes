@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - хранилище сообщений.
+// ПТК «Гермес» - хранилище сообщений.
 #ifdef GERMES_UI
 
 #include "germes/GermesStore.h"

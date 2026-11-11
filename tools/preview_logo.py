@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Варианты логотипа ПТП «Гермес» (PNG для выбора).
+"""Варианты логотипа ПТК «Гермес» (PNG для выбора).
 
 Зачем отдельный скрипт: логотип в прошивке — это A8 альфа-маска, которую
 `bin/make_logo.py` собирает из `assets/germes-logo.png`. Прежде чем рисовать
@@ -381,7 +381,7 @@ def boot_screen(variant_font, draw_fn, path):
              ("sub", f_small, "тактический планшет"),
              ("bar", None, ""),
              ("status", f_small, "Запуск..."),
-             ("ver", f_small, "прошивка 2.0.0.ZI")]
+             ("ver", f_small, "прошивка 2.1.0.ZI")]
     heights = [logo_img.height, 34, 16, 10 + 8, 16, 14]
     total = sum(heights) + gap * (len(heights) - 1)
     y = max(8, (H - total) // 2)
@@ -401,7 +401,7 @@ def boot_screen(variant_font, draw_fn, path):
 
     d.text((W // 2, y), "Запуск...", font=f_small, fill=DIM, anchor="ma")
     y += heights[4] + gap
-    d.text((W // 2, y), "прошивка 2.0.0.ZI", font=f_small, fill=DIM, anchor="ma")
+    d.text((W // 2, y), "прошивка 2.1.0.ZI", font=f_small, fill=DIM, anchor="ma")
 
     img.save(path)
     return path
@@ -501,7 +501,7 @@ def main():
     sheet = Image.new("RGB", (max(sheet_w, bw2 * len(boots) + pad * (len(boots) + 1)), sheet_h), (8, 9, 7))
     d = ImageDraw.Draw(sheet)
 
-    d.text((pad, 14), "Логотип ПТП «Гермес»: варианты", font=font(20, True), fill=TEXT)
+    d.text((pad, 14), "Логотип ПТК «Гермес»: варианты", font=font(20, True), fill=TEXT)
     d.text((pad, 40), "в цвете акцента темы «Ночная (так)» на фоне экрана; "
                       "в прошивке — A8 маска, красится в акцент текущей темы",
            font=font(11), fill=DIM)

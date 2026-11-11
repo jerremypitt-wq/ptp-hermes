@@ -1,6 +1,6 @@
 #pragma once
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - интерфейс на LVGL: меню-плитки, чаты, контакты, досье, настройки.
+// ПТК «Гермес» - интерфейс на LVGL: меню-плитки, чаты, контакты, досье, настройки.
 
 #ifdef GERMES_UI
 
@@ -39,6 +39,8 @@ class GermesUI
     void showDossier(void);
     void showSettings(void);
     void showMaster(void); // раздел мастера (вход по PIN из настроек)
+    void askBrand(void);   // пункт «Лого»: выбрать бренд (ПТК «Гермес» / CFT "Hermes")
+    void askLanguage(void); // пункт «Язык устройства»: русский / English
     void showMap(void);
     void mapOnNetUpdate(void); // точка прилетела/удалилась: обновить маркеры
 

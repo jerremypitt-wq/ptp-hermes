@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - таблицы строк (лексика милсим).
+// ПТК «Гермес» - таблицы строк (лексика милсим).
 #ifdef GERMES_UI
 
 #include "germes/GermesStrings.h"

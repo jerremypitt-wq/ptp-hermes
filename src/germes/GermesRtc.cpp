@@ -1,5 +1,5 @@
 #include "germes_target.h"
-// ПТП «Гермес» - часы BM8563/PCF8563 (см. GermesRtc.h).
+// ПТК «Гермес» - часы BM8563/PCF8563 (см. GermesRtc.h).
 #ifdef GERMES_UI
 
 #include "germes/GermesRtc.h"

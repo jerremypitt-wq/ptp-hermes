@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - палитры и стили.
+// ПТК «Гермес» - палитры и стили.
 #ifdef GERMES_UI
 
 #include "germes/GermesTheme.h"

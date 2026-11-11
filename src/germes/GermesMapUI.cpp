@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - экран карты и форма точки (см. docs/MAP.md).
+// ПТК «Гермес» - экран карты и форма точки (см. docs/MAP.md).
 #ifdef GERMES_UI
 
 #include "germes/GermesBoard.h"
@@ -11,6 +11,7 @@
 #include "germes/GermesUI.h"
 #include "germes/GermesView.h"
 #include "util/ILog.h"
+#include "germes/GermesLangWrap.h" // перевод строк: после lvgl.h
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1294,7 +1295,7 @@ void GermesUI::cbMapPopup(lv_event_t *e)
     } else if (bid == 2) {
         const GmPoi *p = self->view->getMapStore().find(pid.c_str());
         char q[160];
-        snprintf(q, sizeof(q), "Удалить точку «%s»?", p ? p->name.c_str() : pid.c_str());
+        gsnprintf(q, sizeof(q), "Удалить точку «%s»?", p ? p->name.c_str() : pid.c_str());
         self->askConfirm(q, "Удалить", [self, pid]() {
             self->view->mapDeletePoint(pid.c_str());
             self->mapClosePopup();
@@ -1422,7 +1423,7 @@ void GermesUI::mapBuildFilterPanel(void)
         int cnt = i < 5 ? cntType[i] : (i == 5 ? cntShared : cntPriv);
         const char *nm = i < 5 ? kPoiTypes[i] : (i == 5 ? "Общие" : "Личные");
         char cap[64];
-        snprintf(cap, sizeof(cap), "%s %s (%d)", on ? "[x]" : "[ ]", nm, cnt);
+        gsnprintf(cap, sizeof(cap), "%s %s (%d)", on ? "[x]" : "[ ]", nm, cnt);
         lv_obj_t *b = lv_btn_create(panel);
         GermesTheme::styleButton(b, false);
         lv_obj_set_width(b, lv_pct(100));
@@ -1521,9 +1522,9 @@ void GermesUI::mapSyncFormRows(void)
         m->formPeerShown = mapPickPeer;
         char cap[80];
         if (mapPickPeer)
-            snprintf(cap, sizeof(cap), "Контакт: %s", view->displayName(mapPickPeer));
+            gsnprintf(cap, sizeof(cap), "Контакт: %s", view->displayName(mapPickPeer));
         else
-            snprintf(cap, sizeof(cap), "Выбрать контакт...");
+            gsnprintf(cap, sizeof(cap), "Выбрать контакт...");
         lv_label_set_text(m->formPeerLabel, cap);
     }
 }
@@ -1575,7 +1576,7 @@ void GermesUI::cbMapFilterReset(lv_event_t *e)
             const char *old = lv_label_get_text(label);
             const char *count = old ? strrchr(old, '(') : nullptr;
             char cap[96];
-            snprintf(cap, sizeof(cap), "[x] %s %s", i < 5 ? kPoiTypes[i] : (i == 5 ? "Общие" : "Личные"),
+            gsnprintf(cap, sizeof(cap), "[x] %s %s", i < 5 ? kPoiTypes[i] : (i == 5 ? "Общие" : "Личные"),
                      count ? count : "(0)");
             lv_label_set_text(label, cap);
         }

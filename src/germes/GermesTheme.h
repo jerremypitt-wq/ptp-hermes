@@ -1,6 +1,6 @@
 #pragma once
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - цветовые темы и хелперы стилей LVGL.
+// ПТК «Гермес» - цветовые темы и хелперы стилей LVGL.
 
 #ifdef GERMES_UI
 

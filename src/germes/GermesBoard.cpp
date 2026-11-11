@@ -1,5 +1,5 @@
 #include "germes_target.h"
-// ПТП «Гермес» - профиль платы и метрики интерфейса (см. GermesBoard.h).
+// ПТК «Гермес» - профиль платы и метрики интерфейса (см. GermesBoard.h).
 #ifdef GERMES_UI
 
 #include "germes/GermesBoard.h"

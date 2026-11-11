@@ -368,7 +368,7 @@ def build_one(root, fw, py, panel, with_fs=True):
 def main(argv=None, root=None):
     global ENV
     ap = argparse.ArgumentParser(
-        description="Сборка прошивки ПТП «Гермес» (шаг 1 из 2).",
+        description="Сборка прошивки ПТК «Гермес» (шаг 1 из 2).",
         epilog="Примеры: build.py --panel 35 | build.py --all | "
                "build.py --panel 50 --no-fs")
     ap.add_argument("--env", choices=sorted(ENVS.values()),

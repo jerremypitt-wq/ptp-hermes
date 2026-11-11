@@ -1,8 +1,10 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - загрузка/сохранение настроек.
+// ПТК «Гермес» - загрузка/сохранение настроек.
 #ifdef GERMES_UI
 
+#include "germes/GermesBrand.h"
 #include "germes/GermesConfig.h"
+#include "germes/GermesLang.h"
 #include "germes/GermesStrings.h"
 #include "util/ILog.h"
 #include <stdio.h>
@@ -72,6 +74,8 @@ void GermesConfig::resetToDefaults(void)
     timeoutSec = 60;
     orientation = 0;
     theme = 0;
+    brand = 0;
+    lang = 0;
     silent = false;
     soundSet = 0;
     vbatScale = 1000;
@@ -147,6 +151,12 @@ void GermesConfig::load(void)
             stcFamily = (uint8_t)parseInt(val, 0, 0, 3);
         else if (!strcmp(key, "theme"))
             theme = (uint8_t)parseInt(val, 0, 0, (int)GermesStrings::kThemeCount - 1);
+        // Бренд и язык: ключи brand/lang. Старые конфиги их не знают -
+        // тогда остаются значения по умолчанию (ПТК «Гермес», русский).
+        else if (!strcmp(key, "brand"))
+            brand = (uint8_t)parseInt(val, 0, 0, (int)GermesBrand::Id::COUNT - 1);
+        else if (!strcmp(key, "lang"))
+            lang = (uint8_t)parseInt(val, 0, 0, (int)GermesLang::Lang::COUNT - 1);
         else if (!strcmp(key, "silent"))
             silent = parseInt(val, 0, 0, 1) != 0;
         else if (!strcmp(key, "soundSet"))
@@ -210,6 +220,8 @@ void GermesConfig::save(void) const
     f.printf("timeoutSec=%u\n", timeoutSec);
     f.printf("orientation=%u\n", orientation);
     f.printf("theme=%u\n", theme);
+    f.printf("brand=%u\n", brand);
+    f.printf("lang=%u\n", lang);
     f.printf("stcFamily=%u\n", stcFamily);
     f.printf("silent=%u\n", silent ? 1 : 0);
     f.printf("soundSet=%u\n", soundSet);

@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - замер батареи через делитель (3.5" - J15).
+// ПТК «Гермес» - замер батареи через делитель (3.5" - J15).
 #ifdef GERMES_UI
 
 #include "germes/GermesBattery.h"

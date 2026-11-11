@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Схемы экранов ПТП «Гермес» в PNG — по настоящим метрикам кода.
+"""Схемы экранов ПТК «Гермес» в PNG — по настоящим метрикам кода.
 
 Зачем: метрики раскладки живут в `src/germes/GermesBoard.cpp` (функция
 `metricsFor`), и любая картинка «на глазок» рано или поздно разъедется с
@@ -211,7 +211,7 @@ def screen_menu(m, W, H, path):
             bx = x0 + cw - 4
             d.ellipse((bx - 16, y0 + 6, bx, y0 + 22), fill=ACCENT)
             label_center(d, (bx - 8, y0 + 14), str(badge), size=8, fill=BG, bold=True)
-    footer(d, m, W, H, "ПТП «ГЕРМЕС» v.2.0.0.ZI")
+    footer(d, m, W, H, "ПТК «ГЕРМЕС» v.2.1.0.ZI")
     img.save(path)
     return path
 
@@ -365,6 +365,84 @@ def screen_contacts(m, W, H, path):
     return path
 
 
+def row_button(d, m, W, y, title, sub, danger=False):
+    """Строка списка настроек: заголовок + подпись, высота под палец."""
+    h = m["rowH"] * 2 + (6 if m.get("compact") else 10)
+    pad = m["pad"]
+    box(d, (pad, y, W - pad, y + h), fill=PANEL, radius=m["radius"],
+        outline=WARN if danger else BORDER)
+    fs = 11 if m.get("compact") else 15
+    text(d, (pad * 2, y + h // 2 - 7), title, size=fs, fill=TEXT, bold=True, anchor="lm")
+    text(d, (pad * 2, y + h // 2 + 9), sub, size=8 if m.get("compact") else 10,
+         fill=DIM, anchor="lm", maxw=W - 4 * pad)
+    return y + h + (6 if m.get("compact") else 8)
+
+
+def screen_settings(m, W, H, path, brand="ПТК «Гермес»", lang="Русский", marks=None):
+    """Настройки: список пунктов, включая «Лого» и «Язык устройства»."""
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    statusbar(d, m, W)
+    y = header(d, m, W, "Настройки", "Прибор")
+    y += m["pad"]
+    rows = [
+        ("Экран и тема", "Ночная (так)"),
+        ("Лого", brand),
+        ("Язык устройства", lang),
+        ("Время", "14:20"),
+        ("Звук", "Звук включён"),
+        ("О приборе", "Версия и состояние"),
+        ("Мастер", "Каналы, радио, сброс (PIN)"),
+    ]
+    for title, sub in rows:
+        hot = marks and title in marks
+        if hot:
+            # акцентная рамка: ровно те два пункта, которые добавились
+            h = m["rowH"] * 2 + (6 if m.get("compact") else 10)
+            pad = m["pad"]
+            box(d, (pad, y, W - pad, y + h), fill=PANEL2, radius=m["radius"])
+            box(d, (pad, y, W - pad, y + h), radius=m["radius"], outline=ACCENT)
+            fs = 11 if m.get("compact") else 15
+            text(d, (pad * 2, y + h // 2 - 7), title, size=fs, fill=ACCENT, bold=True, anchor="lm")
+            text(d, (pad * 2, y + h // 2 + 9), sub, size=8 if m.get("compact") else 10,
+                 fill=DIM, anchor="lm", maxw=W - 4 * pad)
+            y += h + (6 if m.get("compact") else 8)
+        else:
+            y = row_button(d, m, W, y, title, sub)
+    footer(d, m, W, H, "%s v.2.1.0.ZI" % brand)
+    img.save(path)
+    return path
+
+
+def screen_about(m, W, H, path, brand='ПТК «Гермес»', meaning="Полевой тактический комплекс"):
+    """«О приборе»: название от бренда и расшифровка."""
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    statusbar(d, m, W)
+    y = header(d, m, W, "О приборе", brand)
+    y += m["pad"] * 2
+    lines = [
+        "%s (%s)" % (brand, meaning),
+        "Плата: CrowPanel Advance 7.0\"",
+        "Узел: !8fc09f98 (ВОРОН)",
+        "Узлов в базе: 14, в сети: 12",
+        "Чаты: общий 0, группа 1, инфо 2",
+        "Эфир: Европа 868 (EU) / LongFast, хопы 3",
+        "Сделано для полевых игр по мотивам S.T.A.L.K.E.R.",
+    ]
+    fs = 10 if m.get("compact") else 13
+    for i, line in enumerate(lines):
+        text(d, (m["pad"] * 2, y + i * (fs + 9)), line, size=fs,
+             fill=ACCENT if i == 0 else TEXT, bold=(i == 0), maxw=W - 4 * m["pad"])
+    footer(d, m, W, H, "%s v.2.1.0.ZI" % brand)
+    img.save(path)
+    return path
+
+
 def screen_tools(m, W, H, path):
     from PIL import Image, ImageDraw
 
@@ -471,6 +549,15 @@ def main():
     made.append(screen_menu(small, 480, 320, os.path.join(args.outdir, "menu_480x320.png")))
     for fn in (screen_chat, screen_contacts, screen_tools, screen_map):
         made.append(fn(big, 800, 480, os.path.join(args.outdir, fn.__name__.replace("screen_", "") + "_800x480.png")))
+    # Бренд и язык: тот же экран настроек для обеих сторон и оба «О приборе».
+    made.append(screen_settings(big, 800, 480, os.path.join(args.outdir, "settings_ptk_ru.png"),
+                                "ПТК «Гермес»", "Русский", marks=("Лого", "Язык устройства")))
+    made.append(screen_settings(big, 800, 480, os.path.join(args.outdir, "settings_cft_en.png"),
+                                'CFT "Hermes"', "English"))
+    made.append(screen_about(big, 800, 480, os.path.join(args.outdir, "about_ptk.png"),
+                             "ПТК «Гермес»", "Полевой тактический комплекс"))
+    made.append(screen_about(big, 800, 480, os.path.join(args.outdir, "about_cft.png"),
+                             'CFT "Hermes"', "Combat Field Tablet"))
     for p in made:
         print("записал", os.path.relpath(p, ROOT))
 

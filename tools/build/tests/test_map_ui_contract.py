@@ -275,9 +275,13 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn('.accentText = 0x000000', cyber)
         # MAJOR.MINOR.PATCH: 2.0.0 - переезд на планшет и милсим (см. шапку
         # GermesStrings.h: бампить каждым функциональным изменением).
-        self.assertRegex(strings, r'kFirmwareVersion = "2\.0\.0')
-        # Название берётся из строк, а не вписано в экран: одна точка правды.
-        self.assertIn('"%s v.%s", kAppName, kFirmwareVersion', CORE)
+        self.assertRegex(strings, r'kFirmwareVersion = "2\.1\.0')
+        # Название берётся из бренда (пункт «Лого»), а не вписано в экран:
+        # одна точка правды на оба бренда - ПТК «Гермес» и CFT "Hermes".
+        self.assertIn('GermesBrand::footer((GermesBrand::Id)cfg.brand, kFirmwareVersion', CORE)
+        # И в самом бренде подпись собирается одинаково для обеих сторон.
+        brand = (ROOT / "src/germes/GermesBrand.cpp").read_text(encoding="utf-8")
+        self.assertIn('"%s v.%s", title(id)', brand)
         reboot = VIEW.split('void GermesView::rebootNode(void)', 1)[1].split('void GermesView::resetNodeDb(void)', 1)[0]
         self.assertIn('controller->requestReboot(0, ownNode);', reboot)
         self.assertIn('controller->requestReboot(3, ownNode);', reboot)

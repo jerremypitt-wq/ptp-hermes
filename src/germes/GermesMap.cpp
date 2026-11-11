@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - точки карты: файлы /gmmap, пулы, протокол (см. docs/MAP.md).
+// ПТК «Гермес» - точки карты: файлы /gmmap, пулы, протокол (см. docs/MAP.md).
 #ifdef GERMES_UI
 
 #include "germes/GermesMap.h"

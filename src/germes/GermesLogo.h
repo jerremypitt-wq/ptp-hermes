@@ -1,6 +1,6 @@
 #pragma once
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// Логотип заставки ПТП «Гермес» (сгенерировано bin/make_logo.py, не править).
+// Логотип заставки (сгенерировано bin/make_logo.py, не править).
 #ifdef GERMES_UI
 #include "lvgl.h"
 #ifdef __cplusplus

@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// Логотип заставки ПТП «Гермес» (113x132 A8 альфа-маска, bin/make_logo.py).
+// Логотип заставки (113x132 A8 альфа-маска, bin/make_logo.py).
 #ifdef GERMES_UI
 
 #include "germes/GermesLogo.h"

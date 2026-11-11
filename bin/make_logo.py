@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# ПТП «Гермес» — конвертер логотипа заставки.
+# ПТК «Гермес» / CFT «Hermes» — конвертер логотипа заставки.
 # assets/germes-logo.png (тёмный лайн-арт на белом) -> альфа-маска A8 ->
 # src/germes/GermesLogo.h + src/germes/GermesLogo.c (lv_image_dsc_t, LVGL v9).
 # Фона у картинки НЕТ (только контур вышки): на заставке маска красится
@@ -46,7 +46,7 @@ assert len(raw) == w * h
 with open(DST_H, 'w', encoding='utf-8') as f:
     f.write('''#pragma once
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// Логотип заставки ПТП «Гермес» (сгенерировано bin/make_logo.py, не править).
+// Логотип заставки (сгенерировано bin/make_logo.py, не править).
 #ifdef GERMES_UI
 #include "lvgl.h"
 #ifdef __cplusplus
@@ -61,7 +61,7 @@ extern const lv_image_dsc_t gmLogo;
 
 with open(DST_C, 'w', encoding='utf-8') as f:
     f.write('#include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)\n')
-    f.write('// Логотип заставки ПТП «Гермес» (%dx%d A8 альфа-маска, bin/make_logo.py).\n' % (w, h))
+    f.write('// Логотип заставки (%dx%d A8 альфа-маска, bin/make_logo.py).\n' % (w, h))
     f.write('#ifdef GERMES_UI\n\n#include "germes/GermesLogo.h"\n\n')
     f.write('LV_ATTRIBUTE_MEM_ALIGN const uint8_t gmLogo_map[] = {\n')
     for i in range(0, len(raw), 12):

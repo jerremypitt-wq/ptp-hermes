@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - экраны чатов, контактов и открытых диалогов.
+// ПТК «Гермес» - экраны чатов, контактов и открытых диалогов.
 #ifdef GERMES_UI
 
 #include "germes/GermesBoard.h"
@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <vector>
+#include "germes/GermesLangWrap.h" // перевод строк: после lvgl.h
 
 namespace {
 // Геометрия экрана - из GermesBoard::ui() (см. GermesBoard.h): на 5"/7"
@@ -75,18 +76,18 @@ void GermesUI::buildChat(void)
             kind = "Чат подразделения";
         else if (chatCh == cfg.announceCh)
             kind = "Объявления";
-        snprintf(title, sizeof(title), "%s", kind);
+        gsnprintf(title, sizeof(title), "%s", kind);
         const char *lock = view->channelIsLocked(chatCh) ? kGlyphLock : kGlyphUnlock;
-        snprintf(sub, sizeof(sub), "%s · %s", view->channelLabel(chatCh), lock);
+        gsnprintf(sub, sizeof(sub), "%s · %s", view->channelLabel(chatCh), lock);
     } else {
         formatSender(chatPeer, title, sizeof(title));
         const NodeRecord *r = view->getNodes().find(chatPeer);
         if (r) {
             char lh[24];
             fmtLastHeard(view, r->lastHeard, lh, sizeof(lh));
-            snprintf(sub, sizeof(sub), "%s · %s", view->nodeShortName(chatPeer), lh);
+            gsnprintf(sub, sizeof(sub), "%s · %s", view->nodeShortName(chatPeer), lh);
         } else {
-            snprintf(sub, sizeof(sub), "0x%08X", (unsigned)chatPeer);
+            gsnprintf(sub, sizeof(sub), "0x%08X", (unsigned)chatPeer);
         }
     }
 
@@ -622,7 +623,7 @@ void GermesUI::rebuildContactsList(void)
         lv_obj_t *nm = lv_label_create(col);
         if (cfg.isFavorite(r.id)) {
             char fav[72];
-            snprintf(fav, sizeof(fav), "★ %s", view->displayName(r.id));
+            gsnprintf(fav, sizeof(fav), "★ %s", view->displayName(r.id));
             lv_label_set_text(nm, fav);
         } else {
             lv_label_set_text(nm, view->displayName(r.id));
@@ -633,9 +634,9 @@ void GermesUI::rebuildContactsList(void)
         char lh[24];
         fmtLastHeard(view, rec ? rec->lastHeard : 0, lh, sizeof(lh));
         if (rec && (rec->signalDisplay != NodeSignalDisplayKind::None || rec->rssi != 0))
-            snprintf(sub, sizeof(sub), "%s · SNR %.1f", lh, rec->snr);
+            gsnprintf(sub, sizeof(sub), "%s · SNR %.1f", lh, rec->snr);
         else
-            snprintf(sub, sizeof(sub), "%s", lh);
+            gsnprintf(sub, sizeof(sub), "%s", lh);
         lv_obj_t *sb = lv_label_create(col);
         lv_label_set_text(sb, sub);
         lv_obj_set_style_text_font(sb, GermesTheme::fontSmall(), LV_PART_MAIN);
@@ -738,7 +739,7 @@ void GermesUI::buildContactCard(void)
     char sub[48];
     char lh[24];
     fmtLastHeard(view, rec ? rec->lastHeard : 0, lh, sizeof(lh));
-    snprintf(sub, sizeof(sub), "0x%08X · %s", (unsigned)cardNode, online ? "в сети" : lh);
+    gsnprintf(sub, sizeof(sub), "0x%08X · %s", (unsigned)cardNode, online ? "в сети" : lh);
     addStatusBar(scr);
     addNavHeader(scr, view->displayName(cardNode), sub);
     buildContactCardInto(scr, cardNode);
@@ -760,7 +761,7 @@ void GermesUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
     char sub[48];
     char lh[24];
     fmtLastHeard(view, rec ? rec->lastHeard : 0, lh, sizeof(lh));
-    snprintf(sub, sizeof(sub), "0x%08X · %s", (unsigned)id, online ? "в сети" : lh);
+    gsnprintf(sub, sizeof(sub), "0x%08X · %s", (unsigned)id, online ? "в сети" : lh);
 
     // Два режима одной карточки:
     //  - панель планшета (cardInline): отступ сверху 0 (статусбар и шапку
@@ -833,7 +834,7 @@ void GermesUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
     lv_obj_t *nm = lv_label_create(col);
     if (d && d->callsign[0]) {
         char who[72];
-        snprintf(who, sizeof(who), "%s, %s", kRanks[d->rank < kRankCount ? d->rank : 0],
+        gsnprintf(who, sizeof(who), "%s, %s", kRanks[d->rank < kRankCount ? d->rank : 0],
                  kGroups[d->group < kGroupCount ? d->group : 0]);
         lv_label_set_text(nm, who);
     } else {
@@ -851,28 +852,28 @@ void GermesUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
     Field fields[6];
     fields[0].k = "Позывной";
     if (d && d->callsign[0])
-        snprintf(fields[0].v, sizeof(fields[0].v), "%s", d->callsign);
+        gsnprintf(fields[0].v, sizeof(fields[0].v), "%s", d->callsign);
     else
-        snprintf(fields[0].v, sizeof(fields[0].v), "—");
+        gsnprintf(fields[0].v, sizeof(fields[0].v), "—");
     fields[1].k = "Узел";
-    snprintf(fields[1].v, sizeof(fields[1].v), "0x%08X", (unsigned)id);
+    gsnprintf(fields[1].v, sizeof(fields[1].v), "0x%08X", (unsigned)id);
     fields[2].k = "Имя в сети";
     if (rec && rec->hasUser && rec->user.long_name[0])
-        snprintf(fields[2].v, sizeof(fields[2].v), "%s", rec->user.long_name);
+        gsnprintf(fields[2].v, sizeof(fields[2].v), "%s", rec->user.long_name);
     else
-        snprintf(fields[2].v, sizeof(fields[2].v), "—");
+        gsnprintf(fields[2].v, sizeof(fields[2].v), "—");
     fields[3].k = "Короткое";
     if (rec && rec->hasUser && rec->user.short_name[0])
-        snprintf(fields[3].v, sizeof(fields[3].v), "%s", rec->user.short_name);
+        gsnprintf(fields[3].v, sizeof(fields[3].v), "%s", rec->user.short_name);
     else
-        snprintf(fields[3].v, sizeof(fields[3].v), "—");
+        gsnprintf(fields[3].v, sizeof(fields[3].v), "—");
     fields[4].k = "Слышен";
-    snprintf(fields[4].v, sizeof(fields[4].v), "%s", lh);
+    gsnprintf(fields[4].v, sizeof(fields[4].v), "%s", lh);
     fields[5].k = "SNR";
     if (rec && (rec->signalDisplay != NodeSignalDisplayKind::None || rec->rssi != 0))
-        snprintf(fields[5].v, sizeof(fields[5].v), "%.1f", rec->snr);
+        gsnprintf(fields[5].v, sizeof(fields[5].v), "%.1f", rec->snr);
     else
-        snprintf(fields[5].v, sizeof(fields[5].v), "—");
+        gsnprintf(fields[5].v, sizeof(fields[5].v), "—");
     for (auto &f : fields) {
         lv_obj_t *row = lv_obj_create(body);
         GermesTheme::stylePanel(row);

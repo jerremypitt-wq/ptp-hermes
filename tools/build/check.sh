@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host syntax-check ПТП «Гермес» без PlatformIO/железа.
+# Host syntax-check ПТК «Гермес» без PlatformIO/железа.
 #
 # Проверяет КАЖДУЮ единицу трансляции src/germes/ настоящими заголовками
 # LVGL v9.3, device-ui, nanopb и lib/mesh, против стабов Arduino/FS/LittleFS

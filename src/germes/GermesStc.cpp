@@ -1,5 +1,5 @@
 #include "germes_target.h"
-// ПТП «Гермес» - драйвер сопроцессора STC8H1K28 (см. GermesStc.h).
+// ПТК «Гермес» - драйвер сопроцессора STC8H1K28 (см. GermesStc.h).
 #ifdef GERMES_UI
 
 #include "germes/GermesStc.h"

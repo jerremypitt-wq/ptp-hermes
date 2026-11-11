@@ -1,5 +1,5 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - реализация вида.
+// ПТК «Гермес» - реализация вида.
 #ifdef GERMES_UI
 
 #include "germes/GermesView.h"
@@ -7,6 +7,7 @@
 #include "graphics/driver/DisplayDriver.h"
 #include "germes/GermesDisplay.h"
 #include "germes/GermesSound.h"
+#include "germes/GermesLang.h"    // язык применяется до заставки
 #include "germes/GermesStrings.h" // kFirmwareVersion в стартовый лог
 #include "germes/GermesBoard.h"
 #include "germes/GermesFuel.h"
@@ -92,6 +93,9 @@ GermesView &GermesView::instance(void)
     if (!gui) {
         // Конфиг грузим до создания драйвера: от него зависит ориентация.
         GermesConfig::instance().load();
+        // Язык и бренд применяем до первой строки интерфейса: заставка уже
+        // должна быть на выбранном языке и с выбранным названием.
+        GermesLang::set((GermesLang::Lang)GermesConfig::instance().lang);
         // 3.5" - 480x320 или 320x480; 5"/7" всегда 800x480 (см. germesIsPortrait).
         uint16_t w = 480, h = 320;
 #if !GERMES_PANEL_RGB

@@ -1,6 +1,6 @@
 #pragma once
 #include "germes_target.h"
-// ПТП «Гермес» - создание драйвера дисплея под три панели CrowPanel Advance.
+// ПТК «Гермес» - создание драйвера дисплея под три панели CrowPanel Advance.
 //
 // Почему всё LovyanGFX-зависимое живёт в GermesDisplay.cpp: LovyanGFX
 // объявляет глобальный `namespace fonts` (lgfx_fonts.hpp), а device-ui -

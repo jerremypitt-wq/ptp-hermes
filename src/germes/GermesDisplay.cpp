@@ -1,5 +1,5 @@
 #include "germes_target.h"
-// ПТП «Гермес» - драйверы панелей CrowPanel Advance 3.5"/5.0"/7.0".
+// ПТК «Гермес» - драйверы панелей CrowPanel Advance 3.5"/5.0"/7.0".
 //
 // ЕДИНСТВЕННАЯ единица трансляции с LovyanGFX (см. GermesDisplay.h).
 // Хостовый syntax-check её пропускает - она проверяется только сборкой.
@@ -57,7 +57,7 @@ using GermesPanel = LGFX_ELECROW_ADV_70;
 
 namespace {
 
-// Профиль панели для логов и «О ПТП».
+// Профиль панели для логов и «О приборе».
 const char *profileTag(void)
 {
 #if defined(GERMES_PANEL_35)

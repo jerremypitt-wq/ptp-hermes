@@ -1,8 +1,10 @@
 #include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
-// ПТП «Гермес» - досье персонажа и настройки.
+// ПТК «Гермес» - досье персонажа и настройки.
 #ifdef GERMES_UI
 
 #include "germes/GermesBoard.h"
+#include "germes/GermesBrand.h"
+#include "germes/GermesLang.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesDisplay.h"
 #include "germes/GermesStc.h"
@@ -14,6 +16,7 @@
 #include "graphics/common/ViewController.h" // removeTextMessages для очистки истории
 #include "graphics/driver/DisplayDriver.h"
 #include "util/ILog.h"
+#include "germes/GermesLangWrap.h" // перевод строк: после lvgl.h
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -56,7 +59,7 @@ lv_obj_t *makeStepper(lv_obj_t *parent, const char *title, int val, int idBase, 
         if (k == 1) {
             valLbl = lv_label_create(row);
             char vb[8];
-            snprintf(vb, sizeof(vb), "%02d", val);
+            gsnprintf(vb, sizeof(vb), "%02d", val);
             lv_label_set_text(valLbl, vb);
             lv_obj_set_style_text_font(valLbl, GermesTheme::fontMedium(), LV_PART_MAIN);
             lv_obj_set_width(valLbl, 44);
@@ -278,6 +281,12 @@ void GermesUI::cbRow(lv_event_t *e)
         // Вложенный раздел мастера: единственный PIN-гейт в настройках.
         self->askPin("Мастер-PIN:", [self]() { self->showMaster(); });
         break;
+    case 6:
+        self->askBrand();
+        break;
+    case 7:
+        self->askLanguage();
+        break;
     default:
         break;
     }
@@ -372,7 +381,7 @@ void GermesUI::buildDossier(void)
         const char *v;
     };
     char groupbuf[48];
-    snprintf(groupbuf, sizeof(groupbuf), "%s", kGroups[cfg.group < kGroupCount ? cfg.group : 0]);
+    gsnprintf(groupbuf, sizeof(groupbuf), "%s", kGroups[cfg.group < kGroupCount ? cfg.group : 0]);
     Field fields[] = {
         {"Ранг", kRanks[cfg.rank < kRankCount ? cfg.rank : 0]},
         {"Подразделение", groupbuf},
@@ -586,12 +595,65 @@ void GermesUI::buildSettings(void)
 
     GermesConfig &cfg = GermesConfig::instance();
     rowButton(body, "Экран и тема", kThemes[cfg.theme], 0);
+    // Бренд и язык - два независимых переключателя оформления: «Лого»
+    // меняет название/титульный экран/подпись, «Язык устройства» - язык
+    // всего интерфейса. Комбинации не связаны (см. GermesBrand.h).
+    rowButton(body, "Лого", GermesBrand::title((GermesBrand::Id)cfg.brand), 6);
+    rowButton(body, "Язык устройства", GermesLang::kNames[cfg.lang < (uint8_t)GermesLang::Lang::COUNT ? cfg.lang : 0], 7);
     char timesub[16];
     fmtTime(view->getActTime(), timesub, sizeof(timesub));
     rowButton(body, "Время", timesub, 1);
     rowButton(body, "Звук", cfg.silent ? "Бесшумный режим" : "Звук включён", 2);
-    rowButton(body, "О ПТП", "Версия и состояние", 3);
+    rowButton(body, "О приборе", "Версия и состояние", 3);
     rowButton(body, "Мастер", "Каналы, радио, сброс (PIN)", 5);
+}
+
+// ---------------- настройки: лого и язык ----------------
+
+// «Лого» - выбор бренда. Переключатель не трогает язык и не требует
+// перезагрузки: название на заставке, подпись в меню и шапка «О приборе»
+// читают бренд при каждой отрисовке.
+void GermesUI::askBrand(void)
+{
+    GermesConfig &cfg = GermesConfig::instance();
+    const GermesBrand::Id cur = (GermesBrand::Id)(cfg.brand < (uint8_t)GermesBrand::Id::COUNT ? cfg.brand : 0);
+    // Подсказка в диалоге: какая сторона за какой бренд отвечает.
+    const char *text = cur == GermesBrand::Id::CFT
+                           ? "Тёмная сторона: CFT \"Hermes\" (Combat Field Tablet).\nПереключить на ПТК «Гермес»?"
+                           : "Светлая сторона: ПТК «Гермес» (полевой тактический комплекс).\nПереключить на CFT \"Hermes\"?";
+    askConfirm(text, GermesBrand::kNames[(int)(cur == GermesBrand::Id::CFT ? GermesBrand::Id::PTK : GermesBrand::Id::CFT)],
+               [this, cur]() {
+                   GermesConfig::instance().brand = (cur == GermesBrand::Id::CFT) ? 0 : 1;
+                   GermesConfig::instance().save();
+                   toast("Лого: %s", GermesBrand::title((GermesBrand::Id)GermesConfig::instance().brand));
+                   buildSettings();
+               },
+               [this]() { buildSettings(); });
+}
+
+// «Язык устройства» - выбор языка интерфейса. Применяется сразу: все экраны
+// строятся заново, а сохранённое значение подхватывается при следующем
+// старте (GermesView::instance применяет язык до заставки).
+void GermesUI::askLanguage(void)
+{
+    GermesConfig &cfg = GermesConfig::instance();
+    const uint8_t cur = cfg.lang < (uint8_t)GermesLang::Lang::COUNT ? cfg.lang : 0;
+    const bool toEn = cur == 0;
+    // Диалог дублируем на обоих языках: человек, случайно попавший в
+    // английский интерфейс, должен понимать, как вернуться.
+    const char *text = toEn ? "Переключить интерфейс на English?\nSwitch the device language to English?"
+                            : "Switch the interface to Russian?\nПереключить язык устройства на русский?";
+    const char *okl = toEn ? "English" : "Русский";
+    askConfirm(text, okl,
+               [this, toEn]() {
+                   GermesConfig &c = GermesConfig::instance();
+                   c.lang = toEn ? 1 : 0;
+                   c.save();
+                   GermesLang::set((GermesLang::Lang)c.lang);
+                   toast(toEn ? "Language: English" : "Язык: русский");
+                   buildSettings();
+               },
+               [this]() { buildSettings(); });
 }
 
 // ---------------- настройки: раздел мастера ----------------
@@ -627,7 +689,7 @@ void GermesUI::cbMasterRow(lv_event_t *e)
         char db[16], tb[16];
         fmtDate(ep, db, sizeof(db));
         fmtTime(ep, tb, sizeof(tb));
-        snprintf(gTimeSyncConfirm, sizeof(gTimeSyncConfirm), "Разослать %s %s всем устройствам?", db, tb);
+        gsnprintf(gTimeSyncConfirm, sizeof(gTimeSyncConfirm), "Разослать %s %s всем устройствам?", db, tb);
         self->askConfirm(gTimeSyncConfirm, "Отправить", [self]() { self->view->broadcastTimeSync(); });
         break;
     }
@@ -661,7 +723,7 @@ void GermesUI::buildSetMaster(void)
 
     GermesConfig &cfg = GermesConfig::instance();
     char chsub[64];
-    snprintf(chsub, sizeof(chsub), "Общий %u · Подразд. %u · Объявл. %u", cfg.generalCh, cfg.groupCh, cfg.announceCh);
+    gsnprintf(chsub, sizeof(chsub), "Общий %u · Подразд. %u · Объявл. %u", cfg.generalCh, cfg.groupCh, cfg.announceCh);
     struct MRow {
         const char *t;
         const char *s;
@@ -669,7 +731,7 @@ void GermesUI::buildSetMaster(void)
     };
     char vbsub[28];
     if (view->batteryMv() > 0)
-        snprintf(vbsub, sizeof(vbsub), "%d.%02d В", view->batteryMv() / 1000, (view->batteryMv() % 1000) / 10);
+        gsnprintf(vbsub, sizeof(vbsub), "%d.%02d В", view->batteryMv() / 1000, (view->batteryMv() % 1000) / 10);
     else
         strcpy(vbsub, "замер не найден");
     MRow rows[7] = {
@@ -798,7 +860,7 @@ void GermesUI::cbTimeStep(lv_event_t *e)
             self->timeD = dim;
             if (self->timeDVal && lv_obj_is_valid(self->timeDVal)) {
                 char db[8];
-                snprintf(db, sizeof(db), "%02d", self->timeD);
+                gsnprintf(db, sizeof(db), "%02d", self->timeD);
                 lv_label_set_text(self->timeDVal, db);
             }
         }
@@ -806,19 +868,19 @@ void GermesUI::cbTimeStep(lv_event_t *e)
     char vb[8];
     lv_obj_t *lbl = nullptr;
     if (id < 2) {
-        snprintf(vb, sizeof(vb), "%02d", self->timeH);
+        gsnprintf(vb, sizeof(vb), "%02d", self->timeH);
         lbl = self->timeHVal;
     } else if (id < 4) {
-        snprintf(vb, sizeof(vb), "%02d", self->timeM);
+        gsnprintf(vb, sizeof(vb), "%02d", self->timeM);
         lbl = self->timeMVal;
     } else if (id < 6) {
-        snprintf(vb, sizeof(vb), "%02d", self->timeD);
+        gsnprintf(vb, sizeof(vb), "%02d", self->timeD);
         lbl = self->timeDVal;
     } else if (id < 8) {
-        snprintf(vb, sizeof(vb), "%02d", self->timeMo);
+        gsnprintf(vb, sizeof(vb), "%02d", self->timeMo);
         lbl = self->timeMoVal;
     } else {
-        snprintf(vb, sizeof(vb), "%04d", self->timeY);
+        gsnprintf(vb, sizeof(vb), "%04d", self->timeY);
         lbl = self->timeYVal;
     }
     if (lbl && lv_obj_is_valid(lbl))
@@ -873,7 +935,7 @@ void GermesUI::buildSetSound(void)
     const char *sndNames[3] = {"Тройной", "Двойной", "Одиночный"};
     for (int i = 0; i < 3; i++) {
         char title[48];
-        snprintf(title, sizeof(title), "%s %s", cfg.soundSet == i ? "[x]" : "[ ]", sndNames[i]);
+        gsnprintf(title, sizeof(title), "%s %s", cfg.soundSet == i ? "[x]" : "[ ]", sndNames[i]);
         lv_obj_t *b = rowButton(body, title, nullptr, i);
         lv_obj_remove_event_cb(b, cbRow);
         lv_obj_add_event_cb(b, cbSoundSet, LV_EVENT_CLICKED, this);
@@ -959,7 +1021,7 @@ void GermesUI::buildSetChannels(void)
     };
     for (int i = 0; i < 3; i++) {
         char sub[64];
-        snprintf(sub, sizeof(sub), "%s · %s", view->channelLabel(rows[i].ch),
+        gsnprintf(sub, sizeof(sub), "%s · %s", view->channelLabel(rows[i].ch),
                  view->channelIsLocked(rows[i].ch) ? kGlyphLock : kGlyphUnlock);
         lv_obj_t *b = rowButton(body, rows[i].title, sub, i);
         // rowButton вешает cbRow (работает только на экране SETTINGS) -
@@ -1009,7 +1071,7 @@ void GermesUI::buildSetChannelDetail(void)
     sectionLabel(body, "Номер канала");
     setDetailCh = channelDropdown(body, cur);
     char info[96];
-    snprintf(info, sizeof(info), "Сейчас: %s %s", view->channelLabel(cur),
+    gsnprintf(info, sizeof(info), "Сейчас: %s %s", view->channelLabel(cur),
              view->channelIsLocked(cur) ? kGlyphLock : kGlyphUnlock);
     lv_obj_t *ci = lv_label_create(body);
     lv_label_set_text(ci, info);
@@ -1807,7 +1869,7 @@ void GermesUI::buildSetAbout(void)
     clearScreen(Screen::SET_ABOUT);
     const GermesPalette &p = GermesTheme::current();
     addStatusBar(scr);
-    addNavHeader(scr, "О ПТП", kAppName);
+    addNavHeader(scr, "О приборе", GermesBrand::title((GermesBrand::Id)GermesConfig::instance().brand));
 
     lv_obj_t *body = lv_obj_create(scr);
     lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
@@ -1820,17 +1882,20 @@ void GermesUI::buildSetAbout(void)
 
     GermesConfig &cfg = GermesConfig::instance();
     char lines[9][96];
-    snprintf(lines[0], sizeof(lines[0]), "ПТП «Гермес», прошивка %s", kFirmwareVersion);
+    // Название и расшифровка - от бренда: «ПТК «Гермес» (полевой тактический
+    // комплекс)» или «CFT "Hermes" (Combat Field Tablet)».
+    const GermesBrand::Id brand = (GermesBrand::Id)cfg.brand;
+    gsnprintf(lines[0], sizeof(lines[0]), "%s (%s)", GermesBrand::title(brand), GermesBrand::meaning(brand));
     // Плата - из профиля сборки (3.5"/5.0"/7.0"), а не строкой-константой:
-    // экран «О ПТП» - первое, куда смотрят при путанице с образом.
-    snprintf(lines[1], sizeof(lines[1]), "Плата: %s", GermesBoard::profileName());
+    // экран «О приборе» - первое, куда смотрят при путанице с образом.
+    gsnprintf(lines[1], sizeof(lines[1]), "Плата: %s", GermesBoard::profileName());
     if (view->getMyNodeNum())
-        snprintf(lines[2], sizeof(lines[2]), "Узел: !%08x (%s)", (unsigned)view->getMyNodeNum(), cfg.callsign);
+        gsnprintf(lines[2], sizeof(lines[2]), "Узел: !%08x (%s)", (unsigned)view->getMyNodeNum(), cfg.callsign);
     else
-        snprintf(lines[2], sizeof(lines[2]), "Узел: неизвестен - радио молчит");
-    snprintf(lines[3], sizeof(lines[3]), "Узлов в базе: %u, в сети: %u", (unsigned)view->nodeCount(),
+        gsnprintf(lines[2], sizeof(lines[2]), "Узел: неизвестен - радио молчит");
+    gsnprintf(lines[3], sizeof(lines[3]), "Узлов в базе: %u, в сети: %u", (unsigned)view->nodeCount(),
              (unsigned)view->onlineCount());
-    snprintf(lines[4], sizeof(lines[4]), "Чаты: общий %u, группа %u, инфо %u", cfg.generalCh, cfg.groupCh,
+    gsnprintf(lines[4], sizeof(lines[4]), "Чаты: общий %u, группа %u, инфо %u", cfg.generalCh, cfg.groupCh,
              cfg.announceCh);
     // Эфир словами: регион UNSET (0) в свежей прошивке радиомодуля глушит
     // приём и передачу целиком - устройства рядом друг друга не услышат.
@@ -1849,33 +1914,33 @@ void GermesUI::buildSetAbout(void)
                 pname = kPresets[i].name;
         }
         if (rg == 0)
-            snprintf(lines[5], sizeof(lines[5]), "ЭФИР ВЫКЛ: регион LoRa не задан!");
+            gsnprintf(lines[5], sizeof(lines[5]), "ЭФИР ВЫКЛ: регион LoRa не задан!");
         else if (!view->loraConfig().tx_enabled)
-            snprintf(lines[5], sizeof(lines[5]), "Эфир: %s / %s, только приём", rname ? rname : "?",
+            gsnprintf(lines[5], sizeof(lines[5]), "Эфир: %s / %s, только приём", rname ? rname : "?",
                      pname ? pname : "?");
         else {
-            snprintf(lines[5], sizeof(lines[5]), "Эфир: %s / %s, хопы %u", rname ? rname : "?",
+            gsnprintf(lines[5], sizeof(lines[5]), "Эфир: %s / %s, хопы %u", rname ? rname : "?",
                      pname ? pname : "?", (unsigned)view->loraConfig().hop_limit);
             airBad = false;
         }
     } else
 #ifdef GERMES_PACKET_LINK
-        snprintf(lines[5], sizeof(lines[5]), "Эфир: нет данных");
+        gsnprintf(lines[5], sizeof(lines[5]), "Эфир: нет данных");
 #else
-        snprintf(lines[5], sizeof(lines[5]), "Эфир: нет данных от радиомодуля");
+        gsnprintf(lines[5], sizeof(lines[5]), "Эфир: нет данных от радиомодуля");
 #endif
 #ifdef GERMES_PACKET_LINK
-    snprintf(lines[6], sizeof(lines[6]), "Обмен: внутренний (PacketAPI)");
+    gsnprintf(lines[6], sizeof(lines[6]), "Обмен: внутренний (PacketAPI)");
 #else
-    snprintf(lines[6], sizeof(lines[6]), "UART от радио: %u байт / %u кадров", (unsigned)gmUartRxBytes,
+    gsnprintf(lines[6], sizeof(lines[6]), "UART от радио: %u байт / %u кадров", (unsigned)gmUartRxBytes,
              (unsigned)gmUartRxFrames);
 #endif
 #ifdef GERMES_PACKET_LINK
-    snprintf(lines[7], sizeof(lines[7]), "Связь: %s", view->radioConnected() ? "да" : "нет");
+    gsnprintf(lines[7], sizeof(lines[7]), "Связь: %s", view->radioConnected() ? "да" : "нет");
 #else
-    snprintf(lines[7], sizeof(lines[7]), "Связь с узлом: %s", view->radioConnected() ? "да" : "нет");
+    gsnprintf(lines[7], sizeof(lines[7]), "Связь с узлом: %s", view->radioConnected() ? "да" : "нет");
 #endif
-    snprintf(lines[8], sizeof(lines[8]), "Сделано для полевых игр по мотивам S.T.A.L.K.E.R.");
+    gsnprintf(lines[8], sizeof(lines[8]), "Сделано для полевых игр по мотивам S.T.A.L.K.E.R.");
 
     for (int i = 0; i < 9; i++) {
         lv_obj_t *l = lv_label_create(body);

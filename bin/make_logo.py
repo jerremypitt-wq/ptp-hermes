@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# ПДА «Гермес» — конвертер логотипа заставки.
+# ПТП «Гермес» — конвертер логотипа заставки.
 # assets/germes-logo.png (тёмный лайн-арт на белом) -> альфа-маска A8 ->
 # src/germes/GermesLogo.h + src/germes/GermesLogo.c (lv_image_dsc_t, LVGL v9).
 # Фона у картинки НЕТ (только контур вышки): на заставке маска красится
@@ -37,7 +37,7 @@ for i in range(len(px)):
     v = 255 - px[i] if invert else px[i]
     px[i] = min(255, int(v * GAIN))  # усиление тонких линий
 img_out = Image.frombytes('L', work.size, bytes(px))
-img_out.save('/tmp/hz_logo_preview.png')
+img_out.save('/tmp/germes_logo_preview.png')
 
 w, h = img_out.size
 raw = bytes(px)  # A8: один байт альфы на пиксель
@@ -45,13 +45,14 @@ assert len(raw) == w * h
 
 with open(DST_H, 'w', encoding='utf-8') as f:
     f.write('''#pragma once
-// Логотип заставки ПДА «Гермес» (сгенерировано bin/make_logo.py, не править).
+#include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
+// Логотип заставки ПТП «Гермес» (сгенерировано bin/make_logo.py, не править).
 #ifdef GERMES_UI
 #include "lvgl.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
-extern const lv_image_dsc_t hzLogo;
+extern const lv_image_dsc_t gmLogo;
 #ifdef __cplusplus
 }
 #endif
@@ -59,15 +60,16 @@ extern const lv_image_dsc_t hzLogo;
 ''')
 
 with open(DST_C, 'w', encoding='utf-8') as f:
-    f.write('// Логотип заставки ПДА «Гермес» (%dx%d A8 альфа-маска, bin/make_logo.py).\n' % (w, h))
+    f.write('#include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)\n')
+    f.write('// Логотип заставки ПТП «Гермес» (%dx%d A8 альфа-маска, bin/make_logo.py).\n' % (w, h))
     f.write('#ifdef GERMES_UI\n\n#include "germes/GermesLogo.h"\n\n')
-    f.write('LV_ATTRIBUTE_MEM_ALIGN const uint8_t hzLogo_map[] = {\n')
+    f.write('LV_ATTRIBUTE_MEM_ALIGN const uint8_t gmLogo_map[] = {\n')
     for i in range(0, len(raw), 12):
         f.write('    ' + ', '.join('0x%02X' % b for b in raw[i:i+12]) + ',\n')
-    f.write('};\n\nconst lv_image_dsc_t hzLogo = {\n')
+    f.write('};\n\nconst lv_image_dsc_t gmLogo = {\n')
     f.write('    .header.magic = LV_IMAGE_HEADER_MAGIC,\n')
     f.write('    .header.cf = LV_COLOR_FORMAT_A8,\n')
     f.write('    .header.flags = 0,\n')
     f.write('    .header.w = %d,\n    .header.h = %d,\n    .header.stride = %d,\n' % (w, h, w))
-    f.write('    .data_size = %d,\n    .data = hzLogo_map,\n};\n\n#endif // GERMES_UI\n' % len(raw))
+    f.write('    .data_size = %d,\n    .data = gmLogo_map,\n};\n\n#endif // GERMES_UI\n' % len(raw))
 print('logo %dx%d (%d bytes A8) -> %s' % (w, h, len(raw), DST_C))

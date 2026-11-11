@@ -99,6 +99,9 @@ void GermesUI::clearScreen(Screen s)
     setRegion = setPreset = setHops = setRole = setTx = nullptr;
     setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = nullptr;
     pinOld = pinNew1 = pinNew2 = nullptr;
+    // Двухпанельные настройки: виджеты умерли вместе со старым экраном.
+    setNav = setPane = setContent = setBackRow = setApplyBtn = nullptr;
+    setSel = SetSel::NONE;
     timeHVal = timeMVal = timeDVal = timeMoVal = timeYVal = timeCur = nullptr;
     detList = detSub = nullptr;
     toolNav = toolPane = nullptr; // панели инструментов умирают вместе с экраном
@@ -1201,6 +1204,13 @@ void GermesUI::cbTile(lv_event_t *e)
 void GermesUI::cbBack(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    // Планшет, экран настроек: «<» в шапке идёт на уровень ВВЕРХ ПО РАЗДЕЛАМ
+    // (детали канала -> каналы -> мастер -> главное меню), а не сразу в меню.
+    // Выход из настроек целиком - кнопка «< Назад» внизу левого столбца.
+    if (self->current == Screen::SETTINGS && self->setTwoPane()) {
+        self->setNavPrev();
+        return;
+    }
     // Сохранить яркость/таймаут при выходе с экрана дисплея
     if (self->displayDirty) {
         GermesConfig::instance().save();

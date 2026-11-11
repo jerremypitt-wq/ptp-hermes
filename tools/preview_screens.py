@@ -437,39 +437,84 @@ def screen_boot(W, H, path, brand, meaning, lang="ru"):
 
 
 def screen_settings(m, W, H, path, brand="ПТК «Гермес»", lang="Русский", marks=None):
-    """Настройки: список пунктов, включая «Лого» и «Язык устройства»."""
+    """Настройки планшета: меню разделов слева, содержимое справа.
+
+    Ровно как в прошивке (GermesUI::buildSettings): статусбар, шапка,
+    левый столбец разделов шириной paneSplit и правая панель с выбранным
+    разделом. Раньше здесь был список кнопок на весь экран - на 800x480
+    он и выглядел громоздко.
+    """
     from PIL import Image, ImageDraw
 
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
     statusbar(d, m, W)
-    y = header(d, m, W, "Настройки", "Прибор")
-    y += m["pad"]
-    rows = [
-        ("Экран и тема", "Ночная (так)"),
-        ("Лого", brand),
-        ("Язык устройства", lang),
-        ("Время", "14:20"),
-        ("Звук", "Звук включён"),
-        ("О приборе", "Версия и состояние"),
-        ("Мастер", "Каналы, радио, сброс (PIN)"),
-    ]
-    for title, sub in rows:
-        hot = marks and title in marks
-        if hot:
-            # акцентная рамка: ровно те два пункта, которые добавились
-            h = m["rowH"] * 2 + (6 if m.get("compact") else 10)
-            pad = m["pad"]
-            box(d, (pad, y, W - pad, y + h), fill=PANEL2, radius=m["radius"])
-            box(d, (pad, y, W - pad, y + h), radius=m["radius"], outline=ACCENT)
-            fs = 11 if m.get("compact") else 15
-            text(d, (pad * 2, y + h // 2 - 7), title, size=fs, fill=ACCENT, bold=True, anchor="lm")
-            text(d, (pad * 2, y + h // 2 + 9), sub, size=8 if m.get("compact") else 10,
-                 fill=DIM, anchor="lm", maxw=W - 4 * pad)
-            y += h + (6 if m.get("compact") else 8)
+    y = header(d, m, W, "Настройки", "Разделы слева")
+    top = y + 2
+    split = m["paneSplit"]
+    pad = m["pad"]
+    fs = 15
+    rows = ["Экран и тема", "Лого", "Язык устройства", "Время", "Звук", "О приборе", "Мастер"]
+
+    # --- левый столбец разделов ---
+    box(d, (0, top, split, H - 2), fill=PANEL, radius=0)
+    d.line((split - 1, top, split - 1, H - 2), fill=BORDER)
+    # Высота пункта - как в прошивке: все разделы + «Назад» делят высоту
+    # столбца, но не выше обычной строки (иначе на 480 px не влезает).
+    nav_rows = len(rows) + 1
+    avail = (H - 2) - top
+    row_h = min(m["rowH"], (avail - pad - nav_rows * 2) // nav_rows)
+    tight = row_h < m["rowH"] - 6
+    fs = 12 if tight else 15
+    yy = top + pad // 2
+    for i, name in enumerate(rows):
+        active = (i == 0)
+        box(d, (pad // 2, yy, split - pad // 2, yy + row_h),
+            fill=PANEL2 if active else PANEL, radius=m["radius"],
+            outline=ACCENT if active else BORDER)
+        text(d, (pad, yy + row_h // 2), name, size=fs,
+             fill=ACCENT if active else TEXT, bold=active, anchor="lm",
+             maxw=split - 2 * pad)
+        yy += row_h + 2
+    # «< Назад» внизу столбца
+    box(d, (pad // 2, yy, split - pad // 2, yy + row_h),
+        fill=PANEL, radius=m["radius"], outline=BORDER)
+    text(d, (pad, yy + row_h // 2), "< Назад", size=fs, fill=DIM, anchor="lm")
+    yy += row_h
+
+    # --- правая панель: «Экран и тема» ---
+    px = split + pad
+    pw = W - px - pad
+    py = top + pad
+    # строка возврата наверх раздела
+    box(d, (px, py, px + pw, py + m["rowH"]), fill=PANEL, radius=m["radius"], outline=BORDER)
+    text(d, (px + pad, py + m["rowH"] // 2), "< Назад", size=fs, fill=TEXT, anchor="lm")
+    py += m["rowH"] + m["gap"] * 2
+
+    def field(title, value=None, kind="dd"):
+        nonlocal py
+        text(d, (px, py), title, size=13, fill=ACCENT, anchor="la")
+        py += 20
+        box(d, (px, py, px + pw, py + 44), fill=PANEL, radius=m["radius"], outline=BORDER)
+        if kind == "slider":
+            d.rectangle((px + 12, py + 19, px + pw - 12, py + 25), fill=ACCENT)
+            d.ellipse((px + 12 + (pw - 24) * 70 // 100 - 8, py + 14,
+                       px + 12 + (pw - 24) * 70 // 100 + 8, py + 30), fill=ACCENT)
         else:
-            y = row_button(d, m, W, y, title, sub)
-    footer(d, m, W, H, "%s v.2.1.0.ZI" % brand)
+            text(d, (px + 12, py + 22), value or "", size=14, fill=TEXT, anchor="lm")
+            text(d, (px + pw - 14, py + 22), "v", size=11, fill=DIM, anchor="rm")
+        py += 44 + m["gap"] * 2
+
+    field("Яркость экрана", kind="slider")
+    field("Таймаут экрана", "1 минута")
+    field("Цветовая тема", "Ночная (так)")
+
+    # компактная кнопка «Применить» у правого края панели
+    bw, bh = 170, m["rowH"]
+    bx, by = px + pw - bw, H - 2 - pad - bh
+    box(d, (bx, by, bx + bw, by + bh), fill=ACCENT, radius=m["radius"])
+    label_center(d, (bx + bw // 2, by + bh // 2), "Применить", size=15, fill=BG, bold=True)
+
     img.save(path)
     return path
 

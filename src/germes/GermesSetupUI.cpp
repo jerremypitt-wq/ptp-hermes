@@ -262,30 +262,32 @@ void GermesUI::cbRow(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     int id = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    // Настройки на планшете живут в одном экране (SETTINGS), на 3.5" -
+    // список пунктов тоже SETTINGS, поэтому проверка одна на оба случая.
     if (self->current != Screen::SETTINGS)
         return;
     switch (id) {
     case 0:
-        self->buildSetDisplay();
+        self->settingsOpen(SetSel::DISPLAY);
         break;
     case 1:
-        self->buildSetTime();
+        self->settingsOpen(SetSel::TIME);
         break;
     case 2:
-        self->buildSetSound();
+        self->settingsOpen(SetSel::SOUND);
         break;
     case 3:
-        self->buildSetAbout();
+        self->settingsOpen(SetSel::ABOUT);
         break;
     case 5:
         // Вложенный раздел мастера: единственный PIN-гейт в настройках.
-        self->askPin("Мастер-PIN:", [self]() { self->showMaster(); });
+        self->askPin("Мастер-PIN:", [self]() { self->settingsOpen(SetSel::MASTER); });
         break;
     case 6:
-        self->askBrand();
+        self->settingsOpen(SetSel::BRAND);
         break;
     case 7:
-        self->askLanguage();
+        self->settingsOpen(SetSel::LANG);
         break;
     default:
         break;
@@ -574,38 +576,410 @@ void GermesUI::showSettings(void)
     buildSettings();
 }
 
-void GermesUI::buildSettings(void)
-{
-    clearScreen(Screen::SETTINGS);
-    addStatusBar(scr);
-#ifdef GERMES_PACKET_LINK
-    addNavHeader(scr, "Настройки", "Прибор");
-#else
-    addNavHeader(scr, "Настройки", "Прибор и радиомодуль");
-#endif
+// ---------------- настройки: каркас двухпанельного экрана ----------------
 
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 2);
+// Пункты левого меню: порядок и подписи. Один список и для меню, и для
+// «шага назад» - держать две копии значило бы развести их.
+namespace {
+struct SetItem {
+    GermesUI::SetSel sel;
+    const char *title;
+};
+const SetItem kSetItems[] = {
+    {GermesUI::SetSel::DISPLAY, "Экран и тема"},
+    {GermesUI::SetSel::BRAND, "Лого"},
+    {GermesUI::SetSel::LANG, "Язык устройства"},
+    {GermesUI::SetSel::TIME, "Время"},
+    {GermesUI::SetSel::SOUND, "Звук"},
+    {GermesUI::SetSel::ABOUT, "О приборе"},
+    {GermesUI::SetSel::MASTER, "Мастер"},
+};
+const int kSetItemCount = (int)(sizeof(kSetItems) / sizeof(kSetItems[0]));
+
+int setItemIndex(GermesUI::SetSel sel)
+{
+    // Вложенные разделы мастера показываются в правой панели, но в левом
+    // меню подсвечен их родитель - так видно, откуда пришёл.
+    if (sel == GermesUI::SetSel::CHANNELS || sel == GermesUI::SetSel::DEVICE || sel == GermesUI::SetSel::BATTERY ||
+        sel == GermesUI::SetSel::PIN || sel == GermesUI::SetSel::RESET || sel == GermesUI::SetSel::TOOLS ||
+        sel == GermesUI::SetSel::CHANNEL_DETAIL)
+        sel = GermesUI::SetSel::MASTER;
+    for (int i = 0; i < kSetItemCount; i++) {
+        if (kSetItems[i].sel == sel)
+            return i;
+    }
+    return -1;
+}
+} // namespace
+
+bool GermesUI::setTwoPane(void)
+{
+    return GermesBoard::ui().twoPane;
+}
+
+// Левое меню строится один раз на экран: при переходе между разделами
+// правая панель перерисовывается, а меню остаётся (не мигает, скролл не
+// сбрасывается) - ровно как в чате и инструментах.
+void GermesUI::setNavBuild(void)
+{
+    const GermesBoard::Metrics &m = GermesBoard::ui();
+    const int16_t top = gStatusH() + gHeaderH() + 2;
+    const int16_t h = H() - top - 2;
+
+    setNav = lv_obj_create(scr);
+    GermesTheme::styleList(setNav);
+    lv_obj_set_pos(setNav, 0, top);
+    lv_obj_set_size(setNav, m.paneSplit, h);
+    lv_obj_set_flex_flow(setNav, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(setNav, 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(setNav, m.pad / 2, LV_PART_MAIN);
+    lv_obj_set_style_border_side(setNav, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
+
+    // Высота пункта - от доступной высоты, а не константа: разделов семь плюс
+    // «Назад», и при m.rowH=56 столбец не влезал в 800x480 (последние пункты
+    // уезжали под футер). Считаем так, чтобы все восемь влезли без скролла,
+    // но не выше обычной строки.
+    const int16_t navRows = (int16_t)(kSetItemCount + 1);
+    const int16_t gapRow = 2;
+    int16_t rowH = (int16_t)((h - m.pad - navRows * gapRow) / navRows);
+    if (rowH > m.rowH)
+        rowH = m.rowH;
+    const bool tight = rowH < m.rowH - 6; // тесно: мельче шрифт
+    for (int i = 0; i < kSetItemCount; i++) {
+        lv_obj_t *b = lv_btn_create(setNav);
+        GermesTheme::styleButton(b, false);
+        lv_obj_set_width(b, lv_pct(100));
+        lv_obj_set_height(b, rowH);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, kSetItems[i].title);
+        lv_obj_set_style_text_font(l, tight ? GermesTheme::fontSmall() : GermesTheme::fontNormal(), LV_PART_MAIN);
+        lv_obj_set_width(l, lv_pct(100) - 8);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 6, 0);
+        lv_obj_set_user_data(b, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(b, cbSetNav, LV_EVENT_CLICKED, this);
+    }
+
+    // Возврат в главное меню - отдельной строкой внизу левого столбца:
+    // на планшете шапка занята заголовком настроек, а «<» в ней должен
+    // вести на уровень выше по разделам (см. cbBack).
+    lv_obj_t *back = lv_btn_create(setNav);
+    GermesTheme::styleButton(back, false);
+    lv_obj_set_width(back, lv_pct(100));
+    lv_obj_set_height(back, rowH);
+    lv_obj_t *bl = lv_label_create(back);
+    lv_label_set_text(bl, "< Назад");
+    lv_obj_set_style_text_font(bl, tight ? GermesTheme::fontSmall() : GermesTheme::fontNormal(), LV_PART_MAIN);
+    lv_obj_align(bl, LV_ALIGN_LEFT_MID, 6, 0);
+    lv_obj_add_event_cb(back, cbSetExit, LV_EVENT_CLICKED, this);
+
+    setPane = lv_obj_create(scr);
+    lv_obj_set_pos(setPane, m.paneSplit, top);
+    lv_obj_set_size(setPane, W() - m.paneSplit, h);
+    lv_obj_set_style_bg_opa(setPane, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(setPane, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(setPane, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(setPane, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(setPane, LV_FLEX_FLOW_COLUMN);
+}
+
+void GermesUI::setNavSelect(SetSel sel, bool restyle)
+{
+    setSel = sel;
+    if (!setNav || !lv_obj_is_valid(setNav) || !restyle)
+        return;
+    const int active = setItemIndex(sel);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(setNav); i++) {
+        lv_obj_t *b = lv_obj_get_child(setNav, (int32_t)i);
+        if (b)
+            GermesTheme::styleButton(b, active >= 0 && (int)i == active);
+    }
+}
+
+void GermesUI::cbSetNav(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    int idx = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    if (idx < 0 || idx >= kSetItemCount)
+        return;
+    self->settingsOpen(kSetItems[idx].sel);
+}
+
+// «Назад» в правой панели: сначала из вложенного раздела в его родителя,
+// потом из «Настроек» в главное меню. Так кнопка «<» в шапке ведёт себя
+// предсказуемо на любом уровне.
+void GermesUI::setNavPrev(void)
+{
+    switch (setSel) {
+    case SetSel::CHANNEL_DETAIL:
+        settingsOpen(SetSel::CHANNELS);
+        return;
+    case SetSel::CHANNELS:
+    case SetSel::DEVICE:
+    case SetSel::BATTERY:
+    case SetSel::PIN:
+    case SetSel::RESET:
+    case SetSel::TOOLS:
+        settingsOpen(SetSel::MASTER);
+        return;
+    default:
+        showMenu();
+        return;
+    }
+}
+
+// Тело раздела. На планшете - внутри правой панели (шапка и левое меню
+// остаются на месте), на 3.5" - прежний полноэкранный список.
+lv_obj_t *GermesUI::setBody(void)
+{
+    lv_obj_t *host = setTwoPane() ? (setContent ? setContent : setPane) : scr;
+    lv_obj_t *body = lv_obj_create(host);
+    const int16_t y0 = setTwoPane() ? 0 : (int16_t)(gStatusH() + gHeaderH() + 2);
+    lv_obj_set_pos(body, 0, y0);
+    if (setTwoPane())
+        lv_obj_set_size(body, lv_pct(100), lv_pct(100));
+    else
+        lv_obj_set_size(body, lv_pct(100), H() - y0 - 2);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(body, GermesBoard::ui().pad, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(body, GermesBoard::ui().gap, LV_PART_MAIN);
+    return body;
+}
 
-    GermesConfig &cfg = GermesConfig::instance();
-    rowButton(body, "Экран и тема", kThemes[cfg.theme], 0);
-    // Бренд и язык - два независимых переключателя оформления: «Лого»
-    // меняет название/титульный экран/подпись, «Язык устройства» - язык
-    // всего интерфейса. Комбинации не связаны (см. GermesBrand.h).
-    rowButton(body, "Лого", GermesBrand::title((GermesBrand::Id)cfg.brand), 6);
-    rowButton(body, "Язык устройства", GermesLang::kNames[cfg.lang < (uint8_t)GermesLang::Lang::COUNT ? cfg.lang : 0], 7);
-    char timesub[16];
-    fmtTime(view->getActTime(), timesub, sizeof(timesub));
-    rowButton(body, "Время", timesub, 1);
-    rowButton(body, "Звук", cfg.silent ? "Бесшумный режим" : "Звук включён", 2);
-    rowButton(body, "О приборе", "Версия и состояние", 3);
-    rowButton(body, "Мастер", "Каналы, радио, сброс (PIN)", 5);
+// Возврат наверх раздела: на планшете - строка в правой панели (шапка
+// занята заголовком экрана), на 3.5" не нужна - там есть «<» в шапке.
+void GermesUI::addSetBackRow(void)
+{
+    if (!setTwoPane())
+        return;
+    const GermesBoard::Metrics &m = GermesBoard::ui();
+    lv_obj_t *row = lv_btn_create(setContent);
+    GermesTheme::styleButton(row, false);
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_set_height(row, m.rowH);
+    lv_obj_t *l = lv_label_create(row);
+    lv_label_set_text(l, "< Назад");
+    lv_obj_set_style_text_font(l, GermesTheme::fontNormal(), LV_PART_MAIN);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 6, 0);
+    lv_obj_add_event_cb(row, cbSetBack, LV_EVENT_CLICKED, this);
+    setBackRow = row;
+}
+
+void GermesUI::cbSetBack(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    self->setNavPrev();
+}
+
+// Открыть раздел. На планшете раздел живёт в правой панели: тело
+// пересобирается, левое меню и шапка остаются, экран не пересоздаётся.
+void GermesUI::cbSetExit(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    // Из настроек - в главное меню, как было/стало на 3.5".
+    self->showMenu();
+}
+
+// Экран, на котором живёт раздел в однопанельном режиме (3.5"). На планшете
+// всё это один SETTINGS, поэтому остальные ветки не нужны.
+GermesUI::Screen GermesUI::screenFor(SetSel sel)
+{
+    switch (sel) {
+    case SetSel::DISPLAY:
+        return Screen::SET_DISPLAY;
+    case SetSel::TIME:
+        return Screen::SET_TIME;
+    case SetSel::SOUND:
+        return Screen::SET_SOUND;
+    case SetSel::ABOUT:
+        return Screen::SET_ABOUT;
+    case SetSel::MASTER:
+        return Screen::SET_MASTER;
+    case SetSel::CHANNELS:
+        return Screen::SET_CHANNELS;
+    case SetSel::CHANNEL_DETAIL:
+        return Screen::SET_CHANNEL_DETAIL;
+    case SetSel::DEVICE:
+        return Screen::SET_DEVICE;
+    case SetSel::BATTERY:
+        return Screen::SET_BATTERY;
+    case SetSel::PIN:
+        return Screen::SET_PIN;
+    case SetSel::RESET:
+        return Screen::SET_RESET;
+    case SetSel::TOOLS:
+        return Screen::SET_TOOLS;
+    default:
+        return Screen::SETTINGS;
+    }
+}
+
+// Однопанельный режим: развернуть раздел отдельным экраном (шапка + статусбар).
+void GermesUI::openSetScreen(SetSel sel, const char *title, const char *sub)
+{
+    clearScreen(screenFor(sel));
+    addStatusBar(scr);
+    addNavHeader(scr, title, sub);
+}
+
+void GermesUI::settingsOpen(SetSel sel)
+{
+    if (!setTwoPane()) {
+        // 3.5": по-прежнему отдельные полноэкранные списки.
+        switch (sel) {
+        case SetSel::DISPLAY:
+            if (screenFor(SetSel::DISPLAY) != Screen::SETTINGS)
+                openSetScreen(SetSel::DISPLAY, "Экран и тема", "Яркость, таймаут, вид");
+            buildSetDisplay();
+            return;
+        case SetSel::TIME:
+            if (screenFor(SetSel::TIME) != Screen::SETTINGS)
+                openSetScreen(SetSel::TIME, "Время", "Часы прибора");
+            buildSetTime();
+            return;
+        case SetSel::SOUND:
+            if (screenFor(SetSel::SOUND) != Screen::SETTINGS)
+                openSetScreen(SetSel::SOUND, "Звук", "Уведомления");
+            buildSetSound();
+            return;
+        case SetSel::ABOUT:
+            if (screenFor(SetSel::ABOUT) != Screen::SETTINGS)
+                openSetScreen(SetSel::ABOUT, "О приборе",
+                              GermesBrand::title((GermesBrand::Id)GermesConfig::instance().brand));
+            buildSetAbout();
+            return;
+        case SetSel::BRAND:
+            askBrand();
+            return;
+        case SetSel::LANG:
+            askLanguage();
+            return;
+        case SetSel::MASTER:
+            askPin("Мастер-PIN:", [this]() {
+                openSetScreen(SetSel::MASTER, "Мастер", "Каналы, радио, сброс");
+                buildSetMaster();
+            });
+            return;
+        default:
+            showMenu();
+            return;
+        }
+    }
+
+    // Первый вход: строим меню и правую панель.
+    if (!setNav || !lv_obj_is_valid(setNav) || !setPane || !lv_obj_is_valid(setPane))
+        setNavBuild();
+
+    // «Лого» и «Язык устройства» - переключатели без собственного экрана:
+    // показываем диалог, правая панель остаётся на прежнем разделе. Если
+    // раздела ещё нет (вход сразу в пункт) - открываем «Экран и тема».
+    if (sel == SetSel::BRAND || sel == SetSel::LANG) {
+        setNavSelect(sel);
+        if (setSel == SetSel::NONE) {
+            setSel = sel;
+            settingsOpen(SetSel::DISPLAY);
+        }
+        if (sel == SetSel::BRAND)
+            askBrand();
+        else
+            askLanguage();
+        return;
+    }
+
+    setNavSelect(sel);
+    setSel = sel;
+
+    // Правая панель: строка возврата + прокручиваемое тело раздела.
+    lv_obj_clean(setPane); // кнопка «Применить» прошлого раздела умерла вместе с панелью
+    setApplyBtn = nullptr;
+    setBackRow = nullptr;
+    addSetBackRow();
+    setContent = lv_obj_create(setPane);
+    lv_obj_set_width(setContent, lv_pct(100));
+    const GermesBoard::Metrics &m = GermesBoard::ui();
+    lv_obj_set_flex_grow(setContent, 1);
+    lv_obj_set_style_bg_opa(setContent, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(setContent, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(setContent, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(setContent, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(setContent, m.gap, LV_PART_MAIN);
+    (void)m;
+
+    switch (sel) {
+    case SetSel::DISPLAY:
+        buildSetDisplay();
+        break;
+    case SetSel::TIME:
+        buildSetTime();
+        break;
+    case SetSel::SOUND:
+        buildSetSound();
+        break;
+    case SetSel::ABOUT:
+        buildSetAbout();
+        break;
+    case SetSel::CHANNELS:
+        buildSetChannels();
+        break;
+    case SetSel::CHANNEL_DETAIL:
+        buildSetChannelDetail();
+        break;
+    case SetSel::DEVICE:
+        buildSetDevice();
+        break;
+    case SetSel::BATTERY:
+        buildSetBattery();
+        break;
+    case SetSel::PIN:
+        buildSetPin();
+        break;
+    case SetSel::RESET:
+        buildSetReset();
+        break;
+    case SetSel::TOOLS:
+        buildSetTools();
+        break;
+    default:
+        break;
+    }
+}
+
+// Экран настроек: на планшете сразу открывает первый раздел, на 3.5" -
+// прежний список пунктов.
+void GermesUI::buildSettings(void)
+{
+    if (!setTwoPane()) {
+        clearScreen(Screen::SETTINGS);
+        addStatusBar(scr);
+#ifdef GERMES_PACKET_LINK
+        addNavHeader(scr, "Настройки", "Прибор");
+#else
+        addNavHeader(scr, "Настройки", "Прибор и радиомодуль");
+#endif
+        lv_obj_t *body = setBody();
+        GermesConfig &cfg = GermesConfig::instance();
+        rowButton(body, "Экран и тема", kThemes[cfg.theme], 0);
+        rowButton(body, "Лого", GermesBrand::title((GermesBrand::Id)cfg.brand), 6);
+        rowButton(body, "Язык устройства", GermesLang::kNames[cfg.lang < (uint8_t)GermesLang::Lang::COUNT ? cfg.lang : 0], 7);
+        char timesub[16];
+        fmtTime(view->getActTime(), timesub, sizeof(timesub));
+        rowButton(body, "Время", timesub, 1);
+        rowButton(body, "Звук", cfg.silent ? "Бесшумный режим" : "Звук включён", 2);
+        rowButton(body, "О приборе", "Версия и состояние", 3);
+        rowButton(body, "Мастер", "Каналы, радио, сброс (PIN)", 5);
+        return;
+    }
+
+    // Планшет: шапка + левое меню + первый раздел справа. Дальше разделы
+    // переключаются без пересоздания экрана.
+    clearScreen(Screen::SETTINGS);
+    addStatusBar(scr);
+    addNavHeader(scr, "Настройки", "Разделы слева");
+    setSel = SetSel::NONE;
+    setNavBuild();
+    settingsOpen(SetSel::DISPLAY);
 }
 
 // ---------------- настройки: лого и язык ----------------
@@ -660,6 +1034,12 @@ void GermesUI::askLanguage(void)
 
 void GermesUI::showMaster(void)
 {
+    // Планшет: «Мастер» - раздел правой панели настроек (левое меню и шапка
+    // остаются). 3.5": отдельный полноэкранный список, как раньше.
+    if (setTwoPane() && current == Screen::SETTINGS) {
+        settingsOpen(SetSel::MASTER);
+        return;
+    }
     buildSetMaster();
 }
 
@@ -667,20 +1047,22 @@ void GermesUI::cbMasterRow(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     int id = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
-    if (self->current != Screen::SET_MASTER)
+    // На планшете «Мастер» - раздел правой панели в SETTINGS, на 3.5" -
+    // отдельный экран SET_MASTER.
+    if (self->current != Screen::SET_MASTER && self->current != Screen::SETTINGS)
         return;
     switch (id) {
     case 0:
-        self->buildSetChannels();
+        self->settingsOpen(SetSel::CHANNELS);
         break;
     case 1:
-        self->buildSetDevice();
+        self->settingsOpen(SetSel::DEVICE);
         break;
     case 2:
-        self->buildSetTools();
+        self->settingsOpen(SetSel::TOOLS);
         break;
     case 3:
-        self->buildSetPin();
+        self->settingsOpen(SetSel::PIN);
         break;
     case 4: {
         // Рассылка времени мастером: подтверждение с датой/временем,
@@ -696,10 +1078,10 @@ void GermesUI::cbMasterRow(lv_event_t *e)
     case 5:
         // Сюда уже вошли по PIN - повтор не спрашиваем, у каждого
         // сброса своё подтверждение.
-        self->buildSetReset();
+        self->settingsOpen(SetSel::RESET);
         break;
     case 6:
-        self->buildSetBattery();
+        self->settingsOpen(SetSel::BATTERY);
         break;
     default:
         break;
@@ -708,18 +1090,14 @@ void GermesUI::cbMasterRow(lv_event_t *e)
 
 void GermesUI::buildSetMaster(void)
 {
-    clearScreen(Screen::SET_MASTER);
-    addStatusBar(scr);
-    addNavHeader(scr, "Мастер", "Каналы, радио, сброс");
-
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 2);
+    // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
+    // уже собран каркасом настроек, и этот блок не выполняется.
+    if (!setTwoPane() && current != screenFor(SetSel::MASTER))
+        openSetScreen(SetSel::MASTER, "Мастер", "Каналы, радио, сброс");
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 6, LV_PART_MAIN);
 
     GermesConfig &cfg = GermesConfig::instance();
     char chsub[64];
@@ -756,18 +1134,10 @@ void GermesUI::buildSetMaster(void)
 
 void GermesUI::buildSetTime(void)
 {
-    clearScreen(Screen::SET_TIME);
-    addStatusBar(scr);
-    addNavHeader(scr, "Время", "Часы прибора");
-
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 2);
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 6, LV_PART_MAIN);
 
     sectionLabel(body, "Текущее время");
     timeCur = lv_label_create(body);
@@ -901,19 +1271,14 @@ void GermesUI::cbTimeApply(lv_event_t *e)
 
 void GermesUI::buildSetSound(void)
 {
-    clearScreen(Screen::SET_SOUND);
+    // На планшете экран уже собран каркасом (шапка + левое меню): раздел
+    // строится в правой панели. На 3.5" - по-прежнему полный экран.
     GermesConfig &cfg = GermesConfig::instance();
-    addStatusBar(scr);
-    addNavHeader(scr, "Звук", "Уведомления");
 
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 2);
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 6, LV_PART_MAIN);
 
     sectionLabel(body, "Режим");
     lv_obj_t *row = lv_obj_create(body);
@@ -996,19 +1361,18 @@ void GermesUI::cbSoundTest(lv_event_t *e)
 
 void GermesUI::buildSetChannels(void)
 {
-    clearScreen(Screen::SET_CHANNELS);
+    // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
+    // уже собран каркасом настроек, и этот блок не выполняется.
+    if (!setTwoPane() && current != screenFor(SetSel::CHANNELS))
+        openSetScreen(SetSel::CHANNELS, "Каналы чатов", "Выбери раздел");
+    // На планшете экран уже собран каркасом (шапка + левое меню): раздел
+    // строится в правой панели. На 3.5" - по-прежнему полный экран.
     GermesConfig &cfg = GermesConfig::instance();
-    addStatusBar(scr);
-    addNavHeader(scr, "Каналы чатов", "Выбери раздел");
 
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 2);
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 6, LV_PART_MAIN);
 
     struct ChRow {
         const char *title;
@@ -1045,28 +1409,25 @@ void GermesUI::cbSetChannelPick(lv_event_t *e)
     if (id < 0 || id > 2)
         return;
     self->setDetailKind = (uint8_t)id;
-    self->buildSetChannelDetail();
+    self->settingsOpen(SetSel::CHANNEL_DETAIL);
 }
 
 void GermesUI::buildSetChannelDetail(void)
 {
-    clearScreen(Screen::SET_CHANNEL_DETAIL);
     GermesConfig &cfg = GermesConfig::instance();
     static const char *titles[3] = {"Общий чат - канал", "Чат подразделения - канал", "Объявления - канал"};
+    // 3.5": раздел - отдельный экран (шапка по типу канала). На планшете
+    // экран уже собран каркасом настроек, и этот блок не выполняется.
+    if (!setTwoPane() && current != screenFor(SetSel::CHANNEL_DETAIL))
+        openSetScreen(SetSel::CHANNEL_DETAIL, titles[setDetailKind > 2 ? 0 : setDetailKind], "Номер, имя и ключ");
     static const char *defaults[3] = {"GENERAL", "GROUP", "INFO"};
     uint8_t kind = setDetailKind > 2 ? 0 : setDetailKind;
     uint8_t cur = kind == 0 ? cfg.generalCh : (kind == 1 ? cfg.groupCh : cfg.announceCh);
-    addStatusBar(scr);
-    addNavHeader(scr, titles[kind], "Номер, имя и ключ");
 
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 56);
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 4, LV_PART_MAIN);
 
     sectionLabel(body, "Номер канала");
     setDetailCh = channelDropdown(body, cur);
@@ -1101,10 +1462,22 @@ void GermesUI::buildSetChannelDetail(void)
         lv_obj_set_style_text_color(w, gmColor(GermesTheme::current().danger), LV_PART_MAIN);
     }
 
-    lv_obj_t *apply = lv_btn_create(scr);
+    // Компактно: кнопка по ширине содержимого у правого края панели, а не
+    // полоса на весь экран. На планшете места по вертикали мало, и широкая
+    // плашка «Применить» была самой громоздкой частью раздела.
+    lv_obj_t *apply = lv_btn_create(setTwoPane() ? setContent : scr);
     GermesTheme::styleButton(apply, true);
-    lv_obj_set_size(apply, lv_pct(70), 40);
-    lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    setApplyBtn = apply;
+    if (setTwoPane()) {
+        // Планшет: узкая кнопка у правого края панели, а не плашка на всю
+        // ширину - при 800x480 это было самой громоздкой частью раздела.
+        lv_obj_set_size(apply, LV_SIZE_CONTENT, GermesBoard::ui().rowH);
+        lv_obj_set_style_pad_hor(apply, 4 * GermesBoard::ui().pad, LV_PART_MAIN);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    } else {
+        lv_obj_set_size(apply, lv_pct(70), 40);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    }
     lv_obj_t *al = lv_label_create(apply);
     lv_label_set_text(al, "Применить");
     lv_obj_center(al);
@@ -1193,22 +1566,21 @@ static int findRoleIndex(int code)
 
 void GermesUI::buildSetDevice(void)
 {
-    clearScreen(Screen::SET_DEVICE);
-    addStatusBar(scr);
+    // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
+    // уже собран каркасом настроек, и этот блок не выполняется.
+    if (!setTwoPane() && current != screenFor(SetSel::DEVICE))
+        openSetScreen(SetSel::DEVICE, "Устройство", "Настройки радио");
+    // На планшете экран уже собран каркасом (шапка + левое меню): раздел
+    // строится в правой панели. На 3.5" - по-прежнему полный экран.
 #ifdef GERMES_PACKET_LINK
-    addNavHeader(scr, "Устройство", "Настройки радио");
 #else
     addNavHeader(scr, "Устройство", "Настройки радиомодуля");
 #endif
 
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 56);
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 4, LV_PART_MAIN);
 
     // Дефолты при отсутствии данных от радио = дефолты прошивки (регион UNSET=0,
     // иначе свежая плата показывала бы «Россия (RU)» при молчащем эфире).
@@ -1298,10 +1670,19 @@ void GermesUI::buildSetDevice(void)
     lv_label_set_text(hint, "Выкл. передача = радиомолчание:\nприбор только слушает эфир.");
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
-    lv_obj_t *apply = lv_btn_create(scr);
+    lv_obj_t *apply = lv_btn_create(setTwoPane() ? setContent : scr);
     GermesTheme::styleButton(apply, true);
-    lv_obj_set_size(apply, lv_pct(70), 40);
-    lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    setApplyBtn = apply;
+    if (setTwoPane()) {
+        // Планшет: узкая кнопка у правого края панели, а не плашка на всю
+        // ширину - при 800x480 это было самой громоздкой частью раздела.
+        lv_obj_set_size(apply, LV_SIZE_CONTENT, GermesBoard::ui().rowH);
+        lv_obj_set_style_pad_hor(apply, 4 * GermesBoard::ui().pad, LV_PART_MAIN);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    } else {
+        lv_obj_set_size(apply, lv_pct(70), 40);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    }
     lv_obj_t *al = lv_label_create(apply);
     lv_label_set_text(al, "Применить");
     lv_obj_center(al);
@@ -1341,20 +1722,15 @@ void GermesUI::cbSetApplyDevice(lv_event_t *e)
 
 void GermesUI::buildSetDisplay(void)
 {
-    clearScreen(Screen::SET_DISPLAY);
+    // На планшете экран уже собран каркасом (шапка + левое меню): раздел
+    // строится в правой панели. На 3.5" - по-прежнему полный экран.
     GermesConfig &cfg = GermesConfig::instance();
     displayDirty = false;
-    addStatusBar(scr);
-    addNavHeader(scr, "Экран и тема", "Яркость, таймаут, вид");
 
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 56);
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 4, LV_PART_MAIN);
 
     sectionLabel(body, "Яркость экрана");
     setBrightness = lv_slider_create(body);
@@ -1451,10 +1827,19 @@ void GermesUI::buildSetDisplay(void)
 #endif
 
     // Кнопка «Применить» - на всех платах (яркость/таймаут/тема есть везде).
-    lv_obj_t *apply = lv_btn_create(scr);
+    lv_obj_t *apply = lv_btn_create(setTwoPane() ? setContent : scr);
     GermesTheme::styleButton(apply, true);
-    lv_obj_set_size(apply, lv_pct(70), 40);
-    lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    setApplyBtn = apply;
+    if (setTwoPane()) {
+        // Планшет: узкая кнопка у правого края панели, а не плашка на всю
+        // ширину - при 800x480 это было самой громоздкой частью раздела.
+        lv_obj_set_size(apply, LV_SIZE_CONTENT, GermesBoard::ui().rowH);
+        lv_obj_set_style_pad_hor(apply, 4 * GermesBoard::ui().pad, LV_PART_MAIN);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    } else {
+        lv_obj_set_size(apply, lv_pct(70), 40);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    }
     lv_obj_t *al = lv_label_create(apply);
     lv_label_set_text(al, "Применить");
     lv_obj_center(al);
@@ -1543,11 +1928,16 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
 #endif
     if (cfg.theme != oldTheme) {
         self->toast("Тема применена");
-        self->showMenu();
+        // Планшет: тема применяется на месте - остаёмся в разделе, чтобы не
+        // терять контекст (и левое меню настроек не мигает).
+        if (!setTwoPane())
+            self->showMenu();
         return;
     }
     self->toast("Экран настроен");
-    self->showSettings();
+    // На планшете раздел уже открыт - перерисовывать нечего.
+    if (!setTwoPane())
+        self->showSettings();
 }
 
 // ---------------- настройки: батарея ----------------
@@ -1568,19 +1958,18 @@ void GermesUI::refreshVbatInfo(int scale)
 
 void GermesUI::buildSetBattery(void)
 {
-    clearScreen(Screen::SET_BATTERY);
+    // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
+    // уже собран каркасом настроек, и этот блок не выполняется.
+    if (!setTwoPane() && current != screenFor(SetSel::BATTERY))
+        openSetScreen(SetSel::BATTERY, "Батарея", "Замер и калибровка");
+    // На планшете экран уже собран каркасом (шапка + левое меню): раздел
+    // строится в правой панели. На 3.5" - по-прежнему полный экран.
     GermesConfig &cfg = GermesConfig::instance();
-    addStatusBar(scr);
-    addNavHeader(scr, "Батарея", "Замер и калибровка");
 
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 56);
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 4, LV_PART_MAIN);
 
     sectionLabel(body, "Замер делителя");
     setVbatInfo = lv_label_create(body);
@@ -1605,10 +1994,19 @@ void GermesUI::buildSetBattery(void)
     lv_obj_set_width(hint, lv_pct(100));
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
-    lv_obj_t *apply = lv_btn_create(scr);
+    lv_obj_t *apply = lv_btn_create(setTwoPane() ? setContent : scr);
     GermesTheme::styleButton(apply, true);
-    lv_obj_set_size(apply, lv_pct(70), 40);
-    lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    setApplyBtn = apply;
+    if (setTwoPane()) {
+        // Планшет: узкая кнопка у правого края панели, а не плашка на всю
+        // ширину - при 800x480 это было самой громоздкой частью раздела.
+        lv_obj_set_size(apply, LV_SIZE_CONTENT, GermesBoard::ui().rowH);
+        lv_obj_set_style_pad_hor(apply, 4 * GermesBoard::ui().pad, LV_PART_MAIN);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    } else {
+        lv_obj_set_size(apply, lv_pct(70), 40);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    }
     lv_obj_t *al = lv_label_create(apply);
     lv_label_set_text(al, "Применить");
     lv_obj_center(al);
@@ -1651,18 +2049,14 @@ void GermesUI::cbRebootNow(lv_event_t *e)
 
 void GermesUI::buildSetPin(void)
 {
-    clearScreen(Screen::SET_PIN);
-    addStatusBar(scr);
-    addNavHeader(scr, "Мастер-пароль", "PIN для досье и сброса");
-
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 56);
+    // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
+    // уже собран каркасом настроек, и этот блок не выполняется.
+    if (!setTwoPane() && current != screenFor(SetSel::PIN))
+        openSetScreen(SetSel::PIN, "Мастер-пароль", "PIN для досье и сброса");
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 4, LV_PART_MAIN);
 
     sectionLabel(body, "Старый PIN");
     pinOld = lv_textarea_create(body);
@@ -1704,10 +2098,19 @@ void GermesUI::buildSetPin(void)
     lv_label_set_text(hint, "Заводской PIN: 0000.\nНе забудь новый PIN!");
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
-    lv_obj_t *apply = lv_btn_create(scr);
+    lv_obj_t *apply = lv_btn_create(setTwoPane() ? setContent : scr);
     GermesTheme::styleButton(apply, true);
-    lv_obj_set_size(apply, lv_pct(70), 40);
-    lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    setApplyBtn = apply;
+    if (setTwoPane()) {
+        // Планшет: узкая кнопка у правого края панели, а не плашка на всю
+        // ширину - при 800x480 это было самой громоздкой частью раздела.
+        lv_obj_set_size(apply, LV_SIZE_CONTENT, GermesBoard::ui().rowH);
+        lv_obj_set_style_pad_hor(apply, 4 * GermesBoard::ui().pad, LV_PART_MAIN);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    } else {
+        lv_obj_set_size(apply, lv_pct(70), 40);
+        lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
+    }
     lv_obj_t *al = lv_label_create(apply);
     lv_label_set_text(al, "Сменить PIN");
     lv_obj_center(al);
@@ -1750,18 +2153,14 @@ void GermesUI::cbSetApplyPin(lv_event_t *e)
 
 void GermesUI::buildSetReset(void)
 {
-    clearScreen(Screen::SET_RESET);
-    addStatusBar(scr);
-    addNavHeader(scr, "Сброс", "Осторожно: данные удалятся");
-
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 2);
+    // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
+    // уже собран каркасом настроек, и этот блок не выполняется.
+    if (!setTwoPane() && current != screenFor(SetSel::RESET))
+        openSetScreen(SetSel::RESET, "Сброс", "Осторожно: данные удалятся");
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 8, LV_PART_MAIN);
 
     struct ResetRow {
         const char *t;
@@ -1866,19 +2265,13 @@ void GermesUI::cbSetReset(lv_event_t *e)
 
 void GermesUI::buildSetAbout(void)
 {
-    clearScreen(Screen::SET_ABOUT);
+    // На планшете раздел живёт в правой панели настроек, на 3.5" - отдельным
+    // экраном (каркас и шапку строит вызывающий).
     const GermesPalette &p = GermesTheme::current();
-    addStatusBar(scr);
-    addNavHeader(scr, "О приборе", GermesBrand::title((GermesBrand::Id)GermesConfig::instance().brand));
-
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 2);
+    lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(body, 4, LV_PART_MAIN);
 
     GermesConfig &cfg = GermesConfig::instance();
     char lines[9][96];

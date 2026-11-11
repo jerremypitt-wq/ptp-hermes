@@ -260,7 +260,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         master = setup.split("void GermesUI::buildSetMaster(void)", 1)[1].split("// ---------------- настройки: время", 1)[0]
         self.assertNotIn('rowButton(body, "Батарея"', settings)
         self.assertIn('{"Батарея", vbsub, 6}', master)
-        self.assertIn('case 6:\n        self->buildSetBattery();', setup)
+        self.assertIn('case 6:\n        self->settingsOpen(SetSel::BATTERY);', setup)
         self.assertIn('case Screen::SET_BATTERY:\n        self->showMaster();', CORE)
         # Тем шесть и все названы по назначению (милсим), без фракций.
         themes_src = (ROOT / "src/germes/GermesStrings.cpp").read_text(encoding="utf-8")

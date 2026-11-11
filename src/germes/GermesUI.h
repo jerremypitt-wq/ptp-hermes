@@ -102,6 +102,49 @@ class GermesUI
     lv_obj_t *stBattIcon = nullptr;
     lv_obj_t *stLinkIcon = nullptr;
 
+    // --- Настройки (двухпанельные на планшете) ---
+    // На 7"/5" настройки устроены как чат и инструменты: слева постоянное
+    // меню разделов, справа содержимое выбранного. Экран не пересоздаётся
+    // при переходе между разделами - statusbar не мигает, меню не «уезжает».
+  public:
+    enum class SetSel : uint8_t {
+        NONE = 0,
+        DISPLAY,
+        BRAND,
+        LANG,
+        TIME,
+        SOUND,
+        ABOUT,
+        MASTER,
+        CHANNELS,
+        DEVICE,
+        BATTERY,
+        PIN,
+        RESET,
+        TOOLS,
+        CHANNEL_DETAIL,
+    };
+  private:
+    SetSel setSel = SetSel::NONE;      // какой раздел показан справа
+    lv_obj_t *setNav = nullptr;        // левое меню разделов
+    lv_obj_t *setPane = nullptr;       // правая панель
+    lv_obj_t *setContent = nullptr;    // тело текущего раздела внутри setPane
+    lv_obj_t *setBackRow = nullptr;    // строка «< Назад» внутри раздела
+    lv_obj_t *setApplyBtn = nullptr;   // кнопка «Применить» текущего раздела
+    uint8_t setChannelKind = 0;        // раздел канала при CHANNEL_DETAIL
+    static bool setTwoPane(void);      // двухпанельная раскладка (планшет, альбом)
+    void setNavBuild(void);            // построить левое меню (один раз на экран)
+    static void cbSetNav(lv_event_t *e);
+    static void cbSetBack(lv_event_t *e);
+    static void cbSetExit(lv_event_t *e);
+    void setNavSelect(SetSel sel, bool restyle = true); // подсветить пункт
+    void setNavPrev(void);             // шаг назад по разделам
+    lv_obj_t *setBody(void);           // тело раздела (правая панель на планшете)
+    void addSetBackRow(void);          // строка возврата внутри правой панели
+    void settingsOpen(SetSel sel);      // открыть раздел (левое меню + правая панель)
+    Screen screenFor(SetSel sel);       // экран раздела в однопанельном режиме (3.5")
+    void openSetScreen(SetSel sel, const char *title, const char *sub);
+
     // --- Заставка ---
     void showBoot(void);
     lv_obj_t *bootBar = nullptr;

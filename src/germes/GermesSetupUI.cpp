@@ -1940,7 +1940,11 @@ void GermesUI::buildSetAbout(void)
 #else
     gsnprintf(lines[7], sizeof(lines[7]), "Связь с узлом: %s", view->radioConnected() ? "да" : "нет");
 #endif
-    gsnprintf(lines[8], sizeof(lines[8]), "Сделано для полевых игр по мотивам S.T.A.L.K.E.R.");
+    // Последняя строка - техническая, а не слоган: по ней видно, в какой
+    // сети прибор и на каком языке он сейчас говорит (частая причина
+    // «половина устройств меня не понимает» на игре).
+    gsnprintf(lines[8], sizeof(lines[8]), "Сеть HzMesh · язык: %s",
+              gmTr(GermesLang::kNames[cfg.lang < (uint8_t)GermesLang::Lang::COUNT ? cfg.lang : 0]));
 
     for (int i = 0; i < 9; i++) {
         lv_obj_t *l = lv_label_create(body);

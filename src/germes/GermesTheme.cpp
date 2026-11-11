@@ -7,7 +7,7 @@
 
 namespace {
 const GermesPalette kPalettes[] = {
-    // STALKER_DARK - фосфорный янтарь на тёмном (по умолчанию)
+    // NIGHT_DARK - фосфорный янтарь на тёмном (по умолчанию)
     {.bg = 0x0D0F0C,
      .panel = 0x181B16,
      .panel2 = 0x10130E,

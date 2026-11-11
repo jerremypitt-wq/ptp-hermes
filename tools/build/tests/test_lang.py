@@ -99,6 +99,44 @@ def fails(msg, items):
     return False
 
 
+# Упоминания чужой интеллектуальной собственности в интерфейсе и доках.
+# Проверка появилась после того, как слоган «по мотивам S.T.A.L.K.E.R.»
+# пережил вычистку тематики: он висел в «О приборе» и в переводе, а глазами
+# такие строки находятся только когда уже поздно.
+FORBIDDEN = re.compile(r"stalker|сталкер", re.I)
+FORBIDDEN_SCOPE = ["src", "docs", "README.md", "tools", "fw", "variants"]
+FORBIDDEN_EXT = {".cpp", ".h", ".c", ".py", ".md", ".txt", ".patch", ".json", ".ini"}
+
+
+def scan_forbidden():
+    bad = []
+    for top in FORBIDDEN_SCOPE:
+        path = os.path.join(ROOT, top)
+        if os.path.isfile(path):
+            files = [path]
+        elif os.path.isdir(path):
+            files = []
+            for dirpath, _dirs, names in os.walk(path):
+                if any(skip in dirpath for skip in (".git", ".checkdeps", "__pycache__")):
+                    continue
+                files.extend(os.path.join(dirpath, n) for n in names)
+        else:
+            continue
+        for f in files:
+            if os.path.splitext(f)[1].lower() not in FORBIDDEN_EXT:
+                continue
+            if os.path.abspath(f) == os.path.abspath(__file__):
+                continue  # сам шаблон поиска содержит запрещённое слово
+            try:
+                text = open(f, encoding="utf-8").read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            for i, line in enumerate(text.splitlines(), 1):
+                if FORBIDDEN.search(line):
+                    bad.append("%s:%d  %s" % (os.path.relpath(f, ROOT), i, line.strip()[:90]))
+    return bad
+
+
 def main():
     ok = True
     pairs = table()
@@ -120,6 +158,10 @@ def main():
         b = sorted(FMT.findall(en))
         if a != b:
             ok = fails("разные подстановки: «%s» -> «%s» (%s vs %s)" % (ru, en, a, b), [ru])
+
+    bad = scan_forbidden()
+    if bad:
+        ok = fails("упоминания чужой франшизы (S.T.A.L.K.E.R.) убраны из проекта", bad)
 
     used = screen_strings()
     missing = sorted("%s  <- %s" % (s, ",".join(sorted(used[s]))) for s in used if s not in tr)

@@ -490,7 +490,7 @@ def screen_about(m, W, H, path, brand='ПТК «Гермес»', meaning="Пол
         "Узлов в базе: 14, в сети: 12",
         "Чаты: общий 0, группа 1, инфо 2",
         "Эфир: Европа 868 (EU) / LongFast, хопы 3",
-        "Сделано для полевых игр по мотивам S.T.A.L.K.E.R.",
+        "Сеть HzMesh · язык: Русский",
     ]
     fs = 10 if m.get("compact") else 13
     for i, line in enumerate(lines):

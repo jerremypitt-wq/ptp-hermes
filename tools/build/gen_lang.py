@@ -225,7 +225,7 @@ PAIRS = [
     ("Плата: %s", "Board: %s"),
     ("Узел", "Node"),
     ("Позывной", "Callsign"),
-    ("Сделано для полевых игр по мотивам S.T.A.L.K.E.R.", "Made for field LARPs inspired by S.T.A.L.K.E.R."),
+    ("Сеть HzMesh · язык: %s", "Mesh: HzMesh · language: %s"),
     ("прошивка %s", "firmware %s"),
 
     # --- досье ---

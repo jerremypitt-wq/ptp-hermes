@@ -378,6 +378,64 @@ def row_button(d, m, W, y, title, sub, danger=False):
     return y + h + (6 if m.get("compact") else 8)
 
 
+def brand_font(size):
+    """Шрифт прошивки: Montserrat-Medium из клона LVGL (он же в ui_font_gm_*).
+
+    Montserrat в репозитории только Medium - им и набрано название бренда на
+    заставке, поэтому схема показывает настоящее начертание прибора, а не
+    подстановку из системы.
+    """
+    from PIL import ImageFont
+
+    ttf = os.path.join(ROOT, ".checkdeps/lvgl/scripts/built_in_font/Montserrat-Medium.ttf")
+    for n in (ttf,):
+        if os.path.exists(n):
+            try:
+                return ImageFont.truetype(n, size)
+            except OSError:
+                pass
+    return font(size, bold=True)
+
+
+def screen_boot(W, H, path, brand, meaning, lang="ru"):
+    """Титульный экран: только название бренда крупным шрифтом.
+
+    Логотипа нет - экран загрузки держится на одном слове. Так же и в
+    прошивке (GermesUI::showBoot): название акцентом, расшифровка, полоса,
+    статус, версия.
+    """
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    big = 40 if W >= 800 else 20
+    small = 16 if W >= 800 else 12
+    tiny = 14 if W >= 800 else 11
+
+    f_name = brand_font(big)
+    f_sub = brand_font(small)
+    f_tiny = brand_font(tiny)
+
+    cx = W // 2
+    cy = H // 2
+    d.text((cx, cy - (70 if W >= 800 else 44)), brand, font=f_name, fill=ACCENT, anchor="mm")
+    d.text((cx, cy - (26 if W >= 800 else 16)), meaning, font=f_sub, fill=DIM, anchor="mm")
+
+    # полоса загрузки: 300 px на планшете, 220 на 3.5"
+    bw = 300 if W >= 800 else 220
+    bh = 10 if W >= 800 else 8
+    by = cy + (16 if W >= 800 else 12)
+    d.rectangle((cx - bw // 2, by, cx + bw // 2, by + bh), fill=PANEL)
+    d.rectangle((cx - bw // 2, by, cx - bw // 2 + bw * 4 // 10, by + bh), fill=ACCENT)
+
+    status = "Подключение к радиомодулю..." if lang == "ru" else "Connecting to radio module..."
+    ver = "прошивка 2.1.0.ZI" if lang == "ru" else "firmware 2.1.0.ZI"
+    d.text((cx, by + bh + (20 if W >= 800 else 14)), status, font=f_tiny, fill=DIM, anchor="mm")
+    d.text((cx, by + bh + (44 if W >= 800 else 32)), ver, font=f_tiny, fill=DIM, anchor="mm")
+    img.save(path)
+    return path
+
+
 def screen_settings(m, W, H, path, brand="ПТК «Гермес»", lang="Русский", marks=None):
     """Настройки: список пунктов, включая «Лого» и «Язык устройства»."""
     from PIL import Image, ImageDraw
@@ -558,6 +616,13 @@ def main():
                              "ПТК «Гермес»", "Полевой тактический комплекс"))
     made.append(screen_about(big, 800, 480, os.path.join(args.outdir, "about_cft.png"),
                              'CFT "Hermes"', "Combat Field Tablet"))
+    # Титульный экран без логотипа - оба бренда и оба размера.
+    made.append(screen_boot(800, 480, os.path.join(args.outdir, "boot_ptk.png"),
+                            "ПТК «Гермес»", "Полевой тактический комплекс"))
+    made.append(screen_boot(800, 480, os.path.join(args.outdir, "boot_cft_en.png"),
+                            'CFT "Hermes"', "Combat Field Tablet", lang="en"))
+    made.append(screen_boot(480, 320, os.path.join(args.outdir, "boot_480x320.png"),
+                            "ПТК «Гермес»", "Полевой тактический комплекс"))
     for p in made:
         print("записал", os.path.relpath(p, ROOT))
 

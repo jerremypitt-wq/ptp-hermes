@@ -8,7 +8,6 @@
 #include "germes/GermesConfig.h"
 #include "germes/GermesDisplay.h"
 #include "germes/GermesBrand.h"
-#include "germes/GermesLogo.h"
 #include "germes/GermesStrings.h"
 #include "germes/GermesTheme.h"
 #include "germes/GermesView.h"
@@ -948,21 +947,25 @@ void GermesUI::showBoot(void)
     lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(box, 6, LV_PART_MAIN);
 
-    // Логотип (бинарник собран bin/make_logo.py из assets/germes-logo.png).
-    lv_obj_t *logo = lv_image_create(box);
-    lv_image_set_src(logo, &gmLogo);
-    // Лого - альфа-маска (A8 без фона): красим в акцент текущей темы.
-    lv_obj_set_style_image_recolor(logo, gmColor(p.accent), LV_PART_MAIN);
-    lv_obj_set_style_image_recolor_opa(logo, LV_OPA_COVER, LV_PART_MAIN);
+    // Логотипа нет намеренно: титульный экран - только название бренда
+    // крупным жирным шрифтом. Эмблема на 132 px всё равно читалась хуже
+    // подписи, а A8-маска тянула за собой генератор и 15 КБ в прошивке.
 
     // Название - от выбранного бренда (пункт «Лого»): у тёмной стороны
     // CFT "Hermes", у светлой - ПТК «Гермес». Титульный экран - одно из
     // трёх мест, где бренд вообще виден (ещё подпись в меню и «О приборе»).
     const GermesBrand::Id brand = (GermesBrand::Id)GermesConfig::instance().brand;
+    // Титул: «ПТК «Гермес»» / «CFT "Hermes"» - самым крупным шрифтом темы
+    // (40 px на планшете, 20 px на 3.5") в акценте, с разрядкой. Всё
+    // остальное на заставке мельче и вторично: расшифровка, полоса,
+    // статус, версия. Шрифты обоих брендов - латиница + кириллица, поэтому
+    // «Hermes» и «Гермес» набираются одним и тем же начертанием.
     lv_obj_t *name = lv_label_create(box);
     lv_label_set_text(name, GermesBrand::title(brand));
-    lv_obj_set_style_text_font(name, GermesTheme::fontBig(), LV_PART_MAIN);
+    lv_obj_set_style_text_font(name, GermesTheme::fontHuge(), LV_PART_MAIN);
     lv_obj_set_style_text_color(name, gmColor(p.accent), LV_PART_MAIN);
+    lv_obj_set_style_text_letter_space(name, 3, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(name, 4, LV_PART_MAIN);
 
     // Расшифровка аббревиатуры вместо общего слогана: у каждой стороны она
     // своя, и это ровно та строка, по которой на игре видно, чей планшет.

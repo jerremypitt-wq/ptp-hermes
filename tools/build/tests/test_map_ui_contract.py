@@ -195,7 +195,7 @@ class MapUiContracts(unittest.TestCase):
         self.assertNotIn("self->mapBuildFilterPanel()", reset)  # не удалять кнопку во время тапа
 
     def test_filter_bitmap_descriptor_compiles_as_cpp17(self):
-        """The firmware compiles MapUI.cpp as C++17, unlike GermesLogo.c."""
+        """Битмап-дескриптор значка должен собираться как C++17 (как MapUI.cpp)."""
         bitmap = UI.split("// 20x20 alpha-mask funnel", 1)[1].split("// Карта 3:2 от 480×320", 1)[0]
         self.assertNotIn("\n    .header.magic =", bitmap)  # not a C++17 initializer
         self.assertIn("icon.header.magic = LV_IMAGE_HEADER_MAGIC;", bitmap)
@@ -276,7 +276,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         # MAJOR.MINOR.PATCH: 2.0.0 - переезд на планшет и милсим (см. шапку
         # GermesStrings.h: бампить каждым функциональным изменением).
         self.assertRegex(strings, r'kFirmwareVersion = "2\.1\.0')
-        # Название берётся из бренда (пункт «Лого»), а не вписано в экран:
+        # Название берётся из бренда, а не вписано в экран:
         # одна точка правды на оба бренда - ПТК «Гермес» и CFT "Hermes".
         self.assertIn('GermesBrand::footer((GermesBrand::Id)cfg.brand, kFirmwareVersion', CORE)
         # И в самом бренде подпись собирается одинаково для обеих сторон.

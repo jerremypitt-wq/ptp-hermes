@@ -26,7 +26,6 @@
 //   включается глобально парой USE_LOG_DEBUG + LOG_DEBUG_INC из ini
 //   варианта платы; оба пути дают рабочие макросы ILOG_*.
 //
-// Файл обязан оставаться чистым Си (инклудится и из GermesLogo.c).
 #ifndef GERMES_UI
 #define GERMES_UI
 #endif

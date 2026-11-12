@@ -94,7 +94,7 @@ ESP32-S3, RGB 800×480). Вопрос был поставлен так: **Wi-Fi 
 |---|---|
 | `src/germes/germes_target.h` | новый профиль `GERMES_PANEL_70_P4` (+`GERMES_PANEL_DSI`), снять требование «ровно один из 35/50/70» |
 | `src/germes/GermesDisplay.cpp` | **главное**: `Bus_DSI` + `Panel_EK79007` — оба класса **уже есть в LovyanGFX 1.2.28**, который мы пинуем (панель этой платы — EK79007, так же как в вендорском Arduino-драйвере). Плюс `config_detail_t`: 1024×600, `dpi_freq 51 МГц`, тайминги выше |
-| `src/germes/GermesPanelCtrl.cpp` / `GermesStc.cpp` | подсветка: LEDC 30 кГц на IO31 + включение `LCD_BK_POWER` IO29; ветку STC8 (0x30) для P4 не компилировать |
+| `src/germes/GermesDisplay.cpp` + `GermesPanelCtrl.cpp` | подсветка: LEDC 30 кГц на IO31 + включение `LCD_BK_POWER` IO29 (сейчас яркость/сон идут командами в STC 0x30, а сброс тача делает STC — на P4 это прямые GPIO 40/41) |
 | `src/germes/GermesBoard.cpp` | метрики под 1024×600 (двухпанельный режим, `paneSplit`, `rowH`, плитки меню) — считаются из `w/h`, правки небольшие |
 | `src/germes/fonts` + `bin/gen_fonts.sh` | ряд 20/26/32/40 → **20/26/32/40/48**, `fontHuge` на 48 (иначе на 169 ppi текст «сжимается» на четверть) |
 | `src/germes/GermesRtc.cpp` | адрес/шина под внешний RTC на I2C1 (45/46), иначе fallback на `millis` |

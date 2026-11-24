@@ -22,6 +22,10 @@ DisplayDriver *germesCreateDisplayDriver(uint16_t width, uint16_t height);
 void germesPanelSetBrightness(uint8_t level);
 uint8_t germesPanelBrightness(void);
 void germesPanelBacklight(bool on);
+// Экран спит (подсветка погашена охранником сна в UI). Читается драйвером
+// панели из потока LVGL: пока true, ни одно касание не уходит в LVGL -
+// иначе палец, которым будят экран, успевает нажать невидимую кнопку.
+bool germesPanelAsleep(void);
 bool germesPanelBacklightOn(void);
 // Логический размер панели, как его видит драйвер (для GermesPanelCtrl).
 int16_t germesPanelWidth(void);

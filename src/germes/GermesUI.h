@@ -385,7 +385,6 @@ class GermesUI
     void kbdPress(const char *txt);
 
     // --- Охранник сна: съедает первое нажатие после засыпания ---
-    lv_obj_t *sleepGuard = nullptr;
     void showSleepGuard(void);
     void hideSleepGuard(void);
 
@@ -411,7 +410,6 @@ class GermesUI
     static void cbInputFocus(lv_event_t *e);
     static void cbKbd(lv_event_t *e);
     static void cbKbdLong(lv_event_t *e);
-    static void cbSleepWake(lv_event_t *e);
     static void cbToast(lv_event_t *e);
     static void cbPinBtn(lv_event_t *e);
     static void cbConfirmOk(lv_event_t *e);

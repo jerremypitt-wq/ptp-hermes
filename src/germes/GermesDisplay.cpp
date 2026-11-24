@@ -36,6 +36,7 @@
 #include "germes/GermesDisplay.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesStc.h"
+#include "germes/GermesWakeGate.h"
 #include "graphics/driver/LGFXDriver.h"
 #include "util/ILog.h"
 
@@ -71,6 +72,7 @@ const char *profileTag(void)
 
 bool gPanelReady = false;
 uint8_t gBrightness = 255;
+bool gBacklightOn = true;
 
 } // namespace
 
@@ -91,7 +93,18 @@ class GermesLGFXDriver : public LGFXDriver<GermesPanel>
         gPanelReady = true;
         // Подсветку поднять сразу: после сброса STC держит её выключенной.
         germesPanelSetBrightness(gBrightness ? gBrightness : 200);
+        // Перехват чтения тача - ДО LVGL. Штатный драйвер читает только первую
+        // точку, и без подмены колбэка касание во сне успевает обновить таймер
+        // активности LVGL и нажать кнопку под погашенным экраном.
+        if (this->touch) {
+            lv_indev_set_user_data(this->touch, this);
+            lv_indev_set_read_cb(this->touch, readWakeTouch);
+        }
     }
+
+    // Устройство спит по нашему таймауту? Драйвер спрашивает это у панели,
+    // чтобы не зависеть от LVGL-состояния (охранник сна живёт в UI).
+    bool asleep(void) const { return germesPanelAsleep(); }
 
     // Яркость. У 3.5" - штатный Light_PWM. У 5"/7" Light нет (подсветкой
     // владеет STC), поэтому базовый метод трогать бессмысленно: сообщаем
@@ -115,7 +128,65 @@ class GermesLGFXDriver : public LGFXDriver<GermesPanel>
         LGFXDriver<GermesPanel>::setScreenTimeout(0);
     }
 
+  private:
+    // Своё чтение тача: во сне не отдаём LVGL ни одного касания, а
+    // пробуждение - только одиночным коротким тапом (GermesWakeGate).
+    static void readWakeTouch(lv_indev_t *indev, lv_indev_data_t *data)
+    {
+        auto *self = static_cast<GermesLGFXDriver *>(lv_indev_get_user_data(indev));
+        if (!self) {
+            data->state = LV_INDEV_STATE_RELEASED;
+            return;
+        }
+        lgfx::touch_point_t points[5];
+        uint8_t count = 0;
+        {
+            ISpiLock::Guard bus;
+            count = self->tft->getTouch(points, 5); // координаты уже с поворотом
+        }
+        if (germesPanelAsleep()) {
+            // Касание во сне до LVGL не доходит: ни одно нажатие не должно
+            // обновить его таймер активности (иначе подсветка включится
+            // «сама» и первое касание нажмёт кнопку под ним).
+            if (!self->wakeSession) {
+                self->wakeSession = true;
+                self->wakeGate.reset();
+            }
+            if (self->wakeGate.sample(lv_tick_get(), count, count ? points[0].x : 0,
+                                      count ? points[0].y : 0)) {
+                germesPanelBacklight(true); // будит подсветку; экран рисует UI
+                // Счётчик простоя LVGL не видел касаний во сне - сбрасываем
+                // его сами, иначе следующий тик UI тут же погасит подсветку
+                // обратно по тому же таймауту.
+                lv_display_trigger_activity(self->getDisplay());
+            }
+            data->state = LV_INDEV_STATE_RELEASED;
+            data->point = self->lastTouch;
+            return;
+        }
+        if (self->wakeSession) {
+            // Пока рука на стекле после пробуждения, меню не отдаём: ждём,
+            // когда отпустят ВСЕ пальцы.
+            data->state = LV_INDEV_STATE_RELEASED;
+            data->point = self->lastTouch;
+            if (count == 0) {
+                self->wakeSession = false;
+                self->wakeGate.reset();
+            }
+            return;
+        }
+        data->state = count ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        if (count)
+            self->lastTouch = {(lv_coord_t)points[0].x, (lv_coord_t)points[0].y};
+        data->point = self->lastTouch;
+    }
+
+    GermesWakeGate wakeGate;
+    lv_point_t lastTouch = {0, 0};
+    bool wakeSession = false;
+
 #if !GERMES_PANEL_RGB
+  public:
     // 3.5" (SPI): экран карты временно уходит в альбом.
     void mapLandscape(bool enabled)
     {
@@ -202,8 +273,13 @@ uint8_t germesPanelBrightness(void)
     return gBrightness;
 }
 
+// Состояние подсветки - отдельный флаг (gBacklightOn, см. выше), а не
+// «яркость больше нуля»: при гашении по таймауту мы НЕ обнуляем выбранную
+// пользователем яркость, иначе после пробуждения экран вставал бы на 200
+// вместо настроенного значения.
 void germesPanelBacklight(bool on)
 {
+    gBacklightOn = on;
 #if GERMES_PANEL_RGB
     GermesStc::instance().backlight(on);
 #else
@@ -214,11 +290,14 @@ void germesPanelBacklight(bool on)
 
 bool germesPanelBacklightOn(void)
 {
-#if GERMES_PANEL_RGB
-    return gBrightness > 0 || GermesStc::instance().present();
-#else
-    return true;
-#endif
+    return gBacklightOn;
+}
+
+bool germesPanelAsleep(void)
+{
+    // Спим, только когда драйвер уже создан и подсветку погасили мы сами.
+    // До init() флаг ничего не значит (STC ещё не поднят).
+    return gPanelReady && !gBacklightOn;
 }
 
 void germesSetMapLandscape(DisplayDriver *d, bool enabled)

@@ -114,7 +114,7 @@ void GermesUI::clearScreen(Screen s)
         menuBadges[i] = nullptr;
     kbdShift = false;
     // Охранник сна живёт на lv_layer_top и смену экрана не переживает.
-    hideSleepGuard();
+    hideSleepGuard(); // переход на другой экран не должен оставлять экран погашенным
     kbdSuppressClick = false;
     // Карта: виджеты умерли со старым экраном всегда, а буферы живут между MAP и MAP_FORM.
     mapDropWidgets();
@@ -971,41 +971,26 @@ void GermesUI::cbKbdLong(lv_event_t *e)
 }
 
 // ---------------- охранник сна ----------------
+//
+// Гасим только подсветку: LVGL продолжает считать себя бодрым, а выдачу тача
+// во сне перекрывает драйвер панели (GermesWakeGate в GermesDisplay.cpp).
+// Так первое касание не нажимает кнопку под погашенным экраном - его просто
+// не видит ни один виджет. Пробуждение - одиночный короткий тап.
 
 void GermesUI::showSleepGuard(void)
 {
-    if (sleepGuard && lv_obj_is_valid(sleepGuard))
+    if (germesPanelAsleep())
         return;
     // Экран гасим физически (подсветка через STC на 5"/7", Light_PWM на 3.5"),
     // а не только перехватываем нажатие: в поле важно не жечь батарею и не
-    // светить позицию. Пробуждение - первым же касанием (cbSleepWake).
+    // светить позицию.
     GermesPanelCtrl::backlight(false);
-    sleepGuard = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(sleepGuard, lv_pct(100), lv_pct(100));
-    lv_obj_set_style_bg_opa(sleepGuard, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(sleepGuard, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(sleepGuard, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(sleepGuard, cbSleepWake, LV_EVENT_PRESSED, this);
-    lv_obj_move_foreground(sleepGuard);
 }
 
 void GermesUI::hideSleepGuard(void)
 {
-    if (sleepGuard) {
+    if (germesPanelAsleep())
         GermesPanelCtrl::backlight(true);
-        if (lv_obj_is_valid(sleepGuard))
-            lv_obj_delete(sleepGuard);
-        sleepGuard = nullptr;
-    }
-}
-
-void GermesUI::cbSleepWake(lv_event_t *e)
-{
-    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
-    // Удаление на PRESSED гарантирует: отпущенная кнопка уже мертва,
-    // CLICKED никуда не уйдёт - нажатие только будит устройство.
-    GermesPanelCtrl::backlight(true);
-    self->hideSleepGuard();
 }
 
 // ---------------- заставка ----------------
@@ -1563,17 +1548,18 @@ void GermesUI::tick(void)
         }
     }
 
-    // Охранник сна: показывать поверх всего, когда дисплей уснул по таймауту.
-    // Первое нажатие попадёт в него (и разбудит подсветку), а не в меню.
+    // Охранник сна: гасим подсветку по простою. Касания во сне отсекает
+    // драйвер панели (до LVGL), а не прозрачный слой: слой появлялся на
+    // кадр позже нажатия и пропускал его в меню.
     {
         uint16_t t = GermesConfig::instance().timeoutSec;
         if (t > 0) {
             uint32_t inact = lv_display_get_inactive_time(lv_display_get_default());
             if (inact >= (uint32_t)t * 1000)
                 showSleepGuard();
-            else
-                hideSleepGuard();
-        } else {
+            else if (germesPanelAsleep())
+                hideSleepGuard(); // подсветку включил драйвер по тапу-пробуждению
+        } else if (germesPanelAsleep()) {
             hideSleepGuard();
         }
     }

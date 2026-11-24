@@ -21,7 +21,7 @@ namespace GermesStrings {
 // Версия прошивки: MAJOR.MINOR.PATCH. Бампить КАЖДЫМ функциональным
 // изменением (MINOR - фича/партия, PATCH - хотфикс), чтобы по экрану «О приборе»,
 // сплэшу и логу было видно, что зашито в устройство.
-constexpr const char *kFirmwareVersion = "2.2.0.ZI";
+constexpr const char *kFirmwareVersion = "2.3.0.ZI";
 
 // Звания (досье). Порядок = индекс в GermesConfig::rank.
 constexpr uint8_t kRankCount = 4;

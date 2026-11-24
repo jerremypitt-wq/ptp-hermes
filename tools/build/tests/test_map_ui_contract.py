@@ -221,8 +221,8 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("self->mapPickPeer = id", (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8"))
         self.assertIn("m->draftName", UI)
         self.assertIn("m->draftComment", UI)
-        self.assertIn('"Публичная\\nЧастная"', UI)
-        self.assertIn('"Общая\\nПодразделение\\nОтправить контакту"', UI)
+        self.assertIn('"Публичная\\nЧастная\\nПоделиться"', UI)
+        self.assertIn('"Общая\\nПодразделение"', UI)
 
     def test_keyboard_editors_except_chat(self):
         self.assertIn("bool hasOk = (current != Screen::CHAT);", CORE)
@@ -238,19 +238,21 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("dots[i] = (i < n) ? '*' : '-';", CORE)
 
     def test_rank_map_destination_guard_including_old_points(self):
-        self.assertIn('cfg.rank < kRankOfficer ? "Подразделение\\nОтправить контакту"', UI)
+        self.assertIn('cfg.rank < kRankOfficer ? "Подразделение"', UI)
         self.assertIn('if (cfg.rank < kRankOfficer && vDest == 0)', UI)  # old general point
         self.assertIn('lv_dropdown_set_selected(m->formDest, vDest - (cfg.rank < kRankOfficer ? 1 : 0))', UI)
         self.assertIn('mapFormDestination(m->formDest)', UI)
         self.assertIn('m->draftDest = mapFormDestination(m->formDest);', UI)
-        self.assertIn('bool wantPeer = (vis == 0 && dest == 2);', UI)
-        self.assertIn('if (shared && cfg.rank < kRankOfficer && (dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh)))', UI)
+        self.assertIn('bool wantPeer = (vis == 2);', UI)  # только режим «Поделиться»
+        self.assertIn('if (vis == 0 && cfg.rank < kRankOfficer && (dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh)))', UI)
         self.assertIn('if (to == 0xFFFFFFFFu && cfg.rank < GermesStrings::kRankOfficer && ch == cfg.generalCh)', VIEW)
+        # «Поделиться» больше не пункт списка назначения: это отдельный
+        # режим в списке видимости, поэтому назначение всегда 0/1.
         for rank in range(4):
             first = 1 if rank < 2 else 0
-            options = ["group", "dm"] if first else ["general", "group", "dm"]
+            options = ["group"] if first else ["general", "group"]
             self.assertEqual([i + first for i in range(len(options))],
-                             [1, 2] if first else [0, 1, 2])
+                             [1] if first else [0, 1])
 
     def test_theme_version_battery_reboot_contract(self):
         setup = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
@@ -275,7 +277,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn('.accentText = 0x000000', cyber)
         # MAJOR.MINOR.PATCH: 2.0.0 - переезд на планшет и милсим (см. шапку
         # GermesStrings.h: бампить каждым функциональным изменением).
-        self.assertRegex(strings, r'kFirmwareVersion = "2\.1\.0')
+        self.assertRegex(strings, r'kFirmwareVersion = "2\.2\.0')
         # Название берётся из бренда, а не вписано в экран:
         # одна точка правды на оба бренда - ПТК «Гермес» и CFT "Hermes".
         self.assertIn('GermesBrand::footer((GermesBrand::Id)cfg.brand, kFirmwareVersion', CORE)
@@ -367,9 +369,9 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
             self.assertIn('lv_label_set_text(al, "Применить");', body)
 
     def test_own_points_older_csv_and_direct_delivery(self):
-        self.assertIn("nf != 9 && nf != 10", STORE)
+        self.assertIn("nf != 9 && nf != 10 && nf != 11", STORE)  # +sourceId в 11-м поле
         self.assertIn("p.dmPeer = mode == 1 ? peer : 0", STORE)
-        self.assertIn('f.printf("|%u|%u|%u"', STORE)
+        self.assertIn('f.printf("|%u|%u|%u|%s"', STORE)  # shared|ch|peer|sourceId
         self.assertIn("mapSendDmRaw(to, ch, buf)", VIEW)
         self.assertIn("mapSendDeleteDm(id, peer)", VIEW)
         self.assertIn("p.ch = ch", UI)

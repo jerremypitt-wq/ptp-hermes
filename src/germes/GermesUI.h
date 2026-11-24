@@ -43,6 +43,14 @@ class GermesUI
     void askLanguage(void); // пункт «Язык устройства»: русский / English
     void showMap(void);
     void mapOnNetUpdate(void); // точка прилетела/удалилась: обновить маркеры
+    void mapPulseTick(uint32_t now); // волны вокруг точки, к которой перешли
+    char pendingMapId[28] = "";      // ждём приёма точки, на которую уже есть ссылка
+    // Точка пришла (или на неё ссылаются в чате): тост с переходом на карту.
+    void onMapPoint(const char *id, const char *name);
+    // Открыть карту на точке и подсветить её. Ссылка из личного чата ищет
+    // мою копию по sourceId, иначе - точку по ID, иначе ждёт приёма.
+    void mapOpenPoint(const char *id);
+    static void cbMapChatLink(lv_event_t *e); // тап по ссылке на точку в пузыре
 
   private:
     enum class Screen : uint8_t {
@@ -321,6 +329,7 @@ class GermesUI
     lv_obj_t *toastLabel = nullptr;
     uint32_t toastUntil = 0;
     bool toastIsChannel = true;
+    char toastMapId[28] = ""; // тост-переход на точку карты
     uint8_t toastCh = 0;
     uint32_t toastPeer = 0;
     bool toastHasTarget = false;

@@ -309,13 +309,16 @@ class GermesView : public MeshtasticView
         uint8_t got = 0;
         uint32_t t0 = 0;
         uint8_t ch = 0;
+        // Приём в личку и в эфир - разные доставки одной и той же точки:
+        // смешивать их части в одном сборщике нельзя.
+        bool direct = false;
         GmPoi head;
         bool have[8] = {false};
         std::string chunks[8];
     };
     std::vector<GmPoiRx> poiRx_;
-    void handlePoiBeacon(uint32_t from, uint8_t ch, const char *msg, bool canNotify);
-    void handlePoiDelete(uint32_t from, const char *msg, bool canNotify);
+    void handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify);
+    void handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bool canNotify);
     void purgePoiRx(uint32_t now); // выкинуть несобранные старше таймаута
     bool handleTimeSync(const meshtastic_MeshPacket &p); // PRIVATE_APP GMT1, true = съеден
     GmController *gmController(void); // controller - всегда GmController (см. ctor)

@@ -29,6 +29,10 @@ struct GmPoi {
     bool shared = true;
     uint8_t ch = 0;       // канал, куда слалась точка (для удаления)
     uint32_t dmPeer = 0;  // получатель-узел (0 = всем в канал)
+    // Личная копия чужой точки (пришла мне лично): здесь лежит исходный ID.
+    // Копия независима - свой id, свой комментарий, своё удаление; ссылка из
+    // чата находит копию по sourceId, а не по исходному id.
+    char sourceId[28] = "";
 };
 
 // Три пула точек: запечённые (RO из прошивки), принятые из эфира, свои.
@@ -48,6 +52,7 @@ class GmMapStore
     void saveMy(void);
     void saveNet(void);
     void saveDel(void);
+    void saveDirectDismissed(void); // личные копии, удалённые локально
 
     const std::vector<GmPoi> &baked(void) const { return baked_; }
     const std::vector<GmPoi> &net(void) const { return net_; }
@@ -60,6 +65,8 @@ class GmMapStore
     GmPoi *findMut(const char *id);          // только свои (правка)
     bool isMine(const char *id) const;
     bool isTombstoned(const char *id) const;
+    const GmPoi *findBySource(const char *sourceId) const; // моя копия исходной точки
+    bool directDismissed(const char *sourceId) const;      // копию уже удаляли
     bool upsertNet(const GmPoi &p); // принять из эфира (true = новая, false = обновили)
     bool addMy(const GmPoi &p);     // false = пул полон (не добавлено)
     bool removeEverywhere(const char *id); // стереть отовсюду (+могила для запечённой)
@@ -69,6 +76,7 @@ class GmMapStore
     std::vector<GmPoi> net_;
     std::vector<GmPoi> my_;
     std::vector<std::string> del_;
+    std::vector<std::string> directDismissed_;
 
     GmMapStore(const GmMapStore &) = delete;
     GmMapStore &operator=(const GmMapStore &) = delete;
@@ -81,5 +89,11 @@ size_t gmChunkLen(const char *s, size_t maxBytes); // байт чанка ≤ ma
 void gmSanitizeField(char *s); // '|' и переводы строк -> пробел (целы CSV и эфир)
 uint32_t gmPoiAuthorNode(const char *id); // число до '-', у запечённых 0
 bool gmPoiIdOk(const char *id); // 1..27 символов из [0-9A-Za-z-]
+
+// Текстовая ссылка на точку в личном чате: GM:MAPLINK:<id>|<название>.
+// Живёт дольше многочастевой точки: переживает перезагрузку как обычное
+// сообщение и позволяет вернуться к точке из истории диалога.
+constexpr const char *kGmPoiLinkPrefix = "GM:MAPLINK:";
+bool gmPoiLinkId(const char *text, char out[28]); // только корректная ссылка
 
 #endif // GERMES_UI

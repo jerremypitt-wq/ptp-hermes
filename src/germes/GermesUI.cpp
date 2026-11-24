@@ -331,6 +331,7 @@ void GermesUI::toast(const char *fmt, ...)
         lv_obj_move_foreground(toastBtn);
     }
     toastHasTarget = false;
+    toastMapId[0] = '\0';
     if (toastBtn && lv_obj_is_valid(toastBtn))
         lv_obj_remove_flag(toastBtn, LV_OBJ_FLAG_CLICKABLE); // инфо-тост: tap'ы проваливаются в список под ним
     lv_label_set_text(toastLabel, buf);
@@ -357,10 +358,15 @@ void GermesUI::cbToast(lv_event_t *e)
         bool isCh = self->toastIsChannel;
         uint8_t ch = self->toastCh;
         uint32_t peer = self->toastPeer;
+        char mapId[28];
+        memcpy(mapId, self->toastMapId, sizeof(mapId));
         self->toastHasTarget = false;
+        self->toastMapId[0] = '\0';
         if (self->toastBtn)
             lv_obj_add_flag(self->toastBtn, LV_OBJ_FLAG_HIDDEN);
-        if (isCh)
+        if (mapId[0])
+            self->mapOpenPoint(mapId);
+        else if (isCh)
             self->showChatChannel(ch);
         else
             self->showChatDm(peer);
@@ -1510,6 +1516,8 @@ void GermesUI::tick(void)
     // Форма точки: строки назначения/контакта следуют за списками (без событий LVGL).
     if (current == Screen::MAP_FORM)
         mapSyncFormRows();
+    if (current == Screen::MAP)
+        mapPulseTick(now);
 
     if (current == Screen::BOOT) {
         if (bootBar && lv_obj_is_valid(bootBar)) {

@@ -153,6 +153,11 @@ struct GmMapUi {
     bool fShared = true;
     bool fPriv = true;
     char selId[28] = ""; // выбранная точка (первый тап показал имя)
+    // Пульс вокруг точки, к которой пришла ссылка: без него после перехода
+    // непонятно, какую из десятка меток только что имели в виду.
+    char pulseId[28] = "";
+    uint32_t pulseStartedMs = 0;
+    lv_obj_t *pulseRings[2] = {nullptr, nullptr};
     uint32_t lastEmptyMs = 0; // последний тап по пустому (двойной тап)
     int lastEmptyX = 0;
     int lastEmptyY = 0;
@@ -161,7 +166,7 @@ struct GmMapUi {
     lv_obj_t *formType = nullptr;
     lv_obj_t *formVis = nullptr;      // Публичная/Частная
     lv_obj_t *formDestRow = nullptr;  // строка списка назначения
-    lv_obj_t *formDest = nullptr;     // Общая/Подразделение/Отправить контакту
+    lv_obj_t *formDest = nullptr;     // Общая/Подразделение (кому видна)
     lv_obj_t *formPeerRow = nullptr;  // строка выбора контакта
     lv_obj_t *formPeerLabel = nullptr;
     bool destRowShown = true;
@@ -429,6 +434,7 @@ void GermesUI::mapDropWidgets(void)
         return;
     mapUi->img = nullptr;
     mapUi->markers = nullptr;
+    mapUi->pulseRings[0] = mapUi->pulseRings[1] = nullptr;
     mapUi->dots.clear();
     mapUi->popup = nullptr;
     mapUi->zin = nullptr;
@@ -718,6 +724,7 @@ void GermesUI::mapRefreshMarkers(void)
     if (!mapUi || !mapUi->markers || !lv_obj_is_valid(mapUi->markers))
         return;
     lv_obj_clean(mapUi->markers);
+    mapUi->pulseRings[0] = mapUi->pulseRings[1] = nullptr;
     mapUi->dots.clear();
     GmMapStore &st = view->getMapStore();
     addMarkersFor(mapUi, st.baked(), st, true);
@@ -736,6 +743,130 @@ void GermesUI::mapOnNetUpdate(void)
         mapClosePopup(); // попап удалённой точки - закрыть
     mapRefreshMarkers();
     mapPlaceTag();
+}
+
+// Точка пришла по эфиру или на неё ссылаются в чате: показываем тост с
+// переходом на карту. Тост - не отдельный экран: командир может быть в чате,
+// и выдёргивать его на карту без спроса нельзя.
+void GermesUI::onMapPoint(const char *id, const char *name)
+{
+    if (!id || !gmPoiIdOk(id))
+        return;
+    (void)name;
+    // Вложенная точка уже ждёт приёма - ссылка пришла раньше последних частей.
+    if (toastMapId[0]) {
+        const GmPoi *point = view->getMapStore().find(id);
+        if (!strcmp(toastMapId, id) || (point && !strcmp(toastMapId, point->sourceId))) {
+            toastMapId[0] = '\0';
+            mapOpenPoint(id);
+            return;
+        }
+    }
+    const char *label = name && *name ? name : "без названия";
+    strncpy(toastMapId, id, sizeof(toastMapId) - 1);
+    toastMapId[sizeof(toastMapId) - 1] = '\0';
+    toastHasTarget = true;
+    toast("Точка: %s (нажмите - открыть)", label);
+    if (toastBtn && lv_obj_is_valid(toastBtn))
+        lv_obj_add_flag(toastBtn, LV_OBJ_FLAG_CLICKABLE); // в отличие от инфо-тоста
+}
+
+// Открыть карту на точке. Порядок поиска: моя личная копия (по sourceId),
+// затем публичная точка по ID, затем ожидание приёма - ссылка из истории
+// диалога может опережать многочастевую точку.
+void GermesUI::mapOpenPoint(const char *id)
+{
+    if (!id || !gmPoiIdOk(id))
+        return;
+    const GmMapStore &st = view->getMapStore();
+    const GmPoi *point = st.findBySource(id);
+    if (!point)
+        point = st.find(id);
+    if (!point) {
+        if (st.directDismissed(id) || gmPoiAuthorNode(id) == view->getMyNodeNum()) {
+            toast("Точка удалена"); // ссылка осталась в истории, копии уже нет
+            return;
+        }
+        strncpy(pendingMapId, id, sizeof(pendingMapId) - 1);
+        pendingMapId[sizeof(pendingMapId) - 1] = '\0';
+        showMap();
+        toast("Точка ещё принимается");
+        return;
+    }
+    char localId[28];
+    strncpy(localId, point->id, sizeof(localId) - 1);
+    localId[sizeof(localId) - 1] = '\0';
+    showMap();
+    if (current != Screen::MAP || !mapUi)
+        return;
+    GmMapUi *m = mapUi;
+    // После перехода указатели на пулы не держим: ищем заново по ID.
+    point = st.find(localId);
+    if (!point)
+        return;
+    m->fType[point->type < HZ_POI_COUNT ? point->type : 0] = true;
+    if (point->shared)
+        m->fShared = true;
+    else
+        m->fPriv = true;
+    m->ox = point->x * (m->mapW - 1) / 1000.0f - m->viewW / (2 * m->scale);
+    m->oy = point->y * (m->mapH - 1) / 1000.0f - m->viewH / (2 * m->scale);
+    clampView(m);
+    renderView(m);
+    mapRefreshMarkers();
+    strncpy(m->selId, localId, sizeof(m->selId) - 1);
+    m->selId[sizeof(m->selId) - 1] = '\0';
+    mapPlaceTag();
+    strncpy(m->pulseId, localId, sizeof(m->pulseId) - 1);
+    m->pulseId[sizeof(m->pulseId) - 1] = '\0';
+    m->pulseStartedMs = nowMs();
+    mapPulseTick(m->pulseStartedMs);
+}
+
+// Две расходящиеся волны вокруг точки ~2.5 с. Полупрозрачные, без заливки:
+// маркер под ними должен оставаться читаемым.
+void GermesUI::mapPulseTick(uint32_t now)
+{
+    GmMapUi *m = mapUi;
+    if (!m || current != Screen::MAP || !m->pulseId[0] || !m->markers || !lv_obj_is_valid(m->markers))
+        return;
+    const GmPoi *point = view->getMapStore().find(m->pulseId);
+    uint32_t elapsed = now - m->pulseStartedMs;
+    if (!point || elapsed >= 2500) {
+        for (lv_obj_t *&ring : m->pulseRings) {
+            if (ring && lv_obj_is_valid(ring))
+                lv_obj_delete(ring);
+            ring = nullptr;
+        }
+        m->pulseId[0] = '\0';
+        return;
+    }
+    int sx = 0, sy = 0;
+    poiToScreen(m, point, &sx, &sy);
+    uint32_t phase = elapsed % 500;
+    for (int i = 0; i < 2; i++) {
+        if (!m->pulseRings[i]) {
+            lv_obj_t *ring = lv_obj_create(m->markers);
+            lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, LV_PART_MAIN);
+            lv_obj_set_style_border_width(ring, 2, LV_PART_MAIN);
+            lv_obj_set_style_border_color(ring, gmColor(GermesTheme::current().accent), LV_PART_MAIN);
+            lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+            lv_obj_set_style_pad_all(ring, 0, LV_PART_MAIN);
+            lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_remove_flag(ring, LV_OBJ_FLAG_SCROLLABLE);
+            m->pulseRings[i] = ring;
+        }
+        int age = (int)phase - i * 150;
+        if (age < 0 || age >= 450) {
+            lv_obj_add_flag(m->pulseRings[i], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        int radius = 10 + age * 30 / 450; // расходятся недалеко от маркера
+        lv_obj_set_size(m->pulseRings[i], radius * 2, radius * 2);
+        lv_obj_set_pos(m->pulseRings[i], sx - radius, sy - radius);
+        lv_obj_set_style_border_opa(m->pulseRings[i], (lv_opa_t)(220 - age * 190 / 450), LV_PART_MAIN);
+        lv_obj_remove_flag(m->pulseRings[i], LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 void GermesUI::mapTap(int lx, int ly)
@@ -758,13 +889,16 @@ void GermesUI::mapTap(int lx, int ly)
         }
         return;
     }
-    // Пустое: второй тап рядом и быстро - новая точка.
+    // Пустое: двойной тап рядом и быстро - новая точка.
     uint32_t now = nowMs();
     int dx = lx - m->lastEmptyX, dy = ly - m->lastEmptyY;
     if (m->lastEmptyMs && now - m->lastEmptyMs < 400 && dx * dx + dy * dy < 24 * 24) {
         m->lastEmptyMs = 0;
         m->selId[0] = '\0';
-        screenToPm(m, lx, ly, &m->formX, &m->formY);
+        // Двойной тап по пустому срабатывает по РАЗНЫМ точкам: два пальца
+        // командира в перчатках не попадают в один пиксель. Место новой
+        // метки берём по центру между нажатиями, а не по второму.
+        screenToPm(m, (lx + m->lastEmptyX) / 2, (ly + m->lastEmptyY) / 2, &m->formX, &m->formY);
         m->formEditId[0] = '\0';
         buildMapForm();
         return;
@@ -914,21 +1048,20 @@ void GermesUI::buildMapForm(void)
         vName = cur->name.c_str();
         vComment = cur->comment.c_str();
         vType = cur->type;
-        vVis = cur->shared ? 0 : 1;
-        if (cur->dmPeer) {
-            vDest = 2;
+        // Личная копия чужой точки - это «Поделиться» в режиме просмотра:
+        // канал и получатель у неё свои, менять их нельзя.
+        vVis = cur->sourceId[0] ? 2 : (cur->dmPeer ? 2 : (cur->shared ? 0 : 1));
+        if (cur->dmPeer)
             mapPickPeer = cur->dmPeer;
-        } else {
-            vDest = (cur->ch == cfg.groupCh && cfg.groupCh != cfg.generalCh) ? 1 : 0;
-        }
+        vDest = (cur->ch == cfg.groupCh && cfg.groupCh != cfg.generalCh) ? 1 : 0;
     } else {
         mapPickPeer = 0;
     }
     if (vType >= HZ_POI_COUNT)
         vType = 0;
-    if (vVis > 1)
+    if (vVis > 2)
         vVis = 0;
-    if (vDest > 2)
+    if (vDest > 1)
         vDest = 0;
     if (cfg.rank < kRankOfficer && vDest == 0)
         vDest = 1; // ранее созданная общая точка при понижении ранга
@@ -989,8 +1122,12 @@ void GermesUI::buildMapForm(void)
     sectionLabel(body, "Видимость");
     m->formVis = lv_dropdown_create(body);
     GermesTheme::styleField(m->formVis);
-    lv_dropdown_set_options(m->formVis, "Публичная\nЧастная");
+    lv_dropdown_set_options(m->formVis, "Публичная\nЧастная\nПоделиться");
     lv_dropdown_set_selected(m->formVis, vVis);
+    // Чужую копию правим только локально: у неё нет своего автора в эфире,
+    // и «поделиться» ею заново значило бы выдать её за свою.
+    if (cur && cur->sourceId[0])
+        lv_obj_add_state(m->formVis, LV_STATE_DISABLED);
     lv_obj_set_width(m->formVis, lv_pct(100));
     styleDropdownListLocal(m->formVis);
 
@@ -1006,13 +1143,13 @@ void GermesUI::buildMapForm(void)
     sectionLabel(m->formDestRow, "Кому видна точка");
     m->formDest = lv_dropdown_create(m->formDestRow);
     GermesTheme::styleField(m->formDest);
-    lv_dropdown_set_options(m->formDest, cfg.rank < kRankOfficer ? "Подразделение\nОтправить контакту"
-                                                    : "Общая\nПодразделение\nОтправить контакту");
+    lv_dropdown_set_options(m->formDest, cfg.rank < kRankOfficer ? "Подразделение"
+                                                    : "Общая\nПодразделение");
     lv_dropdown_set_selected(m->formDest, vDest - (cfg.rank < kRankOfficer ? 1 : 0));
     lv_obj_set_width(m->formDest, lv_pct(100));
     styleDropdownListLocal(m->formDest);
 
-    // Строка выбора контакта (видна только для «Отправить контакту»).
+    // Строка выбора контакта (видна только в режиме «Поделиться»).
     m->formPeerRow = lv_btn_create(body);
     GermesTheme::styleButton(m->formPeerRow, false);
     lv_obj_set_width(m->formPeerRow, lv_pct(100));
@@ -1024,7 +1161,7 @@ void GermesUI::buildMapForm(void)
 
     // Начальное состояние строк - против значений, чтобы синхронизация применила.
     m->destRowShown = (vVis != 0);
-    m->peerRowShown = (vVis != 0 || vDest != 2);
+    m->peerRowShown = (vVis == 2);
     m->formPeerShown = 0xFFFFFFFFu;
     mapSyncFormRows();
 
@@ -1079,27 +1216,29 @@ void GermesUI::mapSaveForm(void)
     uint8_t type = m->formType ? (uint8_t)lv_dropdown_get_selected(m->formType) : 0;
     if (type >= HZ_POI_COUNT)
         type = 0;
+    // Видимость: 0 - публичная (в канал), 1 - только у меня, 2 - поделиться
+    // с конкретным контактом (в канал не уходит).
     uint8_t vis = m->formVis ? (uint8_t)lv_dropdown_get_selected(m->formVis) : 0;
-    if (vis > 1)
+    if (vis > 2)
         vis = 0;
-    bool shared = (vis == 0);
+    bool shared = (vis != 1); // личная - только та, что «частная»
     GermesConfig &cfg = GermesConfig::instance();
     uint8_t dest = mapFormDestination(m->formDest);
-    if (dest > 2)
+    if (dest > 1)
         dest = cfg.rank < kRankOfficer ? 1 : 0;
     // В том числе при правке старой общей метки: запрещаем саму отправку,
     // а не только скрываем пункт списка.
-    if (shared && cfg.rank < kRankOfficer && (dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh))) {
+    if (vis == 0 && cfg.rank < kRankOfficer && (dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh))) {
         toast("Для твоего ранга общий канал недоступен");
         return;
     }
-    uint32_t peer = (shared && dest == 2) ? mapPickPeer : 0;
-    if (shared && dest == 2 && (!peer || peer == 0xFFFFFFFFu)) {
+    uint32_t peer = (vis == 2) ? mapPickPeer : 0;
+    if (vis == 2 && (!peer || peer == 0xFFFFFFFFu)) {
         toast("Выбери контакт");
         return;
     }
     uint8_t ch = cfg.generalCh;
-    if (shared && dest == 1)
+    if (vis == 0 && dest == 1)
         ch = cfg.groupCh;
     else if (peer)
         ch = view->mapDmChannel(peer);
@@ -1501,9 +1640,8 @@ void GermesUI::mapSyncFormRows(void)
     if (!m->formVis || !lv_obj_is_valid(m->formVis))
         return;
     uint8_t vis = (uint8_t)lv_dropdown_get_selected(m->formVis);
-    uint8_t dest = m->formDest && lv_obj_is_valid(m->formDest) ? mapFormDestination(m->formDest) : 0;
     bool wantDest = (vis == 0);
-    bool wantPeer = (vis == 0 && dest == 2);
+    bool wantPeer = (vis == 2);
     if (wantDest != m->destRowShown && m->formDestRow && lv_obj_is_valid(m->formDestRow)) {
         m->destRowShown = wantDest;
         if (wantDest)

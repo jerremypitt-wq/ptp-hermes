@@ -505,14 +505,20 @@ void GermesView::newMessage(uint32_t from, uint32_t to, uint8_t ch, const char *
     // ВАЖНО: POID проверять раньше POI («GM:POI:» - префикс «GM:POID:»).
     if (!strncmp(msg, kPoiDelPrefix, kPoiDelPrefixLen)) {
         // Удаление точки: в историю/тосты не идёт (тост - только по факту).
-        handlePoiDelete(from, msg, !restore);
+        handlePoiDelete(from, to, msg, !restore);
         return;
     }
     if (!strncmp(msg, kPoiPrefix, kPoiPrefixLen)) {
         // Точка карты: собрать, в историю/тосты не идёт (тост - только по факту).
-        handlePoiBeacon(from, ch, msg, !restore);
+        handlePoiBeacon(from, to, ch, msg, !restore);
         return;
     }
+    // Ссылка на точку в личном чате: обычное сообщение, но с картой по тапу.
+    // Пришла раньше самой точки - откроется, когда её части доедут
+    // (см. GermesUI::onMapPoint).
+    char linkId[28];
+    if (!restore && to == ownNode && gmPoiLinkId(msg, linkId) && ui)
+        ui->onMapPoint(linkId, strchr(msg, '|') + 1);
     if (msgtime < 1000000)
         msgtime = getActTime();
     store.addMessage(from, to, ch, msgtime, msg, !restore, kHzSendOk, 0, !restore);
@@ -1083,7 +1089,14 @@ bool GermesView::mapSendPointDm(const GmPoi &p, uint32_t peer)
         return false;
     GmPoi out = p;
     out.ch = nodeChannel(peer); // как у чата с узлом; оригинал не изменяем
-    return mapSendPoint(out, peer);
+    if (!mapSendPoint(out, peer))
+        return false;
+    // Текстовая ссылка идёт после частей: она переживает перезагрузку как
+    // обычное сообщение и видна обоим участникам диалога в истории.
+    char link[160];
+    snprintf(link, sizeof(link), "%s%s|%s", kGmPoiLinkPrefix, p.id, p.name.c_str());
+    sendDirectMessage(peer, link);
+    return true;
 }
 
 bool GermesView::mapSendDmRaw(uint32_t peer, uint8_t ch, const char *text)
@@ -1119,9 +1132,12 @@ void GermesView::mapDeletePoint(const char *id)
     // Запечённые канала не имеют (0xFF) - удаление в общий.
     uint8_t ch = p->ch > 7 ? GermesConfig::instance().generalCh : p->ch;
     bool shared = p->shared;
+    bool imported = p->sourceId[0] != '\0';
     uint32_t peer = p->dmPeer;
     mapStore.removeEverywhere(id);
-    if (!shared)
+    // Личная копия чужой точки живёт только у меня: в эфир про её удаление
+    // сообщать некому и незачем.
+    if (imported || !shared)
         return;
     if (peer)
         mapSendDeleteDm(id, peer); // best-effort: офлайн - только локально
@@ -1129,7 +1145,7 @@ void GermesView::mapDeletePoint(const char *id)
         mapSendDelete(id, ch); // best-effort: офлайн - только локально
 }
 
-void GermesView::handlePoiBeacon(uint32_t from, uint8_t ch, const char *msg, bool canNotify)
+void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify)
 {
     if (from == 0 || from == ownNode || !msg)
         return;
@@ -1181,10 +1197,13 @@ void GermesView::handlePoiBeacon(uint32_t from, uint8_t ch, const char *msg, boo
         return;
     if (strchr(chunk, '\n') || strchr(chunk, '\r'))
         return; // многострочный мусор - мимо
+    // Личная доставка = пакет адресован лично мне. У личной копии свой ID,
+    // поэтому сборщики для эфира и для лички не должны схлопываться.
+    const bool direct = ownNode != 0 && to == ownNode;
     purgePoiRx(millis());
     GmPoiRx *rx = nullptr;
     for (GmPoiRx &r : poiRx_) {
-        if (!strcmp(r.id, id)) {
+        if (!strcmp(r.id, id) && r.direct == direct) {
             rx = &r;
             break;
         }
@@ -1199,6 +1218,7 @@ void GermesView::handlePoiBeacon(uint32_t from, uint8_t ch, const char *msg, boo
         nr.total = (uint8_t)total;
         nr.t0 = millis();
         nr.ch = ch > 7 ? 0 : ch;
+        nr.direct = direct;
         nr.head.type = (uint8_t)type;
         nr.head.name.assign(name, (size_t)(s4 - name));
         nr.head.x = (uint16_t)x;
@@ -1232,7 +1252,7 @@ void GermesView::handlePoiBeacon(uint32_t from, uint8_t ch, const char *msg, boo
               poi.comment.size() <= 768;
     // Сборщик - долой что на успехе, что на провале (битую версию не копим).
     for (auto it = poiRx_.begin(); it != poiRx_.end(); ++it) {
-        if (!strcmp(it->id, id)) {
+        if (!strcmp(it->id, id) && it->direct == direct) {
             poiRx_.erase(it);
             break;
         }
@@ -1241,22 +1261,43 @@ void GermesView::handlePoiBeacon(uint32_t from, uint8_t ch, const char *msg, boo
         ILOG_INFO("Germes: POI '%s' dropped (bad lengths)", id);
         return;
     }
-    if (!mapStore.find(id) && mapStore.sharedCount() >= GmMapStore::kMaxShared) {
-        ILOG_INFO("Germes: POI '%s' dropped (pool full)", id);
-        return; // молча: тост на каждый чужой маяк - спам
+    if (direct) {
+        // Личная точка - МОЯ независимая копия с новым ID. Исходный ID
+        // хранится в sourceId: правка и удаление автором эту копию не
+        // затрагивают, а ссылка из чата находит её именно по sourceId.
+        if (mapStore.findBySource(id) || mapStore.directDismissed(id))
+            return; // повтор доставки или копию уже удалили у себя
+        if (mapStore.privCount() >= GmMapStore::kMaxPriv || !mapAllocId(poi.id, sizeof(poi.id))) {
+            if (canNotify && ui)
+                ui->toast("Нет места для личной точки");
+            return;
+        }
+        strncpy(poi.sourceId, id, sizeof(poi.sourceId) - 1);
+        poi.shared = false;
+        poi.dmPeer = 0;
+        if (!mapStore.addMy(poi))
+            return;
+        mapStore.saveMy();
+    } else {
+        if (!mapStore.find(id) && mapStore.sharedCount() >= GmMapStore::kMaxShared) {
+            ILOG_INFO("Germes: POI '%s' dropped (pool full)", id);
+            return; // молча: тост на каждый чужой маяк - спам
+        }
+        mapStore.upsertNet(poi);
+        mapStore.saveNet();
     }
-    mapStore.upsertNet(poi);
-    mapStore.saveNet();
-    ILOG_INFO("Germes: POI '%s' stored (%u part(s))", id, (unsigned)total);
+    ILOG_INFO("Germes: POI '%s' stored (%u part(s), direct=%d)", id, (unsigned)total, direct ? 1 : 0);
     if (canNotify && ui) {
-        ui->toast("Точка: %s", poi.name.c_str());
         ui->mapOnNetUpdate();
+        ui->onMapPoint(poi.id, poi.name.c_str());
     }
 }
 
-void GermesView::handlePoiDelete(uint32_t from, const char *msg, bool canNotify)
+void GermesView::handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bool canNotify)
 {
-    if (from == 0 || from == ownNode || !msg)
+    // Личное удаление автором гасит только его личную копию (свой доставкой),
+    // публичную точку с тем же ID и мою локальную копию оно не трогает.
+    if (from == 0 || from == ownNode || !msg || to != 0xFFFFFFFFu)
         return;
     // GM:POID:<id>|<node>|<rank>
     const char *p = msg + kPoiDelPrefixLen;
@@ -1287,8 +1328,8 @@ void GermesView::handlePoiDelete(uint32_t from, const char *msg, bool canNotify)
     }
     if (!author && !master)
         return;
-    if (!mapStore.find(id))
-        return; // уже нет (или могила)
+    if (!mapStore.find(id) || mapStore.isMine(id))
+        return; // уже нет, могила или это моя локальная копия
     mapStore.removeEverywhere(id);
     ILOG_INFO("Germes: POID '%s' applied from %08x", id, (unsigned)from);
     if (canNotify && ui) {

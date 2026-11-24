@@ -211,7 +211,7 @@ def screen_menu(m, W, H, path):
             bx = x0 + cw - 4
             d.ellipse((bx - 16, y0 + 6, bx, y0 + 22), fill=ACCENT)
             label_center(d, (bx - 8, y0 + 14), str(badge), size=8, fill=BG, bold=True)
-    footer(d, m, W, H, "ПТК «ГЕРМЕС» v.2.1.0.ZI")
+    footer(d, m, W, H, "ПТК «ГЕРМЕС» v.2.2.0.ZI")
     img.save(path)
     return path
 
@@ -429,7 +429,7 @@ def screen_boot(W, H, path, brand, meaning, lang="ru"):
     d.rectangle((cx - bw // 2, by, cx - bw // 2 + bw * 4 // 10, by + bh), fill=ACCENT)
 
     status = "Подключение к радиомодулю..." if lang == "ru" else "Connecting to radio module..."
-    ver = "прошивка 2.1.0.ZI" if lang == "ru" else "firmware 2.1.0.ZI"
+    ver = "прошивка 2.2.0.ZI" if lang == "ru" else "firmware 2.2.0.ZI"
     d.text((cx, by + bh + (20 if W >= 800 else 14)), status, font=f_tiny, fill=DIM, anchor="mm")
     d.text((cx, by + bh + (44 if W >= 800 else 32)), ver, font=f_tiny, fill=DIM, anchor="mm")
     img.save(path)
@@ -541,7 +541,7 @@ def screen_about(m, W, H, path, brand='ПТК «Гермес»', meaning="Пол
     for i, line in enumerate(lines):
         text(d, (m["pad"] * 2, y + i * (fs + 9)), line, size=fs,
              fill=ACCENT if i == 0 else TEXT, bold=(i == 0), maxw=W - 4 * m["pad"])
-    footer(d, m, W, H, "%s v.2.1.0.ZI" % brand)
+    footer(d, m, W, H, "%s v.2.2.0.ZI" % brand)
     img.save(path)
     return path
 

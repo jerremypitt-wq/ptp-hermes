@@ -4,12 +4,14 @@
 
 #include "germes/GermesBrand.h"
 #include "germes/GermesConfig.h"
+#include "germes/GermesFileParsing.h"
 #include "germes/GermesLang.h"
 #include "germes/GermesSecurity.h"
 #include "germes/GermesStrings.h"
 #include "util/ILog.h"
+#include <errno.h>
 #include <stdio.h>
-#include <stdlib.h> // atoi
+#include <stdlib.h> // strtol
 #include <string.h>
 
 #if defined(ARCH_PORTDUINO)
@@ -39,12 +41,31 @@ int parseInt(const char *s, int fallback, int lo, int hi)
 {
     if (!s || !*s)
         return fallback;
-    int v = atoi(s);
-    if (v < lo)
-        v = lo;
-    if (v > hi)
-        v = hi;
-    return v;
+    char *end = nullptr;
+    errno = 0;
+    long value = strtol(s, &end, 10);
+    if (end == s || *end)
+        return fallback;
+    if (errno == ERANGE)
+        return value < 0 ? lo : hi;
+    if (value < lo)
+        return lo;
+    if (value > hi)
+        return hi;
+    return static_cast<int>(value);
+}
+
+// Узлы сохраняются в hex. Запрещаем знак, хвост и переполнение: они не
+// должны превращаться в другой node ID при приведении к uint32_t.
+bool parseNode(const char *first, const char *last, uint32_t &node)
+{
+    while (first < last && (*first == ' ' || *first == '\t'))
+        ++first;
+    while (first < last && (last[-1] == ' ' || last[-1] == '\t'))
+        --last;
+    if (last - first >= 2 && first[0] == '0' && (first[1] == 'x' || first[1] == 'X'))
+        first += 2;
+    return GermesFileParsing::parseUnsigned(first, last, 16, node);
 }
 
 // Обрезать UTF-8 строку до maxBytes байт, не разрывая символ.
@@ -77,6 +98,7 @@ void GermesConfig::resetToDefaults(void)
     brightness = 180;
     timeoutSec = 60;
     orientation = 0;
+    stcFamily = 0;
     theme = 0;
     brand = 0;
     lang = 0;
@@ -129,8 +151,10 @@ void GermesConfig::load(void)
     }
     char line[160]; // строка FAV с 16 узлами - самая длинная
     while (f.available()) {
-        size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
-        line[n] = '\0';
+        // Не применять префикс повреждённой строки и не трактовать её хвост
+        // как отдельный ключ (например, silent=0 или lockEnabled=0).
+        if (!GermesFileParsing::readLine(f, line))
+            continue;
         char *eq = strchr(line, '=');
         if (!eq)
             continue;
@@ -197,29 +221,24 @@ void GermesConfig::load(void)
         else if (!strcmp(key, "group"))
             group = (uint8_t)parseInt(val, 0, 0, (int)GermesStrings::kGroupCount - 1);
         else if (!strcmp(key, "meshNode")) {
-            // hex, как в favorites: FFFFFFFF в decimal-atoi не влезет
-            char *end = nullptr;
-            unsigned long v = strtoul(val, &end, 16);
-            meshNode = (end && end != val) ? (uint32_t)v : 0;
+            uint32_t node = 0;
+            meshNode = parseNode(val, val + strlen(val), node) ? node : 0;
         }
         else if (!strcmp(key, "poiSeq"))
             poiSeq = (uint16_t)parseInt(val, 0, 0, 65535);
         else if (!strcmp(key, "favorites")) {
             favorites.clear();
-            // список hex через запятую: FAV=8fc09f98,1234abcd
+            // Список hex через запятую; плохой элемент пропускаем целиком,
+            // остальные не теряем и никогда не принимаем обрезанный ID.
             const char *p = val;
             while (*p && favorites.size() < kMaxFavorites) {
-                while (*p == ',' || *p == ' ')
-                    p++;
-                if (!*p)
-                    break;
-                char *end = nullptr;
-                unsigned long v = strtoul(p, &end, 16);
-                if (!end || end == p)
-                    break;
-                if (v)
-                    favorites.push_back((uint32_t)v);
-                p = end;
+                const char *end = strchr(p, ',');
+                if (!end)
+                    end = p + strlen(p);
+                uint32_t node = 0;
+                if (parseNode(p, end, node) && node)
+                    favorites.push_back(node);
+                p = *end ? end + 1 : end;
             }
         }
     }
@@ -275,13 +294,26 @@ void GermesConfig::loadTime(void)
     if (!f)
         return;
     char line[48];
-    size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
+    bool valid = GermesFileParsing::readLine(f, line);
     f.close();
-    line[n] = '\0';
-    unsigned long ep = 0, ms = 0;
-    if (sscanf(line, "%lu %lu", &ep, &ms) == 2 && ep > 1000000) {
-        savedEpoch = (uint32_t)ep;
-        savedMs = (uint32_t)ms;
+    if (!valid)
+        return;
+    char *sep = line;
+    while (*sep && *sep != ' ' && *sep != '\t')
+        ++sep;
+    if (!*sep)
+        return;
+    *sep++ = '\0';
+    while (*sep == ' ' || *sep == '\t')
+        ++sep;
+    char *end = sep + strlen(sep);
+    while (end > sep && (end[-1] == ' ' || end[-1] == '\t'))
+        --end;
+    uint32_t epoch = 0, ms = 0;
+    if (GermesFileParsing::parseUnsigned(line, line + strlen(line), 10, epoch) && epoch > 1000000 &&
+        GermesFileParsing::parseUnsigned(sep, end, 10, ms)) {
+        savedEpoch = epoch;
+        savedMs = ms;
     }
 }
 

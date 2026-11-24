@@ -3,6 +3,7 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesMap.h"
+#include "germes/GermesFileParsing.h"
 #include "util/ILog.h"
 #include <stdio.h>
 #include <string.h>
@@ -40,17 +41,10 @@ size_t splitFields(char *line, char **f, size_t maxF)
     return n;
 }
 
-// Строгое число: только цифры, целиком (пустое и с хвостом - брак).
+// Цифры целиком, без знака и переполнения uint32_t.
 bool parseU(const char *s, uint32_t &out)
 {
-    if (!s || !*s)
-        return false;
-    char *e = nullptr;
-    unsigned long v = strtoul(s, &e, 10);
-    if (!e || e == s || *e)
-        return false;
-    out = (uint32_t)v;
-    return true;
+    return s && GermesFileParsing::parseUnsigned(s, s + strlen(s), 10, out);
 }
 
 // mode: 0 - запечённые (7 полей), 1 - свои (11: +shared|ch|peer|sourceId;
@@ -64,10 +58,10 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
     size_t want = mode == 1 ? 11 : (mode == 2 ? 8 : 7);
     size_t bad = 0;
     while (f.available()) {
-        size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
-        line[n] = '\0';
-        while (n > 0 && (line[n - 1] == '\r' || line[n - 1] == '\n'))
-            line[--n] = '\0';
+        if (!GermesFileParsing::readLine(f, line)) {
+            ++bad;
+            continue;
+        }
         if (!line[0])
             continue;
         char *fld[11] = {nullptr};
@@ -153,11 +147,7 @@ void GmMapStore::loadAll(void)
     if (f) {
         char line[48];
         while (f.available()) {
-            size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
-            line[n] = '\0';
-            while (n > 0 && (line[n - 1] == '\r' || line[n - 1] == '\n'))
-                line[--n] = '\0';
-            if (gmPoiIdOk(line))
+            if (GermesFileParsing::readLine(f, line) && gmPoiIdOk(line))
                 del_.push_back(line);
         }
         f.close();
@@ -166,11 +156,7 @@ void GmMapStore::loadAll(void)
     if (dismissed) {
         char line[48];
         while (dismissed.available()) {
-            size_t n = dismissed.readBytesUntil('\n', line, sizeof(line) - 1);
-            line[n] = '\0';
-            while (n > 0 && (line[n - 1] == '\r' || line[n - 1] == '\n'))
-                line[--n] = '\0';
-            if (gmPoiIdOk(line))
+            if (GermesFileParsing::readLine(dismissed, line) && gmPoiIdOk(line))
                 directDismissed_.push_back(line);
         }
         dismissed.close();
@@ -466,11 +452,10 @@ uint32_t gmPoiAuthorNode(const char *id)
     const char *dash = strchr(id, '-');
     if (!dash || dash == id)
         return 0;
-    char *e = nullptr;
-    unsigned long v = strtoul(id, &e, 10);
-    if (e != dash)
+    uint32_t node = 0;
+    if (!GermesFileParsing::parseUnsigned(id, dash, 10, node))
         return 0;
-    return (uint32_t)v;
+    return node;
 }
 
 bool gmPoiIdOk(const char *id)

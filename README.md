@@ -30,6 +30,7 @@ pio run -e elecrow-adv-35-germes -t upload   # прошивка через J2 (O
 
 - [docs/GERMES.md](docs/GERMES.md) — описание прошивки: экраны, настройки,
   мастер-пароль, интеграция с Meshtastic, хост-проверка синтаксиса
+- [docs/FIRMWARE_CHANGELOG.md](docs/FIRMWARE_CHANGELOG.md) — журнал изменений прошивки
 - [docs/FIRST_BOOT.md](docs/FIRST_BOOT.md) — инструкция по первому включению
 - [docs/POWER_SUPPLY.md](docs/POWER_SUPPLY.md) — цепь питания: батарея,
   тумблер, делитель для индикатора заряда, какой USB-C выводить в корпусе

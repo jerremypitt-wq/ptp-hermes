@@ -1,0 +1,214 @@
+"""Exercise the real map/config loaders against an in-memory Arduino FS.
+
+These are host tests, not a filesystem or firmware build on the device.
+"""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+
+FS_STUB = r'''#pragma once
+#include <cstdarg>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <string>
+class File {
+    std::shared_ptr<std::string> data;
+    size_t pos = 0;
+public:
+    File() = default;
+    explicit File(std::shared_ptr<std::string> s) : data(s) {}
+    explicit operator bool() const { return bool(data); }
+    int available() const { return data && pos < data->size(); }
+    int read() { return available() ? static_cast<unsigned char>((*data)[pos++]) : -1; }
+    // Arduino Stream consumes the delimiter only when it was read before maxLen.
+    size_t readBytesUntil(char delimiter, char *out, size_t maxLen) {
+        size_t n = 0;
+        while (n < maxLen && available()) {
+            int c = read();
+            if (c == delimiter) break;
+            out[n++] = static_cast<char>(c);
+        }
+        return n;
+    }
+    size_t printf(const char *format, ...) {
+        char buf[2048];
+        va_list ap;
+        va_start(ap, format);
+        int n = vsnprintf(buf, sizeof(buf), format, ap);
+        va_end(ap);
+        if (data && n > 0 && n < static_cast<int>(sizeof(buf))) data->append(buf, n);
+        return n > 0 ? static_cast<size_t>(n) : 0;
+    }
+    void close() {}
+};
+namespace fs {
+class FS {
+public:
+    std::map<std::string, std::shared_ptr<std::string>> files;
+    bool mkdir(const char *) { return true; }
+    File open(const char *path, const char *mode) {
+        if (mode[0] == 'w') files[path] = std::make_shared<std::string>();
+        auto it = files.find(path);
+        return it == files.end() ? File() : File(it->second);
+    }
+    void seed(const char *path, const std::string &data) {
+        files[path] = std::make_shared<std::string>(data);
+    }
+};
+}
+extern fs::FS PortduinoFS;
+'''
+
+HARNESS = r'''#include "PortduinoFS.h"
+#include "germes/GermesConfig.h"
+#include "germes/GermesMap.h"
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <string>
+fs::FS PortduinoFS;
+
+static void test_map() {
+    // A valid row exactly fills the buffer (1023 bytes) but must not consume
+    // the *next* row. The line lengths also comply with field limits.
+    const std::string long_id(27, 'A');
+    std::string boundary = long_id + "|0|" + std::string(128, 'N') + "|1000|1000|" +
+                           std::string(96, 'S') + "|";
+    assert(boundary.size() < 1023);
+    boundary += std::string(1023 - boundary.size(), 'C');
+    assert(boundary.size() == 1023 && boundary.size() - boundary.rfind('|') - 1 <= 768);
+    std::string baked = "Bgood|0|Real|100|200|Peer|ok\r\n";
+    baked += "Btype|4294967296|Wrapped type|100|200|Peer|\n";
+    baked += "Bx|0|Wrapped x|4294967396|200|Peer|\n";
+    baked += "Bsigned|+0|Signed|100|200|Peer|\n";
+    baked += "Bspace| 0|Space|100|200|Peer|\n";
+    baked += std::string(1023, 'X') + "Bghost|0|Ghost|100|200|Peer|\n";
+    baked += "Bnull|0|Hidden suffix|100|200|Peer|";
+    baked.push_back('\0');
+    baked += "bad\n";
+    baked += boundary + "\n";
+    baked += "Bafter|1|After boundary|0|1000|Maker|ok\n";
+    baked += "Bhidden|0|Hidden|0|0|Maker|ok"; // final line without LF
+    PortduinoFS.seed("/gmmap/pois.csv", baked);
+    PortduinoFS.seed("/gmmap/my.csv", "100-1|0|Legacy|1|2|Me|a|0|1\n"
+        "100-2|0|Legacy DM|1|2|Me|b|1|1|4294967295\n"
+        "100-3|0|Copy|1|2|Me|c|0|1|0|300-1\n"
+        "100-4|0|Wrapped peer|1|2|Me|d|1|1|4294967296\n");
+    PortduinoFS.seed("/gmmap/net.csv", "200-1|0|Net|1|2|Peer|e|1\n"
+        "200-2|0|Wrapped channel|1|2|Peer|f|4294967296\n");
+    // A valid-looking suffix in a too-long deletion is NOT a tombstone.
+    PortduinoFS.seed("/gmmap/del.csv", std::string(47, 'X') + "Bgood\nBhidden\n");
+    PortduinoFS.seed("/gmmap/dm_del.csv", std::string(47, 'X') + "300-1\n300-2\n");
+    GmMapStore map;
+    map.loadAll();
+    assert(map.baked().size() == 4);
+    assert(map.find("Bgood") && map.find(long_id.c_str()) && map.find("Bafter"));
+    assert(!map.find("Bhidden") && map.isTombstoned("Bhidden"));
+    assert(!map.find("Btype") && !map.find("Bx") && !map.find("Bsigned"));
+    assert(!map.find("Bspace") && !map.find("Bghost") && !map.find("Bnull"));
+    assert(map.my().size() == 3 && map.find("100-2")->dmPeer == UINT32_MAX);
+    assert(map.findBySource("300-1") && !map.directDismissed("300-1"));
+    assert(map.directDismissed("300-2"));
+    assert(map.net().size() == 1 && map.find("200-1"));
+    assert(gmPoiAuthorNode("4294967295-1") == UINT32_MAX);
+    assert(gmPoiAuthorNode("4294967296-1") == 0);
+    assert(gmPoiAuthorNode("+42-1") == 0);
+    map.saveMy();
+    GmMapStore reloaded;
+    reloaded.loadAll();
+    assert(reloaded.my().size() == 3 && reloaded.findBySource("300-1"));
+}
+
+static void test_config() {
+    // 159 bytes without a newline fill the buffer exactly: the next line
+    // must survive, even when the reader cannot inspect an extra byte yet.
+    std::string cfg = "generalCh=3\r\nmasterPin=123456\r\nuserPin=9876\r\n";
+    cfg += "lockEnabled=1\r\nsilent=1\r\n";
+    cfg += std::string(159, 'Z') + "silent=0\n"; // invalid suffix is not a new key
+    cfg += "lockEnabled=0" + std::string(200, 'X') + "\n"; // invalid prefix is not applied
+    cfg += std::string(159, 'Q') + "\n";          // exact boundary
+    cfg += "callsign=" + std::string(150, 'P') + "\n"; // valid 159-byte row
+    cfg += "brightness=77\r\n";
+    cfg += "timeoutSec=999999999999999999999999\n";
+    cfg += "lockTimeoutSec=-999999999999999999999999\n";
+    cfg += "vbatScale=abc\n";
+    cfg += "meshNode=100000000\n"; // hex, too large for uint32
+    cfg += "favorites=ffffffff,100000000,deadbeefG,0x1234,2\n";
+    cfg += "poiSeq=42"; // final line without LF
+    PortduinoFS.seed("/germes.cfg", cfg);
+    GermesConfig c;
+    c.load();
+    assert(c.generalCh == 3 && c.checkPin("123456") && c.checkUnlockPin("9876"));
+    assert(c.lockEnabled && c.silent && c.brightness == 77);
+    assert(std::string(c.callsign) == std::string(39, 'P'));
+    assert(c.timeoutSec == 3600 && c.lockTimeoutSec == 60 && c.vbatScale == 1000);
+    assert(c.meshNode == 0 && c.poiSeq == 42);
+    assert(c.favorites.size() == 3 && c.favorites[0] == UINT32_MAX &&
+           c.favorites[1] == 0x1234 && c.favorites[2] == 2);
+
+    // Hex bounds and numeric garbage must be platform-independent (32/64 bit).
+    PortduinoFS.seed("/germes.cfg", "meshNode=ffffffff\ngeneralCh=3oops\n"
+        "brightness=-99999999999999999999999\n");
+    c.load();
+    assert(c.meshNode == UINT32_MAX && c.generalCh == 0 && c.brightness == 20);
+    PortduinoFS.seed("/germes.cfg", "meshNode=1234junk\n");
+    c.load();
+    assert(c.meshNode == 0);
+
+    // NUL in a line rejects that whole line, but not the next real one.
+    std::string with_nul = "silent=1";
+    with_nul.push_back('\0');
+    with_nul += "ignore\nbrightness=33\n";
+    PortduinoFS.seed("/germes.cfg", with_nul);
+    c.load();
+    assert(!c.silent && c.brightness == 33);
+
+    PortduinoFS.seed("/germes.time", "1700000000 4294967295\r\n");
+    c.loadTime();
+    assert(c.savedEpoch == 1700000000 && c.savedMs == UINT32_MAX);
+    PortduinoFS.seed("/germes.time", "4295967296 2\n");
+    c.loadTime();
+    assert(c.savedEpoch == 0 && c.savedMs == 0);
+    PortduinoFS.seed("/germes.time", "1700000000 2 trailing\n");
+    c.loadTime();
+    assert(c.savedEpoch == 0 && c.savedMs == 0);
+}
+
+int main() { test_map(); test_config(); }
+'''
+
+
+class PersistedFilesRuntime(unittest.TestCase):
+    def test_real_map_and_config_loaders(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ is not installed")
+        with tempfile.TemporaryDirectory(prefix="gm-persistence-") as directory:
+            tmp = Path(directory)
+            (tmp / "PortduinoFS.h").write_text(FS_STUB, encoding="utf-8")
+            (tmp / "main.cpp").write_text(HARNESS, encoding="utf-8")
+            (tmp / "util").mkdir()
+            (tmp / "util" / "ILog.h").write_text(
+                "#pragma once\n#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n",
+                encoding="utf-8",
+            )
+            sources = [ROOT / "src/germes" / name for name in
+                       ("GermesMap.cpp", "GermesConfig.cpp", "GermesStrings.cpp")]
+            binary = tmp / "persistence-test"
+            result = subprocess.run(
+                [cxx, "-std=c++17", "-DARCH_PORTDUINO", "-I", str(tmp), "-I", str(ROOT / "src"),
+                 *(str(p) for p in sources), str(tmp / "main.cpp"), "-o", str(binary)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

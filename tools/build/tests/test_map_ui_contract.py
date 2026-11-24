@@ -277,7 +277,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn('.accentText = 0x000000', cyber)
         # MAJOR.MINOR.PATCH: 2.0.0 - переезд на планшет и милсим (см. шапку
         # GermesStrings.h: бампить каждым функциональным изменением).
-        self.assertRegex(strings, r'kFirmwareVersion = "2\.3\.0')
+        self.assertRegex(strings, r'kFirmwareVersion = "\d+\.\d+\.\d+\.ZI"')
         # Название берётся из бренда, а не вписано в экран:
         # одна точка правды на оба бренда - ПТК «Гермес» и CFT "Hermes".
         self.assertIn('GermesBrand::footer((GermesBrand::Id)cfg.brand, kFirmwareVersion', CORE)

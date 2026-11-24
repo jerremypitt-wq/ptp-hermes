@@ -66,12 +66,32 @@ extern fs::FS PortduinoFS;
 
 HARNESS = r'''#include "PortduinoFS.h"
 #include "germes/GermesConfig.h"
+#include "germes/GermesFileParsing.h"
 #include "germes/GermesMap.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <string>
 fs::FS PortduinoFS;
+
+static void test_line_boundary() {
+    // Seven data bytes fit in char[8], regardless of LF vs CRLF. An eighth
+    // data byte, or a CR in the middle, is not a line terminator.
+    std::string input = "1234567\r\nok\n12345678\r\nnext\n1234567\rX\nend\n";
+    input += "12"; input.push_back('\0'); input += "34\n1234567\r";
+    PortduinoFS.seed("/lines", input);
+    File f = PortduinoFS.open("/lines", "r");
+    char row[8];
+    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "1234567");
+    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "ok");
+    assert(!GermesFileParsing::readLine(f, row));
+    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "next");
+    assert(!GermesFileParsing::readLine(f, row));
+    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "end");
+    assert(!GermesFileParsing::readLine(f, row));
+    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "1234567");
+    assert(!f.available());
+}
 
 static void test_map() {
     // A valid row exactly fills the buffer (1023 bytes) but must not consume
@@ -91,7 +111,7 @@ static void test_map() {
     baked += "Bnull|0|Hidden suffix|100|200|Peer|";
     baked.push_back('\0');
     baked += "bad\n";
-    baked += boundary + "\n";
+    baked += boundary + "\r\n"; // exactly N-1 data bytes plus CRLF
     baked += "Bafter|1|After boundary|0|1000|Maker|ok\n";
     baked += "Bhidden|0|Hidden|0|0|Maker|ok"; // final line without LF
     PortduinoFS.seed("/gmmap/pois.csv", baked);
@@ -132,7 +152,7 @@ static void test_config() {
     cfg += std::string(159, 'Z') + "silent=0\n"; // invalid suffix is not a new key
     cfg += "lockEnabled=0" + std::string(200, 'X') + "\n"; // invalid prefix is not applied
     cfg += std::string(159, 'Q') + "\n";          // exact boundary
-    cfg += "callsign=" + std::string(150, 'P') + "\n"; // valid 159-byte row
+    cfg += "callsign=" + std::string(150, 'P') + "\r\n"; // valid 159-byte row + CRLF
     cfg += "brightness=77\r\n";
     cfg += "timeoutSec=999999999999999999999999\n";
     cfg += "lockTimeoutSec=-999999999999999999999999\n";
@@ -179,7 +199,7 @@ static void test_config() {
     assert(c.savedEpoch == 0 && c.savedMs == 0);
 }
 
-int main() { test_map(); test_config(); }
+int main() { test_line_boundary(); test_map(); test_config(); }
 '''
 
 

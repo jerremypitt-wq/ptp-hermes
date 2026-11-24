@@ -17,6 +17,7 @@ template <typename Stream, size_t N> bool readLine(Stream &f, char (&line)[N])
     static_assert(N > 1, "line buffer must have room for data and NUL");
     size_t n = 0;
     bool valid = true;
+    bool extraTrailingCR = false;
     while (f.available()) {
         int c = f.read();
         if (c < 0) {
@@ -29,8 +30,12 @@ template <typename Stream, size_t N> bool readLine(Stream &f, char (&line)[N])
             valid = false;
         if (n < N - 1)
             line[n++] = static_cast<char>(c);
+        else if (c == '\r' && !extraTrailingCR)
+            // Буфер полон данными: разрешить завершающий CR в CRLF (или
+            // перед EOF), но не считать его частью ёмкости записи.
+            extraTrailingCR = true;
         else
-            valid = false;
+            valid = false; // после лишнего CR возможен только LF/EOF
     }
     line[n] = '\0';
     while (n && line[n - 1] == '\r')

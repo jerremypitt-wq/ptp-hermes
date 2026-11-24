@@ -77,6 +77,25 @@ const Pair kTable[] = {
     {"Убрать PIN пользователя", "Remove user PIN"},
     {"Через сколько запирать", "Lock after"},
     {"без названия", "Untitled"},
+    {"Группировка", "Group"},
+    {"Нет подтверждённых контактов", "No confirmed contacts"},
+    {"в чате подразделения", "in the squad chat"},
+    {"питание", "power on"},
+    {"внешний сброс", "external reset"},
+    {"программный сброс", "software reset"},
+    {"аварийный сброс", "panic reset"},
+    {"сторож прерываний", "interrupt watchdog"},
+    {"сторож задачи", "task watchdog"},
+    {"сторож", "watchdog"},
+    {"глубокий сон", "deep sleep"},
+    {"просадка питания", "brownout"},
+    {"сброс SDIO", "SDIO reset"},
+    {"сброс USB", "USB reset"},
+    {"сброс по JTAG", "JTAG reset"},
+    {"сброс по eFuse", "eFuse reset"},
+    {"сбой питания", "power glitch"},
+    {"блокировка CPU", "CPU lockup"},
+    {"другая причина", "other reason"},
     {"Настройки", "Settings"},
     {"Прибор", "Device"},
     {"Прибор и радиомодуль", "Device and radio"},
@@ -640,13 +659,16 @@ int gmVSPrintf(char *buf, size_t cap, const char *fmt, va_list ap)
     return n;
 }
 
-void gmLabelFmt(lv_obj_t *obj, const char *fmt, va_list ap)
+void gmLabelFmt(lv_obj_t *obj, const char *fmt, ...)
 {
     char buf[kSlotSize];
+    va_list ap;
+    va_start(ap, fmt);
     gmVSPrintf(buf, sizeof(buf), fmt, ap);
-    // Копируем строку: buf живёт только до конца вызова, а статический
-    // вариант оставил бы в LVGL висячий указатель.
-    lv_label_set_text(obj, buf);
+    va_end(ap);
+    // LVGL копирует строку, а шаблон уже переведён до форматирования.
+    // Скобки обходят текстовый макрос: аргументы не переводятся повторно.
+    (lv_label_set_text)(obj, buf);
 }
 
 #endif // GERMES_UI

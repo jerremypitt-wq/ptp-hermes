@@ -21,6 +21,12 @@
 #include <time.h>
 #include <utility>
 
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(GERMES_PACKET_LINK)) && \
+    __has_include(<esp_system.h>)
+#include <esp_system.h>
+#define GERMES_HAS_ESP_RESET_REASON 1
+#endif
+
 // Тост при закрытом гейте radioConnected: в прошивке радиомодуль - это сам прибор.
 #ifdef GERMES_PACKET_LINK
 #define HZ_NO_LINK "Нет связи"
@@ -151,12 +157,7 @@ void GermesView::init(IClientBase *client)
               (int)GermesBoard::ui().statusH, (int)GermesBoard::ui().headerH);
     // Причина этой загрузки. Спрашиваем ОДИН раз и до всего остального:
     // позже esp_reset_reason() уже не отличит наш сброс от чужого.
-#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(GERMES_PACKET_LINK)
-    // Заголовок тянем явно: в дереве прошивки он приходит транзитивно, а в
-    // standalone - не обязательно, и тогда причина молча оставалась бы «0».
-#if __has_include(<esp_system.h>)
-#include <esp_system.h>
-#endif
+#ifdef GERMES_HAS_ESP_RESET_REASON
     lastResetReason = (int)esp_reset_reason();
 #endif
     ILOG_INFO("Germes: v%s init, причина перезапуска=%s (%d)", GermesStrings::kFirmwareVersion,
@@ -301,6 +302,7 @@ const char *GermesView::resetReasonName(void) const
     // «просадка питания» полезнее, чем REASON_BROWNOUT.
     switch (lastResetReason) {
     case 1: return "питание";
+    case 2: return "внешний сброс";
     case 3: return "программный сброс";
     case 4: return "аварийный сброс";
     case 5: return "сторож прерываний";
@@ -308,8 +310,8 @@ const char *GermesView::resetReasonName(void) const
     case 7: return "сторож";
     case 8: return "глубокий сон";
     case 9: return "просадка питания";
-    case 10: return "внешний сброс";
-    case 11: return "сброс по питанию";
+    case 10: return "сброс SDIO";
+    case 11: return "сброс USB";
     case 12: return "сброс по JTAG";
     case 13: return "сброс по eFuse";
     case 14: return "сбой питания";
@@ -337,6 +339,8 @@ void GermesView::setMyInfo(uint32_t nodeNum, meshtastic_MyNodeInfo_device_id_t d
 {
     (void)device_id;
 #endif
+    if (ownNode != nodeNum && groupContacts.clear())
+        nodesDirty = true;
     ownNode = nodeNum;
     store.setMyNode(nodeNum);
     GermesConfig &cfg = GermesConfig::instance();
@@ -353,9 +357,10 @@ void GermesView::upsertNodeUser(uint32_t nodeNum, uint8_t channel, uint32_t last
 {
     if (!nodeStore.find(nodeNum) && nodeStore.size() >= MAX_NUM_NODES_VIEW) {
         uint32_t purge = nodeStore.selectPurgeCandidate(nodeNum, ownNode, (uint32_t)curtime);
-        if (purge)
+        if (purge) {
+            groupContacts.remove(purge);
             nodeStore.remove(purge);
-        else
+        } else
             return;
     }
     uint32_t lh = lastHeard ? lastHeard : (uint32_t)curtime;
@@ -370,9 +375,10 @@ void GermesView::addOrUpdateNode(uint32_t nodeNum, uint8_t channel, uint32_t las
 {
     if (!nodeStore.find(nodeNum) && nodeStore.size() >= MAX_NUM_NODES_VIEW) {
         uint32_t purge = nodeStore.selectPurgeCandidate(nodeNum, ownNode, (uint32_t)curtime);
-        if (purge)
+        if (purge) {
+            groupContacts.remove(purge);
             nodeStore.remove(purge);
-        else
+        } else
             return;
     }
     uint32_t lh = lastHeard ? lastHeard : (uint32_t)curtime;
@@ -460,9 +466,75 @@ void GermesView::updateLastHeard(uint32_t nodeNum)
     nodesDirty = true;
 }
 
+void GermesView::syncGroupContacts(void)
+{
+    const GermesConfig &cfg = GermesConfig::instance();
+    const uint8_t ch = cfg.groupCh;
+    // Не принимать общий/информационный канал за подразделение, даже если в
+    // старом файле настроек совпадают индексы. Нужны свежие настройки радио.
+    if (!radioConnected() || ch == 0 || ch >= c_max_channels || ch == cfg.generalCh || ch == cfg.announceCh ||
+        !radioChKnown[ch] || !radioCh[ch].has_settings || radioCh[ch].role == meshtastic_Channel_Role_DISABLED ||
+        (radioCh[ch].role != meshtastic_Channel_Role_PRIMARY && radioCh[ch].role != meshtastic_Channel_Role_SECONDARY) ||
+        radioCh[ch].settings.psk.size > sizeof(radioCh[ch].settings.psk.bytes)) {
+        if (groupContacts.clear())
+            nodesDirty = true;
+        return;
+    }
+    const meshtastic_Channel &c = radioCh[ch];
+    const uint8_t *primaryKey = nullptr;
+    size_t primaryKeyLen = 0;
+    if (c.role == meshtastic_Channel_Role_SECONDARY && c.settings.psk.size == 0) {
+        // В Meshtastic пустой PSK вторичного канала наследует ключ основного.
+        // Не делаем выводы, пока его настройки ещё не получены или двусмысленны.
+        const meshtastic_Channel *primary = nullptr;
+        for (uint8_t i = 0; i < c_max_channels; ++i) {
+            if (radioChKnown[i] && radioCh[i].role == meshtastic_Channel_Role_PRIMARY) {
+                if (primary) {
+                    primary = nullptr;
+                    break;
+                }
+                primary = &radioCh[i];
+            }
+        }
+        if (!primary || !primary->has_settings || primary->settings.psk.size > sizeof(primary->settings.psk.bytes)) {
+            if (groupContacts.clear())
+                nodesDirty = true;
+            return;
+        }
+        primaryKey = primary->settings.psk.bytes;
+        primaryKeyLen = primary->settings.psk.size;
+    }
+    bool aead = false;
+#ifdef meshtastic_ChannelSettings_use_aead_tag
+    aead = c.settings.use_aead;
+#endif
+    if (groupContacts.configure(true, ch, c.settings.name, c.settings.id, c.settings.psk.bytes,
+                                c.settings.psk.size, static_cast<uint8_t>(c.role), aead, primaryKey, primaryKeyLen))
+        nodesDirty = true;
+}
+
+void GermesView::refreshGroupContacts(void)
+{
+    syncGroupContacts();
+}
+
 void GermesView::packetReceived(const meshtastic_MeshPacket &p)
 {
-    if (p.decoded.portnum == meshtastic_PortNum_PRIVATE_APP && handleTimeSync(p)) {
+    syncGroupContacts();
+    // Проверяем discriminator ДО чтения union. PKI-личка расшифрована не
+    // ключом общего канала, поэтому не подтверждает его участника.
+    bool channelDecoded = p.which_payload_variant == meshtastic_MeshPacket_decoded_tag;
+#ifdef meshtastic_MeshPacket_pki_encrypted_tag
+    channelDecoded = channelDecoded && !p.pki_encrypted;
+#else
+    // Без признака PKI невозможно отличить личку от пакета канала.
+    channelDecoded = false;
+#endif
+    if (p.from != ownNode && p.channel < c_max_channels &&
+        groupContacts.observe(p.from, p.channel, channelDecoded))
+        nodesDirty = true;
+    if (p.which_payload_variant == meshtastic_MeshPacket_decoded_tag &&
+        p.decoded.portnum == meshtastic_PortNum_PRIVATE_APP && handleTimeSync(p)) {
         notePacketTools(p); // в статистику пакет идёт, в чат/лог/звук - нет
         return;
     }
@@ -480,6 +552,7 @@ void GermesView::packetReceived(const meshtastic_MeshPacket &p)
 
 void GermesView::removeNode(uint32_t nodeNum)
 {
+    groupContacts.remove(nodeNum);
     nodeStore.remove(nodeNum);
     nodesDirty = true;
 }
@@ -552,6 +625,7 @@ void GermesView::updateChannelConfig(const meshtastic_Channel &ch)
         return;
     radioCh[ch.index] = ch;
     radioChKnown[ch.index] = true;
+    syncGroupContacts(); // имя, ID или ключ изменились - сбросить прежние наблюдения
 
     GermesChannelInfo &ci = store.channels[ch.index];
     ci.known = true;
@@ -642,6 +716,13 @@ void GermesView::notifyDisconnected(const char *info)
 {
     (void)info;
     connected = false;
+    groupContacts.clear();
+    // После переподключения не считать прежнюю конфигурацию достоверной:
+    // подключённое радио может оказаться другим или иметь другой ключ.
+    for (bool &known : radioChKnown)
+        known = false;
+    nodesDirty = true;
+    channelsDirty = true;
     ILOG_INFO("Germes: radio disconnected");
 }
 
@@ -1578,6 +1659,7 @@ void GermesView::resetNodeDb(void)
     }
     for (uint32_t n : drop)
         nodeStore.remove(n);
+    groupContacts.clear();
     nodesDirty = true;
     controller->requestReset(false, ownNode);
 }
@@ -1605,15 +1687,20 @@ void GermesView::notePacketTools(const meshtastic_MeshPacket &p)
 {
     if (p.from == 0)
         return;
+    // payload_variant — union: зашифрованные пакеты тоже могут попасть
+    // в лог, но их содержимое нельзя читать как декодированный Data.
+    const bool decoded = p.which_payload_variant == meshtastic_MeshPacket_decoded_tag;
+    const meshtastic_PortNum port = decoded ? p.decoded.portnum : meshtastic_PortNum_UNKNOWN_APP;
     // Лог: свои админские пакеты не пишем (как в штатном виде).
-    if (!(p.from == ownNode && p.decoded.portnum == meshtastic_PortNum_ADMIN_APP)) {
+    if (!(p.from == ownNode && port == meshtastic_PortNum_ADMIN_APP)) {
         GmPacketEntry e;
         e.time = getActTime();
         e.from = p.from;
         e.to = p.to;
         e.ch = (uint8_t)p.channel;
-        e.port = (uint16_t)p.decoded.portnum;
-        e.size = (uint16_t)p.decoded.payload.size;
+        e.port = (uint16_t)port;
+        e.size = decoded ? (uint16_t)p.decoded.payload.size :
+                 p.which_payload_variant == meshtastic_MeshPacket_encrypted_tag ? (uint16_t)p.encrypted.size : 0;
         e.rssi = (int16_t)p.rx_rssi;
         e.snr = p.rx_snr;
         pktLog.push_back(e);
@@ -1636,7 +1723,7 @@ void GermesView::notePacketTools(const meshtastic_MeshPacket &p)
         nodeStats_.push_back(ns);
         st = &nodeStats_.back();
     }
-    switch (p.decoded.portnum) {
+    switch (port) {
     case meshtastic_PortNum_TEXT_MESSAGE_APP:
     case meshtastic_PortNum_RANGE_TEST_APP:
         st->txt++;

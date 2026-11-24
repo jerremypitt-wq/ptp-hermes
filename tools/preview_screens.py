@@ -309,17 +309,18 @@ def screen_contacts(m, W, H, path):
     statusbar(d, m, W)
     top = header(d, m, W, "Контакты", "на связи (10 мин) · ★ всегда")
 
-    # фильтры
-    fy = top + 6
-    fx = m["pad"]
-    for name, on, w in (("Все", False, 56), ("В сети", True, 72), ("Избранные (2)", False, 112)):
-        box(d, (fx, fy, fx + w, fy + 30), fill=ACCENT if on else PANEL,
+    # Фильтры контактов, геометрия как в GermesChatUI для планшета.
+    fy = top + 4
+    fx = 8
+    for name, on, w in (("Все", False, 72), ("В сети", False, 88),
+                        ("Группировка", True, 158), ("Избранные (2)", False, 158)):
+        box(d, (fx, fy, fx + w, fy + 38), fill=ACCENT if on else PANEL,
             radius=m["radius"], outline=ACCENT if on else BORDER)
-        label_center(d, (fx + w // 2, fy + 15), name, size=9,
+        label_center(d, (fx + w // 2, fy + 19), name, size=13,
                      fill=BG if on else TEXT, bold=on)
         fx += w + 8
 
-    list_top = fy + 38
+    list_top = top + 48
     nav_w = m["paneSplit"]
     box(d, (0, list_top, nav_w, H - 2), fill=PANEL)
     d.line((nav_w, list_top, nav_w, H - 2), fill=ACCENT, width=1)

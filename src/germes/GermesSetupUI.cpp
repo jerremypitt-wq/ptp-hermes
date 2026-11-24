@@ -1524,6 +1524,7 @@ void GermesUI::cbSetApplyChannelDetail(lv_event_t *e)
     else
         cfg.announceCh = ch;
     cfg.save();
+    self->view->refreshGroupContacts(); // смена локального слота сразу сбрасывает наблюдения
 
     const char *nm = self->setDetailName ? lv_textarea_get_text(self->setDetailName) : "";
     uint8_t key = self->setDetailKey ? (uint8_t)lv_dropdown_get_selected(self->setDetailKey) : 0xFF;
@@ -2208,7 +2209,7 @@ void GermesUI::buildSetLock(void)
     static const char *kStepsText[] = {"1 мин", "2 мин", "5 мин", "10 мин", "30 мин"};
     for (int i = 0; i < 5; i++) {
         char title[32];
-        gsnprintf(title, sizeof(title), "%s %s", cfg.lockTimeoutSec == kSteps[i] ? "[x]" : "[ ]", kStepsText[i]);
+        gsnprintf(title, sizeof(title), "%s %s", cfg.lockTimeoutSec == kSteps[i] ? "[x]" : "[ ]", gmTr(kStepsText[i]));
         lv_obj_t *b = rowButton(body, title, nullptr, (int)kSteps[i]);
         lv_obj_remove_event_cb(b, cbRow);
         lv_obj_add_event_cb(b, cbLockTimeout, LV_EVENT_CLICKED, this);
@@ -2506,7 +2507,7 @@ void GermesUI::buildSetAbout(void)
     // Причина прошлой загрузки: по ней видно, прибор выключили кнопкой,
     // села батарея или его перезапустил сторож. Код рядом с названием -
     // чтобы по одному слову не гадать, что именно случилось.
-    gsnprintf(lines[9], sizeof(lines[9]), "Перезапуск: %s (код %d)", view->resetReasonName(),
+    gsnprintf(lines[9], sizeof(lines[9]), "Перезапуск: %s (код %d)", gmTr(view->resetReasonName()),
               view->resetReasonCode());
     // Наблюдения, а не паспортные циклы: считаем только то, что видели сами.
     const GmBatteryStats &bs = view->batteryStats();

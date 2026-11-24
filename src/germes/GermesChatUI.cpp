@@ -481,21 +481,28 @@ void GermesUI::buildContacts(void)
     addStatusBar(scr);
     addNavHeader(scr, "Контакты", mapPickMode ? "Кому отправить точку" : "На связи (10 мин) · ★ всегда");
 
-    // Фильтр
+    // Четыре фильтра: в узком портрете они переносятся на вторую строку,
+    // на планшете кнопки и подписи крупнее, а список остаётся двухпанельным.
+    const GermesBoard::Metrics &m = GermesBoard::ui();
+    const int16_t filterButtonH = m.compact ? 28 : 38;
+    const int16_t filterH = W() < 400 ? (int16_t)(filterButtonH * 2 + 10) : (int16_t)(filterButtonH + 8);
     lv_obj_t *frow = lv_obj_create(scr);
-    lv_obj_set_size(frow, lv_pct(100), 36);
+    lv_obj_set_size(frow, lv_pct(100), filterH);
     lv_obj_set_pos(frow, 0, gStatusH() + gHeaderH());
     lv_obj_set_style_bg_opa(frow, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(frow, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(frow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(frow, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(frow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(frow, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(frow, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(frow, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(frow, 8, LV_PART_MAIN);
     lv_obj_remove_flag(frow, LV_OBJ_FLAG_SCROLLABLE); // фильтры всегда видны целиком
 
     lv_obj_t *fAll = lv_btn_create(frow);
     GermesTheme::styleButton(fAll, contactsFilter == 0);
-    lv_obj_set_size(fAll, 56, 28);
+    lv_obj_set_size(fAll, m.compact ? 56 : 72, filterButtonH);
+    lv_obj_set_style_pad_hor(fAll, 4, LV_PART_MAIN);
     lv_obj_t *fal = lv_label_create(fAll);
     lv_obj_set_style_text_font(fal, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_label_set_text(fal, "Все");
@@ -505,7 +512,8 @@ void GermesUI::buildContacts(void)
 
     lv_obj_t *fOn = lv_btn_create(frow);
     GermesTheme::styleButton(fOn, contactsFilter == 1);
-    lv_obj_set_size(fOn, 72, 28);
+    lv_obj_set_size(fOn, m.compact ? 72 : 88, filterButtonH);
+    lv_obj_set_style_pad_hor(fOn, 4, LV_PART_MAIN);
     lv_obj_t *fol = lv_label_create(fOn);
     lv_obj_set_style_text_font(fol, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_label_set_text(fol, "В сети");
@@ -513,20 +521,30 @@ void GermesUI::buildContacts(void)
     lv_obj_set_user_data(fOn, (void *)(intptr_t)1);
     lv_obj_add_event_cb(fOn, cbFilter, LV_EVENT_CLICKED, this);
 
+    lv_obj_t *fGroup = lv_btn_create(frow);
+    GermesTheme::styleButton(fGroup, contactsFilter == 2);
+    lv_obj_set_size(fGroup, m.compact ? 118 : 158, filterButtonH);
+    lv_obj_set_style_pad_hor(fGroup, 4, LV_PART_MAIN);
+    lv_obj_t *fgl = lv_label_create(fGroup);
+    lv_obj_set_style_text_font(fgl, GermesTheme::fontSmall(), LV_PART_MAIN);
+    lv_label_set_text(fgl, "Группировка");
+    lv_obj_center(fgl);
+    lv_obj_set_user_data(fGroup, (void *)(intptr_t)2);
+    lv_obj_add_event_cb(fGroup, cbFilter, LV_EVENT_CLICKED, this);
+
     lv_obj_t *fFav = lv_btn_create(frow);
-    GermesTheme::styleButton(fFav, contactsFilter == 2);
-    lv_obj_set_size(fFav, 112, 28);
+    GermesTheme::styleButton(fFav, contactsFilter == 3);
+    lv_obj_set_size(fFav, m.compact ? 112 : 158, filterButtonH);
+    lv_obj_set_style_pad_hor(fFav, 4, LV_PART_MAIN);
     contactsFavLabel = lv_label_create(fFav);
     lv_obj_set_style_text_font(contactsFavLabel, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_label_set_text_fmt(contactsFavLabel, "Избранные (%u)",
                            (unsigned)GermesConfig::instance().favorites.size());
     lv_obj_center(contactsFavLabel);
-    lv_obj_set_user_data(fFav, (void *)(intptr_t)2);
+    lv_obj_set_user_data(fFav, (void *)(intptr_t)3);
     lv_obj_add_event_cb(fFav, cbFilter, LV_EVENT_CLICKED, this);
 
-
-    const GermesBoard::Metrics &m = GermesBoard::ui();
-    int16_t top = gStatusH() + gHeaderH() + 38;
+    int16_t top = gStatusH() + gHeaderH() + filterH + 2;
     // Двухпанельный режим (планшет, альбом): слева список, справа карточка
     // выбранного. На 3.5" одна панель на всю ширину, карточка - отдельным
     // экраном (как раньше): два столбца там физически не читаются.
@@ -583,6 +601,8 @@ void GermesUI::rebuildContactsList(void)
     static const uint32_t kContactFreshSec = 10 * 60;
     std::vector<Row> rows;
     GermesConfig &cfg = GermesConfig::instance();
+    if (contactsFilter == 2)
+        view->refreshGroupContacts();
     for (auto &kv : view->getNodes().records()) {
         if (kv.first == view->getMyNodeNum())
             continue;
@@ -596,7 +616,9 @@ void GermesUI::rebuildContactsList(void)
         }
         if (contactsFilter == 1 && !view->isNodeHeardWithin(kv.first, kContactFreshSec))
             continue;
-        if (contactsFilter == 2 && !fav)
+        if (contactsFilter == 2 && !view->isGroupContact(kv.first))
+            continue;
+        if (contactsFilter == 3 && !fav)
             continue;
         rows.push_back({kv.first, kv.second.lastHeard, fav});
     }
@@ -613,7 +635,8 @@ void GermesUI::rebuildContactsList(void)
     if (rows.empty()) {
         lv_obj_t *e = lv_label_create(contactsList);
         lv_label_set_text(e, contactsFilter == 1   ? "Никого нет в сети"
-                             : contactsFilter == 2 ? "Нет избранных контактов"
+                             : contactsFilter == 2 ? "Нет подтверждённых контактов\nв чате подразделения"
+                             : contactsFilter == 3 ? "Нет избранных контактов"
                                                    : "Никого на связи\nСырые узлы - в детекторе");
         lv_obj_set_style_text_color(e, gmColor(p.textDim), LV_PART_MAIN);
         lv_obj_set_width(e, lv_pct(100));
@@ -712,7 +735,7 @@ void GermesUI::cbFilter(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     int id = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
-    self->contactsFilter = (id >= 0 && id <= 2) ? (uint8_t)id : 0;
+    self->contactsFilter = (id >= 0 && id <= 3) ? (uint8_t)id : 0;
     self->buildContacts();
 }
 

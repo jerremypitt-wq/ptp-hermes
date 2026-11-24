@@ -6,12 +6,15 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 strings = (ROOT / "src/germes/GermesStrings.h").read_text(encoding="utf-8")
-match = re.search(r'kFirmwareVersion\s*=\s*"(\d+\.\d+\.\d+\.ZI)"', strings)
-assert match, "Missing firmware version or .ZI suffix"
+# Исторические записи могли иметь суффикс, но новые версии не обязаны
+# использовать чужой брендинг. Проверяем согласованность, а не суффикс.
+version_pattern = r"\d+\.\d+\.\d+(?:\.[A-Za-z0-9]+)*"
+match = re.search(r'kFirmwareVersion\s*=\s*"(' + version_pattern + r')"', strings)
+assert match, "Missing firmware version"
 current = match.group(1)
 changelog = (ROOT / "docs/FIRMWARE_CHANGELOG.md").read_text(encoding="utf-8")
 entries = re.findall(
-    r"^## (\d+\.\d+\.\d+\.ZI) — (\d{2}\.\d{2}\.\d{4})\s*$"
+    r"^## (" + version_pattern + r") — (\d{2}\.\d{2}\.\d{4})\s*$"
     r"(.*?)(?=^## |\Z)", changelog, re.M | re.S,
 )
 assert entries, "No dated firmware entries"

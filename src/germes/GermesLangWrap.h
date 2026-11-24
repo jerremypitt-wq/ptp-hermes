@@ -30,17 +30,11 @@ int gmVSPrintf(char *buf, size_t cap, const char *fmt, va_list ap);
 #define lv_textarea_set_placeholder_text(obj, text) lv_textarea_set_placeholder_text(obj, gmTr(text))
 #define lv_textarea_set_text(obj, text) lv_textarea_set_text(obj, gmTr(text))
 
-// Внутренняя функция форматирования с переводом шаблона. Отдельное имя,
-// чтобы макрос lv_label_set_text_fmt не рекурсировал сам в себя.
-void gmLabelFmt(lv_obj_t *obj, const char *fmt, va_list ap);
-
-#define lv_label_set_text_fmt(obj, fmt, ...)                                                                          \
-    do {                                                                                                              \
-        va_list gmAp_;                                                                                                \
-        va_start(gmAp_, fmt);                                                                                         \
-        gmLabelFmt((obj), (fmt), gmAp_);                                                                              \
-        va_end(gmAp_);                                                                                                \
-    } while (0)
+// Форматирование происходит в настоящей вариадической функции. Вызывать
+// va_start из макроса в обычной функции нельзя: -fsyntax-only не обнаружит
+// ошибку, но реальная компиляция не создаст объектный файл.
+void gmLabelFmt(lv_obj_t *obj, const char *fmt, ...);
+#define lv_label_set_text_fmt(obj, ...) gmLabelFmt((obj), __VA_ARGS__)
 
 // --- списки ---
 #define lv_dropdown_set_options(obj, options) lv_dropdown_set_options(obj, gmTr(options))

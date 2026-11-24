@@ -14,6 +14,7 @@
 #include "germes/GermesBattery.h"
 #include "germes/GermesBatteryStats.h"
 #include "germes/GermesConfig.h"
+#include "germes/GermesGroupContacts.h"
 #include "germes/GermesMap.h"
 #include "germes/GermesStore.h"
 #include <string>
@@ -193,6 +194,9 @@ class GermesView : public MeshtasticView
     bool isNodeHeardWithin(uint32_t nodeNum, uint32_t windowSec) const; // слышали не раньше windowSec назад
     uint32_t onlineCount(void) const;
     uint32_t nodeCount(void) const;
+    // Подтверждение декодированным пакетом локального канала подразделения.
+    void refreshGroupContacts(void);
+    bool isGroupContact(uint32_t node) const { return groupContacts.contains(node); }
 
     // Каналы радиомодуля
     const meshtastic_Channel *radioChannel(uint8_t idx) const;
@@ -251,6 +255,8 @@ class GermesView : public MeshtasticView
     GermesUI *ui = nullptr;
     NodeStore nodeStore;
     GermesStore store;
+    GermesGroupContacts groupContacts;
+    void syncGroupContacts(void);
 
     meshtastic_Channel radioCh[c_max_channels];
     bool radioChKnown[c_max_channels] = {false};

@@ -53,6 +53,25 @@ PAIRS = [
     ("Убрать PIN пользователя", "Remove user PIN"),
     ("Через сколько запирать", "Lock after"),
     ("без названия", "Untitled"),
+    ("Группировка", "Group"),
+    ("Нет подтверждённых контактов", "No confirmed contacts"),
+    ("в чате подразделения", "in the squad chat"),
+    ("питание", "power on"),
+    ("внешний сброс", "external reset"),
+    ("программный сброс", "software reset"),
+    ("аварийный сброс", "panic reset"),
+    ("сторож прерываний", "interrupt watchdog"),
+    ("сторож задачи", "task watchdog"),
+    ("сторож", "watchdog"),
+    ("глубокий сон", "deep sleep"),
+    ("просадка питания", "brownout"),
+    ("сброс SDIO", "SDIO reset"),
+    ("сброс USB", "USB reset"),
+    ("сброс по JTAG", "JTAG reset"),
+    ("сброс по eFuse", "eFuse reset"),
+    ("сбой питания", "power glitch"),
+    ("блокировка CPU", "CPU lockup"),
+    ("другая причина", "other reason"),
 
     # --- каркас, меню, навигация ---
     ("Настройки", "Settings"),
@@ -730,13 +749,16 @@ def main():
     lines.append('    return n;')
     lines.append('}')
     lines.append('')
-    lines.append('void gmLabelFmt(lv_obj_t *obj, const char *fmt, va_list ap)')
+    lines.append('void gmLabelFmt(lv_obj_t *obj, const char *fmt, ...)')
     lines.append('{')
     lines.append('    char buf[kSlotSize];')
+    lines.append('    va_list ap;')
+    lines.append('    va_start(ap, fmt);')
     lines.append('    gmVSPrintf(buf, sizeof(buf), fmt, ap);')
-    lines.append('    // Копируем строку: buf живёт только до конца вызова, а статический')
-    lines.append('    // вариант оставил бы в LVGL висячий указатель.')
-    lines.append('    lv_label_set_text(obj, buf);')
+    lines.append('    va_end(ap);')
+    lines.append('    // LVGL копирует строку, а шаблон уже переведён до форматирования.')
+    lines.append('    // Скобки обходят текстовый макрос: аргументы не переводятся повторно.')
+    lines.append('    (lv_label_set_text)(obj, buf);')
     lines.append('}')
     lines.append('')
     lines.append('#endif // GERMES_UI')

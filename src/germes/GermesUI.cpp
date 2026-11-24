@@ -1602,18 +1602,19 @@ void GermesUI::tick(void)
             }
             refreshMenuBadges();
         }
-        if (view->takeNodesDirty() || view->takeChannelsDirty()) {
-            if (current == Screen::CONTACTS && now - lastContactsMs >= 3000) {
-                lastContactsMs = now;
-                // Не пересобирать список под пальцем: кнопка удаляется между
-                // press и release, tap теряется и контакт открывается только
-                // со второго нажатия. Пропускаем этот цикл, попробуем через 3 с.
-                // Старый гард через lv_indev_get_act() был no-op (в тике он NULL):
-                // опрашиваем indev напрямую через fingerDown().
-                if (!fingerDown())
+        const bool nodesChanged = view->takeNodesDirty();
+        const bool channelsChanged = view->takeChannelsDirty();
+        if (nodesChanged || channelsChanged) {
+            if (current == Screen::CONTACTS) {
+                // Если лимит перерисовки ещё не прошёл или палец на строке,
+                // не теряем изменение: повторим в следующем медленном тике.
+                // Иначе новый подтверждённый контакт может не появиться вовсе.
+                if (now - lastContactsMs >= 3000 && !fingerDown()) {
+                    lastContactsMs = now;
                     rebuildContactsList();
-                else
-                    view->pokeNodesDirty(); // флаг съеден выше - вернуть, попробуем позже
+                } else {
+                    view->pokeNodesDirty();
+                }
             }
             else if (current == Screen::CHAT && !chatIsChannel) {
                 // обновить подпись лички (last heard)

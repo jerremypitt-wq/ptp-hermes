@@ -18,7 +18,17 @@ class GermesConfig
     uint8_t announceCh = 2; // объявления
 
     // --- Мастер-пароль (PIN для редактирования досье и опасных действий) ---
-    char masterPin[9] = "0000"; // до 8 цифр
+    // Новые PIN - ровно 4 цифры; сохранённые ранее 5-8 читаем и принимаем,
+    // пока владелец не сменит их сам (иначе он потерял бы доступ к Мастеру).
+    char masterPin[9] = "0000";
+
+    // --- Запор экрана ---
+    // Отдельный PIN пользователя: 4 цифры, пусто - не задан (тогда запирает
+    // только мастер-PIN). Таймаут независим от таймаута подсветки: экран
+    // гаснет через минуту, а запор ставим на пять - это разные вещи.
+    char userPin[5] = "";
+    bool lockEnabled = false;
+    uint16_t lockTimeoutSec = 300;
 
     // --- Экран ---
     uint8_t brightness = 180; // 20..255
@@ -81,8 +91,10 @@ class GermesConfig
     void saveTime(uint32_t epoch, uint32_t ms) const; // записать /germes.time
     void resetToDefaults(void);
 
-    bool checkPin(const char *pin) const;
+    bool checkPin(const char *pin) const;      // мастер-PIN (досье, сброс)
+    bool checkUnlockPin(const char *pin) const; // PIN пользователя ИЛИ мастер-PIN
     void setPin(const char *pin);
+    void setUserPin(const char *pin);
 
     // Имя узла в mesh-сети, видимое другим игрокам: "Позывной [ТЕГ]"
     std::string meshLongName(void) const;

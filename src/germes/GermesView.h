@@ -12,6 +12,7 @@
 #include "graphics/common/MeshtasticView.h"
 #include "graphics/common/NodeStore.h"
 #include "germes/GermesBattery.h"
+#include "germes/GermesBatteryStats.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesMap.h"
 #include "germes/GermesStore.h"
@@ -171,6 +172,12 @@ class GermesView : public MeshtasticView
     int myBattery(void) const { return battery; } // -1 - неизвестно
     void pollBattery(uint32_t nowMs);             // опрос делителя (из task_handler)
     int batteryMv(void) const { return vbat.battMv; }
+    // Наблюдения за батареей (см. GermesBatteryStats.h) и причина загрузки -
+    // для экрана «О приборе». Показываем код рядом с названием: по одному
+    // слову не отличить «сторож задачи» от «сторож прерываний».
+    GmBatteryStats &batteryStats(void) { return batStats; }
+    int resetReasonCode(void) const { return lastResetReason; }
+    const char *resetReasonName(void) const;
     int batteryRawMv(void) const { return vbat.rawMv; }
     int batteryPin(void) const { return vbat.pin; }
 
@@ -261,7 +268,10 @@ class GermesView : public MeshtasticView
     bool ownerPushed = false;    // владельца уже толкали в радио в этой загрузке
     int battery = -1;
     GmBatteryState vbat;
+    GmBatteryStats batStats;
+    int lastResetReason = 0;
     uint32_t lastBatteryMs = 0;
+    uint32_t lastBatterySaveMs = 0;
     bool batteryProbed = false;
     time_t bootTime = 0;
 

@@ -14,6 +14,11 @@
 //   - если на J13 припаян MAX17048 (0x36) - берём точные % и мВ с него;
 //   - иначе показываем телеметрию радио, а без радио - «--».
 // Адрес 0x36 не конфликтует с тачем (0x5D), STC (0x30) и RTC (0x51).
+//
+// ШИНА: MAX17048 висит на той же шине, что тач, STC и RTC (SDA15/SCL16),
+// и опрашивается транзакциями LovyanGFX, а не своим Wire() - см. GermesI2cBus.h.
+// Отдельный владелец шины ломает тач (опыт ПДА «Горизонт», 1.15.2).
+// На 5"/7" P4 (будущая плата) MAX переезжает на внешний I2C-разъём 45/46.
 
 #ifdef GERMES_UI
 
@@ -35,6 +40,8 @@ class GermesFuel
     int milliVolts(void) const { return mv; }
     // Скорость изменения заряда, %/час (полезно в поле: «садится быстро»).
     float percentPerHour(void) const { return rate; }
+    // CRATE ответил в последнем опросе (иначе rate недостоверен).
+    bool rateKnown(void) const { return rateOk; }
 
   private:
     GermesFuel() = default;
@@ -44,6 +51,7 @@ class GermesFuel
     int pct = -1;
     int mv = -1;
     float rate = 0.0f;
+    bool rateOk = false;
 
     GermesFuel(const GermesFuel &) = delete;
     GermesFuel &operator=(const GermesFuel &) = delete;

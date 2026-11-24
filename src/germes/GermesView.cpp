@@ -9,6 +9,7 @@
 #include "germes/GermesSound.h"
 #include "germes/GermesLang.h"    // язык применяется до заставки
 #include "germes/GermesStrings.h" // kFirmwareVersion в стартовый лог
+#include "germes/GermesBatteryStats.h"
 #include "germes/GermesBoard.h"
 #include "germes/GermesFuel.h"
 #include "germes/GermesRtc.h"
@@ -148,7 +149,18 @@ void GermesView::init(IClientBase *client)
 #endif
     ILOG_INFO("Germes: панель %s, интерфейс %dx%d", GermesBoard::profileName(),
               (int)GermesBoard::ui().statusH, (int)GermesBoard::ui().headerH);
-    ILOG_INFO("Germes: v%s init...", GermesStrings::kFirmwareVersion);
+    // Причина этой загрузки. Спрашиваем ОДИН раз и до всего остального:
+    // позже esp_reset_reason() уже не отличит наш сброс от чужого.
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(GERMES_PACKET_LINK)
+    // Заголовок тянем явно: в дереве прошивки он приходит транзитивно, а в
+    // standalone - не обязательно, и тогда причина молча оставалась бы «0».
+#if __has_include(<esp_system.h>)
+#include <esp_system.h>
+#endif
+    lastResetReason = (int)esp_reset_reason();
+#endif
+    ILOG_INFO("Germes: v%s init, причина перезапуска=%s (%d)", GermesStrings::kFirmwareVersion,
+              resetReasonName(), lastResetReason);
     MeshtasticView::init(client);
 #ifdef GERMES_PACKET_LINK
     // В дереве прошивки нет ARCH_ESP32, поэтому TFTDriver не ставит esp_timer
@@ -184,6 +196,9 @@ void GermesView::init(IClientBase *client)
     }
     // Время: восстановить сохранённое (перезагрузка без сети не должна
     // ронять часы в нули). Mesh-синхронизация позже уточнит через updateTime.
+    // Наблюдения за батареей живут в LittleFS между загрузками: без этого
+    // «сколько раз заряжали» обнулялось бы при каждом включении.
+    batStats.load();
     GermesConfig::instance().loadTime();
     // RTC точнее файла настроек: у него своя батарейка и счёт идёт всё время,
     // пока плата выключена. Если часы валидны - берём их и НЕ помечаем время
@@ -255,16 +270,52 @@ void GermesView::pollBattery(uint32_t nowMs)
     // Порядок приоритета: MAX17048 -> делитель (если распаян) -> телеметрия
     // радио. Каждый следующий источник используется только если предыдущий
     // молчит, поэтому «-1» в статусбаре означает «не знаем», а не «ноль».
+    int exactPct = -1;
     if (GermesFuel::instance().present()) {
         GermesFuel::instance().poll();
         if (GermesFuel::instance().percent() >= 0) {
             battery = GermesFuel::instance().percent();
-            return;
+            exactPct = battery;
         }
+    }
+    // Наблюдения ведём только по показаниям самого топливомера: делитель и
+    // телеметрия радио дают оценку, а не замер, и «циклы» по ним - вымысел.
+    if (exactPct >= 0) {
+        bool phaseStarted = batStats.observe(GermesFuel::instance().milliVolts(), exactPct,
+                                             GermesFuel::instance().rateKnown(),
+                                             GermesFuel::instance().percentPerHour(), nowMs);
+        // LittleFS не дёргаем каждые 30 с: переход фазы или раз в 10 минут.
+        if (batStats.dirty && (phaseStarted || nowMs - lastBatterySaveMs >= 600000) &&
+            batStats.save())
+            lastBatterySaveMs = nowMs;
+        return;
     }
     gmBatteryPoll(vbat, GermesConfig::instance().vbatScale);
     if (vbat.percent >= 0)
         battery = vbat.percent; // делитель главнее телеметрии радио
+}
+
+const char *GermesView::resetReasonName(void) const
+{
+    // Коды esp_reset_reason_t. Названия - для командира, а не для инженера:
+    // «просадка питания» полезнее, чем REASON_BROWNOUT.
+    switch (lastResetReason) {
+    case 1: return "питание";
+    case 3: return "программный сброс";
+    case 4: return "аварийный сброс";
+    case 5: return "сторож прерываний";
+    case 6: return "сторож задачи";
+    case 7: return "сторож";
+    case 8: return "глубокий сон";
+    case 9: return "просадка питания";
+    case 10: return "внешний сброс";
+    case 11: return "сброс по питанию";
+    case 12: return "сброс по JTAG";
+    case 13: return "сброс по eFuse";
+    case 14: return "сбой питания";
+    case 15: return "блокировка CPU";
+    default: return "другая причина";
+    }
 }
 
 bool GermesView::bootReady(void) const

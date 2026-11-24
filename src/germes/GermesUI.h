@@ -60,6 +60,7 @@ class GermesUI
         SET_DEVICE,
         SET_DISPLAY,
         SET_PIN,
+        SET_LOCK,
         SET_RESET,
         SET_ABOUT,
         SET_TIME,
@@ -75,6 +76,7 @@ class GermesUI
         TOOL_LOG,
         MAP,
         MAP_FORM,
+        LOCK, // экран запора: без статусбара, только ввод PIN
     };
 
     GermesView *view = nullptr;
@@ -120,6 +122,7 @@ class GermesUI
         DEVICE,
         BATTERY,
         PIN,
+        LOCK,
         RESET,
         TOOLS,
         CHANNEL_DETAIL,
@@ -208,6 +211,7 @@ class GermesUI
     void buildSetDevice(void);
     void buildSetDisplay(void);
     void buildSetPin(void);
+    void buildSetLock(void); // запор экрана: PIN пользователя и таймаут
     void buildSetReset(void);
     void wipeLocalData(bool full); // сброс локального: конфиг+чаты (+досье при full)
     void buildSetAbout(void);
@@ -328,8 +332,26 @@ class GermesUI
     std::string pinEntry;
     lv_obj_t *pinDots = nullptr;
     std::function<void(void)> pinOk;
-    void askPin(const char *prompt, std::function<void(void)> onOk);
+    // true - принимаем и PIN пользователя (разблокировка); false - только
+    // мастер-PIN (досье, сбросы, Мастер). После пяти промахов ввод замирает
+    // на 30 с: перебор четырёх цифр иначе занимает минуту.
+    bool pinAllowUser = false;
+    bool pinSubmitMode = false; // диалог спрашивает НОВЫЙ PIN, а не проверяет
+    uint8_t pinMaxLength = 4;
+    uint8_t pinFailures = 0;
+    uint32_t pinBlockedUntil = 0;
+    std::function<void(std::string)> pinSubmit;
+    void askPin(const char *prompt, std::function<void(void)> onOk, bool allowUser = false);
+    void askPinEntry(const char *prompt, std::function<void(std::string)> onSubmit);
     void pinPress(const char *key);
+    void pinMaskRefresh(void);
+
+    // --- Запор экрана ---
+    // Отдельно от таймаута подсветки: экран гаснет сам, а запор ставим
+    // позже и только если владелец его включил.
+    uint32_t lastTouchMs = 0;
+    void showLock(void);
+    void buildLock(void);
     // Подтверждение
     std::function<void(void)> confirmOk;
     std::function<void(void)> confirmCancel;
@@ -398,6 +420,10 @@ class GermesUI
     static void cbSetApplyDevice(lv_event_t *e);
     static void cbSetApplyDisplay(lv_event_t *e);
     static void cbSetApplyPin(lv_event_t *e);
+    static void cbLockToggle(lv_event_t *e);
+    static void cbLockTimeout(lv_event_t *e);
+    static void cbLockSetPin(lv_event_t *e);
+    static void cbLockClearPin(lv_event_t *e);
     static void cbSetReset(lv_event_t *e);
     static void cbBrightness(lv_event_t *e);
     static void cbVbatScale(lv_event_t *e);

@@ -6,6 +6,7 @@
 #include "germes/GermesBrand.h"
 #include "germes/GermesLang.h"
 #include "germes/GermesConfig.h"
+#include "germes/GermesSecurity.h"
 #include "germes/GermesDisplay.h"
 #include "germes/GermesStc.h"
 #include "germes/GermesSound.h"
@@ -602,6 +603,7 @@ int setItemIndex(GermesUI::SetSel sel)
     // меню подсвечен их родитель - так видно, откуда пришёл.
     if (sel == GermesUI::SetSel::CHANNELS || sel == GermesUI::SetSel::DEVICE || sel == GermesUI::SetSel::BATTERY ||
         sel == GermesUI::SetSel::PIN || sel == GermesUI::SetSel::RESET || sel == GermesUI::SetSel::TOOLS ||
+        sel == GermesUI::SetSel::LOCK ||
         sel == GermesUI::SetSel::CHANNEL_DETAIL)
         sel = GermesUI::SetSel::MASTER;
     for (int i = 0; i < kSetItemCount; i++) {
@@ -718,6 +720,7 @@ void GermesUI::setNavPrev(void)
     case SetSel::DEVICE:
     case SetSel::BATTERY:
     case SetSel::PIN:
+    case SetSel::LOCK:
     case SetSel::RESET:
     case SetSel::TOOLS:
         settingsOpen(SetSel::MASTER);
@@ -807,6 +810,8 @@ GermesUI::Screen GermesUI::screenFor(SetSel sel)
         return Screen::SET_BATTERY;
     case SetSel::PIN:
         return Screen::SET_PIN;
+    case SetSel::LOCK:
+        return Screen::SET_LOCK;
     case SetSel::RESET:
         return Screen::SET_RESET;
     case SetSel::TOOLS:
@@ -855,6 +860,11 @@ void GermesUI::settingsOpen(SetSel sel)
             return;
         case SetSel::LANG:
             askLanguage();
+            return;
+        case SetSel::LOCK:
+            if (screenFor(SetSel::LOCK) != Screen::SETTINGS)
+                openSetScreen(SetSel::LOCK, "Запор", "PIN и таймаут блокировки");
+            buildSetLock();
             return;
         case SetSel::MASTER:
             askPin("Мастер-PIN:", [this]() {
@@ -934,6 +944,9 @@ void GermesUI::settingsOpen(SetSel sel)
         break;
     case SetSel::PIN:
         buildSetPin();
+        break;
+    case SetSel::LOCK:
+        buildSetLock();
         break;
     case SetSel::RESET:
         buildSetReset();
@@ -1083,6 +1096,9 @@ void GermesUI::cbMasterRow(lv_event_t *e)
     case 6:
         self->settingsOpen(SetSel::BATTERY);
         break;
+    case 7:
+        self->settingsOpen(SetSel::LOCK);
+        break;
     default:
         break;
     }
@@ -1112,16 +1128,17 @@ void GermesUI::buildSetMaster(void)
         gsnprintf(vbsub, sizeof(vbsub), "%d.%02d В", view->batteryMv() / 1000, (view->batteryMv() % 1000) / 10);
     else
         strcpy(vbsub, "замер не найден");
-    MRow rows[7] = {
+    MRow rows[8] = {
         {"Каналы чатов", chsub, 0},
         {"Устройство (LoRa)", "Регион, пресет, роль, радиомолчание", 1},
         {"Батарея", vbsub, 6},
         {"Инструменты Mesh", "Детектор, сканер, маршрут", 2},
         {"Мастер-пароль", "Смена PIN", 3},
+        {"Запор экрана", cfg.lockEnabled ? "Включён" : "Выключен", 7},
         {"Синхронизация времени", "Разослать дату/время всем", 4},
         {"Сброс", "Прибор, NodeDB, заводской", 5},
     };
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 8; i++) {
         lv_obj_t *b = rowButton(body, rows[i].t, rows[i].s, rows[i].id);
         // rowButton вешает cbRow (работает только на экране SETTINGS) -
         // переназначить на обработчик раздела.
@@ -2070,12 +2087,12 @@ void GermesUI::buildSetPin(void)
     lv_obj_add_event_cb(pinOld, cbInputFocus, LV_EVENT_FOCUSED, this);
     lv_obj_add_event_cb(pinOld, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
-    sectionLabel(body, "Новый PIN (4-8 цифр)");
+    sectionLabel(body, "Новый PIN (4 цифры)");
     pinNew1 = lv_textarea_create(body);
     GermesTheme::styleField(pinNew1);
     lv_textarea_set_one_line(pinNew1, true);
     lv_textarea_set_password_mode(pinNew1, true);
-    lv_textarea_set_max_length(pinNew1, 8);
+    lv_textarea_set_max_length(pinNew1, 4);
     lv_textarea_set_accepted_chars(pinNew1, "0123456789");
     lv_obj_set_width(pinNew1, lv_pct(100));
     lv_obj_set_height(pinNew1, 40);
@@ -2087,15 +2104,18 @@ void GermesUI::buildSetPin(void)
     GermesTheme::styleField(pinNew2);
     lv_textarea_set_one_line(pinNew2, true);
     lv_textarea_set_password_mode(pinNew2, true);
-    lv_textarea_set_max_length(pinNew2, 8);
+    lv_textarea_set_max_length(pinNew2, 4);
     lv_textarea_set_accepted_chars(pinNew2, "0123456789");
     lv_obj_set_width(pinNew2, lv_pct(100));
     lv_obj_set_height(pinNew2, 40);
     lv_obj_add_event_cb(pinNew2, cbInputFocus, LV_EVENT_FOCUSED, this);
     lv_obj_add_event_cb(pinNew2, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
+    // Мастер-PIN не запирает ничего сам по себе: он открывает Мастер,
+    // досье и сбросы. Отдельный запор экрана - в разделе «Запор экрана».
     lv_obj_t *hint = lv_label_create(body);
-    lv_label_set_text(hint, "Заводской PIN: 0000.\nНе забудь новый PIN!");
+    lv_label_set_text(hint, "Заводской PIN: 0000.\nНовый PIN - ровно 4 цифры.\n"
+                            "Запор экрана по простою - в разделе «Запор экрана».");
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
     lv_obj_t *apply = lv_btn_create(setTwoPane() ? setContent : scr);
@@ -2128,9 +2148,11 @@ void GermesUI::cbSetApplyPin(lv_event_t *e)
         self->toast("Старый PIN неверный");
         return;
     }
+    // Новый мастер-PIN - ровно 4 цифры, как и PIN пользователя: два разных
+    // правила длины в одном приборе только путают владельца.
     size_t len = strlen(n1);
-    if (len < 4 || len > 8) {
-        self->toast("PIN: 4-8 цифр");
+    if (len != 4) {
+        self->toast("PIN: ровно 4 цифры");
         return;
     }
     for (size_t i = 0; i < len; i++) {
@@ -2147,6 +2169,149 @@ void GermesUI::cbSetApplyPin(lv_event_t *e)
     cfg.save();
     self->toast("PIN изменён");
     self->showMaster();
+}
+
+void GermesUI::buildSetLock(void)
+{
+    // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
+    // уже собран каркасом настроек, и этот блок не выполняется.
+    if (!setTwoPane() && current != screenFor(SetSel::LOCK))
+        openSetScreen(SetSel::LOCK, "Запор", "PIN и таймаут блокировки");
+    lv_obj_t *body = setBody();
+    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+
+    GermesConfig &cfg = GermesConfig::instance();
+    const GermesPalette &p = GermesTheme::current();
+
+    sectionLabel(body, "Блокировка экрана");
+    lv_obj_t *row = lv_obj_create(body);
+    GermesTheme::stylePanel(row);
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_set_height(row, 52);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(row, 8, LV_PART_MAIN);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *tl = lv_label_create(row);
+    lv_label_set_text(tl, "Запирать по простою");
+    lv_obj_t *sw = lv_switch_create(row);
+    if (cfg.lockEnabled)
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, cbLockToggle, LV_EVENT_VALUE_CHANGED, this);
+
+    // Таймаут запора - отдельно от таймаута подсветки: экран гаснет сам,
+    // а запирать его раньше, чем он погас, неудобно в поле.
+    sectionLabel(body, "Через сколько запирать");
+    static const uint16_t kSteps[] = {60, 120, 300, 600, 1800};
+    static const char *kStepsText[] = {"1 мин", "2 мин", "5 мин", "10 мин", "30 мин"};
+    for (int i = 0; i < 5; i++) {
+        char title[32];
+        gsnprintf(title, sizeof(title), "%s %s", cfg.lockTimeoutSec == kSteps[i] ? "[x]" : "[ ]", kStepsText[i]);
+        lv_obj_t *b = rowButton(body, title, nullptr, (int)kSteps[i]);
+        lv_obj_remove_event_cb(b, cbRow);
+        lv_obj_add_event_cb(b, cbLockTimeout, LV_EVENT_CLICKED, this);
+    }
+
+    sectionLabel(body, "PIN пользователя");
+    // PIN пользователя короче мастер-PIN: его вводят по десять раз в день,
+    // поэтому ровно 4 цифры. Мастер-PIN разблокирует тоже - на случай, если
+    // пользовательский забыт, а прибор нужно открыть.
+    lv_obj_t *pinRow = lv_obj_create(body);
+    GermesTheme::stylePanel(pinRow);
+    lv_obj_set_width(pinRow, lv_pct(100));
+    lv_obj_set_height(pinRow, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(pinRow, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(pinRow, 8, LV_PART_MAIN);
+    lv_obj_remove_flag(pinRow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *pinState = lv_label_create(pinRow);
+    lv_label_set_text(pinState, cfg.userPin[0] ? "Задан (4 цифры)" : "Не задан - запирает мастер-PIN");
+    lv_obj_set_style_text_font(pinState, GermesTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(pinState, gmColor(p.textDim), LV_PART_MAIN);
+
+    lv_obj_t *setBtn = lv_btn_create(body);
+    GermesTheme::styleButton(setBtn, true);
+    lv_obj_set_width(setBtn, lv_pct(100));
+    lv_obj_set_height(setBtn, 44);
+    lv_obj_t *sl = lv_label_create(setBtn);
+    lv_label_set_text(sl, cfg.userPin[0] ? "Сменить PIN пользователя" : "Задать PIN пользователя");
+    lv_obj_center(sl);
+    lv_obj_add_event_cb(setBtn, cbLockSetPin, LV_EVENT_CLICKED, this);
+
+    if (cfg.userPin[0]) {
+        lv_obj_t *clearBtn = lv_btn_create(body);
+        GermesTheme::styleDangerButton(clearBtn);
+        lv_obj_set_width(clearBtn, lv_pct(100));
+        lv_obj_set_height(clearBtn, 44);
+        lv_obj_t *cl = lv_label_create(clearBtn);
+        lv_label_set_text(cl, "Убрать PIN пользователя");
+        lv_obj_center(cl);
+        lv_obj_add_event_cb(clearBtn, cbLockClearPin, LV_EVENT_CLICKED, this);
+    }
+
+    lv_obj_t *hint = lv_label_create(body);
+    lv_label_set_text(hint,
+                      "PIN закрывает интерфейс, но не шифрует файлы на приборе.\n"
+                      "Мастер-PIN открывает запор всегда. Пять промахов подряд - пауза 30 с.");
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(hint, lv_pct(100));
+    lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(hint, gmColor(p.textDim), LV_PART_MAIN);
+}
+
+void GermesUI::cbLockToggle(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    lv_obj_t *sw = (lv_obj_t *)lv_event_get_current_target(e);
+    GermesConfig &cfg = GermesConfig::instance();
+    bool on = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    // Включать запор без PIN пользователя можно - тогда запирает мастер-PIN.
+    // Предупреждаем, но не запрещаем: мастер-PIN есть всегда.
+    cfg.lockEnabled = on;
+    cfg.save();
+    self->lastTouchMs = nowMs();
+    self->toast(on ? "Запор включён" : "Запор выключен");
+}
+
+void GermesUI::cbLockTimeout(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    int sec = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    GermesConfig &cfg = GermesConfig::instance();
+    cfg.lockTimeoutSec = GermesSecurity::normalizeLockTimeout(sec);
+    cfg.save();
+    self->buildSetLock();
+}
+
+void GermesUI::cbLockSetPin(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    // Сначала мастер-PIN: сменить запорный PIN можно только зная мастерский,
+    // иначе чужой человек с прибором в руках просто переставил бы свой.
+    self->askPin("Мастер-PIN:", [self]() {
+        self->askPinEntry("Новый PIN пользователя (4 цифры):", [self](std::string value) {
+            GermesConfig &cfg = GermesConfig::instance();
+            cfg.setUserPin(value.c_str());
+            cfg.lockEnabled = true; // задал PIN - значит, хочет запирать
+            cfg.save();
+            self->lastTouchMs = nowMs();
+            self->toast("PIN пользователя задан");
+            self->buildSetLock();
+        });
+    });
+}
+
+void GermesUI::cbLockClearPin(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    self->askPin("Мастер-PIN:", [self]() {
+        GermesConfig &cfg = GermesConfig::instance();
+        cfg.userPin[0] = '\0';
+        cfg.save();
+        self->toast("PIN пользователя убран");
+        self->buildSetLock();
+    });
 }
 
 // ---------------- настройки: сброс ----------------
@@ -2274,7 +2439,7 @@ void GermesUI::buildSetAbout(void)
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
 
     GermesConfig &cfg = GermesConfig::instance();
-    char lines[9][96];
+    char lines[11][96];
     // Название и расшифровка - от бренда: «ПТК «Гермес» (полевой тактический
     // комплекс)» или «CFT "Hermes" (Combat Field Tablet)».
     const GermesBrand::Id brand = (GermesBrand::Id)cfg.brand;
@@ -2338,8 +2503,25 @@ void GermesUI::buildSetAbout(void)
     // «половина устройств меня не понимает» на игре).
     gsnprintf(lines[8], sizeof(lines[8]), "Сеть HzMesh · язык: %s",
               gmTr(GermesLang::kNames[cfg.lang < (uint8_t)GermesLang::Lang::COUNT ? cfg.lang : 0]));
+    // Причина прошлой загрузки: по ней видно, прибор выключили кнопкой,
+    // села батарея или его перезапустил сторож. Код рядом с названием -
+    // чтобы по одному слову не гадать, что именно случилось.
+    gsnprintf(lines[9], sizeof(lines[9]), "Перезапуск: %s (код %d)", view->resetReasonName(),
+              view->resetReasonCode());
+    // Наблюдения, а не паспортные циклы: считаем только то, что видели сами.
+    const GmBatteryStats &bs = view->batteryStats();
+    if (bs.maxMv > 0)
+        gsnprintf(lines[10], sizeof(lines[10]),
+                  "Батарея: зарядов %u, разрядов %u, циклов %u.%u, %d-%d мВ, заряд/разряд %u/%u мин",
+                  (unsigned)bs.chargeStarts, (unsigned)bs.dischargeStarts,
+                  (unsigned)(bs.cyclesDeci() / 10u), (unsigned)(bs.cyclesDeci() % 10u), bs.minMv,
+                  bs.maxMv, (unsigned)(bs.chargeSeconds / 60u), (unsigned)(bs.dischargeSeconds / 60u));
+    else
+        gsnprintf(lines[10], sizeof(lines[10]),
+                  "Батарея: наблюдений пока нет (зарядов %u, разрядов %u)",
+                  (unsigned)bs.chargeStarts, (unsigned)bs.dischargeStarts);
 
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 11; i++) {
         lv_obj_t *l = lv_label_create(body);
         lv_label_set_text(l, lines[i]);
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);

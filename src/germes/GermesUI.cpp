@@ -3,6 +3,7 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesUI.h"
+#include "germes/GermesSecurity.h"
 #include "germes/GermesBoard.h"
 #include "germes/GermesPanelCtrl.h"
 #include "germes/GermesConfig.h"
@@ -384,17 +385,27 @@ void GermesUI::closeModal(void)
     confirmOk = nullptr;
 }
 
-void GermesUI::askPin(const char *prompt, std::function<void(void)> onOk)
+void GermesUI::askPin(const char *prompt, std::function<void(void)> onOk, bool allowUser)
 {
     closeModal();
     pinEntry.clear();
     pinOk = onOk;
+    pinAllowUser = allowUser;
+    pinSubmitMode = false;
+    pinSubmit = nullptr;
+    // Сохранённый ранее мастер-PIN длиннее 4 цифр: даём ввести его целиком,
+    // иначе после обновления владелец не войдёт в Мастер до смены PIN.
+    size_t legacy = strlen(GermesConfig::instance().masterPin);
+    pinMaxLength = (uint8_t)((legacy > 4 && legacy <= 8) ? legacy : 4);
     const GermesPalette &p = GermesTheme::current();
 
     modal = lv_obj_create(lv_layer_top());
     lv_obj_set_size(modal, lv_pct(100), lv_pct(100));
-    lv_obj_set_style_bg_color(modal, lv_color_black(), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(modal, LV_OPA_70, LV_PART_MAIN);
+    // На экране запора под ним нет ничего, что стоило бы показывать: фон
+    // закрываем полностью, чтобы за спиной не читались чаты и карта.
+    const bool onLock = (current == Screen::LOCK);
+    lv_obj_set_style_bg_color(modal, onLock ? gmColor(p.bg) : lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(modal, onLock ? LV_OPA_COVER : LV_OPA_70, LV_PART_MAIN);
     lv_obj_set_style_border_width(modal, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(modal, 0, LV_PART_MAIN);
 
@@ -451,13 +462,17 @@ void GermesUI::askPin(const char *prompt, std::function<void(void)> onOk)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    lv_obj_t *cancel = lv_btn_create(row);
-    GermesTheme::styleButton(cancel, false);
-    lv_obj_set_size(cancel, 110, 40);
-    lv_obj_t *cl = lv_label_create(cancel);
-    lv_label_set_text(cl, "Отмена");
-    lv_obj_center(cl);
-    lv_obj_add_event_cb(cancel, cbConfirmCancel, LV_EVENT_CLICKED, this);
+    // С экрана запора «Отмены» нет: отменить запор значило бы снять защиту
+    // одним нажатием. Уйти можно только верным PIN.
+    if (!onLock) {
+        lv_obj_t *cancel = lv_btn_create(row);
+        GermesTheme::styleButton(cancel, false);
+        lv_obj_set_size(cancel, 110, 40);
+        lv_obj_t *cl = lv_label_create(cancel);
+        lv_label_set_text(cl, "Отмена");
+        lv_obj_center(cl);
+        lv_obj_add_event_cb(cancel, cbConfirmCancel, LV_EVENT_CLICKED, this);
+    }
 
     lv_obj_t *ok = lv_btn_create(row);
     GermesTheme::styleButton(ok, true);
@@ -467,6 +482,23 @@ void GermesUI::askPin(const char *prompt, std::function<void(void)> onOk)
     lv_obj_center(ol);
     lv_obj_set_user_data(ok, (void *)"OK");
     lv_obj_add_event_cb(ok, cbPinBtn, LV_EVENT_CLICKED, this);
+}
+
+void GermesUI::pinMaskRefresh(void)
+{
+    if (!pinDots || !lv_obj_is_valid(pinDots))
+        return;
+    char dots[12];
+    size_t n = pinEntry.size();
+    size_t slots = n > 4 ? n : 4;
+    if (slots > pinMaxLength && pinMaxLength >= 4)
+        slots = pinMaxLength;
+    if (slots > 8)
+        slots = 8;
+    for (size_t i = 0; i < slots; i++)
+        dots[i] = (i < n) ? '*' : '-';
+    dots[slots] = '\0';
+    lv_label_set_text(pinDots, dots);
 }
 
 void GermesUI::pinPress(const char *key)
@@ -479,31 +511,67 @@ void GermesUI::pinPress(const char *key)
         if (!pinEntry.empty())
             pinEntry.pop_back();
     } else if (!strcmp(key, "OK")) {
-        if (GermesConfig::instance().checkPin(pinEntry.c_str())) {
+        // Ввод НОВОГО PIN: длина проверяется здесь, сверку делает вызывающий.
+        if (pinSubmitMode) {
+            if (!GermesSecurity::validFourDigitPin(pinEntry.c_str())) {
+                toast("Нужно 4 цифры");
+                return;
+            }
+            auto cb = pinSubmit;
+            std::string value = pinEntry;
+            pinEntry.clear();
+            closeModal();
+            if (cb)
+                cb(value);
+            return;
+        }
+        // Пауза после серии промахов: иначе четыре цифры перебираются
+        // за минуту, и запор перестаёт что-либо значить.
+        if (pinBlockedUntil && (int32_t)(nowMs() - pinBlockedUntil) < 0) {
+            pinEntry.clear();
+            pinMaskRefresh();
+            if (current == Screen::LOCK && pinDots && lv_obj_is_valid(pinDots))
+                lv_label_set_text(pinDots, "Подождите 30 с");
+            else
+                toast("Подождите 30 с");
+            return;
+        }
+        pinBlockedUntil = 0;
+        GermesConfig &cfg = GermesConfig::instance();
+        bool valid = pinAllowUser ? cfg.checkUnlockPin(pinEntry.c_str()) : cfg.checkPin(pinEntry.c_str());
+        if (valid) {
+            pinFailures = 0;
+            lastTouchMs = nowMs(); // успешный ввод PIN - это действие, а не простой
             auto cb = pinOk;
+            pinEntry.clear();
             closeModal();
             if (cb)
                 cb();
-        } else {
-            pinEntry.clear();
-            toast("Неверный PIN");
+            return;
         }
-    } else if (pinEntry.size() < 8) {
+        pinEntry.clear();
+        bool cooldown = ++pinFailures >= 5;
+        if (cooldown) {
+            pinFailures = 0;
+            pinBlockedUntil = nowMs() + 30000;
+        }
+        if (current == Screen::LOCK && pinDots && lv_obj_is_valid(pinDots))
+            lv_label_set_text(pinDots, cooldown ? "Подождите 30 с" : "Неверный PIN");
+        else
+            toast(cooldown ? "Подождите 30 с" : "Неверный PIN");
+        return;
+    } else if (key[0] >= '0' && key[0] <= '9' && key[1] == '\0' && pinEntry.size() < pinMaxLength) {
         pinEntry += key;
     }
-    if (pinDots && lv_obj_is_valid(pinDots)) {
-        // Маска: ---- -> *--- -> **-- -> ***- -> ****. PIN длиннее 4 цифр
-        // (до 8) - слоты дорастают до длины ввода.
-        char dots[10];
-        size_t n = pinEntry.size();
-        size_t slots = n > 4 ? n : 4;
-        if (slots > 8)
-            slots = 8;
-        for (size_t i = 0; i < slots; i++)
-            dots[i] = (i < n) ? '*' : '-';
-        dots[slots] = '\0';
-        lv_label_set_text(pinDots, dots);
-    }
+    pinMaskRefresh();
+}
+
+void GermesUI::askPinEntry(const char *prompt, std::function<void(std::string)> onSubmit)
+{
+    askPin(prompt, nullptr);
+    pinSubmitMode = true;
+    pinSubmit = std::move(onSubmit);
+    pinMaxLength = 4; // новые PIN - всегда ровно четыре цифры
 }
 
 void GermesUI::cbPinBtn(lv_event_t *e)
@@ -1001,6 +1069,60 @@ void GermesUI::showBoot(void)
 
 // ---------------- меню ----------------
 
+// ---------------- запор экрана ----------------
+
+// Запереть прибор. Вызывается из tick() по простою и сразу после заставки,
+// если владелец включил запор. LVGL-дерево пересобирается целиком: под
+// экраном запора не должно остаться ни чата, ни карты - их видно на просвет
+// при неполном перекрытии и они «утекают» через скриншот.
+void GermesUI::showLock(void)
+{
+    if (current == Screen::LOCK)
+        return;
+    buildLock();
+}
+
+void GermesUI::buildLock(void)
+{
+    clearScreen(Screen::LOCK);
+    const GermesPalette &p = GermesTheme::current();
+    GermesConfig &cfg = GermesConfig::instance();
+    // Статусбара нет намеренно: заряд, сеть и непрочитанные - это тоже
+    // сведения, которые чужому глазу видеть не нужно.
+    lv_obj_set_style_bg_color(scr, gmColor(p.bg), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, LV_PART_MAIN);
+
+    lv_obj_t *box = lv_obj_create(scr);
+    lv_obj_set_size(box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_center(box);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(box, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(box, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *brand = lv_label_create(box);
+    lv_label_set_text(brand, GermesBrand::title((GermesBrand::Id)cfg.brand));
+    lv_obj_set_style_text_font(brand, GermesTheme::fontMedium(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(brand, gmColor(p.accent), LV_PART_MAIN);
+
+    lv_obj_t *who = lv_label_create(box);
+    lv_label_set_text_fmt(who, "\"%s\"", cfg.callsign);
+    lv_obj_set_style_text_font(who, GermesTheme::fontBig(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(who, gmColor(p.text), LV_PART_MAIN);
+
+    lv_obj_t *hint = lv_label_create(box);
+    lv_label_set_text(hint, "Прибор заперт. Введите PIN.");
+    lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(hint, gmColor(p.textDim), LV_PART_MAIN);
+
+    // Ввод PIN показываем сразу, без отдельного нажатия «разблокировать»:
+    // лишний шаг на морозе и в перчатках - лишняя ошибка.
+    askPin("PIN:", [this]() { showMenu(); }, true);
+    lastTouchMs = nowMs();
+}
+
 void GermesUI::showMenu(void)
 {
     buildMenu();
@@ -1404,9 +1526,33 @@ void GermesUI::tick(void)
                 lv_label_set_text(bootStatus, "Ожидание радиомодуля...");
 #endif
         }
-        if (now - bootMs > 1500 && view->bootReady())
-            showMenu();
+        if (now - bootMs > 1500 && view->bootReady()) {
+            // Владелец включил запор - после заставки сразу PIN, без меню.
+            if (GermesConfig::instance().lockEnabled)
+                showLock();
+            else
+                showMenu();
+        }
         return;
+    }
+
+    // Запор по простою. Считаем не «время с открытия экрана», а реальную
+    // неактивность ввода, и не запираем, пока палец на стекле: иначе запор
+    // срабатывает ровно в момент отпускания и съедает нажатие.
+    {
+        bool pressed = fingerDown();
+        if (pressed)
+            lastTouchMs = now;
+        uint32_t displayInact = lv_display_get_inactive_time(lv_display_get_default());
+        uint32_t inact = displayInact;
+        uint32_t sinceHeld = now - lastTouchMs;
+        if (sinceHeld < inact)
+            inact = sinceHeld;
+        const GermesConfig &lcfg = GermesConfig::instance();
+        if (current != Screen::LOCK && GermesSecurity::shouldLock(lcfg.lockEnabled, lcfg.lockTimeoutSec, inact, pressed)) {
+            showLock();
+            return;
+        }
     }
 
     // Охранник сна: показывать поверх всего, когда дисплей уснул по таймауту.

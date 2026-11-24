@@ -99,6 +99,11 @@ class GermesLGFXDriver : public LGFXDriver<GermesPanel>
         if (this->touch) {
             lv_indev_set_user_data(this->touch, this);
             lv_indev_set_read_cb(this->touch, readWakeTouch);
+            // Гейт требует повторного опроса после отпускания: на одном IRQ
+            // GT911 подтверждение через 40 мс может больше не прийти.
+            lv_indev_set_mode(this->touch, LV_INDEV_MODE_TIMER);
+            if (lv_timer_t *timer = lv_indev_get_read_timer(this->touch))
+                lv_timer_set_period(timer, 20); // 50 Гц и в бывшем IRQ-режиме
         }
     }
 

@@ -1,0 +1,215 @@
+"""Exercise the real panel driver and STC against host LVGL/LGFX/Wire doubles.
+
+This verifies the input/backlight contract; it is not a firmware or device test.
+"""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+CONFIG = r'''#pragma once
+#include <cstdint>
+namespace lgfx { struct touch_point_t { int x = 40, y = 70, id = 0, size = 0; }; }
+bool germesIsPortrait();
+struct FakePanel {
+    static constexpr int16_t kNativeW = 800, kNativeH = 480;
+    uint8_t count = 0;
+    lgfx::touch_point_t points[5];
+    uint8_t getTouch(lgfx::touch_point_t *out, uint8_t max) {
+        uint8_t n = count < max ? count : max;
+        for (uint8_t i = 0; i < n; ++i) out[i] = points[i];
+        return n;
+    }
+    void setRotation(int) {}
+};
+using LGFX_ELECROW_ADV_35 = FakePanel;
+using LGFX_ELECROW_ADV_50 = FakePanel;
+using LGFX_ELECROW_ADV_70 = FakePanel;
+'''
+DRIVER = r'''#pragma once
+#include <cstdint>
+#include "config.h"
+using lv_coord_t = int;
+struct lv_point_t { int x, y; };
+struct lv_display_t {};
+struct lv_indev_t {};
+struct lv_timer_t {};
+struct lv_indev_data_t { int state = 0; lv_point_t point = {0, 0}; };
+constexpr int LV_INDEV_STATE_RELEASED = 0, LV_INDEV_STATE_PRESSED = 1;
+constexpr int LV_INDEV_MODE_TIMER = 0, LV_INDEV_MODE_EVENT = 1;
+using read_cb_t = void (*)(lv_indev_t *, lv_indev_data_t *);
+extern int indev_mode;
+extern read_cb_t read_callback;
+extern void *read_user_data;
+extern uint32_t tick_now, inactive_ms;
+extern int activity_count, physical_level, timer_period;
+inline lv_timer_t *lv_indev_get_read_timer(lv_indev_t *) { static lv_timer_t timer; return &timer; }
+inline void lv_timer_set_period(lv_timer_t *, uint32_t period) { timer_period = static_cast<int>(period); }
+inline void lv_indev_set_user_data(lv_indev_t *, void *data) { read_user_data = data; }
+inline void *lv_indev_get_user_data(lv_indev_t *) { return read_user_data; }
+inline void lv_indev_set_read_cb(lv_indev_t *, read_cb_t cb) { read_callback = cb; }
+inline void lv_indev_set_mode(lv_indev_t *, int mode) { indev_mode = mode; }
+inline uint32_t lv_tick_get() { return tick_now; }
+inline void lv_display_trigger_activity(lv_display_t *) { inactive_ms = 0; ++activity_count; }
+inline void lv_display_set_resolution(lv_display_t *, int, int) {}
+struct ISpiLock { struct Guard { Guard() {} }; };
+struct DeviceGUI {};
+class DisplayDriver {
+protected:
+    lv_indev_t *touch = nullptr;
+public:
+    virtual ~DisplayDriver() = default;
+    virtual void init(DeviceGUI *) { static lv_indev_t indev; touch = &indev; }
+    virtual void setBrightness(uint8_t) {}
+    virtual void setScreenTimeout(uint16_t) {}
+    lv_display_t *getDisplay() { static lv_display_t d; return &d; }
+};
+template<class T> class LGFXDriver : public DisplayDriver {
+protected:
+    T *tft = new T;
+public:
+    LGFXDriver(uint16_t, uint16_t) {}
+    void init(DeviceGUI *gui) override { DisplayDriver::init(gui); }
+    void setBrightness(uint8_t level) override { physical_level = level; }
+    void setScreenTimeout(uint16_t) override {}
+    T *panel() { return tft; }
+};
+'''
+ARDUINO = r'''#pragma once
+#include <cstdint>
+constexpr int OUTPUT = 1, INPUT = 0, LOW = 0;
+inline void pinMode(int, int) {}
+inline void digitalWrite(int, int) {}
+inline void delay(int) {}
+inline uint32_t millis() { return 0; }
+'''
+WIRE = r'''#pragma once
+#include <cstdint>
+#include <vector>
+struct FakeWire {
+    std::vector<uint8_t> commands;
+    void begin(int, int, int) {}
+    void end() {}
+    void beginTransmission(uint8_t) {}
+    void write(uint8_t v) { commands.push_back(v); }
+    int endTransmission() { return 0; }
+};
+extern FakeWire Wire;
+'''
+HARNESS = r'''#include "graphics/driver/LGFXDriver.h"
+#include "Wire.h"
+#include "germes/GermesConfig.h"
+#include "germes/GermesDisplay.h"
+#include "germes/GermesStc.h"
+#include <cassert>
+int indev_mode = LV_INDEV_MODE_EVENT;
+read_cb_t read_callback = nullptr;
+void *read_user_data = nullptr;
+uint32_t tick_now = 0, inactive_ms = 0;
+int activity_count = 0, physical_level = -1, timer_period = 0;
+FakeWire Wire;
+bool germesIsPortrait() { return false; }
+GermesConfig &GermesConfig::instance() { static GermesConfig cfg; return cfg; }
+
+int main() {
+    DeviceGUI gui;
+    auto *driver = static_cast<LGFXDriver<FakePanel> *>(germesCreateDisplayDriver(800, 480));
+    driver->init(&gui);
+    // Polling after release is necessary even when the base driver used IRQ mode.
+    assert(read_callback && indev_mode == LV_INDEV_MODE_TIMER && timer_period == 20);
+    lv_indev_t touch;
+    lv_indev_data_t data;
+    auto read = [&](uint32_t now, uint8_t fingers) {
+        tick_now = now;
+        driver->panel()->count = fingers;
+        read_callback(&touch, &data);
+    };
+    read(1, 1);
+    assert(data.state == LV_INDEV_STATE_PRESSED && data.point.x == 40 && data.point.y == 70);
+    read(5, 0);
+    assert(data.state == LV_INDEV_STATE_RELEASED);
+    germesPanelSetBrightness(133);
+    germesPanelBacklight(false);
+    assert(germesPanelAsleep() && !germesPanelBacklightOn() && germesPanelBrightness() == 133);
+#if GERMES_PANEL_RGB
+    assert(Wire.commands.back() == 245 && GermesStc::instance().brightness() == 133);
+#else
+    assert(physical_level == 0);
+#endif
+    // A grip never reaches LVGL and cannot reset inactivity.
+    read(100, 2); assert(data.state == LV_INDEV_STATE_RELEASED);
+    read(130, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
+    read(160, 0); assert(data.state == LV_INDEV_STATE_RELEASED);
+    read(500, 0); assert(activity_count == 0 && germesPanelAsleep());
+    // Brief solitary tap: wait for stable release and wake without a click.
+    read(520, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
+    read(585, 0); assert(data.state == LV_INDEV_STATE_RELEASED && activity_count == 0);
+    read(630, 0);
+    assert(!germesPanelAsleep() && germesPanelBacklightOn() && activity_count == 1);
+    assert(data.state == LV_INDEV_STATE_RELEASED && germesPanelBrightness() == 133);
+#if GERMES_PANEL_RGB
+    assert(Wire.commands.back() == (255 - 133) * 244 / 255);
+    assert(GermesStc::instance().brightness() == 133);
+#else
+    assert(physical_level == 133);
+#endif
+    read(650, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
+    read(680, 0); assert(data.state == LV_INDEV_STATE_RELEASED);
+    read(710, 1); assert(data.state == LV_INDEV_STATE_PRESSED);
+    read(720, 0);
+    // If something else turns on the backlight mid-touch, the hand is still
+    // blocked until it has been fully released.
+    germesPanelBacklight(false);
+    read(800, 1);
+    germesPanelBacklight(true);
+    read(850, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
+    read(870, 0); assert(data.state == LV_INDEV_STATE_RELEASED);
+    read(900, 1); assert(data.state == LV_INDEV_STATE_PRESSED);
+}
+'''
+
+
+class WakeDriverHost(unittest.TestCase):
+    def test_panel_driver_sleep_and_backlight(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ is not installed")
+        with tempfile.TemporaryDirectory(prefix="gm-wake-driver-") as directory:
+            tmp = Path(directory)
+            (tmp / "graphics/driver").mkdir(parents=True)
+            (tmp / "graphics/driver/LGFXDriver.h").write_text(DRIVER, encoding="utf-8")
+            (tmp / "config.h").write_text(CONFIG, encoding="utf-8")
+            (tmp / "Arduino.h").write_text(ARDUINO, encoding="utf-8")
+            (tmp / "Wire.h").write_text(WIRE, encoding="utf-8")
+            (tmp / "LovyanGFX.hpp").write_text("#pragma once\n", encoding="utf-8")
+            (tmp / "main.cpp").write_text(HARNESS, encoding="utf-8")
+            (tmp / "util").mkdir()
+            (tmp / "util/ILog.h").write_text(
+                "#pragma once\n#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n",
+                encoding="utf-8",
+            )
+            for panel in ("35", "50", "70"):
+                with self.subTest(panel=panel):
+                    binary = tmp / ("wake-" + panel)
+                    result = subprocess.run(
+                        [cxx, "-std=c++17", "-DARCH_ESP32", "-DGERMES_PANEL_" + panel,
+                         "-I", str(tmp), "-I", str(ROOT / "src"),
+                         str(ROOT / "src/germes/GermesDisplay.cpp"),
+                         str(ROOT / "src/germes/GermesStc.cpp"), str(tmp / "main.cpp"),
+                         "-o", str(binary)], capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    run = subprocess.run([str(binary)], capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_screen_rebuild_does_not_wake_sleeping_panel(self):
+        src = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
+        clear = src.split("void GermesUI::clearScreen(Screen s)", 1)[1].split(
+            "lv_obj_t *GermesUI::addStatusBar", 1)[0]
+        self.assertNotIn("hideSleepGuard()", clear)
+
+
+if __name__ == "__main__":
+    unittest.main()

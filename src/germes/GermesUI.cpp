@@ -113,8 +113,7 @@ void GermesUI::clearScreen(Screen s)
     for (int i = 0; i < 7; i++)
         menuBadges[i] = nullptr;
     kbdShift = false;
-    // Охранник сна живёт на lv_layer_top и смену экрана не переживает.
-    hideSleepGuard(); // переход на другой экран не должен оставлять экран погашенным
+    // Смена экрана (например, автоматический PIN-замок) не будит панель.
     kbdSuppressClick = false;
     // Карта: виджеты умерли со старым экраном всегда, а буферы живут между MAP и MAP_FORM.
     mapDropWidgets();
@@ -1557,8 +1556,8 @@ void GermesUI::tick(void)
             uint32_t inact = lv_display_get_inactive_time(lv_display_get_default());
             if (inact >= (uint32_t)t * 1000)
                 showSleepGuard();
-            else if (germesPanelAsleep())
-                hideSleepGuard(); // подсветку включил драйвер по тапу-пробуждению
+            // Если панель уже погашена, случайная активность LVGL не будит
+            // её: включение делает только драйвер после корректного тапа.
         } else if (germesPanelAsleep()) {
             hideSleepGuard();
         }

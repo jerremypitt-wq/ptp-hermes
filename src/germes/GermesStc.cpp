@@ -194,7 +194,12 @@ void GermesStc::setBrightness(uint8_t percent255)
 
 void GermesStc::backlight(bool on)
 {
-    applyBrightness(on ? lastBri : 0);
+    // applyBrightness запоминает переданный уровень. При временном гашении
+    // нельзя дать ему перезаписать выбранную яркость нулём: иначе следующая
+    // команда включения снова отправит STC выключение вместо восстановления.
+    const uint8_t saved = lastBri;
+    applyBrightness(on ? saved : 0);
+    lastBri = saved;
 }
 
 void GermesStc::buzzer(bool on)

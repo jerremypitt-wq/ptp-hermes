@@ -269,7 +269,7 @@ void GermesUI::cbRow(lv_event_t *e)
         return;
     switch (id) {
     case 0:
-        self->settingsOpen(SetSel::DISPLAY);
+        self->settingsOpen(SetSel::DISPLAY_SETTINGS);
         break;
     case 1:
         self->settingsOpen(SetSel::TIME);
@@ -587,7 +587,7 @@ struct SetItem {
     const char *title;
 };
 const SetItem kSetItems[] = {
-    {GermesUI::SetSel::DISPLAY, "Экран и тема"},
+    {GermesUI::SetSel::DISPLAY_SETTINGS, "Экран и тема"},
     {GermesUI::SetSel::BRAND, "Лого"},
     {GermesUI::SetSel::LANG, "Язык устройства"},
     {GermesUI::SetSel::TIME, "Время"},
@@ -790,7 +790,7 @@ void GermesUI::cbSetExit(lv_event_t *e)
 GermesUI::Screen GermesUI::screenFor(SetSel sel)
 {
     switch (sel) {
-    case SetSel::DISPLAY:
+    case SetSel::DISPLAY_SETTINGS:
         return Screen::SET_DISPLAY;
     case SetSel::TIME:
         return Screen::SET_TIME;
@@ -834,9 +834,9 @@ void GermesUI::settingsOpen(SetSel sel)
     if (!setTwoPane()) {
         // 3.5": по-прежнему отдельные полноэкранные списки.
         switch (sel) {
-        case SetSel::DISPLAY:
-            if (screenFor(SetSel::DISPLAY) != Screen::SETTINGS)
-                openSetScreen(SetSel::DISPLAY, "Экран и тема", "Яркость, таймаут, вид");
+        case SetSel::DISPLAY_SETTINGS:
+            if (screenFor(SetSel::DISPLAY_SETTINGS) != Screen::SETTINGS)
+                openSetScreen(SetSel::DISPLAY_SETTINGS, "Экран и тема", "Яркость, таймаут, вид");
             buildSetDisplay();
             return;
         case SetSel::TIME:
@@ -889,7 +889,7 @@ void GermesUI::settingsOpen(SetSel sel)
         setNavSelect(sel);
         if (setSel == SetSel::NONE) {
             setSel = sel;
-            settingsOpen(SetSel::DISPLAY);
+            settingsOpen(SetSel::DISPLAY_SETTINGS);
         }
         if (sel == SetSel::BRAND)
             askBrand();
@@ -918,7 +918,7 @@ void GermesUI::settingsOpen(SetSel sel)
     (void)m;
 
     switch (sel) {
-    case SetSel::DISPLAY:
+    case SetSel::DISPLAY_SETTINGS:
         buildSetDisplay();
         break;
     case SetSel::TIME:
@@ -992,7 +992,7 @@ void GermesUI::buildSettings(void)
     addNavHeader(scr, "Настройки", "Разделы слева");
     setSel = SetSel::NONE;
     setNavBuild();
-    settingsOpen(SetSel::DISPLAY);
+    settingsOpen(SetSel::DISPLAY_SETTINGS);
 }
 
 // ---------------- настройки: лого и язык ----------------

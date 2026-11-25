@@ -82,17 +82,26 @@ jobs:
             # Preserve useful compiler/network diagnostics in the check even
             # when full Actions logs cannot be downloaded.
             python - "$RUNNER_TEMP/firmware-build.log" <<'PY'
+          import re
           import sys
           from pathlib import Path
           lines = Path(sys.argv[1]).read_text(encoding='utf-8', errors='replace').splitlines()
-          hits = [i for i, line in enumerate(lines) if any(s in line for s in (' error:', 'Error:', 'ОШИБКА:', '*** ['))]
-          excerpts = []
-          for i in hits[-8:]:
-              excerpts.extend(lines[max(0, i - 2):min(len(lines), i + 3)])
-          excerpts.extend(lines[-35:])
-          text = '\n'.join(excerpts)[-16000:]
-          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-          print('::error title=Firmware build failed::' + text)
+          # Cascading C++ errors can fill thousands of lines; the *first*
+          # compiler errors are usually the cause, not the last ones.
+          compiler = [i for i, line in enumerate(lines) if re.search(r'\berror:', line, re.I)]
+          hits = [i for i, line in enumerate(lines) if any(s in line for s in ('Error:', 'ОШИБКА:', '*** ['))]
+          def emit(title, selected, tail=0):
+              excerpts = []
+              for i in selected:
+                  excerpts.extend(lines[max(0, i - 2):min(len(lines), i + 4)])
+              if tail:
+                  excerpts.extend(lines[-tail:])
+              text = '\n'.join(excerpts)[:16000]
+              text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error title={title}::{text}')
+          if compiler:
+              emit('First compiler errors', compiler[:6])
+          emit('Firmware build failed', hits[-6:], tail=35)
           PY
           fi
           exit "$result"

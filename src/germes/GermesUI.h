@@ -120,7 +120,7 @@ class GermesUI
   public:
     enum class SetSel : uint8_t {
         NONE = 0,
-        DISPLAY,
+        DISPLAY_SETTINGS, // Arduino.h defines DISPLAY as a macro
         BRAND,
         LANG,
         TIME,

@@ -3,8 +3,8 @@
 """Сборка прошивки Гермеса в 1 команду (шаг 1 из 2).
 
 Запуск из корня репозитория (каталог не важен - скрипт сам встанет в корень):
-  py -3.13 tools\\build\\build.py
-или двойным кликом: build.bat
+  py -3.13 tools\\build\\build.py --choose
+или двойным кликом: build.bat (с тем же меню выбора панели).
 
 Делает по порядку: проверка Python -> PlatformIO (ставит сам) -> дерево
 firmware-hz (клонирует сам) -> пакеты PIO -> оверлей (применяет сам) ->
@@ -412,26 +412,71 @@ def build_one(root, fw, py, panel, with_fs=True):
     return ENV
 
 
+def choose_panel():
+    """Запросить явный выбор до скачивания зависимостей и запуска сборки."""
+    print("\nКакую прошивку Гермеса собрать?")
+    choices = {str(number): panel for number, panel in enumerate(PANEL_ORDER, 1)}
+    for number, panel in choices.items():
+        print(f"  {number} - {PANEL_NAMES[panel]}")
+    all_number = str(len(choices) + 1)
+    print(f'  {all_number} - все три панели (3.5", 5.0", 7.0")')
+    choices[all_number] = "all"
+    print("  0 - отмена")
+    allowed = ", ".join(choices)
+    while True:
+        try:
+            choice = input(f"Выберите {allowed} или 0: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nВыбор отменён. Сборка не запущена.")
+            return None
+        if choice == "0":
+            print("Выбор отменён. Сборка не запущена.")
+            return None
+        if choice in choices:
+            selected = choices[choice]
+            description = "все три панели" if selected == "all" else PANEL_NAMES[selected]
+            print(f"Выбрано: {description}.")
+            return selected
+        print(f"Неверный выбор. Введите {allowed} или 0.")
+
+
 def main(argv=None, root=None):
     global ENV
     ap = argparse.ArgumentParser(
         description="Сборка прошивки ПТК «Гермес» (шаг 1 из 2).",
-        epilog="Примеры: build.py --panel 35 | build.py --all | "
-               "build.py --panel 50 --no-fs")
+        epilog="Примеры: build.py --choose | build.py --panel 35 | "
+               "build.py --all | build.py 50 --no-fs")
+    ap.add_argument("panel_short", nargs="?", choices=list(PANEL_ORDER),
+                    help="краткая форма выбора панели: 35, 50 или 70")
     ap.add_argument("--env", choices=sorted(ENVS.values()),
                     help="env PlatformIO напрямую (альтернатива --panel)")
     ap.add_argument("--panel", choices=list(PANEL_ORDER),
                     help='какая плата: 35 (3.5" SPI), 50 (5.0" RGB), '
-                         '70 (7.0" RGB, по умолчанию)')
+                         '70 (7.0" RGB, по умолчанию без --choose)')
     ap.add_argument("--all", action="store_true",
                     help="собрать ВСЕ ТРИ прошивки подряд (3.5\", 5.0\", 7.0\")")
+    ap.add_argument("--choose", action="store_true",
+                    help="спросить панель, если она не задана (как build.bat)")
     ap.add_argument("--no-fs", action="store_true",
                     help="не собирать и не конвертировать образ файловой системы")
     ap.add_argument("--game", help="папка с map.jpg + pois.txt или maps.json для образа ФС")
     args = ap.parse_args(argv)
+    if args.panel_short:
+        if args.panel or args.env or args.all:
+            print("ОШИБКА: краткая форма несовместима с --panel/--env/--all")
+            return 1
+        args.panel = args.panel_short
     if args.all and (args.panel or args.env):
         print("ОШИБКА: --all несовместим с --panel/--env")
         return 1
+    if args.choose and not (args.panel or args.env or args.all):
+        selected = choose_panel()
+        if selected is None:
+            return 1
+        if selected == "all":
+            args.all = True
+        else:
+            args.panel = selected
 
     # Какие панели собирать; обзор карты подготавливается для каждой отдельно.
     if args.all:
@@ -468,9 +513,13 @@ def main(argv=None, root=None):
     print(f"\nШАГ 1 ГОТОВ. Версия Гермеса в исходниках: {ver}.")
     for env in done:
         print(f"  собран образ: {FW_DIR_NAME}/.pio/build/{env}")
-    print("Шаг 2 (ZIP-пакет): py -3.13 tools\\build\\package.py --panel "
-          + (panels[0] if len(panels) == 1 else "35|50|70")
-          + ("   (или --all)" if len(panels) > 1 else ""))
+    package_args = "--panel " + panels[0] if len(panels) == 1 else "--all"
+    print(f"Шаг 2 (ZIP-пакет): package.bat {package_args}")
+    print("  Либо запусти tools\\build\\package.py тем же Python с "
+          f"{package_args}.")
+    if args.no_fs:
+        print("ВНИМАНИЕ: --no-fs не обновляет образ ФС; при упаковке может "
+              "попасть прежний образ.")
     return 0
 
 

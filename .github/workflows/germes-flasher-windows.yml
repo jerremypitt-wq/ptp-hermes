@@ -3,15 +3,23 @@ name: GermesFlasher Windows
 on:
   pull_request:
     paths:
+      - build.bat
       - tools/flasher/**
+      - tools/build/build.py
       - tools/build/poi_pack.py
+      - tools/tests/test_build_menu.py
+      - tools/tests/test_build_bat_windows.py
       - tools/tests/test_map_editor_handlers.py
       - .github/workflows/germes-flasher-windows.yml
   push:
     branches: [main]
     paths:
+      - build.bat
       - tools/flasher/**
+      - tools/build/build.py
       - tools/build/poi_pack.py
+      - tools/tests/test_build_menu.py
+      - tools/tests/test_build_bat_windows.py
       - tools/tests/test_map_editor_handlers.py
       - .github/workflows/germes-flasher-windows.yml
   workflow_dispatch:
@@ -46,7 +54,9 @@ jobs:
             'tools/flasher/tests/test_zip_safety.py',
             'tools/flasher/tests/test_tk_smoke.py',
             'tools/flasher/tests/test_flasher.py',
-            'tools/tests/test_map_editor_handlers.py'
+            'tools/tests/test_map_editor_handlers.py',
+            'tools/tests/test_build_menu.py',
+            'tools/tests/test_build_bat_windows.py'
           )
           foreach ($test in $tests) {
             $output = & python $test 2>&1

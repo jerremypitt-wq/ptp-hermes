@@ -100,7 +100,7 @@ template <class T> struct NodeStoreAllocator {
     T *allocate(size_t count)
     {
         if (count > std::numeric_limits<size_t>::max() / sizeof(T)) {
-            throw std::bad_alloc();
+            failAllocation();
         }
         void *memory = nullptr;
 #ifdef UNIT_TEST
@@ -109,7 +109,7 @@ template <class T> struct NodeStoreAllocator {
         memory = lv_malloc(count * sizeof(T));
 #endif
         if (!memory) {
-            throw std::bad_alloc();
+            failAllocation();
         }
         return static_cast<T *>(memory);
     }
@@ -125,6 +125,20 @@ template <class T> struct NodeStoreAllocator {
 
     template <class U> bool operator==(const NodeStoreAllocator<U> &) const noexcept { return true; }
     template <class U> bool operator!=(const NodeStoreAllocator<U> &) const noexcept { return false; }
+
+  private:
+    [[noreturn]] static void failAllocation()
+    {
+        // Some embedded configurations disable C++ exceptions. A standard
+        // allocator must never return a null pointer: fail explicitly on OOM
+        // rather than letting unordered_map dereference it. With exceptions
+        // enabled retain the original allocator's std::bad_alloc behavior.
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
+        throw std::bad_alloc();
+#else
+        std::abort();
+#endif
+    }
 };
 
 enum class NodeMutationKind { Inserted, Updated, Removed, Unchanged };

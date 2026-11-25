@@ -1123,11 +1123,10 @@ void GermesUI::buildSetMaster(void)
         const char *s;
         int id;
     };
-    char vbsub[28];
+    // В UTF-8 подпись занимает 28 байт, плюс завершающий ноль.
+    char vbsub[32] = "замер не найден";
     if (view->batteryMv() > 0)
         gsnprintf(vbsub, sizeof(vbsub), "%d.%02d В", view->batteryMv() / 1000, (view->batteryMv() % 1000) / 10);
-    else
-        strcpy(vbsub, "замер не найден");
     MRow rows[8] = {
         {"Каналы чатов", chsub, 0},
         {"Устройство (LoRa)", "Регион, пресет, роль, радиомолчание", 1},

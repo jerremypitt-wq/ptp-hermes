@@ -30,7 +30,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: germes-firmware-${{ github.event.pull_request.number || github.ref }}
+  group: germes-firmware-build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

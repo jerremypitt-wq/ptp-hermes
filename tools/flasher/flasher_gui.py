@@ -554,6 +554,21 @@ class App(tk.Tk):
 
 def main():
     try:
+        # Developer/CI smoke test of the frozen GUI. It opens real widgets and
+        # checks packaged data without scanning ports or writing to hardware.
+        if sys.argv[1:] == ["--self-test"]:
+            import gui_smoke
+            original_list_ports = flasher.list_serial_ports
+            flasher.list_serial_ports = lambda: ([], None)
+            app = None
+            try:
+                app = App()
+                gui_smoke.run(app)
+            finally:
+                flasher.list_serial_ports = original_list_ports
+                if app is not None:
+                    app.destroy()
+            return 0
         app = App()
         app.mainloop()
     except Exception:
@@ -572,13 +587,14 @@ def main():
                 f.write(tb)
         except OSError:
             path = "(лог записать не смог)"
-        try:
-            messagebox.showerror(
-                "GermesFlasher",
-                f"Непредвиденная ошибка:\n{tb[-1500:]}\n\nПолный текст: {path}",
-            )
-        except Exception:
-            pass
+        if sys.argv[1:] != ["--self-test"]:
+            try:
+                messagebox.showerror(
+                    "GermesFlasher",
+                    f"Непредвиденная ошибка:\n{tb[-1500:]}\n\nПолный текст: {path}",
+                )
+            except Exception:
+                pass
         return 1
     return 0
 

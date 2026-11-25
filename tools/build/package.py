@@ -30,6 +30,8 @@ def load_build_mod():
 
 def main(argv=None, root=None):
     ap = argparse.ArgumentParser(description="ZIP-пакет прошивки (шаг 2 из 2).")
+    ap.add_argument("panel_short", nargs="?", choices=["35", "50", "70"],
+                    help="краткая форма выбора панели: 35, 50 или 70")
     ap.add_argument("--panel", choices=["35", "50", "70"], default=None,
                     help='под какую плату пакет: 35 (3.5"), 50 (5.0"), '
                          '70 (7.0"). По умолчанию - из --env или GERMES_ENV')
@@ -46,7 +48,19 @@ def main(argv=None, root=None):
     ap.add_argument("--boot-app0", default="", help="реальный boot_app0.bin из фреймворка")
     ap.add_argument("--force", action="store_true", help="перезаписать каталог пакета")
     ap.add_argument("--no-zip", action="store_true", help="не делать ZIP (только папка)")
+    ap.add_argument("--no-fs", action="store_true",
+                    help="пакет только прошивки, без старого или нового образа ФС")
+    ap.add_argument("--unique", action="store_true",
+                    help="не перезаписывать прежние пакеты: добавить -2, -3 и т.д.")
     args = ap.parse_args(argv)
+    if args.panel_short:
+        if args.panel or args.env or args.all:
+            print("ОШИБКА: краткая форма несовместима с --panel/--env/--all")
+            return 1
+        args.panel = args.panel_short
+    if args.unique and (args.out or args.force):
+        print("ОШИБКА: --unique несовместим с --out/--force")
+        return 1
 
     hzbuild = load_build_mod()
     root = root or hzbuild.root_of_repo()
@@ -95,10 +109,27 @@ def main(argv=None, root=None):
     return 0 if all(c == 0 for c in codes) else 1
 
 
+def reserve_unique_output(base):
+    """Занять свободное имя, не заменяя ни папку, ни существующий ZIP."""
+    index = 1
+    while True:
+        out = base if index == 1 else f"{base}-{index}"
+        if not os.path.lexists(out + ".zip"):
+            try:
+                # mkdir атомарно резервирует папку при одновременных сборках.
+                os.mkdir(out)
+                return out
+            except FileExistsError:
+                pass
+        index += 1
+
+
 def package_one(args, hzbuild, root, ver, panel):
     """Собрать один ZIP под одну диагональ. 0 - успех."""
     env = hzbuild.ENVS[panel]
     suffix = f"{panel}in"  # 35 -> 35in, чтобы имя читалось как «3.5 дюйма»
+    if args.no_fs:
+        suffix += "-no-fs"
     if args.out:
         out = args.out
     elif ver:
@@ -114,6 +145,14 @@ def package_one(args, hzbuild, root, ver, panel):
               f"Что делать: сначала шаг 1 - py -3.13 tools\\build\\build.py --panel {panel}")
         return 1
     print(f"\n== Плата {panel}: {hzbuild.PANEL_NAMES[panel]} ==")
+    if args.no_fs:
+        print("Пакет без образа ФС: только обновление без полного стирания.")
+    if args.unique:
+        try:
+            out = reserve_unique_output(out)
+        except OSError as e:
+            print(f"ОШИБКА: не удалось выбрать имя пакета: {e}")
+            return 1
 
     if FLASHER_DIR not in sys.path:
         sys.path.insert(0, FLASHER_DIR)
@@ -121,6 +160,8 @@ def package_one(args, hzbuild, root, ver, panel):
     mk = ["--build", build, "--out", out, "--panel", panel]
     if not args.no_zip:
         mk.append("--zip")
+    if args.no_fs:
+        mk.append("--no-fs")
     for k in ("name", "flash-mode", "flash-freq", "flash-size", "boot-app0", "force"):
         v = getattr(args, k.replace("-", "_"))
         if v is True:
@@ -129,6 +170,11 @@ def package_one(args, hzbuild, root, ver, panel):
             mk += [f"--{k}", v]
     code = mp.main(mk)
     if code != 0:
+        if args.unique:
+            try:
+                os.rmdir(out)  # убрать только пустую зарезервированную папку
+            except OSError:
+                pass
         return code
     try:
         with open(os.path.join(out, "flash.json"), encoding="utf-8") as f:

@@ -4,9 +4,12 @@ on:
   pull_request:
     paths:
       - build.bat
+      - package.bat
       - tools/flasher/**
       - tools/build/build.py
+      - tools/build/package.py
       - tools/build/poi_pack.py
+      - tools/tests/test_build_auto_package.py
       - tools/tests/test_build_menu.py
       - tools/tests/test_build_bat_windows.py
       - tools/tests/test_map_editor_handlers.py
@@ -15,9 +18,12 @@ on:
     branches: [main]
     paths:
       - build.bat
+      - package.bat
       - tools/flasher/**
       - tools/build/build.py
+      - tools/build/package.py
       - tools/build/poi_pack.py
+      - tools/tests/test_build_auto_package.py
       - tools/tests/test_build_menu.py
       - tools/tests/test_build_bat_windows.py
       - tools/tests/test_map_editor_handlers.py
@@ -55,6 +61,7 @@ jobs:
             'tools/flasher/tests/test_tk_smoke.py',
             'tools/flasher/tests/test_flasher.py',
             'tools/tests/test_map_editor_handlers.py',
+            'tools/tests/test_build_auto_package.py',
             'tools/tests/test_build_menu.py',
             'tools/tests/test_build_bat_windows.py'
           )

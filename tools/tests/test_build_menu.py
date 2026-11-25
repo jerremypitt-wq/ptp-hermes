@@ -101,9 +101,11 @@ class BuildMenuTests(unittest.TestCase):
                 self.assertEqual(trace, expected)
                 package_args = "--panel " + panels[0] if len(panels) == 1 else "--all"
                 self.assertIn(f"package.bat {package_args}", output)
-                self.assertNotIn(f"package.bat {package_args} --no-fs", output)
                 if not with_fs:
+                    self.assertIn(f"package.bat {package_args} --no-fs", output)
                     self.assertIn("--no-fs не обновляет образ ФС", output)
+                else:
+                    self.assertNotIn(f"package.bat {package_args} --no-fs", output)
 
     def test_non_selector_options_still_ask_and_are_forwarded(self):
         code, trace, output, calls = run_build(

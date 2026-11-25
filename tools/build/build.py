@@ -3,12 +3,13 @@
 """Сборка прошивки Гермеса в 1 команду (шаг 1 из 2).
 
 Запуск из корня репозитория (каталог не важен - скрипт сам встанет в корень):
-  py -3.13 tools\\build\\build.py --choose
-или двойным кликом: build.bat (с тем же меню выбора панели).
+  py -3.13 tools\\build\\build.py --choose --package
+или двойным кликом: build.bat (меню выбора и автоматическая упаковка).
 
 Делает по порядку: проверка Python -> PlatformIO (ставит сам) -> дерево
 firmware-hz (клонирует сам) -> пакеты PIO -> оверлей (применяет сам) ->
-сборка -> buildfs -> контроль выхлопа. Шаг 2 - tools/build/package.py.
+сборка -> buildfs -> контроль выхлопа. С --package затем запускает
+упаковку tools/build/package.py; без него шаг 2 выполняется отдельно.
 """
 import argparse
 import os
@@ -457,6 +458,8 @@ def main(argv=None, root=None):
                     help="собрать ВСЕ ТРИ прошивки подряд (3.5\", 5.0\", 7.0\")")
     ap.add_argument("--choose", action="store_true",
                     help="спросить панель, если она не задана (как build.bat)")
+    ap.add_argument("--package", action="store_true",
+                    help="после успешной сборки автоматически создать ZIP (как build.bat)")
     ap.add_argument("--no-fs", action="store_true",
                     help="не собирать и не конвертировать образ файловой системы")
     ap.add_argument("--game", help="папка с map.jpg + pois.txt или maps.json для образа ФС")
@@ -513,13 +516,41 @@ def main(argv=None, root=None):
     print(f"\nШАГ 1 ГОТОВ. Версия Гермеса в исходниках: {ver}.")
     for env in done:
         print(f"  собран образ: {FW_DIR_NAME}/.pio/build/{env}")
-    package_args = "--panel " + panels[0] if len(panels) == 1 else "--all"
-    print(f"Шаг 2 (ZIP-пакет): package.bat {package_args}")
-    print("  Либо запусти tools\\build\\package.py тем же Python с "
-          f"{package_args}.")
+    package_args = ["--panel", panels[0]] if len(panels) == 1 else ["--all"]
     if args.no_fs:
-        print("ВНИМАНИЕ: --no-fs не обновляет образ ФС; при упаковке может "
-              "попасть прежний образ.")
+        # Старый littlefs.bin может остаться в build-каталоге: не упаковывать
+        # его в новый ZIP, если при этой сборке ФС не создавалась.
+        package_args.append("--no-fs")
+        print("ВНИМАНИЕ: --no-fs не обновляет образ ФС. Пакет будет без ФС "
+              "и не подходит для полного стирания или первой записи.")
+    if not args.package:
+        manual_args = " ".join(package_args)
+        print(f"Шаг 2 (ZIP-пакет): package.bat {manual_args}")
+        print("  Либо запусти tools\\build\\package.py тем же Python с "
+              f"{manual_args}.")
+        return 0
+
+    print("\nШАГ 2: автоматическая упаковка выбранных панелей в ZIP...", flush=True)
+    # Упаковываем каждую явно: package.py --all допускает пропущенные панели,
+    # а здесь отсутствие любого из только что собранных образов - ошибка.
+    for panel in panels:
+        command = [sys.executable, os.path.join(HERE, "package.py"),
+                   "--panel", panel, "--unique"]
+        if args.no_fs:
+            command.append("--no-fs")
+        try:
+            code = run_stream(command, cwd=root)
+        except (Fail, OSError) as e:
+            print(f"\nОШИБКА: не удалось запустить упаковку панели {panel}: {e}")
+            return 1
+        except KeyboardInterrupt:
+            print("\nУпаковка прервана пользователем. Сборка прошивки сохранена.")
+            return 1
+        if code != 0:
+            print(f"\nОШИБКА: прошивка собрана, но упаковка панели {panel} "
+                  "не удалась. Исправь причину и повтори упаковку.")
+            return 1
+    print("\nСБОРКА И УПАКОВКА ГОТОВЫ.")
     return 0
 
 

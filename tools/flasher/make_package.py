@@ -139,6 +139,11 @@ def main(argv=None):
         return 1
 
     out = os.path.abspath(args.out)
+    # Каталог мог быть удалён отдельно от архива. Без --force нельзя
+    # незаметно затереть существующий ZIP даже при пустой/новой папке.
+    if args.zip and os.path.lexists(out + ".zip") and not args.force:
+        print(f"ОШИБКА: ZIP {out}.zip уже существует (добавь --force).")
+        return 1
     if os.path.isdir(out):
         if not args.force and os.listdir(out):
             print(f"ОШИБКА: каталог {out} не пуст (добавь --force).")

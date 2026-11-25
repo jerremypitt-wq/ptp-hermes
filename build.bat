@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem Шаг 1 из 2: сборка прошивки Гермеса.
+rem Сборка прошивки Гермеса и автоматическая упаковка в ZIP.
 rem
 rem Три РАЗНЫЕ прошивки под три диагонали - образы не взаимозаменяемы:
 rem   build.bat                меню: 3.5", 5.0", 7.0" или все три
@@ -20,6 +20,7 @@ if not defined PYCMD (
   pause & exit /b 1
 )
 rem --choose спрашивает, только если панель не задана аргументами.
-%PYCMD% tools\build\build.py --choose %* || (echo: & echo СБОРКА НЕ УДАЛАСЬ & pause & exit /b 1)
+rem --package упаковывает именно выбранные панели после успешной сборки.
+%PYCMD% tools\build\build.py --choose --package %* || (echo: & echo СБОРКА ИЛИ УПАКОВКА НЕ УДАЛАСЬ & pause & exit /b 1)
 pause
 exit /b 0

@@ -13,8 +13,10 @@ firmware-hz (клонирует сам) -> пакеты PIO -> оверлей (�
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLASHER_DIR = os.path.abspath(os.path.join(HERE, "..", "flasher"))
@@ -183,8 +185,42 @@ def check_overlay_panel(fw, panel):
     print(f"Панель в оверлее: {panel} ({want}).")
 
 
+def ensure_firmware_envs(root, fw):
+    """Установить управляемые env до вызова PlatformIO, не перезаписывая чужой файл."""
+    source = os.path.join(root, "fw", "germes_envs.ini")
+    target = os.path.join(fw, "variants", "esp32s3", "germes.ini")
+    marker = b"; Managed by ptp-hermes build.py."
+    try:
+        with open(source, "rb") as f:
+            new = f.read()
+        if not new.startswith(marker):
+            raise Fail("шаблон fw/germes_envs.ini не помечен как управляемый")
+        if os.path.islink(target):
+            raise Fail(f"отказ перезаписать символьную ссылку: {target}")
+        if os.path.exists(target):
+            with open(target, "rb") as f:
+                old = f.read()
+            if not old.startswith(marker):
+                raise Fail(f"отказ перезаписать чужой файл: {target}")
+            if old == new:
+                return
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        fd, staged = tempfile.mkstemp(prefix=".germes-env-", suffix=".tmp", dir=os.path.dirname(target))
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(new)
+            os.replace(staged, target)
+        finally:
+            if os.path.exists(staged):
+                os.unlink(staged)
+    except OSError as e:
+        raise Fail(f"не удалось установить окружения PlatformIO: {e}") from e
+    print(f"Окружения Гермеса установлены: {target}")
+
+
 def ensure_overlay(root, fw, py, env=None):
     env = env or ENV
+    ensure_firmware_envs(root, fw)
     code = run_stream([py, "-m", "platformio", "pkg", "install", "-e", env], fw)
     if code != 0:
         raise Fail("pio pkg install не удался (сеть? VPN?).\n"
@@ -202,9 +238,9 @@ def ensure_overlay(root, fw, py, env=None):
     panel = panel_of_env(env)
     cmd = [py, ov, "--fw", fw]
     if panel:
-        # env в дереве Meshtastic свой (elecrow-adv-35-tft и т.п.) - для
-        # boot-патча в libdeps он обязан совпадать с тем, что собираем.
-        cmd += ["--panel", panel, "--env", MESH_ENV[panel]]
+        # libdeps находится именно под custom env, который будет собираться;
+        # патчить зависимости базового env недостаточно.
+        cmd += ["--panel", panel, "--env", env]
     code = run_stream(cmd, root)
     if code != 0 or not overlay_ok(fw):
         raise Fail("Оверлей не применился. Пришли вывод целиком.")
@@ -213,8 +249,7 @@ def ensure_overlay(root, fw, py, env=None):
     print("Оверлей синхронен (GERMES_PACKET_LINK).")
 
 
-# Игровой пакет по умолчанию (каталог games/<имя>: map.jpg + pois.txt).
-# Пока игра одна - константа; вторую игру добавим флагом --game.
+# Игровой пакет по умолчанию; --game позволяет выбрать другую папку.
 GAME_PACK = "zabytye-istorii"
 
 
@@ -230,23 +265,37 @@ def ensure_pillow(py):
                    "Что делать: выключи VPN и повтори команду.")
 
 
-def ensure_gamepack(root, fw, panel=None):
-    """Сконвертировать игровой пакет в data/gmmap (до buildfs).
+def ensure_gamepack(root, fw, panel=None, source=None):
+    """Сконвертировать map.jpg/pois.txt или maps.json в data/gmmap до buildfs.
 
-    Размер обзора карты зависит от диагонали: 800x480 для 5"/7" и 480x320
-    для 3.5". У 3.5" мало PSRAM, 750-КБ обзор планшета ей не нужен.
+    Временный каталог не даёт неудачной конвертации испортить прежний набор.
+    Устаревшие сгенерированные карты удаляются только из локального дерева
+    buildfs; my/net/del и другие посторонние файлы не трогаются.
     """
-    game = os.path.join(root, "games", GAME_PACK)
-    if not os.path.isfile(os.path.join(game, "map.jpg")):
-        raise Fail(f"Нет игрового пакета: {game} (нужны map.jpg + pois.txt).")
+    game = os.path.abspath(os.path.join(root, source)) if source else os.path.join(root, "games", GAME_PACK)
+    if not (os.path.isfile(os.path.join(game, "maps.json")) or
+            os.path.isfile(os.path.join(game, "map.jpg"))):
+        raise Fail(f"Нет игрового пакета: {game} (нужны maps.json или map.jpg + pois.txt).")
     out = os.path.join(fw, "data", "gmmap")
     tool = os.path.join(HERE, "poi_pack.py")
-    cmd = [sys.executable, tool, "--game", game, "--out", out]
-    if panel:
-        cmd += ["--panel", panel]
-    code = run_stream(cmd, root)
-    if code != 0:
-        raise Fail("Конвертер игрового пакета упал (красное выше - причина).")
+    try:
+        with tempfile.TemporaryDirectory(prefix="gm-build-maps-") as stage:
+            cmd = [sys.executable, tool, "--game", game, "--out", stage]
+            if panel:
+                cmd += ["--panel", panel]
+            if run_stream(cmd, root) != 0:
+                raise Fail("Конвертер игрового пакета упал (красное выше - причина).")
+            os.makedirs(out, exist_ok=True)
+            new_names = set(os.listdir(stage))
+            managed = re.compile(r"(?:map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565|tabs\.csv|pois\.csv)\Z")
+            for name in os.listdir(out):
+                path = os.path.join(out, name)
+                if managed.fullmatch(name) and name not in new_names and os.path.isfile(path):
+                    os.unlink(path)
+            for name in sorted(new_names):
+                shutil.copyfile(os.path.join(stage, name), os.path.join(out, name))
+    except OSError as e:
+        raise Fail(f"Не удалось подготовить карту для buildfs: {e}") from e
 
 
 def pio_build(fw, py, env=None, with_fs=True):
@@ -258,8 +307,6 @@ def pio_build(fw, py, env=None, with_fs=True):
                    "иначе пришли хвост вывода.")
     print(f"Сборка приложения [{env}]: УСПЕХ.")
     if not with_fs:
-        # Образ ФС (data/) один и тот же для всех диагоналей: он не зависит от
-        # -D GERMES_PANEL_*. В режиме --all собираем его один раз, у последней.
         return
     code = run_stream([py, "-m", "platformio", "run", "-e", env, "-t", "buildfs"], fw)
     if code != 0:
@@ -379,13 +426,14 @@ def main(argv=None, root=None):
     ap.add_argument("--all", action="store_true",
                     help="собрать ВСЕ ТРИ прошивки подряд (3.5\", 5.0\", 7.0\")")
     ap.add_argument("--no-fs", action="store_true",
-                    help="не собирать образ файловой системы (он общий для всех панелей)")
+                    help="не собирать и не конвертировать образ файловой системы")
+    ap.add_argument("--game", help="папка с map.jpg + pois.txt или maps.json для образа ФС")
     args = ap.parse_args(argv)
     if args.all and (args.panel or args.env):
         print("ОШИБКА: --all несовместим с --panel/--env")
         return 1
 
-    # Какие панели собирать и кому достаётся сборка ФС.
+    # Какие панели собирать; обзор карты подготавливается для каждой отдельно.
     if args.all:
         panels = list(PANEL_ORDER)
     elif args.panel:
@@ -401,16 +449,15 @@ def main(argv=None, root=None):
         check_python()
         ensure_platformio(sys.executable)
         fw = ensure_tree(root)
-        ensure_pillow(sys.executable)
-        # Обзор карты кладётся в data/ (образ ФС один на все панели), поэтому
-        # ориентируемся на панель, которая соберёт buildfs - последнюю в очереди.
-        ensure_gamepack(root, fw, panels[-1])
+        if not args.no_fs:
+            ensure_pillow(sys.executable)
         done = []
-        for i, panel in enumerate(panels):
-            # ФС общая (data/ не зависит от панели): собираем один раз, у
-            # последней панели, чтобы не гонять buildfs трижды.
-            with_fs = not args.no_fs and i == len(panels) - 1
-            done.append(build_one(root, fw, sys.executable, panel, with_fs))
+        for panel in panels:
+            # В обзорах разные размеры (480x320 или 800x480), поэтому каждый
+            # env получает свой собственный buildfs после конвертации.
+            if not args.no_fs:
+                ensure_gamepack(root, fw, panel, source=args.game)
+            done.append(build_one(root, fw, sys.executable, panel, not args.no_fs))
     except Fail as e:
         print(f"\nОШИБКА: {e}")
         return 1

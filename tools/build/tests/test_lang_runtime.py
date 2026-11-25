@@ -35,6 +35,12 @@ int main() {
     assert(label.text == "Restart: task watchdog (code 6)");
     lv_label_set_text_fmt(&label, "%s", "Контакты");
     assert(label.text == "Контакты"); // formatted arguments are not translated a second time
+    char toast[220];
+    gsnprintf(toast, sizeof(toast), "Точка: %s (нажмите - открыть)", "Контакты");
+    assert(std::string(toast).find("Контакты") != std::string::npos);
+    (lv_label_set_text)(&label, toast); // готовая пользовательская строка не переводится повторно
+    assert(label.text == toast);
+    assert(std::string(gmTr("Вкладка карты недоступна")) == "Map tab unavailable");
 }
 '''
 

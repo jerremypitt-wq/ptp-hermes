@@ -136,7 +136,7 @@ class FlashWorker(threading.Thread):
                 progress=lambda text: self.q.put(("stage", text)),
             )
             self.q.put(("progress", 100))
-            self.q.put(("done", True, "ГОТОВО: карта и стартовые точки записаны без прошивки. "
+            self.q.put(("done", True, "ГОТОВО: карты и стартовые точки записаны без прошивки. "
                         f"Резервная копия: {backup}"))
             return
 
@@ -290,7 +290,7 @@ class App(tk.Tk):
 
     def browse_zip(self):
         path = filedialog.askopenfilename(
-            title="Выбери ZIP-пакет прошивки",
+            title="Выбери ZIP-пакет прошивки или данных",
             filetypes=[("ZIP-пакеты", "*.zip"), ("Все файлы", "*.*")],
         )
         if not path:
@@ -308,6 +308,8 @@ class App(tk.Tk):
         # очистки не должны незаметно переехать на следующую прошивку.
         self.erase_var.set(False)
         self.writefs_var.set(False)
+        self.map_var.set(True)
+        self.points_var.set(True)
         if pkg.manifest.get("kind") == "map-data":
             self.erase_chk.grid_remove()
             self.writefs_chk.grid_remove()
@@ -420,10 +422,21 @@ class App(tk.Tk):
             "Отмена вернёт к выбору опций. Продолжить очистку?",
         ):
             return
-        if is_data and "map" in selected and not messagebox.askyesno(
-            "Совместимость карты",
-            "Для карт разных размеров на ПДА нужна прошивка 1.8.6.ZI или новее. "
-            "Сначала установи её обычной прошивкой БЕЗ стирания данных. Продолжить?",
+        if is_data and "map" in selected:
+            multi = "tabs.csv" in self.pkg.manifest["files"]
+            required = ("Для вкладок нужна прошивка 2.5.0 или новее. " if multi else
+                        "Для карт разных размеров нужна прошивка 1.8.6.ZI или новее. ")
+            if not messagebox.askyesno(
+                "Совместимость карты", required +
+                "На всех ПДА одному ID должна соответствовать одна и та же карта. "
+                "Если заменяются только карты, прежние точки остаются и могут оказаться в другом месте. "
+                "Продолжить?",
+            ):
+                return
+        if is_data and "points" in selected and not messagebox.askyesno(
+            "Замена стартовых точек",
+            "Все прежние стартовые точки будут заменены точками пакета. Свои и принятые точки, "
+            "чаты и отметки удаления сохранятся; старые ID могут оставаться скрытыми. Продолжить?",
         ):
             return
         self._set_busy(True)
@@ -546,7 +559,13 @@ def main():
     except Exception:
         import tempfile
         tb = traceback.format_exc()
-        print(tb, file=sys.stderr)
+        # У PyInstaller --windowed stderr может быть None: аварийный лог
+        # и диалог должны работать даже без консоли.
+        try:
+            if sys.stderr is not None:
+                print(tb, file=sys.stderr)
+        except Exception:
+            pass
         try:
             fd, path = tempfile.mkstemp(prefix="hzflash-error-", suffix=".txt")
             with os.fdopen(fd, "w", encoding="utf-8") as f:

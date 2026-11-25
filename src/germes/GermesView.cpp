@@ -12,6 +12,7 @@
 #include "germes/GermesBatteryStats.h"
 #include "germes/GermesBoard.h"
 #include "germes/GermesFuel.h"
+#include "germes/GermesFileParsing.h"
 #include "germes/GermesRtc.h"
 #include "germes/GermesStc.h"
 #include "germes/GermesUI.h"
@@ -59,9 +60,12 @@ constexpr uint32_t kTimeSyncMaxEpoch = 2082758400; // 2036-01-01 UTC
 // Точки карты (см. docs/MAP.md раздел 2): широковещательный текст в канале,
 // который ПТП перехватывают и не показывают.
 // GM:POI:<id>|<total>|<idx>|<type>|<name>|<x>|<y>|<sender>|<chunk>
+// GM:POI2:<id>|<total>|<idx>|<type>|<name>|<x>|<y>|<sender>|<tab>|<chunk>
 // GM:POID:<id>|<node>|<rank>
 constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
+constexpr const char *kPoi2Prefix = "GM:POI2:";
+constexpr size_t kPoi2PrefixLen = sizeof("GM:POI2:") - 1;
 constexpr const char *kPoiDelPrefix = "GM:POID:";
 constexpr size_t kPoiDelPrefixLen = sizeof("GM:POID:") - 1;
 constexpr size_t kPoiChunkMax = 96; // байт комментария в части (бюджет части - 220)
@@ -581,17 +585,13 @@ void GermesView::newMessage(uint32_t from, uint32_t to, uint8_t ch, const char *
         handlePoiDelete(from, to, msg, !restore);
         return;
     }
-    if (!strncmp(msg, kPoiPrefix, kPoiPrefixLen)) {
+    if (!strncmp(msg, kPoiPrefix, kPoiPrefixLen) || !strncmp(msg, kPoi2Prefix, kPoi2PrefixLen)) {
         // Точка карты: собрать, в историю/тосты не идёт (тост - только по факту).
         handlePoiBeacon(from, to, ch, msg, !restore);
         return;
     }
-    // Ссылка на точку в личном чате: обычное сообщение, но с картой по тапу.
-    // Пришла раньше самой точки - откроется, когда её части доедут
-    // (см. GermesUI::onMapPoint).
-    char linkId[28];
-    if (!restore && to == ownNode && gmPoiLinkId(msg, linkId) && ui)
-        ui->onMapPoint(linkId, strchr(msg, '|') + 1);
+    // Ссылка остаётся обычным сообщением. UI сам решит, показать ли её
+    // пузырём или тостом, не раскрывая содержимое на экране блокировки.
     if (msgtime < 1000000)
         msgtime = getActTime();
     store.addMessage(from, to, ch, msgtime, msg, !restore, kHzSendOk, 0, !restore);
@@ -1009,9 +1009,7 @@ bool GermesView::handleTimeSync(const meshtastic_MeshPacket &p)
         char db[16], tb[16];
         GermesUI::fmtDate(ep, db, sizeof(db));
         GermesUI::fmtTime(ep, tb, sizeof(tb));
-        char msg[96];
-        snprintf(msg, sizeof(msg), "Время: %s %s (%.32s)", db, tb, displayName(p.from));
-        ui->toast(msg);
+        ui->toast("Время: %s %s (%.32s)", db, tb, displayName(p.from));
     }
     ILOG_INFO("Germes: time sync applied %u from 0x%08x", (unsigned)ep, (unsigned)p.from);
     return true;
@@ -1104,18 +1102,31 @@ bool GermesView::mapSendPoint(const GmPoi &p, uint32_t to)
     // или если список назначения был открыт до смены ранга.
     if (to == 0xFFFFFFFFu && cfg.rank < GermesStrings::kRankOfficer && ch == cfg.generalCh)
         return false;
-    // Бюджет части - 220 байт: чанк подгоняем под шапку (имена - до 80 байт
-    // каждое при эмодзи, поэтому фиксированные 96 годятся не всегда).
-    // total/idx всегда одна цифра (≤8) - длина шапки точная заранее.
+    // Защитить формат даже при вызове не из формы или из старого файла.
+    auto badField = [](const std::string &s) {
+        return s.find_first_of("|\r\n") != std::string::npos || s.find('\0') != std::string::npos;
+    };
+    if (!gmPoiIdOk(p.id) || p.type >= HZ_POI_COUNT || p.x > 1000 || p.y > 1000 || p.name.empty() ||
+        p.sender.empty() || p.name.size() > 128 || p.sender.size() > 96 || p.comment.size() > 768 ||
+        gmUtf8Len(p.name.c_str()) > GmMapStore::kMaxNameChars || gmUtf8Len(p.sender.c_str()) > 20 ||
+        gmUtf8Len(p.comment.c_str()) > GmMapStore::kMaxCommentChars ||
+        badField(p.name) || badField(p.sender) || badField(p.comment))
+        return false;
+    // Нулевой этаж отправляем старым форматом. Для остальных POI2 содержит
+    // постоянный ID после отправителя. Запас минимум 4 байта под UTF-8.
+    const char *prefix = p.tab ? kPoi2Prefix : kPoiPrefix;
     char head[256];
-    int headLen = snprintf(head, sizeof(head), "%s%s|1|1|%u|%s|%u|%u|%s|", kPoiPrefix, p.id, p.type,
-                           p.name.c_str(), p.x, p.y, p.sender.c_str());
-    if (headLen < 0)
-        headLen = 0;
-    size_t chunkMax = headLen < 204 ? (size_t)(220 - headLen) : 16;
+    int headLen = p.tab ? snprintf(head, sizeof(head), "%s%s|1|1|%u|%s|%u|%u|%s|%u|", prefix, p.id,
+                                  p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), (unsigned)p.tab)
+                        : snprintf(head, sizeof(head), "%s%s|1|1|%u|%s|%u|%u|%s|", prefix, p.id,
+                                   p.type, p.name.c_str(), p.x, p.y, p.sender.c_str());
+    if (headLen < 0 || headLen > 216)
+        return false;
+    size_t chunkMax = (size_t)(220 - headLen);
     if (chunkMax > kPoiChunkMax)
         chunkMax = kPoiChunkMax;
-    // Нарезать комментарий (хвост за 8 частями - отбросить, залогировать).
+    // Сначала нарезать весь комментарий. Если он не помещается в восемь
+    // частей, не слать заведомо усечённую точку.
     const char *cm = p.comment.c_str();
     size_t off[8] = {0};
     uint8_t total = 0;
@@ -1123,14 +1134,16 @@ bool GermesView::mapSendPoint(const GmPoi &p, uint32_t to)
     while (pos < len && total < kPoiTotalMax) {
         size_t l = gmChunkLen(cm + pos, chunkMax);
         if (l == 0)
-            l = 1;
+            return false; // некорректная UTF-8 граница или слишком длинная шапка
         off[total++] = pos;
         pos += l;
     }
     if (total == 0)
         total = 1; // пустой комментарий - одна часть без чанка
-    if (pos < len)
-        ILOG_INFO("Germes: POI '%s' comment tail dropped (%u parts cap)", p.id, (unsigned)total);
+    if (pos < len) {
+        ILOG_INFO("Germes: POI '%s' does not fit in %u parts", p.id, (unsigned)kPoiTotalMax);
+        return false;
+    }
     for (uint8_t i = 0; i < total; i++) {
         size_t start = off[i];
         size_t end = (i + 1 < total) ? off[i + 1] : pos;
@@ -1141,12 +1154,16 @@ bool GermesView::mapSendPoint(const GmPoi &p, uint32_t to)
         memcpy(chunk, cm + start, cl);
         chunk[cl] = '\0';
         char buf[256];
-        snprintf(buf, sizeof(buf), "%s%s|%u|%u|%u|%s|%u|%u|%s|%s", kPoiPrefix, p.id, total, i + 1,
-                 p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), chunk);
+        if (p.tab)
+            snprintf(buf, sizeof(buf), "%s%s|%u|%u|%u|%s|%u|%u|%s|%u|%s", prefix, p.id, total, i + 1,
+                     p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), (unsigned)p.tab, chunk);
+        else
+            snprintf(buf, sizeof(buf), "%s%s|%u|%u|%u|%s|%u|%u|%s|%s", prefix, p.id, total, i + 1,
+                     p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), chunk);
         if (to == 0xFFFFFFFFu)
             sendChannelRaw(ch, buf);
-        else
-            mapSendDmRaw(to, ch, buf);
+        else if (!mapSendDmRaw(to, ch, buf))
+            return false;
     }
     ILOG_INFO("Germes: POI '%s' sent (%u part(s))", p.id, (unsigned)total);
     return true;
@@ -1228,10 +1245,13 @@ void GermesView::mapDeletePoint(const char *id)
 
 void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify)
 {
-    if (from == 0 || from == ownNode || !msg)
+    if (from == 0 || from == ownNode || !msg ||
+        (to != 0xFFFFFFFFu && (!ownNode || to != ownNode)))
         return;
-    // GM:POI:<id>|<total>|<idx>|<type>|<name>|<x>|<y>|<sender>|<chunk>
-    const char *p = msg + kPoiPrefixLen;
+    const bool v2 = !strncmp(msg, kPoi2Prefix, kPoi2PrefixLen);
+    if (!v2 && strncmp(msg, kPoiPrefix, kPoiPrefixLen))
+        return;
+    const char *p = msg + (v2 ? kPoi2PrefixLen : kPoiPrefixLen);
     const char *sep = strchr(p, '|');
     if (!sep || sep == p || (size_t)(sep - p) > 27)
         return;
@@ -1248,36 +1268,39 @@ void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const c
     // не обновляются вообще: их автор 0, никогда != from).
     if (gmPoiAuthorNode(id) != from)
         return;
-    char *e1 = nullptr, *e2 = nullptr, *e3 = nullptr;
-    unsigned long total = strtoul(sep + 1, &e1, 10);
-    if (!e1 || *e1 != '|')
+    // Только десятичные цифры и uint32 без переполнения на ESP и на хосте.
+    auto number = [](const char *&cursor, uint32_t &value) {
+        const char *end = strchr(cursor, '|');
+        if (!end || !GermesFileParsing::parseUnsigned(cursor, end, 10, value))
+            return false;
+        cursor = end + 1;
+        return true;
+    };
+    const char *cursor = sep + 1;
+    uint32_t total = 0, idx = 0, type = 0, x = 0, y = 0, tab = 0;
+    if (!number(cursor, total) || !number(cursor, idx) || !number(cursor, type))
         return;
-    unsigned long idx = strtoul(e1 + 1, &e2, 10);
-    if (!e2 || *e2 != '|')
-        return;
-    unsigned long type = strtoul(e2 + 1, &e3, 10);
-    if (!e3 || *e3 != '|')
-        return;
-    const char *name = e3 + 1;
+    const char *name = cursor;
     const char *s4 = strchr(name, '|');
     if (!s4 || s4 == name || (size_t)(s4 - name) > 128)
         return;
-    char *e4 = nullptr, *e5 = nullptr;
-    unsigned long x = strtoul(s4 + 1, &e4, 10);
-    if (!e4 || *e4 != '|')
+    cursor = s4 + 1;
+    if (!number(cursor, x) || !number(cursor, y))
         return;
-    unsigned long y = strtoul(e4 + 1, &e5, 10);
-    if (!e5 || *e5 != '|')
-        return;
-    const char *sender = e5 + 1;
+    const char *sender = cursor;
     const char *s6 = strchr(sender, '|');
-    if (!s6 || s6 == sender || (size_t)(s6 - sender) > 128)
+    if (!s6 || s6 == sender || (size_t)(s6 - sender) > 96)
         return;
-    const char *chunk = s6 + 1;
-    if (total < 1 || total > kPoiTotalMax || idx < 1 || idx > total || type > 4 || x > 1000 || y > 1000)
+    cursor = s6 + 1;
+    if (v2 && (!number(cursor, tab) || tab == 0 || tab > 255))
         return;
-    if (strchr(chunk, '\n') || strchr(chunk, '\r'))
-        return; // многострочный мусор - мимо
+    const char *chunk = cursor;
+    if (total < 1 || total > kPoiTotalMax || idx < 1 || idx > total || type >= HZ_POI_COUNT ||
+        x > 1000 || y > 1000 || strlen(chunk) > kPoiChunkMax ||
+        strchr(name, '\n') || strchr(name, '\r'))
+        return;
+    // Точку неизвестного этажа сохраняем с её ID, но не показываем на
+    // другой карте: она станет доступна, если позднее установить этот этаж.
     // Личная доставка = пакет адресован лично мне. У личной копии свой ID,
     // поэтому сборщики для эфира и для лички не должны схлопываться.
     const bool direct = ownNode != 0 && to == ownNode;
@@ -1301,6 +1324,7 @@ void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const c
         nr.ch = ch > 7 ? 0 : ch;
         nr.direct = direct;
         nr.head.type = (uint8_t)type;
+        nr.head.tab = (uint8_t)tab;
         nr.head.name.assign(name, (size_t)(s4 - name));
         nr.head.x = (uint16_t)x;
         nr.head.y = (uint16_t)y;
@@ -1309,24 +1333,30 @@ void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const c
         nr.head.ch = nr.ch;
         poiRx_.push_back(nr);
         rx = &poiRx_.back();
-    } else if (rx->total != (uint8_t)total) {
-        return; // часть от другой версии точки - мимо
+    } else if (rx->total != total || rx->ch != (ch > 7 ? 0 : ch) || rx->head.tab != tab ||
+               rx->head.type != type || rx->head.x != x || rx->head.y != y ||
+               rx->head.name.size() != (size_t)(s4 - name) || memcmp(rx->head.name.data(), name, s4 - name) ||
+               rx->head.sender.size() != (size_t)(s6 - sender) || memcmp(rx->head.sender.data(), sender, s6 - sender)) {
+        return; // части разных этажей/версий/каналов нельзя смешивать
     }
     size_t ci = (size_t)(idx - 1);
-    if (!rx->have[ci]) {
+    if (rx->have[ci]) {
+        if (rx->chunks[ci] != chunk)
+            return; // конфликтующий повтор той же части
+    } else {
         rx->have[ci] = true;
         rx->got++;
+        rx->chunks[ci] = chunk;
     }
-    rx->chunks[ci] = chunk;
     if (rx->got < rx->total)
         return; // ждём остальные части
     // Собралось: склеить, проверить длины в символах, положить.
     GmPoi poi = rx->head;
     for (uint8_t i = 0; i < rx->total; i++)
         poi.comment += rx->chunks[i];
-    gmSanitizeField(&poi.name[0]);
-    gmSanitizeField(&poi.sender[0]);
-    gmSanitizeField(&poi.comment[0]);
+    gmSanitizeField(poi.name.data());
+    gmSanitizeField(poi.sender.data());
+    gmSanitizeField(poi.comment.data());
     bool ok = !poi.name.empty() && gmUtf8Len(poi.name.c_str()) <= GmMapStore::kMaxNameChars &&
               gmUtf8Len(poi.sender.c_str()) <= 20 &&
               gmUtf8Len(poi.comment.c_str()) <= GmMapStore::kMaxCommentChars &&
@@ -1390,14 +1420,22 @@ void GermesView::handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bo
     id[s1 - p] = '\0';
     if (!gmPoiIdOk(id))
         return;
-    char *e1 = nullptr, *e2 = nullptr;
-    unsigned long node = strtoul(s1 + 1, &e1, 10);
-    if (!e1 || *e1 != '|')
+    const char *s2 = strchr(s1 + 1, '|');
+    if (!s2)
         return;
-    unsigned long rank = strtoul(e1 + 1, &e2, 10);
-    if (!e2 || (*e2 != '\0' && *e2 != '\r' && *e2 != '\n') || rank > 3)
+    uint32_t node = 0, rank = 0;
+    const char *rankEnd = s2 + 1;
+    while (*rankEnd >= '0' && *rankEnd <= '9')
+        ++rankEnd;
+    // Старый протокол допускал завершающий CR/LF, но не произвольный
+    // текст после него. Числа проверяем без знака и переполнения uint32.
+    const char *tail = rankEnd;
+    while (*tail == '\r' || *tail == '\n')
+        ++tail;
+    if (*tail || !GermesFileParsing::parseUnsigned(s1 + 1, s2, 10, node) ||
+        !GermesFileParsing::parseUnsigned(s2 + 1, rankEnd, 10, rank) || rank > 3)
         return;
-    if ((uint32_t)node != from)
+    if (node != from)
         return; // заявленный удаляющий - не отправитель: мимо
     // Права: автор точки или мастер (ранг 3). Нет в кэше досье - верим
     // заявленному рангу 3 (игра, задокументировано в docs/MAP.md §2.2).

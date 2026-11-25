@@ -65,16 +65,16 @@ class MapUiContracts(unittest.TestCase):
         self.assertIn("bytes == (size_t)12 * unit * unit", UI)
         self.assertIn("m->mapW = 3 * unit;", UI)
         self.assertIn("m->mapH = 2 * unit;", UI)
-        # Обзор бывает двух размеров: 800x480 (пакеты под планшет) и 480x320
-        # (старые пакеты). Масштаб считается от фактической ширины обзора.
-        self.assertIn("float factor = preview ? m->previewW / (float)m->mapW : 1.0f;", UI)
+        # 800x480 имеет пропорции 5:3, поэтому X и Y масштабируются раздельно.
+        self.assertIn("float factorX = preview ? m->previewW / (float)m->mapW : 1.0f;", UI)
+        self.assertIn("float factorY = preview ? m->previewH / (float)m->mapH : 1.0f;", UI)
         self.assertIn("constexpr int kOldMapW = 480", UI)
         self.assertIn("constexpr int kPrevMapW = 800", UI)
         self.assertIn("constexpr int kPrevMapH = 480", UI)
         self.assertIn("m->previewW = kPrevMapW;", UI)
         self.assertIn("m->previewW = kOldMapW;", UI)
         self.assertIn("m->mapW == kOldMapW", UI)
-        self.assertIn("map_preview.rgb565", UI)
+        self.assertIn("gmMapFilePath(previewPath, sizeof(previewPath), m->tab, true)", UI)
         self.assertIn("m->sampleX.resize(m->viewW)", UI)
         self.assertIn("m->mapReady = true;", UI)
         self.assertIn("m->mapLoadTried = true;", UI)
@@ -83,12 +83,13 @@ class MapUiContracts(unittest.TestCase):
         self.assertIn("file.seek(offset)", UI)
         build = UI.split("void GermesUI::buildMap(void)", 1)[1].split("void GermesUI::mapRefreshMarkers(void)", 1)[0]
         start = build.split("if (m->mapW > kOldMapW)", 1)[1].split("// Старый файл маленький", 1)[0]
-        self.assertIn("map_preview.rgb565", start)
+        self.assertIn("readMapFile(previewPath", start)
         self.assertNotIn("HZMAP_ALLOC(bytes)", start)  # не просить 1.2 МБ для открытия
         self.assertLess(build.index("if (!m->mapReady)"), build.index("germesSetMapLandscape"))
         self.assertIn('showMenu();\n            toast("Карта: неверный размер файла', build)
         self.assertIn('showMenu(); // сам освободит карту и вернёт ориентацию\n            toast("Карта: не хватает памяти', build)
-        self.assertIn('if (!renderView(m))', build)
+        self.assertIn('&& !renderView(m)', build)
+        self.assertIn('m->frameReady || m->framePending', build)
         self.assertIn('if (!m->viewBuf && m->previewBuf)', build)
         self.assertIn('if (!m->viewBuf && m->mapBuf)', build)
         self.assertIn("constexpr uint32_t kPanFrameMs = 40", UI)
@@ -369,7 +370,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
             self.assertIn('lv_label_set_text(al, "Применить");', body)
 
     def test_own_points_older_csv_and_direct_delivery(self):
-        self.assertIn("nf != 9 && nf != 10 && nf != 11", STORE)  # +sourceId в 11-м поле
+        self.assertIn("nf < 9 || nf > 12", STORE)  # 9–11 старые, 12-е поле — tab
         self.assertIn("p.dmPeer = mode == 1 ? peer : 0", STORE)
         self.assertIn('f.printf("|%u|%u|%u|%s"', STORE)  # shared|ch|peer|sourceId
         self.assertIn("mapSendDmRaw(to, ch, buf)", VIEW)

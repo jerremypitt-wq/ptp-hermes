@@ -90,9 +90,8 @@ constexpr int kMinMapUnit = 160;
 constexpr int kMaxMapUnit = 320;
 constexpr int kOldMapW = 480;
 constexpr int kOldMapH = 320;
-// Обзор для масштаба 1x. Новые пакеты пишут его 800x480 (800/480 = 3:2,
-// т.е. ровно пропорции карты), старые - 480x320. Размер обзора узнаём по
-// размеру файла, а не по прошивке: одна прошивка читает и то, и другое.
+// Обзор для масштаба 1x: новые пакеты пишут 800x480 (5:3), старые —
+// 480x320 (3:2). Оба содержат всю карту; коэффициенты по осям различаются.
 constexpr int kPrevMapW = 800;
 constexpr int kPrevMapH = 480;
 // Уровни лупы (множитель к базовому масштабу cover).
@@ -149,6 +148,9 @@ struct GmMapUi {
     lv_obj_t *filterPanel = nullptr; // панель фильтров справа
     lv_obj_t *filterRows[7] = {nullptr}; // только галочки, без заголовков разделов
     bool filterOpen = false;
+    uint8_t tab = 0; // постоянный ID, не индекс в списке
+    lv_obj_t *tabBtn = nullptr;
+    lv_obj_t *tabPanel = nullptr;
     bool fType[5] = {true, true, true, true, true};
     bool fShared = true;
     bool fPriv = true;
@@ -205,6 +207,7 @@ struct GmMapUi {
     int moved = 0;
     uint32_t lastFrameMs = 0;
     bool framePending = false;
+    bool frameReady = false; // кадр соответствует текущему виду и живёт до удаления LVGL-изображения
     char popupId[28] = "";
     char formEditId[28] = ""; // "" = новая точка
     int formX = 0;            // тысячные доли для новой точки
@@ -254,7 +257,7 @@ void screenToPm(const GmMapUi *m, int lx, int ly, int *xPm, int *yPm)
 // Видна ли точка с учётом фильтров (запечённые - общие).
 bool mapShown(const GmMapUi *m, const GmPoi &p)
 {
-    if (p.type >= HZ_POI_COUNT || !m->fType[p.type])
+    if (p.tab != m->tab || p.type >= HZ_POI_COUNT || !m->fType[p.type])
         return false;
     if (p.shared)
         return m->fShared;
@@ -289,14 +292,19 @@ void clampView(GmMapUi *m)
 // Возвращает false при ошибке чтения; плохой файл не должен ронять UI.
 bool renderView(GmMapUi *m)
 {
-    if (!m->viewBuf || !m->img)
+    if (!m->viewBuf)
         return false;
+    // Кадр можно подготовить и до создания виджета: это позволяет сменить
+    // вкладку только после успешного чтения, не разрушая старый экран.
+    m->frameReady = false;
     bool preview = m->previewBuf && m->zoomIdx == 0;
     size_t mapBytes = (size_t)m->mapW * m->mapH * 2;
+    char path[48];
+    gmMapFilePath(path, sizeof(path), m->tab, false);
     if (!preview && !m->mapBuf && !m->mapLoadTried) {
         m->mapLoadTried = true;
         uint8_t *buf = (uint8_t *)HZMAP_ALLOC(mapBytes);
-        if (buf && readMapFile("/gmmap/map.rgb565", buf, mapBytes))
+        if (buf && readMapFile(path, buf, mapBytes))
             m->mapBuf = buf;
         else {
             if (buf)
@@ -307,7 +315,7 @@ bool renderView(GmMapUi *m)
     File file;
     bool stream = !preview && !m->mapBuf;
     if (stream) {
-        file = mapFs.open("/gmmap/map.rgb565", "r");
+        file = mapFs.open(path, "r");
         if (!file || file.size() != mapBytes) {
             if (file)
                 file.close();
@@ -319,20 +327,22 @@ bool renderView(GmMapUi *m)
     const uint16_t *src = (const uint16_t *)(preview ? m->previewBuf : m->mapBuf);
     int srcW = preview ? m->previewW : m->mapW;
     int srcH = preview ? m->previewH : m->mapH;
-    // Обзор в тех же пропорциях, что карта (3:2), поэтому коэффициент один
-    // и тот же по X и Y: 480x320 и 800x480 дают одинаковую геометрию вида.
-    float factor = preview ? m->previewW / (float)m->mapW : 1.0f;
-    float inv = factor / m->scale;
-    float left = factor * m->ox;
-    float top = factor * m->oy;
+    // Обзор 800x480 сжат из 3:2 в 5:3; используем отдельный масштаб
+    // каждой оси, чтобы изображение совпало с координатами маркеров.
+    float factorX = preview ? m->previewW / (float)m->mapW : 1.0f;
+    float factorY = preview ? m->previewH / (float)m->mapH : 1.0f;
+    float invX = factorX / m->scale;
+    float invY = factorY / m->scale;
+    float left = factorX * m->ox;
+    float top = factorY * m->oy;
     m->sampleX.resize(m->viewW); // сохраняет ёмкость между кадрами
     for (int x = 0; x < m->viewW; x++)
-        m->sampleX[x] = (int16_t)(left + x * inv);
+        m->sampleX[x] = (int16_t)(left + x * invX);
     if (stream)
         m->rowCache.resize(srcW);
     int lastSy = -1;
     for (int y = 0; y < m->viewH; y++) {
-        int sy = (int)(top + y * inv);
+        int sy = (int)(top + y * invY);
         const uint16_t *row = nullptr;
         if (sy >= 0 && sy < srcH) {
             if (stream) {
@@ -357,10 +367,11 @@ bool renderView(GmMapUi *m)
     }
     if (stream)
         file.close();
-    if (lv_obj_is_valid(m->img))
+    if (m->img && lv_obj_is_valid(m->img))
         lv_obj_invalidate(m->img);
     m->lastFrameMs = millis();
     m->framePending = false;
+    m->frameReady = true;
     return true;
 }
 
@@ -449,6 +460,8 @@ void GermesUI::mapDropWidgets(void)
     mapUi->formPeerLabel = nullptr;
     mapUi->tag = nullptr;
     mapUi->filterPanel = nullptr;
+    mapUi->tabBtn = nullptr;
+    mapUi->tabPanel = nullptr;
     for (lv_obj_t *&row : mapUi->filterRows)
         row = nullptr;
     mapUi->filterOpen = false;
@@ -474,6 +487,148 @@ void GermesUI::mapCleanup(void)
     mapUi = nullptr;
 }
 
+// Сменить вкладку транзакционно. Пока старое изображение живо в LVGL,
+// его дескриптор и viewBuf нельзя освобождать или переназначать.
+bool GermesUI::mapSelectTab(uint8_t id)
+{
+    GmMapStore &st = view->getMapStore();
+    if (!st.loaded)
+        st.loadAll();
+    if (!st.hasTab(id)) {
+        toast("Вкладка карты недоступна");
+        return false;
+    }
+    if (mapUi && mapUi->tab == id && mapUi->mapReady)
+        return true;
+
+    char path[48];
+    gmMapFilePath(path, sizeof(path), id, false);
+    File f = mapFs.open(path, "r");
+    size_t bytes = f ? f.size() : 0;
+    int unit = 0;
+    for (int u = kMinMapUnit; u <= kMaxMapUnit; ++u)
+        if (bytes == (size_t)12 * u * u) {
+            unit = u;
+            break;
+        }
+    // Одного корректного размера недостаточно: файл может давать короткое
+    // чтение в середине. Проверяем ВСЕ байты до смены состояния.
+    uint8_t block[512];
+    size_t left = bytes;
+    bool readable = f && unit;
+    while (readable && left) {
+        const size_t want = left < sizeof(block) ? left : sizeof(block);
+        if (f.read(block, want) != want)
+            readable = false;
+        else
+            left -= want;
+    }
+    if (f)
+        f.close();
+    if (!readable) {
+        toast("Файл карты вкладки недоступен или повреждён");
+        return false;
+    }
+
+    if (!mapUi)
+        mapUi = new GmMapUi();
+    GmMapUi *m = mapUi;
+    if (m->mapReady && m->viewBuf && m->viewW > 0 && m->viewH > 0) {
+        // Подготовка в отдельном кадре даёт полный откат при ошибке чтения
+        // или нехватке памяти. Старый viewBuf остаётся на месте до удаления
+        // старого изображения; в LVGL нельзя передавать временный дескриптор.
+        GmMapUi next;
+        next.tab = id;
+        next.mapW = 3 * unit;
+        next.mapH = 2 * unit;
+        next.viewW = m->viewW;
+        next.viewH = m->viewH;
+        const size_t viewBytes = (size_t)next.viewW * next.viewH * 2;
+        next.viewBuf = (uint8_t *)HZMAP_ALLOC(viewBytes);
+        if (!next.viewBuf) {
+            toast("Карта: не хватает памяти для экрана");
+            return false;
+        }
+        float fit = next.viewW / (float)next.mapW;
+        float fitH = next.viewH / (float)next.mapH;
+        next.baseScale = fitH > fit ? fitH : fit;
+        next.scale = next.baseScale;
+        clampView(&next);
+        // Кэш исходника здесь не обязателен: при нехватке PSRAM рендерим
+        // построчно. Кэш можно будет запросить позже при увеличении.
+        next.mapLoadTried = true;
+        if (next.mapW > kOldMapW) {
+            char previewPath[48];
+            gmMapFilePath(previewPath, sizeof(previewPath), id, true);
+            File pf = mapFs.open(previewPath, "r");
+            size_t previewBytes = pf ? pf.size() : 0;
+            if (pf)
+                pf.close();
+            const size_t newSize = (size_t)kPrevMapW * kPrevMapH * 2;
+            const size_t oldSize = (size_t)kOldMapW * kOldMapH * 2;
+            if (previewBytes == newSize || previewBytes == oldSize) {
+                next.previewBuf = (uint8_t *)HZMAP_ALLOC(previewBytes);
+                if (next.previewBuf && readMapFile(previewPath, next.previewBuf, previewBytes)) {
+                    next.previewW = previewBytes == newSize ? kPrevMapW : kOldMapW;
+                    next.previewH = previewBytes == newSize ? kPrevMapH : kOldMapH;
+                } else {
+                    free(next.previewBuf);
+                    next.previewBuf = nullptr;
+                }
+            }
+        }
+        if (!renderView(&next)) {
+            free(next.previewBuf);
+            free(next.mapBuf);
+            free(next.viewBuf);
+            toast("Файл карты вкладки недоступен или повреждён");
+            return false;
+        }
+        // UI и LVGL работают в одном потоке: копирование завершается до
+        // следующей отрисовки, а адрес живого viewBuf не меняется.
+        memcpy(m->viewBuf, next.viewBuf, viewBytes);
+        free(next.viewBuf);
+        free(m->mapBuf);
+        free(m->previewBuf);
+        m->mapBuf = next.mapBuf;
+        m->previewBuf = next.previewBuf;
+        m->previewW = next.previewW;
+        m->previewH = next.previewH;
+        m->mapW = next.mapW;
+        m->mapH = next.mapH;
+        m->baseScale = next.baseScale;
+        m->scale = next.scale;
+        m->ox = next.ox;
+        m->oy = next.oy;
+        m->mapReady = true;
+        m->mapLoadTried = false;
+        m->frameReady = true;
+    } else {
+        // Ещё нет открытого вида (например, переход из чата). Его обычная
+        // сборка выделит первый кадр после переключения ориентации.
+        if (m->img && lv_obj_is_valid(m->img)) {
+            toast("Карта: ошибка чтения данных");
+            return false;
+        }
+        free(m->mapBuf);
+        free(m->previewBuf);
+        free(m->viewBuf);
+        m->mapBuf = m->previewBuf = m->viewBuf = nullptr;
+        m->mapReady = false;
+        m->mapLoadTried = false;
+        m->frameReady = false;
+        m->mapW = m->mapH = 0;
+        m->ox = m->oy = 0;
+    }
+    m->tab = id;
+    m->zoomIdx = 0;
+    m->selId[0] = m->pulseId[0] = m->popupId[0] = '\0';
+    m->lastEmptyMs = 0;
+    m->down = false;
+    m->framePending = false;
+    return true;
+}
+
 void GermesUI::showMap(void)
 {
     buildMap();
@@ -488,9 +643,12 @@ void GermesUI::buildMap(void)
         mapUi = new GmMapUi();
     GmMapUi *m = mapUi;
     m->formDraft = false; // черновик жил только для выбора контакта
+    char mapPath[48], previewPath[48];
+    gmMapFilePath(mapPath, sizeof(mapPath), m->tab, false);
+    gmMapFilePath(previewPath, sizeof(previewPath), m->tab, true);
     // Пока не трогать ориентацию: ошибка файла не должна мигать экраном.
     if (!m->mapReady) {
-        File mf = mapFs.open("/gmmap/map.rgb565", "r");
+        File mf = mapFs.open(mapPath, "r");
         size_t bytes = mf ? mf.size() : 0;
         if (mf)
             mf.close();
@@ -519,7 +677,7 @@ void GermesUI::buildMap(void)
                 // На 3.5" (без PSRAM) 750 КБ может не найтись одним куском -
                 // тогда честно откатываемся на прежний обзор 480x320.
                 m->previewBuf = (uint8_t *)HZMAP_ALLOC(nOld);
-                if (m->previewBuf && readMapFile("/gmmap/map_preview.rgb565", m->previewBuf, nOld)) {
+                if (m->previewBuf && readMapFile(previewPath, m->previewBuf, nOld)) {
                     m->previewW = kOldMapW;
                     m->previewH = kOldMapH;
                 } else {
@@ -528,10 +686,10 @@ void GermesUI::buildMap(void)
                     m->previewBuf = nullptr;
                 }
             } else {
-                if (readMapFile("/gmmap/map_preview.rgb565", m->previewBuf, nNew)) {
+                if (readMapFile(previewPath, m->previewBuf, nNew)) {
                     m->previewW = kPrevMapW;
                     m->previewH = kPrevMapH;
-                } else if (readMapFile("/gmmap/map_preview.rgb565", m->previewBuf, nOld)) {
+                } else if (readMapFile(previewPath, m->previewBuf, nOld)) {
                     m->previewW = kOldMapW;
                     m->previewH = kOldMapH;
                 } else {
@@ -545,7 +703,7 @@ void GermesUI::buildMap(void)
         if (m->mapW == kOldMapW) {
             m->mapLoadTried = true;
             m->mapBuf = (uint8_t *)HZMAP_ALLOC(bytes);
-            if (m->mapBuf && !readMapFile("/gmmap/map.rgb565", m->mapBuf, bytes)) {
+            if (m->mapBuf && !readMapFile(mapPath, m->mapBuf, bytes)) {
                 free(m->mapBuf);
                 m->mapBuf = nullptr;
             }
@@ -701,6 +859,18 @@ void GermesUI::buildMap(void)
     lv_obj_set_user_data(m->zout, (void *)(intptr_t)(-1));
     lv_obj_add_event_cb(m->zout, cbMapZoom, LV_EVENT_CLICKED, this);
 
+    if (st.tabs().size() > 1) {
+        m->tabBtn = lv_btn_create(box);
+        GermesTheme::styleButton(m->tabBtn, true);
+        lv_obj_set_size(m->tabBtn, ctrlW, mm.compact ? 40 : 56);
+        lv_obj_align(m->tabBtn, LV_ALIGN_BOTTOM_LEFT, ctrlX, -ctrlX);
+        lv_obj_t *arrow = lv_label_create(m->tabBtn);
+        lv_label_set_text(arrow, "^");
+        lv_obj_set_style_text_font(arrow, GermesTheme::fontBig(), LV_PART_MAIN);
+        lv_obj_center(arrow);
+        lv_obj_add_event_cb(m->tabBtn, cbMapTabs, LV_EVENT_CLICKED, this);
+    }
+
     // Бар поверх картинки: тёмная полупрозрачная подложка только под белым текстом.
     // Карта по-прежнему заполняет весь экран, включая область под баром.
     lv_obj_t *bar = addStatusBar(scr);
@@ -710,13 +880,82 @@ void GermesUI::buildMap(void)
     lv_obj_set_style_text_color(bar, gmColor(0xFFFFFF), LV_PART_MAIN);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE); // тап по карте проходит сквозь бар
 
-    if (!renderView(m)) {
+    // Для новой вкладки кадр уже успешно подготовлен до уничтожения старого
+    // экрана. Не перечитывать файл между commit и удалением LVGL-виджетов.
+    if ((!m->frameReady || m->framePending) && !renderView(m)) {
         showMenu();
         toast("Карта: ошибка чтения данных");
         return;
     }
     mapRefreshMarkers();
     mapPlaceTag();
+}
+
+void GermesUI::mapShowTabPanel(void)
+{
+    GmMapUi *m = mapUi;
+    if (!m || current != Screen::MAP)
+        return;
+    if (m->tabPanel && lv_obj_is_valid(m->tabPanel)) {
+        if (lv_obj_has_flag(m->tabPanel, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_remove_flag(m->tabPanel, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_foreground(m->tabPanel);
+        } else {
+            lv_obj_add_flag(m->tabPanel, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+    const GermesBoard::Metrics &metrics = GermesBoard::ui();
+    const int rowH = metrics.compact ? 38 : 48;
+    const int width = metrics.compact ? 210 : 280;
+    const auto &tabs = view->getMapStore().tabs();
+    lv_obj_t *panel = lv_obj_create(scr);
+    GermesTheme::stylePanel(panel);
+    lv_obj_set_size(panel, width, (int)tabs.size() * (rowH + 4) + 16);
+    lv_obj_align(panel, LV_ALIGN_BOTTOM_LEFT, metrics.compact ? 4 : metrics.pad,
+                 -(metrics.compact ? 48 : 68));
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(panel, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(panel, 4, LV_PART_MAIN);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+    for (const GmMapTab &tab : tabs) {
+        lv_obj_t *button = lv_btn_create(panel);
+        GermesTheme::styleButton(button, tab.id == m->tab);
+        lv_obj_set_size(button, lv_pct(100), rowH);
+        lv_obj_t *label = lv_label_create(button);
+        lv_obj_set_style_text_font(label, GermesTheme::fontSmall(), LV_PART_MAIN);
+        lv_obj_set_width(label, lv_pct(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+        lv_label_set_text(label, tab.name.c_str());
+        lv_obj_center(label);
+        lv_obj_set_user_data(button, (void *)(uintptr_t)tab.id);
+        lv_obj_add_event_cb(button, cbMapTabPick, LV_EVENT_CLICKED, this);
+    }
+    m->tabPanel = panel;
+}
+
+void GermesUI::cbMapTabs(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    if (self)
+        self->mapShowTabPanel();
+}
+
+void GermesUI::cbMapTabPick(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    if (!self || !self->mapUi)
+        return;
+    uint8_t id = (uint8_t)(uintptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    if (id == self->mapUi->tab) {
+        if (self->mapUi->tabPanel && lv_obj_is_valid(self->mapUi->tabPanel))
+            lv_obj_add_flag(self->mapUi->tabPanel, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    if (self->mapSelectTab(id)) {
+        self->pendingMapId[0] = '\0'; // пользователь выбрал другой этаж вручную
+        self->showMap();
+    }
 }
 
 void GermesUI::mapRefreshMarkers(void)
@@ -739,8 +978,9 @@ void GermesUI::mapOnNetUpdate(void)
     if (current != Screen::MAP || !mapUi)
         return;
     GmMapStore &st = view->getMapStore();
-    if (mapUi->popupId[0] && !st.find(mapUi->popupId))
-        mapClosePopup(); // попап удалённой точки - закрыть
+    const GmPoi *shown = mapUi->popupId[0] ? st.find(mapUi->popupId) : nullptr;
+    if (mapUi->popupId[0] && (!shown || shown->tab != mapUi->tab))
+        mapClosePopup(); // точка удалена или переехала на другой этаж
     mapRefreshMarkers();
     mapPlaceTag();
 }
@@ -748,54 +988,67 @@ void GermesUI::mapOnNetUpdate(void)
 // Точка пришла по эфиру или на неё ссылаются в чате: показываем тост с
 // переходом на карту. Тост - не отдельный экран: командир может быть в чате,
 // и выдёргивать его на карту без спроса нельзя.
-void GermesUI::onMapPoint(const char *id, const char *name)
+void GermesUI::onMapPoint(const char *id, const char *name, bool preferDirect)
 {
-    if (!id || !gmPoiIdOk(id))
+    if (current == Screen::LOCK || !id || !gmPoiIdOk(id))
         return;
-    (void)name;
-    // Вложенная точка уже ждёт приёма - ссылка пришла раньше последних частей.
-    if (toastMapId[0]) {
-        const GmPoi *point = view->getMapStore().find(id);
-        if (!strcmp(toastMapId, id) || (point && !strcmp(toastMapId, point->sourceId))) {
-            toastMapId[0] = '\0';
-            mapOpenPoint(id);
+    // Ожидание включается только после явного нажатия ссылки. Если параллельно
+    // приходит публичная версия, входящую личку ждём до личной копии.
+    const GmPoi *point = view->getMapStore().find(id);
+    if (current == Screen::MAP && pendingMapId[0] && point) {
+        const bool copyMatches = point->sourceId[0] && !strcmp(pendingMapId, point->sourceId);
+        const bool exactMatches = !strcmp(pendingMapId, point->id);
+        if (copyMatches || (!pendingMapDirect && exactMatches)) {
+            pendingMapId[0] = '\0';
+            pendingMapDirect = false;
+            mapOpenPoint(point->id); // ID личной копии уже известен
             return;
         }
     }
     const char *label = name && *name ? name : "без названия";
+    toast("Точка: %s (нажмите - открыть)", label);
+    // toast() очищает предыдущую цель, поэтому назначаем новую после него.
     strncpy(toastMapId, id, sizeof(toastMapId) - 1);
     toastMapId[sizeof(toastMapId) - 1] = '\0';
+    toastMapDirect = preferDirect;
     toastHasTarget = true;
-    toast("Точка: %s (нажмите - открыть)", label);
     if (toastBtn && lv_obj_is_valid(toastBtn))
         lv_obj_add_flag(toastBtn, LV_OBJ_FLAG_CLICKABLE); // в отличие от инфо-тоста
 }
 
-// Открыть карту на точке. Порядок поиска: моя личная копия (по sourceId),
-// затем публичная точка по ID, затем ожидание приёма - ссылка из истории
-// диалога может опережать многочастевую точку.
-void GermesUI::mapOpenPoint(const char *id)
+// Открыть карту на точке. У входящей лички публичная точка с тем же ID
+// не подменяет ожидаемую личную копию; исходящая ссылка ищет оригинал.
+void GermesUI::mapOpenPoint(const char *id, bool preferDirect)
 {
-    if (!id || !gmPoiIdOk(id))
+    if (current == Screen::LOCK || !id || !gmPoiIdOk(id))
         return;
-    const GmMapStore &st = view->getMapStore();
-    const GmPoi *point = st.findBySource(id);
-    if (!point)
-        point = st.find(id);
+    GmMapStore &st = view->getMapStore();
+    if (!st.loaded)
+        st.loadAll();
+    const GmPoi *point = preferDirect ? st.findBySource(id) : st.find(id);
+    if (!point && !preferDirect)
+        point = st.findBySource(id);
     if (!point) {
-        if (st.directDismissed(id) || gmPoiAuthorNode(id) == view->getMyNodeNum()) {
+        if ((preferDirect && st.directDismissed(id)) || id[0] == 'B' ||
+            gmPoiAuthorNode(id) == view->getMyNodeNum()) {
             toast("Точка удалена"); // ссылка осталась в истории, копии уже нет
             return;
         }
         strncpy(pendingMapId, id, sizeof(pendingMapId) - 1);
         pendingMapId[sizeof(pendingMapId) - 1] = '\0';
+        pendingMapDirect = preferDirect;
         showMap();
-        toast("Точка ещё принимается");
+        if (current == Screen::MAP)
+            toast("Точка ещё принимается");
         return;
     }
     char localId[28];
     strncpy(localId, point->id, sizeof(localId) - 1);
     localId[sizeof(localId) - 1] = '\0';
+    if (!mapSelectTab(point->tab))
+        return;
+    pendingMapId[0] = '\0';
+    pendingMapDirect = false;
     showMap();
     if (current != Screen::MAP || !mapUi)
         return;
@@ -832,7 +1085,7 @@ void GermesUI::mapPulseTick(uint32_t now)
         return;
     const GmPoi *point = view->getMapStore().find(m->pulseId);
     uint32_t elapsed = now - m->pulseStartedMs;
-    if (!point || elapsed >= 2500) {
+    if (!point || point->tab != m->tab || elapsed >= 2500) {
         for (lv_obj_t *&ring : m->pulseRings) {
             if (ring && lv_obj_is_valid(ring))
                 lv_obj_delete(ring);
@@ -1048,9 +1301,9 @@ void GermesUI::buildMapForm(void)
         vName = cur->name.c_str();
         vComment = cur->comment.c_str();
         vType = cur->type;
-        // Личная копия чужой точки - это «Поделиться» в режиме просмотра:
-        // канал и получатель у неё свои, менять их нельзя.
-        vVis = cur->sourceId[0] ? 2 : (cur->dmPeer ? 2 : (cur->shared ? 0 : 1));
+        // Принятая личная копия уже принадлежит мне: показываем её как
+        // частную, не предлагаем выбор получателя и не рассылаем правки.
+        vVis = cur->sourceId[0] ? 1 : (cur->dmPeer ? 2 : (cur->shared ? 0 : 1));
         if (cur->dmPeer)
             mapPickPeer = cur->dmPeer;
         vDest = (cur->ch == cfg.groupCh && cfg.groupCh != cfg.generalCh) ? 1 : 0;
@@ -1161,7 +1414,7 @@ void GermesUI::buildMapForm(void)
 
     // Начальное состояние строк - против значений, чтобы синхронизация применила.
     m->destRowShown = (vVis != 0);
-    m->peerRowShown = (vVis == 2);
+    m->peerRowShown = (vVis != 2);
     m->formPeerShown = 0xFFFFFFFFu;
     mapSyncFormRows();
 
@@ -1221,6 +1474,11 @@ void GermesUI::mapSaveForm(void)
     uint8_t vis = m->formVis ? (uint8_t)lv_dropdown_get_selected(m->formVis) : 0;
     if (vis > 2)
         vis = 0;
+    GmMapStore &st = view->getMapStore();
+    const GmPoi *existing = m->formEditId[0] ? st.find(m->formEditId) : nullptr;
+    const bool imported = existing && existing->sourceId[0];
+    if (imported)
+        vis = 1; // даже при подменённом виджете чужая копия остаётся личной
     bool shared = (vis != 1); // личная - только та, что «частная»
     GermesConfig &cfg = GermesConfig::instance();
     uint8_t dest = mapFormDestination(m->formDest);
@@ -1256,7 +1514,6 @@ void GermesUI::mapSaveForm(void)
     gmSanitizeField(comment);
     gmSanitizeField(sender);
 
-    GmMapStore &st = view->getMapStore();
     bool editing = m->formEditId[0] != '\0';
     if (editing) {
         GmPoi *e = st.findMut(m->formEditId);
@@ -1281,13 +1538,18 @@ void GermesUI::mapSaveForm(void)
         e->type = type;
         e->name = name;
         e->comment = comment;
-        e->sender = sender;
+        if (!imported)
+            e->sender = sender; // у личной копии сохраняем исходного автора
         e->shared = shared;
-        e->ch = ch;
-        e->dmPeer = peer;
+        if (!imported) {
+            e->ch = ch;
+            e->dmPeer = peer;
+        } else {
+            e->dmPeer = 0;
+        }
         st.saveMy();
         bool destChanged = (peer != oldPeer) || (!peer && ch != oldCh);
-        if (wasShared && (!shared || destChanged)) {
+        if (!imported && wasShared && (!shared || destChanged)) {
             if (oldPeer)
                 view->mapSendDeleteDm(e->id, oldPeer); // убрать DM-копию у пира
             else
@@ -1295,7 +1557,7 @@ void GermesUI::mapSaveForm(void)
         }
         if (shared) {
             if (!sendShared(*e))
-                toast("Нет связи");
+                toast("Сохранено, но не отправлено");
             else
                 toast("Сохранено");
         } else {
@@ -1313,6 +1575,7 @@ void GermesUI::mapSaveForm(void)
         return;
     }
     p.type = type;
+    p.tab = m->tab;
     p.name = name;
     p.x = (uint16_t)m->formX;
     p.y = (uint16_t)m->formY;
@@ -1327,7 +1590,7 @@ void GermesUI::mapSaveForm(void)
     }
     st.saveMy();
     if (shared && !sendShared(p))
-        toast("Нет связи"); // точка сохранена локально, в эфир не ушла
+        toast("Сохранено, но не отправлено"); // связь или размер пакета
     else
         toast("Точка создана");
     m->formDraft = false;
@@ -1523,7 +1786,7 @@ void GermesUI::mapBuildFilterPanel(void)
     const std::vector<GmPoi> *pools[3] = {&st.baked(), &st.net(), &st.my()};
     for (int i = 0; i < 3; i++) {
         for (const GmPoi &p : *pools[i]) {
-            if (i == 0 && st.isTombstoned(p.id))
+            if (p.tab != m->tab || (i == 0 && st.isTombstoned(p.id)))
                 continue;
             if (p.type < HZ_POI_COUNT)
                 cntType[p.type]++;
@@ -1622,7 +1885,8 @@ void GermesUI::cbMapFilterRow(lv_event_t *e)
         const std::vector<GmPoi> *pools[3] = {&st.baked(), &st.net(), &st.my()};
         for (int i = 0; i < 3; i++)
             for (const GmPoi &p : *pools[i])
-                if (!(i == 0 && st.isTombstoned(p.id)) && (id < 5 ? p.type == id : p.shared == (id == 5)))
+                if (p.tab == m->tab && !(i == 0 && st.isTombstoned(p.id)) &&
+                    (id < 5 ? p.type == id : p.shared == (id == 5)))
                     count++;
         lv_label_set_text_fmt(label, "%s %s (%d)", on ? "[x]" : "[ ]",
                               id < 5 ? kPoiTypes[id] : (id == 5 ? "Общие" : "Личные"), count);
@@ -1683,9 +1947,9 @@ void GermesUI::cbMapPeerPick(lv_event_t *e)
     m->draftDest = mapFormDestination(m->formDest);
     if (m->draftType >= HZ_POI_COUNT)
         m->draftType = 0;
-    if (m->draftVis > 1)
+    if (m->draftVis > 2)
         m->draftVis = 0;
-    if (m->draftDest > 2)
+    if (m->draftDest > 1)
         m->draftDest = 0;
     m->formDraft = true;
     self->mapPickMode = true;

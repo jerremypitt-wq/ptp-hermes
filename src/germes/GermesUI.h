@@ -45,11 +45,12 @@ class GermesUI
     void mapOnNetUpdate(void); // точка прилетела/удалилась: обновить маркеры
     void mapPulseTick(uint32_t now); // волны вокруг точки, к которой перешли
     char pendingMapId[28] = "";      // ждём приёма точки, на которую уже есть ссылка
+    bool pendingMapDirect = false;  // входящая личка должна дождаться именно личной копии
     // Точка пришла (или на неё ссылаются в чате): тост с переходом на карту.
-    void onMapPoint(const char *id, const char *name);
-    // Открыть карту на точке и подсветить её. Ссылка из личного чата ищет
-    // мою копию по sourceId, иначе - точку по ID, иначе ждёт приёма.
-    void mapOpenPoint(const char *id);
+    void onMapPoint(const char *id, const char *name, bool preferDirect = false);
+    // Открыть карту на точке и подсветить её. Входящая личка ищет мою
+    // копию по sourceId, исходящая ссылка/тост - точку по ID.
+    void mapOpenPoint(const char *id, bool preferDirect = false);
     static void cbMapChatLink(lv_event_t *e); // тап по ссылке на точку в пузыре
 
   private:
@@ -314,6 +315,8 @@ class GermesUI
     void buildMapForm(void);
     void mapDropWidgets(void); // занулить указатели виджетов (экрана больше нет)
     void mapCleanup(void);     // освободить буферы и состояние
+    bool mapSelectTab(uint8_t id); // проверить файл, сменить состояние до пересборки
+    void mapShowTabPanel(void);
     void mapRefreshMarkers(void);
     void mapTap(int lx, int ly); // тап по виду (координаты вида, px)
     void mapOpenPopup(const char *id);
@@ -330,6 +333,7 @@ class GermesUI
     uint32_t toastUntil = 0;
     bool toastIsChannel = true;
     char toastMapId[28] = ""; // тост-переход на точку карты
+    bool toastMapDirect = false;
     uint8_t toastCh = 0;
     uint32_t toastPeer = 0;
     bool toastHasTarget = false;
@@ -453,6 +457,8 @@ class GermesUI
     static void cbLogClear(lv_event_t *e);
     static void cbMapTouch(lv_event_t *e);
     static void cbMapZoom(lv_event_t *e);
+    static void cbMapTabs(lv_event_t *e);
+    static void cbMapTabPick(lv_event_t *e);
     static void cbMapPopup(lv_event_t *e);
     static void cbMapFormSave(lv_event_t *e);
     static void cbMapPeerPick(lv_event_t *e); // строка контакта: выбор получателя

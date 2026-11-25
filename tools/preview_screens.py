@@ -637,6 +637,10 @@ def screen_map(m, W, H, path):
         box(d, (m["gap"], yy, m["gap"] + bw, yy + bh), fill=PANEL, radius=m["radius"])
         label_center(d, (m["gap"] + bw // 2, yy + bh // 2), s, size=20, fill=ACCENT, bold=True)
 
+    # Кнопка выбора этажа видна только при нескольких установленных картах.
+    box(d, (m["gap"], H - bh - m["gap"], m["gap"] + bw, H - m["gap"]), fill=PANEL, radius=m["radius"])
+    label_center(d, (m["gap"] + bw // 2, H - m["gap"] - bh // 2), "^", size=20, fill=ACCENT, bold=True)
+
     # панель фильтров (закрыта — показываем кнопку, а справа подпись с зумом)
     text(d, (W - m["gap"], H - 10), "зум 1× · cover 800×480", size=9, fill=DIM, anchor="rs")
     img.save(path)

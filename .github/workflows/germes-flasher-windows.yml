@@ -1,0 +1,73 @@
+name: GermesFlasher Windows
+
+on:
+  pull_request:
+    paths:
+      - tools/flasher/**
+      - tools/build/poi_pack.py
+      - tools/tests/test_map_editor_handlers.py
+      - .github/workflows/germes-flasher-windows.yml
+  push:
+    branches: [main]
+    paths:
+      - tools/flasher/**
+      - tools/build/poi_pack.py
+      - tools/tests/test_map_editor_handlers.py
+      - .github/workflows/germes-flasher-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flasher:
+    runs-on: windows-latest
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: '1'
+      GERMES_REQUIRE_TK: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install dependencies
+        run: python -m pip install -r tools/flasher/requirements.txt
+      - name: Test projects, ZIP updates, safety and real Tk widgets
+        shell: pwsh
+        run: |
+          $tests = @(
+            'tools/flasher/tests/test_map_editor.py',
+            'tools/flasher/tests/test_map_set_editor.py',
+            'tools/flasher/tests/test_multi_map_data.py',
+            'tools/flasher/tests/test_data_update.py',
+            'tools/flasher/tests/test_partition_safety.py',
+            'tools/flasher/tests/test_zip_safety.py',
+            'tools/flasher/tests/test_tk_smoke.py',
+            'tools/flasher/tests/test_flasher.py',
+            'tools/tests/test_map_editor_handlers.py'
+          )
+          foreach ($test in $tests) {
+            & python $test
+            if ($LASTEXITCODE -ne 0) {
+              Write-Output "::error title=Windows test failed::$test"
+              exit 1
+            }
+          }
+      - name: Build one-file Windows applications
+        shell: cmd
+        run: tools\flasher\build_exe.bat --ci
+      - name: Smoke test frozen CLI
+        shell: pwsh
+        run: |
+          & tools\flasher\dist\GermesFlasher-CLI.exe --list-ports --no-pause
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GermesFlasher-Windows-with-MapEditor
+          path: |
+            tools/flasher/dist/GermesFlasher.exe
+            tools/flasher/dist/GermesFlasher-CLI.exe
+            tools/flasher/README-BUYER.txt
+          if-no-files-found: error
+          retention-days: 14

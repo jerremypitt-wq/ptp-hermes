@@ -13,18 +13,29 @@ ROOT = Path(__file__).resolve().parents[3]
 FS_STUB = r'''#pragma once
 #include <cstdarg>
 #include <cstdio>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 class File {
     std::shared_ptr<std::string> data;
+    bool failRead = false;
     size_t pos = 0;
 public:
     File() = default;
-    explicit File(std::shared_ptr<std::string> s) : data(s) {}
+    explicit File(std::shared_ptr<std::string> s, bool fail = false) : data(s), failRead(fail) {}
     explicit operator bool() const { return bool(data); }
-    int available() const { return data && pos < data->size(); }
+    int available() const { return data && !failRead && pos < data->size(); }
     int read() { return available() ? static_cast<unsigned char>((*data)[pos++]) : -1; }
+    size_t size() const { return data ? data->size() : 0; }
+    bool seek(size_t at) { if (!data || at > data->size()) return false; pos = at; return true; }
+    size_t readBytes(char *out, size_t n) {
+        size_t count = 0;
+        while (count < n && available()) out[count++] = static_cast<char>(read());
+        return count;
+    }
+    size_t read(uint8_t *out, size_t n) { return readBytes(reinterpret_cast<char *>(out), n); }
     // Arduino Stream consumes the delimiter only when it was read before maxLen.
     size_t readBytesUntil(char delimiter, char *out, size_t maxLen) {
         size_t n = 0;
@@ -50,11 +61,16 @@ namespace fs {
 class FS {
 public:
     std::map<std::string, std::shared_ptr<std::string>> files;
+    std::set<std::string> failReads;
+    std::map<std::string, int> opens, failFromOpen;
     bool mkdir(const char *) { return true; }
     File open(const char *path, const char *mode) {
         if (mode[0] == 'w') files[path] = std::make_shared<std::string>();
         auto it = files.find(path);
-        return it == files.end() ? File() : File(it->second);
+        int count = ++opens[path];
+        auto failure = failFromOpen.find(path);
+        bool fail = failReads.count(path) != 0 || (failure != failFromOpen.end() && count >= failure->second);
+        return it == files.end() ? File() : File(it->second, fail);
     }
     void seed(const char *path, const std::string &data) {
         files[path] = std::make_shared<std::string>(data);
@@ -199,7 +215,38 @@ static void test_config() {
     assert(c.savedEpoch == 0 && c.savedMs == 0);
 }
 
-int main() { test_line_boundary(); test_map(); test_config(); }
+static void test_tabs() {
+    PortduinoFS.files.clear();
+    PortduinoFS.seed("/gmmap/tabs.csv", "0|Ground\n3|First\n3|Duplicate\n77|Roof\n255|Top\n1|Too many\n256|Overflow\n");
+    PortduinoFS.seed("/gmmap/pois.csv", "B001|0|Old|1|2|Maker|comment\n"
+        "B002|1|Upper|100|200|Maker|comment|77\nB003|1|Bad|1|2|Maker||256\n");
+    PortduinoFS.seed("/gmmap/my.csv", "10-1|0|Legacy|1|2|Me|a|0|0\n"
+        "10-2|1|Missing|3|4|Me|b|0|0|0||200\n");
+    PortduinoFS.seed("/gmmap/net.csv", "20-1|0|Old net|1|2|Peer|a|1\n"
+        "20-2|0|New net|3|4|Peer|b|1|77\n");
+    GmMapStore map; map.loadAll();
+    assert(map.tabs().size() == 4 && map.tabs()[0].id == 0 && map.tabs()[0].name == "Ground");
+    assert(map.hasTab(3) && map.hasTab(77) && map.hasTab(255) && !map.hasTab(1));
+    assert(map.baked().size() == 2 && map.find("B001")->tab == 0 && map.find("B002")->tab == 77);
+    assert(map.my().size() == 2 && map.find("10-1")->tab == 0 && map.find("10-2")->tab == 200);
+    assert(map.net().size() == 2 && map.find("20-1")->tab == 0 && map.find("20-2")->tab == 77);
+    char path[48]; gmMapFilePath(path, sizeof(path), 0, false);
+    assert(std::string(path) == "/gmmap/map.rgb565");
+    gmMapFilePath(path, sizeof(path), 77, true);
+    assert(std::string(path) == "/gmmap/map77_preview.rgb565");
+    map.saveMy(); map.saveNet();
+    GmMapStore again; again.loadAll();
+    assert(again.find("10-1")->tab == 0 && again.find("10-2")->tab == 200);
+    assert(again.find("20-1")->tab == 0 && again.find("20-2")->tab == 77);
+    PortduinoFS.files.erase("/gmmap/tabs.csv");
+    GmMapStore legacy; legacy.loadAll();
+    assert(legacy.tabs().size() == 1 && legacy.hasTab(0) && legacy.find("10-2")->tab == 200);
+    legacy.saveMy();
+    GmMapStore restored; restored.loadAll();
+    assert(restored.find("10-2")->tab == 200);
+}
+
+int main() { test_line_boundary(); test_map(); test_config(); test_tabs(); }
 '''
 
 

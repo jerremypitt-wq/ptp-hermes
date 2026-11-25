@@ -197,11 +197,23 @@ def main():
                      os.path.join(germes_dst, "config.h"))
     print("  copy config.h")
     total += 1
-    print("4) вкус прошивки (GERMES_PACKET_LINK):")
+    print("4) вкус прошивки и профиль панели:")
+    target_template = os.path.join(REPO, "fw", "germes_target_firmware.h")
+    with open(target_template, encoding="utf-8") as f:
+        target = f.read()
+    marker = "// @GERMES_OVERLAY_PANEL@"
+    if target.count(marker) != 1:
+        sys.exit("ОШИБКА: в шаблоне germes_target_firmware.h нет единственного маркера панели")
+    # Конфликт с чужим -D должен оборвать сборку, а не дать прошивку для
+    # неправильной платы. Стоковые env Meshtastic эти флаги не задают.
+    profile = (f"#if (defined(GERMES_PANEL_35) || defined(GERMES_PANEL_50) || "
+               f"defined(GERMES_PANEL_70)) && !defined(GERMES_PANEL_{panel})\n"
+               f"#error \"Гермес: панель оверлея {panel} не совпадает с флагом сборки\"\n"
+               f"#endif\n#ifndef GERMES_PANEL_{panel}\n#define GERMES_PANEL_{panel}\n#endif")
     if not args.dry_run:
-        shutil.copy2(os.path.join(REPO, "fw", "germes_target_firmware.h"),
-                     os.path.join(germes_dst, "germes_target.h"))
-    print("  copy germes_target.h (firmware)")
+        with open(os.path.join(germes_dst, "germes_target.h"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(target.replace(marker, profile))
+    print(f"  write germes_target.h (firmware, панель {panel})")
     total += 1
     print("5) клей tftSetup:")
     glue = os.path.join(REPO, "fw", "tftSetup_germes.cpp")

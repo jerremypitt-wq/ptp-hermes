@@ -21,7 +21,10 @@ def run(path):
     if result.returncode:
         print(f"FAIL: {label}\n{result.stdout[-10000:]}", flush=True)
         return False
-    print(f"PASS: {label}", flush=True)
+    # unittest завершается с кодом 0 и при пропуске, в частности если в
+    # системе нет Tk/дисплея. Не выдавать такой запуск за полную проверку.
+    status = "PASS (some checks skipped)" if "OK (skipped=" in result.stdout else "PASS"
+    print(f"{status}: {label}", flush=True)
     return True
 
 
@@ -37,9 +40,8 @@ def main():
               file=sys.stderr)
         return 1
     files = []
-    for folder in (ROOT / "tools/build/tests", ROOT / "tools/flasher/tests"):
+    for folder in (ROOT / "tools/build/tests", ROOT / "tools/flasher/tests", ROOT / "tools/tests"):
         files.extend(sorted(folder.glob("test_*.py")))
-    files.append(ROOT / "tools/tests/test_firmware_changelog.py")
     ok = True
     for path in files:
         ok = run(path) and ok

@@ -154,6 +154,34 @@ class DataUpdateTests(unittest.TestCase):
         finally:
             flasher.run_esptool = old_run
 
+    def test_corrupt_partition_table_never_reads_or_writes_data(self):
+        records = self.partition[:32]
+        md5 = b"\xeb\xeb" + b"\xff" * 14 + hashlib.md5(records, usedforsecurity=False).digest()
+        corrupt = bytearray(records + md5 + b"\xff" * (4096 - 64))
+        corrupt[50] ^= 1
+        overlapping = struct.pack("<HBBII16sI", 0x50AA, 1, 2, OFFSET - 4096,
+                                  8192, b"other", 0) + self.partition[:32]
+        overlapping += b"\xff" * (4096 - len(overlapping))
+        for bad in (bytes(corrupt), overlapping, self.partition[:-32]):
+            calls = []
+            old_run = flasher.run_esptool
+
+            def run(argv):
+                calls.append(argv)
+                self.assertIn("read-flash", argv)
+                Path(argv[-1]).write_bytes(bad)
+                return 0, None
+
+            flasher.run_esptool = run
+            try:
+                with self.subTest(length=len(bad)), self.assertRaises(ValueError):
+                    data_update.update_device(self.manifest, self.pkg, {"map"}, "COM8", 921600,
+                                              backup_dir=self.root / "guard-backups")
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(list((self.root / "guard-backups").glob("*.bin")), [])
+            finally:
+                flasher.run_esptool = old_run
+
     def test_mock_flash_backup_and_partition_guard(self):
         calls = []
         flash = bytearray(self.original)

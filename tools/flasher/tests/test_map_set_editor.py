@@ -1,0 +1,229 @@
+"""Multi-map editor projects, ZIP export and simulated LittleFS installation."""
+import copy
+import io
+import json
+import struct
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from PIL import Image
+from littlefs import LittleFS, UserContext
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+import data_update  # noqa: E402
+import editor_data  # noqa: E402
+import flasher  # noqa: E402
+import package  # noqa: E402
+
+SIZE = 0x360000
+OFFSET = 0xC90000
+PART = struct.pack("<HBBII16sI", 0x50AA, 1, 0x82, OFFSET, SIZE,
+                   b"spiffs" + b"\0" * 10, 0) + b"\xff" * (4096 - 32)
+
+
+def jpg(color=(56, 92, 128), size=(480, 320)):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+def point(name="Point", x=100, y=100):
+    return {"x": x, "y": y, "type": 1, "name": name, "sender": "Мастер", "comment": ""}
+
+
+def image_with(files):
+    context = UserContext(SIZE)
+    fs = LittleFS(context=context, mount=False, block_size=4096, block_count=SIZE // 4096,
+                  read_size=16, prog_size=16, cache_size=512, lookahead_size=128)
+    fs.format()
+    fs.mount()
+    for path, body in files.items():
+        fs.makedirs(path.rsplit("/", 1)[0] or "/", exist_ok=True)
+        with fs.open(path, "wb") as f:
+            f.write(body)
+    fs.unmount()
+    return bytes(context.buffer)
+
+
+def sample_set():
+    base = editor_data.MapProject(jpg(), [point("Ground")])
+    result = editor_data.MapSetProject(base, "Земля", panel="35")
+    result.set_next_point_id(100)
+    result.add_tab(3, "Первый этаж", editor_data.MapProject(jpg((32, 66, 99)), [point("Floor")]), preview=True)
+    result.add_point(3, point("Door", x=479, y=319))
+    return result
+
+
+class MapSetTests(unittest.TestCase):
+    def test_ids_stay_stable_across_deletion_save_and_reload(self):
+        project = sample_set()
+        self.assertEqual(project.tab(0).point_ids, [1])
+        self.assertEqual(project.tab(3).point_ids, [100, 101])
+        project.remove_point(3, 0)
+        self.assertEqual(project.tab(3).point_ids, [101])
+        project.add_point(0, point("New"))
+        self.assertEqual(project.tab(0).point_ids, [1, 102])
+        project.remove_tab(3)
+        with self.assertRaisesRegex(ValueError, "новым"):
+            project.add_tab(3, "Повтор", editor_data.MapProject(jpg()))
+        with self.assertRaisesRegex(ValueError, "удалять нельзя"):
+            project.remove_tab(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "set.hzmap"
+            project.save(path)
+            restored = editor_data.MapSetProject.load(path)
+            self.assertEqual(restored.used_tab_ids, {0, 3})
+            self.assertEqual(restored.tab(0).point_ids, [1, 102])
+            self.assertEqual(restored.next_point_id, 103)
+            restored.add_tab(77, "Крыша", editor_data.MapProject(jpg()))
+            restored.add_point(77, point("Top"))
+            self.assertEqual(restored.tab(77).point_ids, [103])
+            snapshot = restored.snapshot()
+            restored.tab(0).project.points[0]["name"] = "Изменено"
+            self.assertEqual(snapshot.tab(0).project.points[0]["name"], "Ground")
+            self.assertEqual(snapshot.panel, "35")
+
+    def test_read_legacy_project_and_check_controls_and_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.hzmap"
+            old = editor_data.MapProject(jpg(), [point("Old"), point("Old2")])
+            old.save(path)
+            project = editor_data.MapSetProject.load(path)
+            self.assertEqual(project.tab(0).point_ids, [1, 2])
+            self.assertEqual(project.tab(0).project.points, old.points)
+            self.assertTrue(project.tab(0).preview)
+            self.assertEqual(project.next_point_id, 3)
+            project.save(path)
+            self.assertEqual(editor_data.MapSetProject.load(path).tab(0).point_ids, [1, 2])
+        with self.assertRaises(ValueError):
+            editor_data.validate_point({**point(), "comment": "x\x00y"}, 480, 320)
+        with self.assertRaises(ValueError):
+            project.set_next_point_id(1)
+        for tab in (1, 2, 3):
+            project.add_tab(tab, f"Layer {tab}", editor_data.MapProject(jpg()))
+        with self.assertRaises(ValueError):
+            project.add_tab(4, "Too many", editor_data.MapProject(jpg()))
+        for _ in range(48):
+            project.add_point(1, point())
+        with self.assertRaisesRegex(ValueError, "50"):
+            project.add_point(2, point())
+
+    def test_rejects_malformed_and_duplicate_archive_content(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "project.hzmap"
+            sample_set().save(path)
+            with zipfile.ZipFile(path) as z:
+                files = {name: z.read(name) for name in z.namelist()}
+            original = json.loads(files["project.json"])
+            for mutate in (
+                lambda data: data.update(panel=[]),
+                lambda data: data.update(next_point_id=1),
+                lambda data: data["tabs"][1].update(id=0),
+                lambda data: data["tabs"][1].update(preview="yes"),
+                lambda data: data["tabs"][1]["points"][0].update(id=1),
+                lambda data: data["tabs"][1].update(name="bad\u0000name"),
+            ):
+                raw = copy.deepcopy(original)
+                mutate(raw)
+                with zipfile.ZipFile(path, "w") as z:
+                    for name, body in files.items():
+                        z.writestr(name, json.dumps(raw).encode() if name == "project.json" else body)
+                with self.subTest(raw=raw), self.assertRaises(ValueError):
+                    editor_data.MapSetProject.load(path)
+            with zipfile.ZipFile(path, "w") as z:
+                for name, body in files.items():
+                    z.writestr(name, body)
+                z.writestr("../unexpected", b"no")
+            with self.assertRaises(ValueError):
+                editor_data.MapSetProject.load(path)
+
+    def test_zip_export_and_selective_littlefs_update(self):
+        project = sample_set()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            part = tmp / "partitions.bin"
+            part.write_bytes(PART)
+            zpath = tmp / "data.zip"
+            editor_data.export_project(project, part, zpath)
+            with package.ZipPackage(str(zpath)) as pack:
+                self.assertTrue(pack.ok, pack.error)
+                self.assertIn("2.5.0", pack.summary())
+                files = pack.manifest["files"]
+                self.assertEqual(set(files), {"tabs.csv", "pois.csv", "map.rgb565", "map3.rgb565", "map3_preview.rgb565"})
+                self.assertEqual(files["map3_preview.rgb565"]["size"], 480 * 320 * 2)
+                rows = (Path(pack.pkgdir) / "pois.csv").read_text(encoding="utf-8").splitlines()
+                self.assertTrue(rows[0].startswith("B001|") and len(rows[0].split("|")) == 7)
+                self.assertTrue(rows[1].startswith("B100|") and rows[1].endswith("|3"))
+                self.assertTrue(rows[2].startswith("B101|") and rows[2].endswith("|3"))
+                original = image_with({"/gmmap/my.csv": b"personal", "/gmmap/net.csv": b"received",
+                                       "/gmmap/del.csv": b"B123\n", "/chat/history": b"private"})
+                patched = data_update.patch_image(original, SIZE, pack.pkgdir, {"map", "points"}, pack.manifest)
+                fs, _ = data_update.mount_existing(patched, SIZE)
+                try:
+                    for name, data in (("/gmmap/my.csv", b"personal"), ("/gmmap/net.csv", b"received"),
+                                       ("/gmmap/del.csv", b"B123\n"), ("/chat/history", b"private")):
+                        with fs.open(name, "rb") as f:
+                            self.assertEqual(f.read(), data)
+                    with fs.open("/gmmap/tabs.csv", "rb") as f:
+                        self.assertEqual(data_update.parse_tabs(f.read()), {0: "Земля", 3: "Первый этаж"})
+                finally:
+                    fs.unmount()
+
+    def test_invalid_partition_keeps_previous_zip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            old = tmp / "data.zip"
+            old.write_bytes(b"previous")
+            bad = tmp / "bad.bin"
+            bad.write_bytes(b"not partitions")
+            with self.assertRaises((ValueError, OSError)):
+                editor_data.export_project(sample_set(), bad, old)
+            self.assertEqual(old.read_bytes(), b"previous")
+
+    def test_one_click_multimap_simulated_device(self):
+        project = sample_set()
+        original = image_with({"/gmmap/my.csv": b"my points", "/gmmap/net.csv": b"net points",
+                               "/gmmap/dm_del.csv": b"42-2\n", "/chat.log": b"chat"})
+        flash = bytearray(original)
+        calls = []
+        old_run = flasher.run_esptool
+
+        def mock(argv):
+            cmd = "read-flash" if "read-flash" in argv else "write-flash"
+            calls.append(cmd)
+            args = argv[argv.index(cmd) + 1:]
+            if cmd == "read-flash":
+                off, size, path = int(args[0], 0), int(args[1], 0), args[2]
+                Path(path).write_bytes(PART if off == 0x8000 else flash[:size])
+            else:
+                self.assertEqual(int(args[0], 0), OFFSET)
+                flash[:] = Path(args[1]).read_bytes()
+            return 0, None
+
+        flasher.run_esptool = mock
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                backup = editor_data.upload_project(project, "COM8", 921600, backup_dir=tmp)
+                self.assertEqual(Path(backup).read_bytes(), original)
+            self.assertEqual(calls, ["read-flash", "read-flash", "read-flash", "write-flash", "read-flash"])
+            fs, _ = data_update.mount_existing(bytes(flash), SIZE)
+            try:
+                for path, content in (("/gmmap/my.csv", b"my points"), ("/gmmap/net.csv", b"net points"),
+                                      ("/gmmap/dm_del.csv", b"42-2\n"), ("/chat.log", b"chat")):
+                    with fs.open(path, "rb") as f:
+                        self.assertEqual(f.read(), content)
+                with fs.open("/gmmap/pois.csv", "rb") as f:
+                    self.assertIn(b"B100|", f.read())
+                self.assertIn("map3_preview.rgb565", fs.listdir("/gmmap"))
+            finally:
+                fs.unmount()
+        finally:
+            flasher.run_esptool = old_run
+
+
+if __name__ == "__main__":
+    unittest.main()

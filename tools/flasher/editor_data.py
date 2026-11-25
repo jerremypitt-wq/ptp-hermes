@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """Проект настольного редактора и безопасная отправка стартовых точек на ПДА.
 
-Формат .hzmap — ZIP с JPG и JSON. Точки в проекте — в пикселях исходного JPG;
-на ПДА (pois.csv) переводятся в тысячные доли, как точки экрана ПДА.
+Формат .hzmap — ZIP с JPG и JSON. Версия 1 — одна карта, версия 2 —
+до четырёх карт с постоянными ID вкладок и стартовых точек. Координаты
+хранятся в пикселях исходного JPG и переводятся на ПДА в тысячные доли.
 """
 import hashlib
 import io
@@ -16,14 +17,14 @@ from pathlib import Path
 
 import data_update
 import flasher
-from make_package import parse_partitions_bin
 
 # В PyInstaller poi_pack включается через --paths ../build. В исходниках
 # каталог build лежит рядом с flasher и добавляется один раз перед импортом.
 try:
     import poi_pack
 except ImportError:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
+    # Не затенять flasher/package.py одноимённым build/package.py.
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "build"))
     import poi_pack
 
 MAX_IMAGE_BYTES = poi_pack.MAX_IMAGE_BYTES
@@ -60,8 +61,8 @@ def validate_point(point, width, height):
         if not isinstance(text, str) or len(text) > limit or (not optional and not text.strip()):
             raise ValueError(f"поле «{key}»: нужно 1–{limit} символов" if not optional else
                              f"поле «{key}»: максимум {limit} символов")
-        if any(ch in text for ch in "|\r\n"):
-            raise ValueError(f"поле «{key}»: нельзя использовать | и переносы строк")
+        if any(ord(ch) < 32 or ord(ch) == 127 or ch == "|" for ch in text):
+            raise ValueError(f"поле «{key}»: нельзя использовать | и управляющие символы")
         if key == "sender" and len(text.encode("utf-8")) > 96:
             raise ValueError("автор не должен превышать 96 байт UTF-8 для ПДА")
     return point
@@ -71,7 +72,9 @@ class MapProject:
     def __init__(self, image, points=None):
         self.width, self.height = validate_image(image)
         self.image = image
-        self.points = [validate_point(p.copy(), self.width, self.height).copy() for p in (points or [])]
+        if points is not None and not isinstance(points, list):
+            raise ValueError("неверный список точек")
+        self.points = [validate_point(p, self.width, self.height).copy() for p in (points or [])]
         if len(self.points) > poi_pack.MAX_POINTS:
             raise ValueError("не больше 50 стартовых точек")
 
@@ -141,8 +144,216 @@ class MapProject:
             raise ValueError(f"проект повреждён: {e}") from e
 
 
+class MapTab:
+    """Одна карта в наборе; point_ids параллелен списку точек проекта."""
+
+    def __init__(self, tab_id, name, project, point_ids, preview=False):
+        self.id = tab_id
+        self.name = name
+        self.project = project
+        self.point_ids = list(point_ids)
+        self.preview = preview
+
+
+class MapSetProject:
+    """Редактируемый набор. Удалённые номера точек и вкладок не выдаются вновь."""
+
+    FORMAT = 2
+    MAX_POINT_ID = 9_999_999
+
+    def __init__(self, project, name="Карта", preview=False, panel="70"):
+        if not isinstance(project, MapProject):
+            raise ValueError("сначала открой карту")
+        self.tabs = [MapTab(0, name, project.snapshot(), range(1, len(project.points) + 1), preview)]
+        self.used_tab_ids = {0}
+        self.next_point_id = len(project.points) + 1
+        self.panel = panel
+        self.validate()
+
+    @staticmethod
+    def _valid_name(name):
+        return (isinstance(name, str) and bool(name.strip()) and len(name.encode("utf-8")) <= 64 and
+                not any(ord(c) < 32 or ord(c) == 127 or c == "|" for c in name))
+
+    def validate(self):
+        if (not 1 <= len(self.tabs) <= data_update.MAX_TABS or not isinstance(self.panel, str) or
+                self.panel not in poi_pack.PANEL_PREVIEW):
+            raise ValueError("нужно от 1 до 4 карт и известный размер панели")
+        if (not isinstance(self.used_tab_ids, set) or
+                any(type(i) is not int or not 0 <= i <= 255 for i in self.used_tab_ids) or
+                0 not in self.used_tab_ids):
+            raise ValueError("неверный список занятых ID карт")
+        tab_ids, point_ids = set(), set()
+        for tab in self.tabs:
+            if (not isinstance(tab, MapTab) or type(tab.id) is not int or not 0 <= tab.id <= 255 or
+                    tab.id in tab_ids or tab.id not in self.used_tab_ids or not self._valid_name(tab.name) or
+                    type(tab.preview) is not bool or not isinstance(tab.project, MapProject) or
+                    len(tab.point_ids) != len(tab.project.points)):
+                raise ValueError("неверная вкладка или повтор ID карты")
+            width, height = validate_image(tab.project.image)
+            if (width, height) != (tab.project.width, tab.project.height):
+                raise ValueError("размер изображения проекта изменился")
+            for point, number in zip(tab.project.points, tab.point_ids):
+                validate_point(point, width, height)
+                if type(number) is not int or not 1 <= number <= self.MAX_POINT_ID or number in point_ids:
+                    raise ValueError("неверный или повторный ID стартовой точки")
+                point_ids.add(number)
+            tab_ids.add(tab.id)
+        if 0 not in tab_ids or len(point_ids) > poi_pack.MAX_POINTS:
+            raise ValueError("нужна карта ID 0 и не больше 50 стартовых точек на всех картах")
+        if (type(self.next_point_id) is not int or not 1 <= self.next_point_id <= self.MAX_POINT_ID + 1 or
+                (point_ids and self.next_point_id <= max(point_ids))):
+            raise ValueError("счётчик ID стартовых точек неверен")
+        return self
+
+    def tab(self, tab_id):
+        for tab in self.tabs:
+            if tab.id == tab_id:
+                return tab
+        raise ValueError(f"карта ID {tab_id} отсутствует")
+
+    def point_count(self):
+        return sum(len(tab.project.points) for tab in self.tabs)
+
+    def add_tab(self, tab_id, name, project, preview=False):
+        if (type(tab_id) is not int or not 1 <= tab_id <= 255 or tab_id in self.used_tab_ids or
+                len(self.tabs) >= data_update.MAX_TABS):
+            raise ValueError("ID карты должен быть новым числом 1–255; максимум четыре карты")
+        if not self._valid_name(name) or not isinstance(project, MapProject) or type(preview) is not bool:
+            raise ValueError("неверное название или изображение карты")
+        count = len(project.points)
+        if self.point_count() + count > poi_pack.MAX_POINTS:
+            raise ValueError("не больше 50 стартовых точек на всех картах")
+        if count and self.next_point_id + count - 1 > self.MAX_POINT_ID:
+            raise ValueError("закончились ID стартовых точек")
+        layer = MapTab(tab_id, name, project.snapshot(), range(self.next_point_id, self.next_point_id + count), preview)
+        self.next_point_id += count
+        self.tabs.append(layer)
+        self.used_tab_ids.add(tab_id)
+        return layer
+
+    def rename_tab(self, tab_id, name):
+        if not self._valid_name(name):
+            raise ValueError("название карты: 1–64 байта UTF-8, без | и управляющих символов")
+        self.tab(tab_id).name = name
+
+    def remove_tab(self, tab_id):
+        if tab_id == 0:
+            raise ValueError("карту ID 0 удалять нельзя")
+        self.tabs.remove(self.tab(tab_id))
+        # used_tab_ids и next_point_id намеренно не уменьшаются: на ПДА
+        # могут оставаться старые точки и могилы с этими ID.
+
+    def set_next_point_id(self, number):
+        if type(number) is not int or not self.next_point_id <= number <= self.MAX_POINT_ID:
+            raise ValueError("следующий ID можно только увеличить (до 9999999)")
+        self.next_point_id = number
+
+    def add_point(self, tab_id, point):
+        if self.point_count() >= poi_pack.MAX_POINTS:
+            raise ValueError("лимит — 50 стартовых точек на всех картах")
+        if self.next_point_id > self.MAX_POINT_ID:
+            raise ValueError("закончились ID стартовых точек")
+        tab = self.tab(tab_id)
+        tab.project.add(point)
+        tab.point_ids.append(self.next_point_id)
+        self.next_point_id += 1
+
+    def remove_point(self, tab_id, index):
+        tab = self.tab(tab_id)
+        del tab.project.points[index]
+        del tab.point_ids[index]
+
+    def snapshot(self):
+        self.validate()
+        out = object.__new__(MapSetProject)
+        out.tabs = [MapTab(t.id, t.name, t.project.snapshot(), t.point_ids, t.preview) for t in self.tabs]
+        out.used_tab_ids = set(self.used_tab_ids)
+        out.next_point_id = self.next_point_id
+        out.panel = self.panel
+        return out
+
+    def save(self, path):
+        self.validate()
+        tab_data = []
+        for tab in self.tabs:
+            points = [{"id": number, **point} for number, point in zip(tab.point_ids, tab.project.points)]
+            tab_data.append({"id": tab.id, "name": tab.name, "preview": tab.preview, "points": points})
+        raw = {"format": self.FORMAT, "panel": self.panel, "next_point_id": self.next_point_id,
+               "used_tab_ids": sorted(self.used_tab_ids), "tabs": tab_data}
+        body = json.dumps(raw, ensure_ascii=False).encode("utf-8")
+        if len(body) > MAX_PROJECT_BYTES:
+            raise ValueError("проект слишком большой")
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".hzmap-", suffix=".tmp", dir=target.parent)
+        os.close(fd)
+        try:
+            with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("project.json", body)
+                for tab in self.tabs:
+                    zf.writestr(f"maps/{tab.id}.jpg", tab.project.image)
+            os.replace(tmp, target)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+    @classmethod
+    def load(cls, path):
+        """Включая старые однокарточные .hzmap без потери точек."""
+        try:
+            with zipfile.ZipFile(path) as zf:
+                names = zf.namelist()
+                if len(names) != len(set(names)):
+                    raise ValueError("повторные файлы в проекте")
+                if set(names) == {"map.jpg", "points.json"}:
+                    return cls(MapProject.load(path), preview=True)
+                if ("project.json" not in names or len(names) > data_update.MAX_TABS + 1 or
+                        zf.getinfo("project.json").file_size > MAX_PROJECT_BYTES):
+                    raise ValueError("неверный состав или размер проекта")
+                raw = json.loads(zf.read("project.json").decode("utf-8"))
+                if (not isinstance(raw, dict) or set(raw) != {"format", "panel", "next_point_id", "used_tab_ids", "tabs"} or
+                        type(raw["format"]) is not int or raw["format"] != cls.FORMAT or
+                        not isinstance(raw["tabs"], list) or not 1 <= len(raw["tabs"]) <= data_update.MAX_TABS or
+                        not isinstance(raw["used_tab_ids"], list)):
+                    raise ValueError("неверная версия или структура проекта")
+                if (any(type(i) is not int or not 0 <= i <= 255 for i in raw["used_tab_ids"]) or
+                        len(set(raw["used_tab_ids"])) != len(raw["used_tab_ids"])):
+                    raise ValueError("неверный список занятых ID карт")
+                out = object.__new__(cls)
+                out.tabs = []
+                out.used_tab_ids = set(raw["used_tab_ids"])
+                out.next_point_id = raw["next_point_id"]
+                out.panel = raw["panel"]
+                expected = {"project.json"}
+                for item in raw["tabs"]:
+                    if (not isinstance(item, dict) or set(item) != {"id", "name", "preview", "points"} or
+                            type(item["id"]) is not int or not 0 <= item["id"] <= 255 or
+                            not isinstance(item["points"], list) or len(item["points"]) > poi_pack.MAX_POINTS):
+                        raise ValueError("неверная вкладка проекта")
+                    image_name = f"maps/{item['id']}.jpg"
+                    if image_name not in names or image_name in expected or zf.getinfo(image_name).file_size > MAX_IMAGE_BYTES:
+                        raise ValueError("нет изображения, повтор ID или изображение слишком велико")
+                    expected.add(image_name)
+                    points, ids = [], []
+                    for point in item["points"]:
+                        if not isinstance(point, dict) or "id" not in point:
+                            raise ValueError("неверная точка проекта")
+                        ids.append(point["id"])
+                        points.append({k: v for k, v in point.items() if k != "id"})
+                    out.tabs.append(MapTab(item["id"], item["name"], MapProject(zf.read(image_name), points),
+                                           ids, item["preview"]))
+                if set(names) != expected:
+                    raise ValueError("лишние файлы в проекте")
+                return out.validate()
+        except (OSError, zipfile.BadZipFile, UnicodeError, json.JSONDecodeError) as e:
+            raise ValueError(f"проект повреждён: {e}") from e
+
+
 def prepare_package(project, offset, size, label, out):
     """Собрать в out только совместимые с прошивкой map/preview/pois."""
+    if isinstance(project, MapSetProject):
+        return _prepare_map_set(project, offset, size, label, out)
     if not isinstance(project, MapProject):
         raise ValueError("сначала открой карту")
     out = Path(out)
@@ -164,6 +375,56 @@ def prepare_package(project, offset, size, label, out):
     return data_update.validate_manifest(m, out)
 
 
+def _prepare_map_set(project, offset, size, label, out):
+    project.validate()
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    names, rows = {"tabs.csv", "pois.csv"}, []
+    tabs = sorted(project.tabs, key=lambda tab: tab.id != 0)
+    with tempfile.TemporaryDirectory(prefix="gm-editor-images-") as image_dir:
+        for tab in tabs:
+            image = Path(image_dir) / f"{tab.id}.jpg"
+            image.write_bytes(tab.project.image)
+            name = data_update.map_name(tab.id)
+            preview = data_update.map_name(tab.id, True) if tab.preview else None
+            try:
+                poi_pack.convert_map(str(image), str(out / name), str(out / preview) if preview else None,
+                                     poi_pack.PANEL_PREVIEW[project.panel])
+            except poi_pack.PoiError as e:
+                raise ValueError(str(e)) from e
+            names.add(name)
+            if preview:
+                names.add(preview)
+            for number, point in zip(tab.point_ids, tab.project.points):
+                rows.append({"id": f"B{number:03d}", "tab": tab.id, "type": point["type"],
+                             "name": point["name"],
+                             "x": poi_pack.to_promille(point["x"], tab.project.width - 1),
+                             "y": poi_pack.to_promille(point["y"], tab.project.height - 1),
+                             "sender": point["sender"], "comment": point["comment"]})
+    (out / "tabs.csv").write_text("".join(f"{tab.id}|{tab.name}\n" for tab in tabs), encoding="utf-8")
+    poi_pack.write_csv(rows, str(out / "pois.csv"))
+    files = {}
+    for name in names:
+        body = (out / name).read_bytes()
+        files[name] = {"sha256": hashlib.sha256(body).hexdigest(), "size": len(body)}
+    manifest = {"kind": "map-data", "chip": "esp32s3", "name": "Редактор карт",
+                "fs_offset": offset, "fs_size": size, "fs_label": label.lower(), "files": files}
+    return data_update.validate_manifest(manifest, out)
+
+
+def _read_partition(path):
+    return data_update.read_data_partition(path)
+
+
+def export_project(project, partitions, destination):
+    """Создать переносимый ZIP данных для выбранной таблицы разделов."""
+    project = project.snapshot()
+    offset, size, label = _read_partition(partitions)
+    with tempfile.TemporaryDirectory(prefix="gm-editor-package-") as tmp:
+        manifest = prepare_package(project, offset, size, label, tmp)
+        return data_update.export_data_zip(manifest, tmp, destination)
+
+
 def upload_project(project, port, baud, progress=None, backup_dir=None):
     """Без ZIP прошивки: узнать раздел с ПДА, затем использовать штатный безопасный путь."""
     project = project.snapshot()  # неизменяемая копия на время долгой записи
@@ -174,10 +435,13 @@ def upload_project(project, port, baud, progress=None, backup_dir=None):
         if progress:
             progress("Чтение таблицы разделов с ПДА...")
         data_update._esptool(first + ["read-flash", "0x8000", "0x1000", str(part)], "Чтение таблицы")
-        offset, size, label = parse_partitions_bin(part)
+        if part.stat().st_size != 0x1000:
+            raise ValueError("Таблица разделов прочитана не полностью; запись запрещена.")
+        offset, size, label = _read_partition(part)
         if progress:
             progress("Подготовка карты и точек...")
         m = prepare_package(project, offset, size, label, Path(tmp) / "data")
+        data_update.check_package_fits(m, Path(tmp) / "data")
         # Первое чтение оставило ПДА в загрузчике. Дальше тот же защищённый
         # алгоритм: повторная сверка раздела, backup, patch, запись, readback.
         return data_update.update_device(m, Path(tmp) / "data", {"map", "points"},

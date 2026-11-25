@@ -8,8 +8,11 @@ PacketAPI (PacketServer + PacketClient) вместо UART-клиента.
 
 `fw/overlay.py` — инструмент переноса: копирует файлы и точечно меняет
 `src/FSCommon.h` (отключает автоформатирование при сбое ФС, оригинал сохраняет
-в `.stock-germes`). Без форка и без правок её `platformio.ini`. Вкус сборки
-переключается перезаписываемым `germes_target.h` (флаг `GERMES_PACKET_LINK`).
+в `.stock-germes`). Без форка и без правок основного `platformio.ini`. Скрипт
+`build.py` дополнительно устанавливает свой `variants/esp32s3/germes.ini`
+через штатный `extra_configs`: три отдельных env наследуют настройки плат
+Meshtastic и сохраняют отдельные результаты. Вкус сборки и профиль панели
+записываются в `germes_target.h` (в том числе флаг `GERMES_PACKET_LINK`).
 Слот радиоплагина на плате — J9+J11 (распиновка и нюансы: ключ U8/IO45,
 общий CS/BOOT, общий I2C с тачем — в `docs/GERMES.md`, раздел single-MCU).
 
@@ -34,9 +37,16 @@ v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (
 лучше 3.13, остальное скрипты сделают сами):
 
 ```powershell
-.\build.bat    # клон дерева, PlatformIO, оверлей, сборка, buildfs, контроль выхлопа
-.\package.bat  # ZIP-пакет germes-<версия>.zip для флэшера
+.\build.bat --panel 35      # клон, окружение, оверлей, прошивка и buildfs для 3.5"
+.\package.bat --panel 35    # ZIP для этой панели
+# либо .\build.bat --all, затем .\package.bat --all для всех трёх панелей
 ```
+
+В `--all` каждой диагонали собирается собственный образ ФС: обзор карты для
+3.5″ и планшета имеет разный размер. `--game <папка>` выбирает исходный набор
+карт, `--no-fs` пропускает сборку ФС (в старом каталоге могут остаться прежние
+файлы — не считайте их новым образом). Прошивка целого образа ФС удаляет
+пользовательские данные.
 
 Вручную (то же самое по шагам):
 
@@ -44,7 +54,7 @@ v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (
 git clone --branch v2.8.1.8e6a88d --depth 1 https://github.com/meshtastic/firmware firmware-hz
 cd firmware-hz
 pio pkg install -e elecrow-adv-35-tft
-python C:\path\to\pda-germes\fw\overlay.py --fw .
+python C:\path\to\pda-germes\fw\overlay.py --fw . --panel 35 --env elecrow-adv-35-tft
 pio run -e elecrow-adv-35-tft
 # проверка, что собрался именно Гермес, а не стоковый MUI:
 Select-String "GERMES_PACKET_LINK" .\src\germes\germes_target.h
@@ -72,7 +82,8 @@ pio device monitor -b 115200
 | `src/germes/*.{h,cpp,c}` | `src/germes/` (весь UI как есть) |
 | `fw/vendor/graphics/common/NodeStore.*` | `src/germes/graphics/common/` (нет в апстриме) |
 | `variants/elecrow-adv-35/config.h` | `src/germes/config.h` (класс панели, тач 0x14) |
-| `fw/germes_target_firmware.h` | `src/germes/germes_target.h` (флаг `GERMES_PACKET_LINK`) |
+| `fw/germes_target_firmware.h` | `src/germes/germes_target.h` (флаг `GERMES_PACKET_LINK` и выбранная панель) |
+| `fw/germes_envs.ini` | `variants/esp32s3/germes.ini` (автоматически через `build.py`) |
 | `fw/tftSetup_germes.cpp` | `src/graphics/tftSetup.cpp` (клей; оригинал → `.stock`) |
 | `src/FSCommon.h` апстрима | `FSBegin(false)` вместо автоформата (оригинал → `.stock-germes`) |
 

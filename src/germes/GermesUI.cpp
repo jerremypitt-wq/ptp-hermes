@@ -82,6 +82,9 @@ void GermesUI::clearScreen(Screen s)
         toastBtn = nullptr;
         toastLabel = nullptr;
     }
+    toastHasTarget = false;
+    toastMapId[0] = '\0';
+    toastMapDirect = false;
     kbd = nullptr;
     kbdMatrix = nullptr;
     kbdTarget = nullptr;
@@ -115,12 +118,16 @@ void GermesUI::clearScreen(Screen s)
     kbdShift = false;
     // Смена экрана (например, автоматический PIN-замок) не будит панель.
     kbdSuppressClick = false;
-    // Карта: виджеты умерли со старым экраном всегда, а буферы живут между MAP и MAP_FORM.
+    // Указатели на виджеты больше не используем, но старый LVGL-экран ещё
+    // жив до lv_obj_delete ниже и всё ещё ссылается на дескриптор и viewBuf.
     mapDropWidgets();
-    // При выборе получателя открываем экран контактов, но черновик формы
-    // и буферы карты должны пережить переход туда и обратно.
-    if (s != Screen::MAP && s != Screen::MAP_FORM && !(s == Screen::CONTACTS && mapPickMode))
-        mapCleanup();
+    // При выборе получателя черновик и буферы переживают экран контактов.
+    const bool cleanupMap = s != Screen::MAP && s != Screen::MAP_FORM &&
+                            !(s == Screen::CONTACTS && mapPickMode);
+    if (s != Screen::MAP) {
+        pendingMapId[0] = '\0'; // не выдёргивать из другого экрана или запора
+        pendingMapDirect = false;
+    }
     // После карты экран формы/контактов/меню возвращается к настройке прибора.
     // Это же срабатывает при ошибке чтения файла карты до создания экрана MAP.
     if (s != Screen::MAP)
@@ -134,6 +141,9 @@ void GermesUI::clearScreen(Screen s)
     lv_scr_load(scr);
     if (old)
         lv_obj_delete(old);
+    // Только теперь LVGL больше не может обратиться к изображению карты.
+    if (cleanupMap)
+        mapCleanup();
 }
 
 lv_obj_t *GermesUI::addStatusBar(lv_obj_t *parent)
@@ -308,10 +318,12 @@ lv_obj_t *GermesUI::addFooterHint(lv_obj_t *parent, const char *text)
 
 void GermesUI::toast(const char *fmt, ...)
 {
+    if (current == Screen::LOCK)
+        return; // никакое асинхронное уведомление не раскрывает данные за PIN
     char buf[220];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
+    gvsnprintf(buf, sizeof(buf), fmt, ap); // перевести формат до подстановки данных
     va_end(ap);
 
     if (!toastBtn || !lv_obj_is_valid(toastBtn)) {
@@ -331,9 +343,10 @@ void GermesUI::toast(const char *fmt, ...)
     }
     toastHasTarget = false;
     toastMapId[0] = '\0';
+    toastMapDirect = false;
     if (toastBtn && lv_obj_is_valid(toastBtn))
         lv_obj_remove_flag(toastBtn, LV_OBJ_FLAG_CLICKABLE); // инфо-тост: tap'ы проваливаются в список под ним
-    lv_label_set_text(toastLabel, buf);
+    (lv_label_set_text)(toastLabel, buf); // не переводить подставленный текст повторно
     lv_obj_remove_flag(toastBtn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(toastBtn);
     toastUntil = nowMs() + 2300;
@@ -353,18 +366,22 @@ bool GermesUI::fingerDown(void)
 void GermesUI::cbToast(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    if (!self || self->current == Screen::LOCK)
+        return;
     if (self->toastHasTarget) {
         bool isCh = self->toastIsChannel;
         uint8_t ch = self->toastCh;
         uint32_t peer = self->toastPeer;
         char mapId[28];
         memcpy(mapId, self->toastMapId, sizeof(mapId));
+        bool mapDirect = self->toastMapDirect;
         self->toastHasTarget = false;
         self->toastMapId[0] = '\0';
+        self->toastMapDirect = false;
         if (self->toastBtn)
             lv_obj_add_flag(self->toastBtn, LV_OBJ_FLAG_HIDDEN);
         if (mapId[0])
-            self->mapOpenPoint(mapId);
+            self->mapOpenPoint(mapId, mapDirect);
         else if (isCh)
             self->showChatChannel(ch);
         else
@@ -1438,6 +1455,8 @@ static bool isMappedChannel(uint8_t ch)
 
 void GermesUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *text, uint32_t msgtime)
 {
+    if (current == Screen::LOCK)
+        return; // сообщение сохранено, содержимое и переходы за PIN не выводим
     bool isBroadcast = (to == 0xFFFFFFFFu);
     // Шум с непривязанных каналов - тихо в хранилище, без тостов
     if (isBroadcast && !isMappedChannel(ch))
@@ -1457,6 +1476,16 @@ void GermesUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *tex
         else
             st.markRead(st.dmConvo(chatPeer));
         refreshStatus();
+        return;
+    }
+    // Ссылка в личке: отдельный тост ведёт на точку, не показывает сырой
+    // протокол. Входящее сообщение ждёт личную копию, даже если рядом уже
+    // есть публичная точка с тем же исходным ID.
+    char linkId[28];
+    if (!isBroadcast && gmPoiLinkId(text, linkId)) {
+        onMapPoint(linkId, strchr(text, '|') + 1, from != view->getMyNodeNum());
+        refreshStatus();
+        refreshMenuBadges();
         return;
     }
     // Тост с переходом

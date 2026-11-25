@@ -1,0 +1,56 @@
+"""Firmware overlay must bake the selected board profile into every TU.
+
+Uses the actual overlay plus the host preprocessor; this is not an ESP build.
+"""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+OVERLAY = ROOT / "fw/overlay.py"
+PIN = "f77bb709cd83449467520d14344308c63690b624"
+
+
+class FirmwareOverlayProfiles(unittest.TestCase):
+    def test_each_board_and_conflicting_flags(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ not available")
+        with tempfile.TemporaryDirectory(prefix="gm-overlay-") as directory:
+            fw = Path(directory)
+            (fw / "src/graphics").mkdir(parents=True)
+            (fw / "src/graphics/tftSetup.cpp").write_text("// upstream\n")
+            (fw / "src/FSCommon.h").write_text("#define FSBegin() FSCom.begin(true) // format on failure\n")
+            (fw / "platformio.ini").write_text(PIN)
+            for panel in ("35", "50", "70"):
+                result = subprocess.run([sys.executable, str(OVERLAY), "--fw", str(fw),
+                                         "--panel", panel, "--no-bootpatch"],
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                hdr = fw / "src/germes/germes_target.h"
+                target = hdr.read_text(encoding="utf-8")
+                self.assertNotIn("// @GERMES_OVERLAY_PANEL@", target)
+                config = (fw / "src/germes/config.h").read_text(encoding="utf-8")
+                self.assertIn("class LGFX_ELECROW_ADV_" + panel, config)
+                source = (f'#include "{hdr.as_posix()}"\n'
+                          f'#if !defined(GERMES_PACKET_LINK) || !defined(GERMES_PANEL_{panel})\n#error wrong profile\n#endif\n'
+                          f'#if GERMES_PANEL_RGB != {int(panel != "35")}\n#error wrong display family\n#endif\n')
+                preprocessed = subprocess.run([cxx, "-std=c++17", "-E", "-x", "c++", "-"], input=source,
+                                              text=True, capture_output=True)
+                self.assertEqual(preprocessed.returncode, 0, preprocessed.stderr)
+                wrong = "70" if panel == "35" else "35"
+                conflict = subprocess.run([cxx, "-std=c++17", "-DGERMES_PANEL_" + wrong, "-E", "-x", "c++", "-"],
+                                          input=source, text=True, capture_output=True)
+                self.assertNotEqual(conflict.returncode, 0)
+                rgb_conflict = subprocess.run([cxx, "-std=c++17", "-DGERMES_PANEL_RGB=" + str(int(panel == "35")),
+                                               "-E", "-x", "c++", "-"], input=source, text=True, capture_output=True)
+                self.assertNotEqual(rgb_conflict.returncode, 0)
+            self.assertIn("FSCom.begin(false)", (fw / "src/FSCommon.h").read_text())
+            self.assertTrue((fw / "src/FSCommon.h.stock-germes").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

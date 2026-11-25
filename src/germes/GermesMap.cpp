@@ -18,6 +18,7 @@ static fs::FS &mapFs = LittleFS;
 
 namespace {
 constexpr const char *kDir = "/gmmap";
+constexpr const char *kTabsPath = "/gmmap/tabs.csv";
 constexpr const char *kBakedPath = "/gmmap/pois.csv";
 constexpr const char *kMyPath = "/gmmap/my.csv";
 constexpr const char *kNetPath = "/gmmap/net.csv";
@@ -47,15 +48,15 @@ bool parseU(const char *s, uint32_t &out)
     return s && GermesFileParsing::parseUnsigned(s, s + strlen(s), 10, out);
 }
 
-// mode: 0 - запечённые (7 полей), 1 - свои (11: +shared|ch|peer|sourceId;
-// старые 9 и 10 полей читаются), 2 - принятые (8: +ch).
+// mode: 0 - запечённые (7/8 полей), 1 - свои (9/10/11/12),
+// 2 - принятые (8/9). Последнее поле нового формата — ID вкладки.
 bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
 {
     File f = mapFs.open(path, "r");
     if (!f)
         return false;
     char line[1024]; // своя строка: коммент 600 + имя/позывной + поля
-    size_t want = mode == 1 ? 11 : (mode == 2 ? 8 : 7);
+    size_t want = mode == 1 ? 12 : (mode == 2 ? 9 : 8);
     size_t bad = 0;
     while (f.available()) {
         if (!GermesFileParsing::readLine(f, line)) {
@@ -64,14 +65,13 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
         }
         if (!line[0])
             continue;
-        char *fld[11] = {nullptr};
+        char *fld[12] = {nullptr};
         size_t nf = splitFields(line, fld, want);
-        // Свои: 9/10 полей из прежних прошивок либо 11 (+sourceId).
-        if (mode == 1 ? (nf != 9 && nf != 10 && nf != 11) : nf != want) {
+        if (mode == 1 ? (nf < 9 || nf > 12) : (nf != want && nf != want - 1)) {
             bad++;
             continue;
         }
-        uint32_t type = 0, x = 0, y = 0, shared = 1, ch = 0, peer = 0;
+        uint32_t type = 0, x = 0, y = 0, shared = 1, ch = 0, peer = 0, tab = 0;
         if (!gmPoiIdOk(fld[0]) || !parseU(fld[1], type) || type > 4 || !parseU(fld[3], x) || x > 1000 ||
             !parseU(fld[4], y) || y > 1000 || strlen(fld[2]) == 0 || strlen(fld[2]) > 128 ||
             strlen(fld[5]) > 96 || strlen(fld[6]) > 768) {
@@ -82,7 +82,7 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
         // файла, и мусор в нём не должен ломать поиск копии в чате.
         if (mode == 1 && (!parseU(fld[7], shared) || shared > 1 || !parseU(fld[8], ch) || ch > 7 ||
                           (nf >= 10 && !parseU(fld[9], peer)) ||
-                          (nf == 11 && *fld[10] && (!gmPoiIdOk(fld[10]) || !strcmp(fld[10], fld[0]))))) {
+                          (nf >= 11 && *fld[10] && (!gmPoiIdOk(fld[10]) || !strcmp(fld[10], fld[0]))))) {
             bad++;
             continue;
         }
@@ -90,7 +90,14 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
             bad++;
             continue;
         }
+        if ((mode == 0 && nf == 8 && (!parseU(fld[7], tab) || tab > 255)) ||
+            (mode == 1 && nf == 12 && (!parseU(fld[11], tab) || tab > 255)) ||
+            (mode == 2 && nf == 9 && (!parseU(fld[8], tab) || tab > 255))) {
+            bad++;
+            continue;
+        }
         GmPoi p;
+        p.tab = (uint8_t)tab;
         strcpy(p.id, fld[0]); // gmPoiIdOk гарантирует ≤27
         p.type = (uint8_t)type;
         p.name = fld[2];
@@ -101,7 +108,7 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
         p.shared = mode == 1 ? (shared != 0) : true;
         p.ch = mode == 0 ? 0xFF : (uint8_t)ch; // у запечённых канала нет (удаление - в общий)
         p.dmPeer = mode == 1 ? peer : 0;
-        if (mode == 1 && nf == 11 && *fld[10])
+        if (mode == 1 && nf >= 11 && *fld[10])
             strcpy(p.sourceId, fld[10]); // проверено выше
         out.push_back(p);
     }
@@ -126,20 +133,75 @@ void saveCsv(const char *path, const std::vector<GmPoi> &v, int mode)
             f.printf("|%u|%u|%u|%s", p.shared ? 1 : 0, p.ch, (unsigned)p.dmPeer, p.sourceId);
         else if (mode == 2)
             f.printf("|%u", p.ch);
+        // Нулевой этаж сохраняем в прежнем формате: его прочитает и старая
+        // прошивка. Для ненулевого добавляем постоянный ID последним полем.
+        if (p.tab != 0)
+            f.printf("|%u", (unsigned)p.tab);
         f.printf("\n");
     }
     f.close();
 }
 } // namespace
 
+void gmMapFilePath(char *out, size_t cap, uint8_t tab, bool preview)
+{
+    if (!out || !cap)
+        return;
+    if (tab == 0)
+        snprintf(out, cap, "/gmmap/map%s.rgb565", preview ? "_preview" : "");
+    else
+        snprintf(out, cap, "/gmmap/map%u%s.rgb565", (unsigned)tab, preview ? "_preview" : "");
+}
+
+bool GmMapStore::hasTab(uint8_t id) const
+{
+    for (const GmMapTab &tab : tabs_)
+        if (tab.id == id)
+            return true;
+    return false;
+}
+
 void GmMapStore::loadAll(void)
 {
+    mapFs.mkdir(kDir); // buildfs и так создаёт; страховка после вайпа
+    tabs_.clear();
+    // Нулевая вкладка существует всегда: старая карта и точки не пропадут,
+    // даже если в повреждённом/новом манифесте забыли её объявить.
+    tabs_.push_back({0, "Карта"});
+    bool zeroNamed = false;
+    File tf = mapFs.open(kTabsPath, "r");
+    if (tf) {
+        char line[96];
+        while (tf.available()) {
+            if (!GermesFileParsing::readLine(tf, line))
+                continue;
+            char *sep = strchr(line, '|');
+            if (!sep || sep == line || !sep[1] || strchr(sep + 1, '|') || strlen(sep + 1) > 64)
+                continue;
+            *sep = '\0';
+            uint32_t id = 0;
+            if (!parseU(line, id) || id > 255)
+                continue;
+            bool validName = true;
+            for (const unsigned char *c = (const unsigned char *)(sep + 1); *c; ++c)
+                if (*c < 32 || *c == 127)
+                    validName = false;
+            if (!validName)
+                continue;
+            if (id == 0 && !zeroNamed) {
+                tabs_[0].name = sep + 1;
+                zeroNamed = true;
+            } else if (id != 0 && tabs_.size() < kMaxTabs && !hasTab((uint8_t)id)) {
+                tabs_.push_back({(uint8_t)id, sep + 1});
+            }
+        }
+        tf.close();
+    }
     baked_.clear();
     net_.clear();
     my_.clear();
     del_.clear();
     directDismissed_.clear();
-    mapFs.mkdir(kDir); // buildfs и так создаёт; страховка после вайпа
     loadCsv(kBakedPath, baked_, 0);
     loadCsv(kMyPath, my_, 1);
     loadCsv(kNetPath, net_, 2);

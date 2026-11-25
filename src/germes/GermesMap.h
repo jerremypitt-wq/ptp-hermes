@@ -21,6 +21,7 @@ enum GmPoiType : uint8_t {
 struct GmPoi {
     char id[28] = "";
     uint8_t type = 0;
+    uint8_t tab = 0; // постоянный ID карты/этажа; 0 = прежняя одиночная карта
     std::string name;
     uint16_t x = 0;
     uint16_t y = 0;
@@ -35,6 +36,14 @@ struct GmPoi {
     char sourceId[28] = "";
 };
 
+struct GmMapTab {
+    uint8_t id;
+    std::string name;
+};
+
+// ID 0 использует исторические имена файлов; остальные — map<ID>.
+void gmMapFilePath(char *out, size_t cap, uint8_t tab, bool preview);
+
 // Три пула точек: запечённые (RO из прошивки), принятые из эфира, свои.
 // Свои с shared=1 входят в общий лимит вместе с запечёнными и принятыми.
 class GmMapStore
@@ -42,6 +51,7 @@ class GmMapStore
   public:
     static constexpr size_t kMaxShared = 50;
     static constexpr size_t kMaxPriv = 10;
+    static constexpr size_t kMaxTabs = 4;
     static constexpr size_t kMaxNameChars = 20;
     static constexpr size_t kMaxCommentChars = 150;
 
@@ -54,6 +64,8 @@ class GmMapStore
     void saveDel(void);
     void saveDirectDismissed(void); // личные копии, удалённые локально
 
+    const std::vector<GmMapTab> &tabs(void) const { return tabs_; }
+    bool hasTab(uint8_t id) const;
     const std::vector<GmPoi> &baked(void) const { return baked_; }
     const std::vector<GmPoi> &net(void) const { return net_; }
     const std::vector<GmPoi> &my(void) const { return my_; }
@@ -72,6 +84,7 @@ class GmMapStore
     bool removeEverywhere(const char *id); // стереть отовсюду (+могила для запечённой)
 
   private:
+    std::vector<GmMapTab> tabs_;
     std::vector<GmPoi> baked_;
     std::vector<GmPoi> net_;
     std::vector<GmPoi> my_;

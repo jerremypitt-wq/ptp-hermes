@@ -40,6 +40,7 @@ struct GermesPalette {
     uint32_t incoming;    // пузыри входящих
     uint32_t outgoing;    // пузыри исходящих
     uint32_t danger;      // опасность/удаление
+    uint32_t dangerText;  // контрастный текст на фоне danger
     uint32_t ok;          // успех/онлайн
     uint32_t headerBg;    // фон верхней панели
     uint32_t tileEnd;     // второй цвет градиента плиток

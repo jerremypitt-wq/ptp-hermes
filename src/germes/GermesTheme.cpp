@@ -19,6 +19,7 @@ const GermesPalette kPalettes[] = {
      .incoming = 0x232A1E,
      .outgoing = 0x4A3A10,
      .danger = 0xC0392B,
+     .dangerText = 0xFFFFFF,
      .ok = 0x7DBB4E,
      .headerBg = 0x1E221A,
      .tileEnd = 0x23261E},
@@ -34,6 +35,7 @@ const GermesPalette kPalettes[] = {
      .incoming = 0xD5DCC4,
      .outgoing = 0xE8D9A8,
      .danger = 0xA93226,
+     .dangerText = 0xFFFFFF,
      .ok = 0x3E7A2A,
      .headerBg = 0xC9C2AB,
      .tileEnd = 0xD5CFBA},
@@ -49,6 +51,7 @@ const GermesPalette kPalettes[] = {
      .incoming = 0x2A1B18,
      .outgoing = 0x4A231C,
      .danger = 0xE74C3C,
+     .dangerText = 0x000000,
      .ok = 0x7DBB4E,
      .headerBg = 0x241614,
      .tileEnd = 0x2A1A16},
@@ -64,6 +67,7 @@ const GermesPalette kPalettes[] = {
      .incoming = 0x222A18,
      .outgoing = 0x3E4216,
      .danger = 0xC0392B,
+     .dangerText = 0xFFFFFF,
      .ok = 0x6ABE30,
      .headerBg = 0x222412,
      .tileEnd = 0x262A16},
@@ -79,6 +83,7 @@ const GermesPalette kPalettes[] = {
      .incoming = 0x2A3324,
      .outgoing = 0x4A4A2A,
      .danger = 0xC0392B,
+     .dangerText = 0xFFFFFF,
      .ok = 0x9ACD32,
      .headerBg = 0x2A3324,
      .tileEnd = 0x2E3628},
@@ -94,6 +99,7 @@ const GermesPalette kPalettes[] = {
      .incoming = 0x031704,
      .outgoing = 0x062409,
      .danger = 0xEF5360,
+     .dangerText = 0x000000,
      .ok = 0x09B80F,
      .headerBg = 0x000000,
      .tileEnd = 0x000000},
@@ -181,7 +187,7 @@ void GermesTheme::styleDangerButton(lv_obj_t *obj)
     const GermesPalette &p = current();
     lv_obj_set_style_bg_color(obj, gmColor(p.danger), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(obj, lv_color_white(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(obj, gmColor(p.dangerText), LV_PART_MAIN);
     lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(obj, 4, LV_PART_MAIN);
     lv_obj_set_style_text_font(obj, fontNormal(), LV_PART_MAIN);

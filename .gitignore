@@ -22,6 +22,7 @@ horizon-*.zip
 .arena_icons_preview.png
 
 # Python / PyInstaller (tools/flasher)
+.venv/
 __pycache__/
 *.py[cod]
 tools/flasher/dist/

@@ -307,6 +307,16 @@ check("fatal-code", code == 1)
 check("fatal-log", os.path.isfile(fixed)
       and "трагедия в конструкторе" in open(fixed, encoding="utf-8").read())
 check("fatal-dialog", shown and shown[0][0] == "GermesFlasher", str(shown))
+# PyInstaller --windowed запускается без stdout/stderr: ловушка не должна
+# сама упасть до записи лога и сообщения об ошибке.
+original_stdout, original_stderr = sys.stdout, sys.stderr
+try:
+    sys.stdout = sys.stderr = None
+    code_without_console = gui.main()
+finally:
+    sys.stdout, sys.stderr = original_stdout, original_stderr
+check("fatal-windowed-no-console", code_without_console == 1 and len(shown) == 2 and
+      "трагедия в конструкторе" in open(fixed, encoding="utf-8").read())
 
 print("== fw/overlay.py: идемпотентность и ресинк ==")
 ovmod = load_mod("hzoverlay", os.path.join(REPO, "fw", "overlay.py"))

@@ -11,7 +11,7 @@
 #include "graphics/common/ViewController.h"
 #include <algorithm>
 #include <stdio.h>
-#include <stdlib.h> // strdup/free для ссылок на точки
+#include <stdlib.h> // malloc/free для ссылок на точки
 #include <string.h>
 #include <vector>
 #include "germes/GermesLangWrap.h" // перевод строк: после lvgl.h
@@ -29,6 +29,11 @@ inline int16_t gPad() { return GermesBoard::ui().pad; }
 using namespace GermesStrings;
 
 namespace {
+struct GmChatMapLink {
+    char id[28];
+    bool incoming;
+};
+
 // Последняя строка диалога для двухпанельной навигации. Обрезается по
 // переводу строки: в панели нужна одна строка-превью, а не весь текст.
 const char *convoLastText(const GermesConvo &c)
@@ -314,8 +319,11 @@ void GermesUI::appendChatBubble(uint32_t from, const char *text, uint32_t time, 
     // Недоставленное исходящее - красным.
     lv_color_t bg = gmColor(failed ? p.danger : (outgoing ? p.outgoing : p.incoming));
     lv_color_t bd = gmColor(failed ? p.danger : (outgoing ? p.accent : p.border));
-    lv_color_t fg = failed ? lv_color_white() : gmColor(outgoing ? p.accentText : p.text);
-    lv_color_t mg = failed ? lv_color_white() : gmColor(outgoing ? p.accentText : p.textDim);
+    // accentText рассчитан на яркий акцент кнопки, но не на фон пузыря.
+    // Основной текст читаем на incoming/outgoing во всех шести темах;
+    // отдельный dangerText обеспечивает контраст и на красном фоне ошибки.
+    lv_color_t fg = gmColor(failed ? p.dangerText : p.text);
+    lv_color_t mg = fg;
 
     lv_obj_t *b = lv_obj_create(row);
     lv_obj_set_width(b, lv_pct(86));
@@ -363,9 +371,12 @@ void GermesUI::appendChatBubble(uint32_t from, const char *text, uint32_t time, 
     if (mapLink) {
         // Копия ID принадлежит пузырю: история перестраивается, строки
         // переезжают, и указатель на чужой буфер здесь жил бы недолго.
-        char *ownedId = strdup(linkId);
-        if (ownedId) {
-            lv_obj_set_user_data(b, ownedId);
+        GmChatMapLink *owned = (GmChatMapLink *)malloc(sizeof(GmChatMapLink));
+        if (owned) {
+            strncpy(owned->id, linkId, sizeof(owned->id));
+            owned->id[sizeof(owned->id) - 1] = '\0';
+            owned->incoming = !outgoing;
+            lv_obj_set_user_data(b, owned);
             lv_obj_add_event_cb(b, cbMapChatLink, LV_EVENT_CLICKED, this);
             lv_obj_add_event_cb(b, cbMapChatLink, LV_EVENT_DELETE, this);
             lv_obj_set_style_text_decor(body, LV_TEXT_DECOR_UNDERLINE, LV_PART_MAIN);
@@ -387,18 +398,19 @@ void GermesUI::appendChatBubble(uint32_t from, const char *text, uint32_t time, 
 void GermesUI::cbMapChatLink(lv_event_t *e)
 {
     lv_obj_t *bubble = (lv_obj_t *)lv_event_get_current_target(e);
-    char *id = (char *)lv_obj_get_user_data(bubble);
+    GmChatMapLink *link = (GmChatMapLink *)lv_obj_get_user_data(bubble);
     if (lv_event_get_code(e) == LV_EVENT_DELETE) {
-        free(id); // пузырь умирает вместе с экраном - освобождаем копию ID
+        free(link); // пузырь умирает вместе с экраном - освобождаем копию
         return;
     }
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
-    if (!self || !id)
+    if (!self || !link)
         return;
     char copy[28];
-    strncpy(copy, id, sizeof(copy) - 1);
-    copy[sizeof(copy) - 1] = '\0'; // showMap удалит пузырь вместе с id
-    self->mapOpenPoint(copy);
+    memcpy(copy, link->id, sizeof(copy));
+    copy[sizeof(copy) - 1] = '\0';
+    bool incoming = link->incoming; // showMap удалит пузырь вместе с link
+    self->mapOpenPoint(copy, incoming);
 }
 
 void GermesUI::sendChatInput(void)

@@ -17,13 +17,33 @@
 #define GERMES_UI
 #endif
 
-// Профиль панели. В дереве прошивки его задаёт env Meshtastic (-D из
-// платформенного конфига варианта), а сюда приходит уже определённым.
-// Если не пришёл ни один - это 7.0" (командирский комплект), и мы говорим
-// об этом в логе, чтобы сборка не «оказалась» не той платой молча.
+// overlay.py подставляет сюда профиль, выбранный через --panel. Он нужен
+// во всех единицах трансляции: стоковые env Meshtastic не содержат наших -D,
+// а для 5"/7" они вдобавок используют одно и то же окружение.
+// @GERMES_OVERLAY_PANEL@
 #if !defined(GERMES_PANEL_35) && !defined(GERMES_PANEL_50) && !defined(GERMES_PANEL_70)
 #define GERMES_PANEL_70
-#define GERMES_PANEL_DEFAULTED 1
+#define GERMES_PANEL_DEFAULTED 1 // только при использовании шаблона без overlay.py
+#endif
+#if (defined(GERMES_PANEL_35) + defined(GERMES_PANEL_50) + defined(GERMES_PANEL_70)) != 1
+#error "Гермес: выбери РОВНО одну панель (GERMES_PANEL_35/50/70)"
+#endif
+
+// Идентично standalone-вкусу: влияет на драйвер, яркость, тач и шрифты.
+#if defined(GERMES_PANEL_50) || defined(GERMES_PANEL_70)
+#if defined(GERMES_PANEL_RGB) && GERMES_PANEL_RGB != 1
+#error "Гермес: RGB-профиль не совпадает с выбранной панелью"
+#endif
+#ifndef GERMES_PANEL_RGB
+#define GERMES_PANEL_RGB 1
+#endif
+#else
+#if defined(GERMES_PANEL_RGB) && GERMES_PANEL_RGB != 0
+#error "Гермес: SPI-профиль не совпадает с выбранной панелью"
+#endif
+#ifndef GERMES_PANEL_RGB
+#define GERMES_PANEL_RGB 0
+#endif
 #endif
 
 // Совместимость: часть патчей device-ui исторически проверяет ELECROW_ADV_35.

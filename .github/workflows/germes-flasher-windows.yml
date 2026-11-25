@@ -42,6 +42,7 @@ jobs:
             'tools/flasher/tests/test_multi_map_data.py',
             'tools/flasher/tests/test_data_update.py',
             'tools/flasher/tests/test_partition_safety.py',
+            'tools/flasher/tests/test_firmware_safety.py',
             'tools/flasher/tests/test_zip_safety.py',
             'tools/flasher/tests/test_tk_smoke.py',
             'tools/flasher/tests/test_flasher.py',

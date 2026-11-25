@@ -164,6 +164,15 @@ class FlashWorker(threading.Thread):
             tag = " [FS]" if p["tag"] == "fs" else ""
             print(f"  {p['offset']:#08x}  {os.path.basename(p['file'])}{tag}")
 
+        try:
+            if self.skip_fs:
+                self.q.put(("stage", "Проверка таблицы разделов ПДА..."))
+                self.q.put(("progress", "marquee"))
+            initial_no_reset = flasher.prepare_firmware(m, port, baud, self.skip_fs)
+        except (OSError, ValueError, RuntimeError) as e:
+            self.fail(str(e))
+            return
+
         if self.erase_all:
             self.q.put(("stage", "Стирание всего чипа..."))
             self.q.put(("progress", "marquee"))
@@ -177,7 +186,7 @@ class FlashWorker(threading.Thread):
         self.q.put(("stage", "Запись прошивки..."))
         self.q.put(("progress", 0))
         code, err = flasher.run_esptool(
-            flasher.build_write_argv(m, port, baud, self.skip_fs)
+            flasher.build_write_argv(m, port, baud, self.skip_fs, initial_no_reset)
         )
         if err or code != 0:
             self.fail(flasher.fail_text("Запись не удалась", code, err))

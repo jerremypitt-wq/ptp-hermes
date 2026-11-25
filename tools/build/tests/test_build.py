@@ -74,17 +74,16 @@ def craft_build(d, versioned=False):
     os.makedirs(d, exist_ok=True)
     app = "firmware-elecrow-adv-35-tft-2.8.1.8e6a88d.bin" if versioned else "firmware.bin"
     lfs = "littlefs-elecrow-adv-35-tft-2.8.1.8e6a88d.bin" if versioned else "littlefs.bin"
-    files = {app: 2048, "bootloader.bin": 256, "partitions.bin": 0, lfs: 1024}
+    files = {app: 2048, "bootloader.bin": 256, "partitions.bin": 0, lfs: 0x370000}
     rec = struct.pack("<HBBII16sI", 0x50AA, 1, 0x82, 0xC90000, 0x370000,
                       b"littlefs" + b"\0" * 8, 0)
-    end = struct.pack("<HBBII16sI", 0xFFFF, 0, 0, 0, 0, b"\0" * 16, 0)
     with open(os.path.join(d, "partitions.bin"), "wb") as f:
-        f.write(rec + end + b"\xff" * (0x1000 - 64))
+        f.write(rec + b"\xff" * (0x1000 - len(rec)))
     for fn, n in files.items():
         if fn == "partitions.bin":
             continue
         with open(os.path.join(d, fn), "wb") as f:
-            f.write(os.urandom(n))
+            f.write(b"X" * n)
     return d
 
 

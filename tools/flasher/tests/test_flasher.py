@@ -91,10 +91,19 @@ MANY = {
     ],
 }
 calls = []
+# These tests isolate GUI worker behavior with fake paths. Real layout and
+# preflight integration are exercised by test_firmware_safety.py.
+real_prepare = flasher.prepare_firmware
+flasher.prepare_firmware = lambda *_args: False
+DEVICE_TABLE = None
 
 
 def fake_run(argv):
     calls.append(argv)
+    if "read-flash" in argv:
+        with open(argv[-1], "wb") as f:
+            f.write(DEVICE_TABLE)
+        return 0, None
     if "erase-flash" in argv:
         print("Erasing flash (this may take a while)...")
         print("Chip erase completed successfully")
@@ -215,21 +224,25 @@ calls.clear()
 out = run_worker(port_choice=gui.AUTO_PORT, baud_choice="", erase_all=False, skip_fs=False)
 logs = "".join(r[0] for k, *r in out if k == "log")
 check("worker-auto", "автоматически" in logs and "COM3" in logs, logs[:200])
+flasher.prepare_firmware = real_prepare
 
 print("== ZipPackage ==")
 
 
 def write_pkg(root):
     os.makedirs(root, exist_ok=True)
+    rec = struct.pack("<HBBII16sI", 0x50AA, 1, 0x82, 0xC90000, 0x360000, b"spiffs", 0)
+    partition = rec + b"\xff" * (0x1000 - len(rec))
     for fn, body in (("bootloader.bin", b"B" * 100), ("firmware.bin", b"F" * 2000),
-                     ("littlefs.bin", b"L" * 500)):
+                     ("littlefs.bin", b"L" * 0x360000), ("partitions.bin", partition)):
         with open(os.path.join(root, fn), "wb") as f:
             f.write(body)
     m = {"name": "germes-1.7.0-test", "chip": "esp32s3", "flash_mode": "qio",
          "flash_freq": "80m", "flash_size": "16MB", "baud": 921600,
          "parts": [{"offset": "0x0", "file": "bootloader.bin"},
                    {"offset": "0x10000", "file": "firmware.bin"},
-                   {"offset": "0xc90000", "file": "littlefs.bin", "tag": "fs"}]}
+                   {"offset": "0xc90000", "file": "littlefs.bin", "tag": "fs"},
+                   {"offset": "0x8000", "file": "partitions.bin"}]}
     with open(os.path.join(root, "flash.json"), "w", encoding="utf-8") as f:
         json.dump(m, f)
     return root
@@ -245,13 +258,15 @@ def make_zip(zippath, arcdir, srcdir):
 
 
 src = write_pkg(os.path.join(TMP, "src"))
+with open(os.path.join(src, "partitions.bin"), "rb") as f:
+    DEVICE_TABLE = f.read()
 z1 = os.path.join(TMP, "nested.zip")
 make_zip(z1, "germes-1.7.0", src)
 with zpkg.ZipPackage(z1) as p:
     check("zip-nested-ok", p.ok, p.error or "")
     check("zip-summary", "germes-1.7.0-test" in p.summary() and "0x010000" in p.summary()
           and "[FS]" in p.summary() and "Прошивка: v?" in p.summary(), p.summary())
-    check("zip-manifest-parts", len(p.manifest["parts"]) == 3
+    check("zip-manifest-parts", len(p.manifest["parts"]) == 4
           and p.manifest["parts"][1]["offset"] == 0x10000)
     tmpdir = p.tmp.name
 check("zip-cleanup", not os.path.exists(tmpdir))
@@ -309,13 +324,12 @@ def output_has(result, fragment):
 print("== make_package --zip (синтетическая сборка) ==")
 BUILD = os.path.join(TMP, "build")
 os.makedirs(BUILD, exist_ok=True)
-for fn, n in (("firmware.bin", 2048), ("bootloader.bin", 256), ("littlefs.bin", 1024)):
+for fn, n in (("firmware.bin", 2048), ("bootloader.bin", 256), ("littlefs.bin", 0x370000)):
     with open(os.path.join(BUILD, fn), "wb") as f:
-        f.write(os.urandom(n))
+        f.write(b"X" * n)
 rec = struct.pack("<HBBII16sI", 0x50AA, 1, 0x82, 0xC90000, 0x370000, b"littlefs" + b"\0" * 8, 0)
-end = struct.pack("<HBBII16sI", 0xFFFF, 0, 0, 0, 0, b"\0" * 16, 0)
 with open(os.path.join(BUILD, "partitions.bin"), "wb") as f:
-    f.write(rec + end + b"\xff" * (0x1000 - 64))
+    f.write(rec + b"\xff" * (0x1000 - len(rec)))
 r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
                     "--build", BUILD, "--out", os.path.join(TMP, "germes-9.9.9-test"),
                     "--zip"], capture_output=True, text=True)
@@ -330,6 +344,17 @@ check("mkzip-content", "germes-9.9.9-test/flash.json" in names
 with zpkg.ZipPackage(zp) as p:
     check("mkzip-roundtrip", p.ok, p.error or "")
 
+# Подсказка при отсутствии buildfs не должна советовать образ другой панели.
+missing_fs_build = os.path.join(TMP, "build-missing-fs")
+shutil.copytree(BUILD, missing_fs_build)
+os.remove(os.path.join(missing_fs_build, "littlefs.bin"))
+missing_fs_out = os.path.join(TMP, "germes-missing-fs")
+r = subprocess.run([sys.executable, os.path.join(FLASHER, "make_package.py"),
+                    "--build", missing_fs_build, "--out", missing_fs_out, "--panel", "50"],
+                   capture_output=True, text=True, encoding="utf-8", errors="replace")
+check("missing-fs-panel-specific", r.returncode == 1 and "для каждой диагонали" in r.stdout.lower()
+      and "одинаков" not in r.stdout.lower() and not os.path.exists(missing_fs_out), r.stdout + r.stderr)
+
 print("== make_package: версионные имена Meshtastic ==")
 BUILD2 = os.path.join(TMP, "build2")
 os.makedirs(BUILD2, exist_ok=True)
@@ -338,7 +363,7 @@ with open(os.path.join(BUILD2, "firmware-elecrow-adv-35-tft-2.8.1.8e6a88d.bin"),
 with open(os.path.join(BUILD2, "firmware-elecrow-adv-35-tft-2.8.1.8e6a88d.factory.bin"), "wb") as f:
     f.write(b"X" * 4096)
 with open(os.path.join(BUILD2, "littlefs-elecrow-adv-35-tft-2.8.1.8e6a88d.bin"), "wb") as f:
-    f.write(b"B" * 1024)
+    f.write(b"B" * 0x370000)
 with open(os.path.join(BUILD2, "bootloader.bin"), "wb") as f:
     f.write(b"C" * 256)
 with open(os.path.join(BUILD, "partitions.bin"), "rb") as f:
@@ -352,7 +377,7 @@ check("ver-exit", r.returncode == 0, (r.stdout or "") + (r.stderr or ""))
 check("ver-found-msg", output_has(r, "найден как firmware-elecrow")
       and output_has(r, "найден как littlefs-elecrow"), r.stdout or "")
 check("ver-canonical", os.path.getsize(os.path.join(OUT2, "firmware.bin")) == 2048
-      and os.path.getsize(os.path.join(OUT2, "littlefs.bin")) == 1024)
+      and os.path.getsize(os.path.join(OUT2, "littlefs.bin")) == 0x370000)
 
 BUILD3 = os.path.join(TMP, "build3")
 os.makedirs(BUILD3, exist_ok=True)
@@ -460,7 +485,8 @@ flasher.run_esptool = fake_run
 calls.clear()
 args = ["--package", src, "--port", "COM8", "--no-pause"]
 check("cli-default-exit", flasher.main(args) == 0)
-check("cli-default-preserves", len(calls) == 1 and "littlefs.bin" not in " ".join(calls[0]), str(calls))
+check("cli-default-preserves", len(calls) == 2 and "read-flash" in calls[0]
+      and "write-flash" in calls[1] and "littlefs.bin" not in " ".join(calls[1]), str(calls))
 calls.clear()
 check("cli-writefs-exit", flasher.main(args + ["--write-fs"]) == 0)
 check("cli-writefs-explicit", len(calls) == 1 and any("littlefs.bin" in x for x in calls[0]))

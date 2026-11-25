@@ -53,6 +53,21 @@ class PartitionSafety(unittest.TestCase):
         encrypted_nvs = [entry("nvs", 1, 2, 0x9000, 0x5000, 1)] + self.entries[1:]
         self.assertEqual(self.parse(table(encrypted_nvs)), (OFFSET, SIZE, "spiffs"))
 
+    def test_pinned_meshtastic_crowpanel_16mb_layout(self):
+        # default_16MB.csv from Meshtastic 8e6a88d, converted with ESP-IDF
+        # v5.3.2 gen_esp32part.py. The hash also checks the complete binary
+        # layout and MD5 record against that generated fixture.
+        rows = [entry("nvs", 1, 2, 0x9000, 0x5000),
+                entry("otadata", 1, 0, 0xE000, 0x2000),
+                entry("app0", 0, 0x10, 0x10000, 0x640000),
+                entry("app1", 0, 0x11, 0x650000, 0x640000),
+                entry("spiffs", 1, 0x82, OFFSET, SIZE),
+                entry("coredump", 1, 3, 0xFF0000, 0x10000)]
+        generated = table(rows)
+        self.assertEqual(hashlib.sha256(generated).hexdigest(),
+                         "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce")
+        self.assertEqual(self.parse(generated), (OFFSET, SIZE, "spiffs"))
+
     def test_corrupt_or_unterminated_tables_are_rejected(self):
         valid = table(self.entries)
         changed = bytearray(valid)

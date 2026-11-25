@@ -1,0 +1,112 @@
+"""Check the actual view factory's driver dimensions using host doubles.
+
+This does not validate LVGL, the physical panel, or the ESP firmware build.
+"""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
+
+
+def view_factory():
+    start = SOURCE.index("GermesView &GermesView::instance(void)")
+    return SOURCE[start:SOURCE.index("\n}\n", start) + 3]
+
+
+HARNESS = r'''
+#include "germes/GermesBoard.h"
+#include <cassert>
+#include <cstdint>
+#include "Wire.h"
+#define ILOG_INFO(...) ((void)0)
+TwoWire Wire, Wire1;
+namespace GermesPanelCtrl {
+int16_t width() { return GermesBoard::nativeWidth(); }
+int16_t height() { return GermesBoard::nativeHeight(); }
+}
+struct GermesConfig {
+    int orientation = 0, lang = 0, loads = 0;
+    void load() { ++loads; }
+    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
+};
+struct GermesLang {
+    enum Lang { RUSSIAN = 0 };
+    static void set(Lang) {}
+};
+struct DisplayDriver { uint16_t width, height; };
+DisplayDriver *germesCreateDisplayDriver(uint16_t width, uint16_t height) {
+    return new DisplayDriver{width, height};
+}
+struct GermesView {
+    static GermesView *gui;
+    static GermesView &instance();
+    DisplayDriver *driver;
+    GermesView(void *, DisplayDriver *d) : driver(d) {}
+    ~GermesView() { delete driver; }
+};
+GermesView *GermesView::gui = nullptr;
+'''
+
+MAIN = r'''
+int main() {
+    auto &cfg = GermesConfig::instance();
+    for (int orientation = 0; orientation <= 1; ++orientation) {
+        cfg.orientation = orientation;
+        auto &view = GermesView::instance();
+        assert(&view == &GermesView::instance());
+        assert(cfg.loads == orientation + 1);
+#if GERMES_PANEL_RGB
+        // Even a saved portrait preference from another device is ignored.
+        assert(view.driver->width == 800 && view.driver->height == 480);
+#else
+        assert(view.driver->width == (orientation ? 320 : 480));
+        assert(view.driver->height == (orientation ? 480 : 320));
+#endif
+        delete GermesView::gui;
+        GermesView::gui = nullptr;
+    }
+}
+'''
+
+WIRE = r'''#pragma once
+#include <cstdint>
+struct TwoWire {
+    bool begin(int, int, int) { return true; }
+    void end() {}
+    void beginTransmission(uint8_t) {}
+    int endTransmission() { return 0; }
+};
+extern TwoWire Wire, Wire1;
+'''
+
+
+class DisplayDimensions(unittest.TestCase):
+    def test_view_factory_dimensions_for_each_panel_and_orientation(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ unavailable")
+        with tempfile.TemporaryDirectory(prefix="gm-view-dimensions-") as directory:
+            tmp = Path(directory)
+            (tmp / "Wire.h").write_text(WIRE, encoding="utf-8")
+            (tmp / "util").mkdir()
+            (tmp / "util/ILog.h").write_text("#pragma once\n#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n", encoding="utf-8")
+            source = tmp / "test.cpp"
+            source.write_text(HARNESS + view_factory() + MAIN, encoding="utf-8")
+            for panel in ("35", "50", "70"):
+                with self.subTest(panel=panel):
+                    binary = tmp / ("view" + panel)
+                    cmd = [cxx, "-std=c++17", f"-DGERMES_PANEL_{panel}",
+                           "-I", str(tmp), "-I", str(ROOT / "src"), str(source),
+                           str(ROOT / "src/germes/GermesBoard.cpp"), "-o", str(binary)]
+                    compiled = subprocess.run(cmd, text=True, capture_output=True)
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    run = subprocess.run([str(binary)], text=True, capture_output=True)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -16,7 +16,7 @@ Meshtastic и сохраняют отдельные результаты. Вку
 Слот радиоплагина на плате — J9+J11 (распиновка и нюансы: ключ U8/IO45,
 общий CS/BOOT, общий I2C с тачем — в `docs/GERMES.md`, раздел single-MCU).
 
-## Пины (проверено)
+## Версии и зависимости
 
 | Компонент | Пин |
 |---|---|
@@ -24,7 +24,7 @@ Meshtastic и сохраняют отдельные результаты. Вку
 | device-ui в ней | `f77bb70` (апстрим, авто-установка через lib_deps) |
 | NodeStore (вендор) | из форка `jerremypitt-wq/device-ui@9ec70c8` (14.10.2026), файлы `fw/vendor/graphics/common/` |
 | LVGL в device-ui | v9.3.0 |
-| PlatformIO | 6.1.19+ (проверено на 6.2.0; ставится сам через build.bat) |
+| Сборочный Core в CI | `platformio==6.1.19` и отдельный `pioarduino==6.1.19` в `penv`; ограничения в `fw/pio-constraints.txt` |
 
 Все `meshtastic_*`-символы, используемые Гермесом, на месте в генерации
 v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (плоские
@@ -35,17 +35,44 @@ v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (
 каждой из трёх панелей в Linux CI с указанным коммитом Meshtastic. При успехе
 артефакты помечаются `CI-UNTESTED` и хранятся 14 дней. Успешная сборка не
 заменяет проверку прошивки, периферии и обновления данных на реальном ПДА.
+Тег Meshtastic закреплён, но сам он ссылается на подвижную ветку
+`meshtastic/pioarduino-platform-espressif32` `55.03.311`; это не полный пин
+всех внешних зависимостей.
 
 ## Процедура (Windows, PowerShell)
 
-Короткий путь (2 команды из корня репозитория; нужен Python 3.10-3.14,
-лучше 3.13, остальное скрипты сделают сами):
+На чистой машине платформа устанавливает в отдельный `penv` новейший
+`pioarduino`: версия 6.2 выбирает SCons 4.11 и вложенная сборка падает с
+`No module named 'SCons.Tool.FortranCommon'`. Только внешнего пина PlatformIO
+недостаточно. Ниже — изолированное окружение с теми же ограничениями, что CI;
+оно не меняет общий `~/.platformio`. `build.bat` использует системный
+`py` и сам не фиксирует уже установленный Core или отдельный `penv`, поэтому
+для этого окружения вызывайте Python явно. Нужен Python 3.11 и интернет.
+
+Из корня репозитория в PowerShell:
 
 ```powershell
-.\build.bat --panel 35      # клон, окружение, оверлей, прошивка и buildfs для 3.5"
-.\package.bat --panel 35    # ZIP для этой панели
-# либо .\build.bat --all, затем .\package.bat --all для всех трёх панелей
+py -3.11 -m venv .germes-tools\python
+$rootTools = (Resolve-Path .germes-tools).Path
+$py = Join-Path $rootTools 'python\Scripts\python.exe'
+$env:PLATFORMIO_CORE_DIR = Join-Path $rootTools 'platformio'
+$env:PIP_CONSTRAINT = (Resolve-Path fw\pio-constraints.txt).Path
+$env:UV_CONSTRAINT = $env:PIP_CONSTRAINT
+& $py -m pip install 'platformio==6.1.19' 'pillow>=10,<13'
+& $py -m venv (Join-Path $env:PLATFORMIO_CORE_DIR 'penv')
+$penvPy = Join-Path $env:PLATFORMIO_CORE_DIR 'penv\Scripts\python.exe'
+& $penvPy -m pip install 'pioarduino==6.1.19'
+& $py tools\build\build.py --panel 35
+& $py tools\build\package.py --panel 35
+# Или --all на обеих командах для всех трёх панелей.
 ```
+
+Переменные окружения действуют в текущем окне PowerShell: при следующем запуске
+задайте их снова. При переходе на другую версию Python создайте новое отдельное
+окружение; не перенастраивайте общий `penv` других проектов. Если в этой папке
+уже есть чужие данные, выберите другой новый каталог вместо `.germes-tools`. До
+успешного завершения CI этот способ закрепления ещё требует проверки полной
+сборкой прошивки.
 
 В `--all` каждой диагонали собирается собственный образ ФС: обзор карты для
 3.5″ и планшета имеет разный размер. `--game <папка>` выбирает исходный набор
@@ -53,19 +80,20 @@ v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (
 файлы — не считайте их новым образом). Прошивка целого образа ФС удаляет
 пользовательские данные.
 
-Вручную (то же самое по шагам):
+Вручную (для 3.5″, в том же окне с `$py` и переменными выше; путь к
+оверлею замените на свой):
 
 ```powershell
 git clone --branch v2.8.1.8e6a88d --depth 1 https://github.com/meshtastic/firmware firmware-hz
 cd firmware-hz
-pio pkg install -e elecrow-adv-35-tft
-python C:\path\to\pda-germes\fw\overlay.py --fw . --panel 35 --env elecrow-adv-35-tft
-pio run -e elecrow-adv-35-tft
+& $py -m platformio pkg install -e elecrow-adv-35-tft
+& $py C:\path\to\pda-germes\fw\overlay.py --fw . --panel 35 --env elecrow-adv-35-tft
+& $py -m platformio run -e elecrow-adv-35-tft
 # проверка, что собрался именно Гермес, а не стоковый MUI:
 Select-String "GERMES_PACKET_LINK" .\src\germes\germes_target.h
-# заливка в ПДА, подключённый по USB (J1), и просмотр логов загрузки:
-pio run -e elecrow-adv-35-tft -t upload
-pio device monitor -b 115200
+# Загрузка на устройство не проверена; сначала проверьте образ и сохраните данные.
+# & $py -m platformio run -e elecrow-adv-35-tft -t upload
+# & $py -m platformio device monitor -b 115200
 ```
 
 `pio pkg install` нужен ДО оверлея, чтобы шаг 7 (boot-заливка) застал
@@ -116,39 +144,24 @@ extra-скрипт самого device-ui по `-D VIEW_320x240`; логи `ILOG
 
 ## Диагностика
 
+- `No module named 'SCons.Tool.FortranCommon'` → проверьте версии обоих
+  Python-окружений и наличие `PIP_CONSTRAINT`/`UV_CONSTRAINT`: одного внешнего
+  `platformio==6.1.19` недостаточно. Не исправляйте общий `penv` без учёта
+  других проектов; используйте отдельную папку по инструкции выше.
 - `TypeError: ... not NoneType` в `arduino.py`, строка `Path(FRAMEWORK_DIR)` →
-  не установлен пакет платформы `framework-arduinoespressif32` (в списке
-  PACKAGES его нет, есть только `...-libs`). Сам оверлей тут ни при чём:
-  он копирует файлы, безопасно меняет FSCommon.h и пакеты PlatformIO не трогает. Лечение —
-  переустановить платформу начисто (закрыть VSCode, PowerShell):
-  ```powershell
-  pio platform uninstall espressif32
-  Remove-Item -Recurse -Force ~\.platformio\packages\framework-arduinoespressif32*
-  pio run -e elecrow-adv-35-tft
-  ```
-  Платформа и фреймворк скачаются заново (~1 ГБ, несколько минут).
-  Если раньше правили `platform.json` под SCons (обход конфликта версий
-  tool-scons) — правку внести заново после переустановки. Не помогло —
-  также удалить `~\.platformio\packages\framework-espidf` и повторить.
+  возможно, не установлен `framework-arduinoespressif32`. Оверлей пакеты не
+  меняет. Попробуйте новое изолированное окружение PlatformIO и повторную
+  установку зависимостей; общий кэш других проектов не удаляйте.
 - `esptool: error: unrecognized arguments: --flash-mode ...` на шаге
-  `elf2image` → в `~\.platformio\packages` залежался `tool-esptoolpy` v4
-  (понимает только `--flash_mode` с подчёркиванием), а платформа 55.03.311
-  шлёт ему синтаксис v5 (`--flash-mode` с дефисом) и требует свой
-  `esptoolpy-v5.3.0`. Сам оверлей ни при чём. Объекты в `.pio/build` целы —
-  после лечения добьётся быстро, 7 минут компиляции не потеряны:
-  ```powershell
-  Remove-Item -Recurse -Force ~\.platformio\packages\tool-esptoolpy*
-  pio run -e elecrow-adv-35-tft
-  ```
-  Если после этого снова встал v4 — ищите ручную правку `tool-esptoolpy`
-  в `~\.platformio\platforms\espressif32*\platform.json` (следы старых
-  обходов конфликтов пакетов), откатите её либо переустановите платформу.
+  `elf2image` → возможно, используется старый `tool-esptoolpy` v4 вместо v5,
+  необходимого платформе 55.03.311. Проверьте расположение Core и соберите в
+  новом изолированном окружении, не удаляя пакеты из общего `~/.platformio`.
 - `InvalidSchema: Missing dependencies for SOCKS support` при скачивании
   пакетов → в системе/переменных окружения задан SOCKS-прокси, а в Python
   PlatformIO нет `PySocks`. Лечение:
   ```powershell
-  ~\.platformio\penv\Scripts\python -m pip install "requests[socks]"
-  pio run -e elecrow-adv-35-tft
+  & $penvPy -m pip install "requests[socks]"
+  & $py -m platformio run -e elecrow-adv-35-tft
   ```
   Если прокси мёртв или не нужен — вместо этого выключить его (переменные
   `*_PROXY` и «Параметры → Сеть → Прокси» Windows) и повторить сборку.

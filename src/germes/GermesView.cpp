@@ -108,7 +108,9 @@ GermesView &GermesView::instance(void)
         // должна быть на выбранном языке и с выбранным названием.
         GermesLang::set((GermesLang::Lang)GermesConfig::instance().lang);
         // 3.5" - 480x320 или 320x480; 5"/7" всегда 800x480 (см. germesIsPortrait).
-        uint16_t w = 480, h = 320;
+        // Передаём размеры профиля и в DisplayDriver, а не только в LVGL:
+        // device-ui хранит их отдельно от разрешения физической панели.
+        uint16_t w = GermesBoard::nativeWidth(), h = GermesBoard::nativeHeight();
 #if !GERMES_PANEL_RGB
         if (GermesConfig::instance().orientation == 1) {
             w = 320;

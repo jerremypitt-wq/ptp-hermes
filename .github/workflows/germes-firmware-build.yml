@@ -41,6 +41,9 @@ jobs:
     env:
       PYTHONUNBUFFERED: '1'
       PLATFORMIO_RUN_JOBS: '2'
+      # The platform uses both pip and uv for its nested Python environments.
+      PIP_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
+      UV_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,12 +51,22 @@ jobs:
           python-version: '3.11'
       - name: Install build tools
         run: python -m pip install 'platformio==6.1.19' 'pillow>=10,<13'
+      - name: Pin the pioarduino hybrid-build environment
+        shell: bash
+        run: |
+          # The pinned Meshtastic platform expects SCons 4.8.1. Its separate
+          # penv otherwise installs pioarduino 6.2, which replaces SCons during
+          # the nested IDF/Arduino build and fails with FortranCommon missing.
+          python -m venv "$HOME/.platformio/penv"
+          "$HOME/.platformio/penv/bin/python" -m pip install 'pioarduino==6.1.19'
       - name: Build and package firmware and LittleFS
         shell: bash
         run: |
           set +e
           {
             python -u tools/build/build.py --panel '${{ matrix.panel }}' &&
+            "$HOME/.platformio/penv/bin/python" -m pip check &&
+            "$HOME/.platformio/penv/bin/python" -c 'import importlib.metadata as m, platformio; assert m.version("pioarduino") == platformio.__version__ == "6.1.19"' &&
             {
               revision=$(git -C firmware-hz rev-parse HEAD)
               if [ "$revision" != '8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c' ]; then

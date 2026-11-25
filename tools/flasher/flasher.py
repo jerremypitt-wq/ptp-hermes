@@ -356,15 +356,19 @@ def global_argv(m, port, baud):
     ]
 
 
-def prepare_firmware(m, port, baud, skip_fs):
+def prepare_firmware(m, port, baud, skip_fs, erase_all=False):
     """Preflight before any erase/write; return whether ESP is left in download mode."""
     package_entries, _ = validate_firmware_layout(m)
-    if not skip_fs:
-        if not any(p["tag"] == "fs" for p in m["parts"]):
-            raise ValueError("в пакете нет ФС для полной очистки")
+    if not skip_fs and not any(p["tag"] == "fs" for p in m["parts"]):
+        raise ValueError("в пакете нет ФС для полной очистки")
+    if erase_all:
+        if skip_fs:
+            raise ValueError("полное стирание и сохранение ФС несовместимы")
         return False  # a new device need not already have a partition table
 
-    print("Проверяю таблицу разделов ПДА перед обновлением с сохранением данных...")
+    # Even when replacing the FS, an existing device must have compatible
+    # partitions so that the new image cannot overwrite unrelated data.
+    print("Проверяю таблицу разделов ПДА перед записью...")
     base = global_argv(m, port, baud)
     base[base.index("--after") + 1] = "no-reset"
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
@@ -489,7 +493,7 @@ def main(argv=None):
         print(f"  {p['offset']:#08x}  {os.path.basename(p['file'])}{tag}")
 
     try:
-        initial_no_reset = prepare_firmware(m, port, baud, not args.write_fs)
+        initial_no_reset = prepare_firmware(m, port, baud, not args.write_fs, args.erase_all)
     except (OSError, ValueError, RuntimeError) as e:
         print(f"ОШИБКА: {e}")
         pause_if_needed(args)

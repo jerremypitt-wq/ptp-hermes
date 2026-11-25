@@ -489,7 +489,8 @@ check("cli-default-preserves", len(calls) == 2 and "read-flash" in calls[0]
       and "write-flash" in calls[1] and "littlefs.bin" not in " ".join(calls[1]), str(calls))
 calls.clear()
 check("cli-writefs-exit", flasher.main(args + ["--write-fs"]) == 0)
-check("cli-writefs-explicit", len(calls) == 1 and any("littlefs.bin" in x for x in calls[0]))
+check("cli-writefs-explicit", len(calls) == 2 and "read-flash" in calls[0]
+      and "write-flash" in calls[1] and any("littlefs.bin" in x for x in calls[1]))
 calls.clear()
 check("cli-erase-guard", flasher.main(args + ["--erase-all"]) == 1 and not calls)
 check("cli-conflict-guard", flasher.main(args + ["--skip-fs", "--write-fs"]) == 1 and not calls)

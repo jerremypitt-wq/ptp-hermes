@@ -165,10 +165,10 @@ class FlashWorker(threading.Thread):
             print(f"  {p['offset']:#08x}  {os.path.basename(p['file'])}{tag}")
 
         try:
-            if self.skip_fs:
+            if not self.erase_all:
                 self.q.put(("stage", "Проверка таблицы разделов ПДА..."))
                 self.q.put(("progress", "marquee"))
-            initial_no_reset = flasher.prepare_firmware(m, port, baud, self.skip_fs)
+            initial_no_reset = flasher.prepare_firmware(m, port, baud, self.skip_fs, self.erase_all)
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))
             return

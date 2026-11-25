@@ -318,6 +318,22 @@ class FirmwareSafety(unittest.TestCase):
         with package.ZipPackage(str(archive)) as pkg:
             self.assertFalse(pkg.ok)
 
+    def test_fs_replacement_checks_device_layout_unless_whole_chip_is_erased(self):
+        result, output = self.cli("--write-fs")
+        self.assertEqual(result, 0, output)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("read-flash", self.calls[0])
+        self.assertIn("write-flash", self.calls[1])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
+
+        self.calls.clear()
+        self.device_table = table(FS_OFFSET + 0x10000, FS_SIZE - 0x10000)
+        result, output = self.cli("--write-fs")
+        self.assertEqual(result, 1, output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("read-flash", self.calls[0])
+
     def test_partial_fs_image_never_used_for_explicit_erase(self):
         (self.root / "littlefs.bin").write_bytes(b"partial")
         result, output = self.cli("--erase-all", "--write-fs")
@@ -351,6 +367,42 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("write-flash", self.calls[1])
         self.assertFalse(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
         self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
+
+    def test_gui_worker_full_erase_allows_a_blank_device(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        self.device_table = b"\xff" * 0x1000
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", True, False)
+        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+            worker.start()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("erase-flash", self.calls[0])
+        self.assertIn("write-flash", self.calls[1])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+
+    def test_gui_worker_refuses_mismatch_with_fs_replacement(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        self.device_table = table(FS_OFFSET + 0x10000, FS_SIZE - 0x10000)
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", False, False)
+        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+            worker.start()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        self.assertTrue(any(item[0] == "done" and item[1] is False for item in events), events)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("read-flash", self.calls[0])
 
     def test_gui_worker_refuses_mismatch_before_write(self):
         manifest, error = flasher.load_manifest(self.root)

@@ -28,8 +28,14 @@ class ZipSafety(unittest.TestCase):
                 dest.mkdir()
                 with zipfile.ZipFile(archive, "w") as zf:
                     for name in names:
-                        zf.writestr(name, b"bad")
+                        # ZipInfo(name) normalizes backslashes on Windows while
+                        # creating the test archive. Preserve the raw member
+                        # name to exercise malicious archives on both hosts.
+                        info = zipfile.ZipInfo()
+                        info.filename = info.orig_filename = name
+                        zf.writestr(info, b"bad")
                 with zipfile.ZipFile(archive) as zf, self.subTest(names=names):
+                    self.assertEqual([item.orig_filename for item in zf.infolist()], names)
                     with self.assertRaisesRegex(ValueError, "опасный путь"):
                         package.safe_extract(zf, dest)
                 self.assertEqual(list(dest.iterdir()), [], names)

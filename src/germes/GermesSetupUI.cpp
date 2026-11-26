@@ -14,7 +14,6 @@
 #include "germes/GermesTheme.h"
 #include "germes/GermesUI.h"
 #include "germes/GermesView.h"
-#include "graphics/common/ViewController.h" // removeTextMessages для очистки истории
 #include "graphics/driver/DisplayDriver.h"
 #include "util/ILog.h"
 #include "germes/GermesLangWrap.h" // перевод строк: после lvgl.h
@@ -2368,7 +2367,7 @@ void GermesUI::wipeLocalData(bool full)
     GermesConfig::instance().resetToDefaults();
     GermesConfig::instance().save();
     view->getStore().clearAll();
-    view->getController()->removeTextMessages(0, 0, 0);
+    view->clearTransportHistory();
     if (full)
         view->getStore().clearDossiers();
     DisplayDriver *dd = view->getDisplayDriver();
@@ -2399,9 +2398,9 @@ void GermesUI::cbSetReset(lv_event_t *e)
             self->showMenu();
         });
     } else if (id == 1) {
-        self->askConfirm("Забыть все узлы сети (NodeDB)?", "Сбросить", [self]() {
-            self->view->resetNodeDb();
-            self->toast("Команда отправлена");
+        self->askConfirm("Забыть все узлы сети, включая собеседников? История не очищается, сведения о ключах могут пропасть.",
+                         "Сбросить", [self]() {
+            self->view->resetNodeDb(); // вид сообщает о состоянии запроса и локального кэша
         });
     } else if (id == 2) {
         // PIN уже спрошен на входе в меню сбросов - здесь только подтверждение.
@@ -2418,7 +2417,7 @@ void GermesUI::cbSetReset(lv_event_t *e)
     } else if (id == 3) {
         self->askConfirm("Удалить ВСЮ историю сообщений на этом приборе?", "Удалить", [self]() {
             self->view->getStore().clearAll();
-            self->view->getController()->removeTextMessages(0, 0, 0);
+            self->view->clearTransportHistory();
             self->refreshStatus();
             self->refreshMenuBadges();
             self->toast("История очищена");
@@ -2498,10 +2497,10 @@ void GermesUI::buildSetAbout(void)
 #else
     gsnprintf(lines[7], sizeof(lines[7]), "Связь с узлом: %s", view->radioConnected() ? "да" : "нет");
 #endif
-    // Последняя строка - техническая, а не слоган: по ней видно, в какой
-    // сети прибор и на каком языке он сейчас говорит (частая причина
-    // «половина устройств меня не понимает» на игре).
-    gsnprintf(lines[8], sizeof(lines[8]), "Сеть HzMesh · язык: %s",
+    // Сейчас работает только стек Meshtastic. Не называем его HzMesh: это
+    // создавало бы впечатление, что собственная закрытая сеть уже готова.
+    // Название стека и языка понятны без отдельной строки перевода формата.
+    gsnprintf(lines[8], sizeof(lines[8]), "Meshtastic · %s",
               gmTr(GermesLang::kNames[cfg.lang < (uint8_t)GermesLang::Lang::COUNT ? cfg.lang : 0]));
     // Причина прошлой загрузки: по ней видно, прибор выключили кнопкой,
     // села батарея или его перезапустил сторож. Код рядом с названием -

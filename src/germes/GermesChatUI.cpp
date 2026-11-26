@@ -87,10 +87,10 @@ void GermesUI::buildChat(void)
         gsnprintf(sub, sizeof(sub), "%s · %s", view->channelLabel(chatCh), lock);
     } else {
         formatSender(chatPeer, title, sizeof(title));
-        const NodeRecord *r = view->getNodes().find(chatPeer);
-        if (r) {
+        HzNodeInfo node;
+        if (view->findNode(chatPeer, node)) {
             char lh[24];
-            fmtLastHeard(view, r->lastHeard, lh, sizeof(lh));
+            fmtLastHeard(view, node.lastHeard, lh, sizeof(lh));
             gsnprintf(sub, sizeof(sub), "%s · %s", view->nodeShortName(chatPeer), lh);
         } else {
             gsnprintf(sub, sizeof(sub), "0x%08X", (unsigned)chatPeer);
@@ -601,6 +601,7 @@ void GermesUI::rebuildContactsList(void)
         return;
     const GermesPalette &p = GermesTheme::current();
     lv_obj_clean(contactsList);
+    addNodeStorageNotices(contactsList);
 
     struct Row {
         uint32_t id;
@@ -615,25 +616,24 @@ void GermesUI::rebuildContactsList(void)
     GermesConfig &cfg = GermesConfig::instance();
     if (contactsFilter == 2)
         view->refreshGroupContacts();
-    for (auto &kv : view->getNodes().records()) {
-        if (kv.first == view->getMyNodeNum())
-            continue;
-        bool fav = cfg.isFavorite(kv.first);
+    view->forEachNode([&](const HzNodeInfo &node) {
+        if (node.id == view->getMyNodeNum())
+            return;
+        bool fav = cfg.isFavorite(node.id);
         if (!fav) {
-            const NodeRecord &nr = kv.second;
-            if (!nr.hasUser || nr.user.hw_model == meshtastic_HardwareModel_UNSET || !nr.user.long_name[0])
-                continue; // заглушка без настоящего имени
-            if (!view->isNodeHeardWithin(kv.first, kContactFreshSec))
-                continue; // молчит дольше 10 минут
+            if (!node.hasContactName)
+                return; // заглушка без настоящего имени
+            if (!view->isNodeHeardWithin(node.id, kContactFreshSec))
+                return; // молчит дольше 10 минут
         }
-        if (contactsFilter == 1 && !view->isNodeHeardWithin(kv.first, kContactFreshSec))
-            continue;
-        if (contactsFilter == 2 && !view->isGroupContact(kv.first))
-            continue;
+        if (contactsFilter == 1 && !view->isNodeHeardWithin(node.id, kContactFreshSec))
+            return;
+        if (contactsFilter == 2 && !view->isGroupContact(node.id))
+            return;
         if (contactsFilter == 3 && !fav)
-            continue;
-        rows.push_back({kv.first, kv.second.lastHeard, fav});
-    }
+            return;
+        rows.push_back({node.id, node.lastHeard, fav});
+    });
     // избранное сверху, дальше свежие сверху
     std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
         if (a.fav != b.fav)
@@ -657,7 +657,8 @@ void GermesUI::rebuildContactsList(void)
     }
 
     for (auto &r : rows) {
-        const NodeRecord *rec = view->getNodes().find(r.id);
+        HzNodeInfo rec;
+        const bool haveRec = view->findNode(r.id, rec);
         bool online = view->isNodeOnline(r.id);
 
         lv_obj_t *b = lv_btn_create(contactsList);
@@ -705,9 +706,9 @@ void GermesUI::rebuildContactsList(void)
 
         char sub[72];
         char lh[24];
-        fmtLastHeard(view, rec ? rec->lastHeard : 0, lh, sizeof(lh));
-        if (rec && (rec->signalDisplay != NodeSignalDisplayKind::None || rec->rssi != 0))
-            gsnprintf(sub, sizeof(sub), "%s · SNR %.1f", lh, rec->snr);
+        fmtLastHeard(view, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
+        if (haveRec && rec.hasSignal)
+            gsnprintf(sub, sizeof(sub), "%s · SNR %.1f", lh, rec.snr);
         else
             gsnprintf(sub, sizeof(sub), "%s", lh);
         lv_obj_t *sb = lv_label_create(col);
@@ -807,11 +808,12 @@ void GermesUI::buildContactCard(void)
 {
     cardInline = false;
     clearScreen(Screen::CONTACT_CARD);
-    const NodeRecord *rec = view->getNodes().find(cardNode);
+    HzNodeInfo rec;
+    const bool haveRec = view->findNode(cardNode, rec);
     const bool online = view->isNodeOnline(cardNode);
     char sub[48];
     char lh[24];
-    fmtLastHeard(view, rec ? rec->lastHeard : 0, lh, sizeof(lh));
+    fmtLastHeard(view, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
     gsnprintf(sub, sizeof(sub), "0x%08X · %s", (unsigned)cardNode, online ? "в сети" : lh);
     addStatusBar(scr);
     addNavHeader(scr, view->displayName(cardNode), sub);
@@ -827,13 +829,14 @@ void GermesUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
     const GermesPalette &p = GermesTheme::current();
     GermesConfig &cfg = GermesConfig::instance();
     uint32_t id = node;
-    const NodeRecord *rec = view->getNodes().find(id);
+    HzNodeInfo rec;
+    const bool haveRec = view->findNode(id, rec);
     const GermesDossierInfo *d = view->getStore().findDossier(id);
     bool online = view->isNodeOnline(id);
 
     char sub[48];
     char lh[24];
-    fmtLastHeard(view, rec ? rec->lastHeard : 0, lh, sizeof(lh));
+    fmtLastHeard(view, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
     gsnprintf(sub, sizeof(sub), "0x%08X · %s", (unsigned)id, online ? "в сети" : lh);
 
     // Два режима одной карточки:
@@ -931,20 +934,20 @@ void GermesUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
     fields[1].k = "Узел";
     gsnprintf(fields[1].v, sizeof(fields[1].v), "0x%08X", (unsigned)id);
     fields[2].k = "Имя в сети";
-    if (rec && rec->hasUser && rec->user.long_name[0])
-        gsnprintf(fields[2].v, sizeof(fields[2].v), "%s", rec->user.long_name);
+    if (haveRec && rec.hasUser && rec.longName[0])
+        gsnprintf(fields[2].v, sizeof(fields[2].v), "%s", rec.longName);
     else
         gsnprintf(fields[2].v, sizeof(fields[2].v), "—");
     fields[3].k = "Короткое";
-    if (rec && rec->hasUser && rec->user.short_name[0])
-        gsnprintf(fields[3].v, sizeof(fields[3].v), "%s", rec->user.short_name);
+    if (haveRec && rec.hasUser && rec.shortName[0])
+        gsnprintf(fields[3].v, sizeof(fields[3].v), "%s", rec.shortName);
     else
         gsnprintf(fields[3].v, sizeof(fields[3].v), "—");
     fields[4].k = "Слышен";
     gsnprintf(fields[4].v, sizeof(fields[4].v), "%s", lh);
     fields[5].k = "SNR";
-    if (rec && (rec->signalDisplay != NodeSignalDisplayKind::None || rec->rssi != 0))
-        gsnprintf(fields[5].v, sizeof(fields[5].v), "%.1f", rec->snr);
+    if (haveRec && rec.hasSignal)
+        gsnprintf(fields[5].v, sizeof(fields[5].v), "%.1f", rec.snr);
     else
         gsnprintf(fields[5].v, sizeof(fields[5].v), "—");
     for (auto &f : fields) {

@@ -228,8 +228,10 @@ void GermesUI::refreshStatus(void)
         lv_label_set_text_fmt(stTime, view->timeUncertain() ? "%s ~%s" : "%s %s", kGlyphClock, buf);
     else
         lv_label_set_text_fmt(stTime, view->timeUncertain() ? "~%s" : "%s", buf);
-    // онлайн
-    lv_label_set_text_fmt(stOnline, "В сети: %u", (unsigned)view->onlineCount());
+    // «!» остаётся до перезагрузки: пропущенные nodeinfo могли не повториться.
+    const bool nodeIncomplete = view->nodeAdmissionBlocked();
+    lv_label_set_text_fmt(stOnline, nodeIncomplete ? "В сети: %u !" : "В сети: %u", (unsigned)view->onlineCount());
+    lv_obj_set_style_text_color(stOnline, gmColor(nodeIncomplete ? p.danger : p.text), LV_PART_MAIN);
     // непрочитанные (только привязанные чаты + лички)
     uint32_t u = visibleUnread();
     if (u > 0 && GermesBoard::ui().compact)
@@ -257,6 +259,37 @@ void GermesUI::refreshStatus(void)
         lv_label_set_text(stLink, "OFFLINE");
         lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
     }
+}
+
+void GermesUI::addNodeStorageNotices(lv_obj_t *parent)
+{
+    if (view->nodeAdmissionBlocked()) {
+        lv_obj_t *warning = lv_label_create(parent);
+        lv_label_set_text(warning, "Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
+        lv_label_set_long_mode(warning, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(warning, lv_pct(100));
+        lv_obj_set_style_text_font(warning, GermesTheme::fontSmall(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(warning, gmColor(GermesTheme::current().danger), LV_PART_MAIN);
+    }
+    // У радио есть собственная NodeDB; этот экран не управляет её вытеснением.
+    lv_obj_t *radioHint = lv_label_create(parent);
+    lv_label_set_text(radioHint, "База радио может забывать узлы независимо от экрана.");
+    lv_label_set_long_mode(radioHint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(radioHint, lv_pct(100));
+    lv_obj_set_style_text_font(radioHint, GermesTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(radioHint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
+}
+
+void GermesUI::maybeShowNodeCapacityNotice(void)
+{
+    // Первое переполнение могло произойти на заставке, при запоре или во
+    // сне. Сообщить один раз после пробуждения/разблокировки; постоянные
+    // предупреждения остаются в строке состояния, контактах и детекторе.
+    if (nodeCapacityNoticeShown || !view->nodeAdmissionBlocked() || current == Screen::BOOT ||
+        current == Screen::LOCK || germesPanelAsleep())
+        return;
+    nodeCapacityNoticeShown = true;
+    toast("Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
 }
 
 lv_obj_t *GermesUI::addNavHeader(lv_obj_t *parent, const char *title, const char *sub)
@@ -1592,6 +1625,8 @@ void GermesUI::tick(void)
         }
     }
 
+    maybeShowNodeCapacityNotice();
+
     // медленные обновления раз в секунду
     if (now - lastSlowMs >= 1000) {
         lastSlowMs = now;
@@ -1631,7 +1666,9 @@ void GermesUI::tick(void)
             }
             refreshMenuBadges();
         }
-        const bool nodesChanged = view->takeNodesDirty();
+        // На детекторе флаг принадлежит refreshTools: иначе отложенное
+        // троттлингом обновление тут же съедалось бы общим тиком.
+        const bool nodesChanged = current != Screen::TOOL_DETECTOR && view->takeNodesDirty();
         const bool channelsChanged = view->takeChannelsDirty();
         if (nodesChanged || channelsChanged) {
             if (current == Screen::CONTACTS) {
@@ -1649,10 +1686,10 @@ void GermesUI::tick(void)
                 // обновить подпись лички (last heard)
                 if (chatSub && lv_obj_is_valid(chatSub)) {
                     char buf[64];
-                    const NodeRecord *r = view->getNodes().find(chatPeer);
-                    if (r) {
+                    HzNodeInfo node;
+                    if (view->findNode(chatPeer, node)) {
                         char lh[24];
-                        fmtLastHeard(view, r->lastHeard, lh, sizeof(lh));
+                        fmtLastHeard(view, node.lastHeard, lh, sizeof(lh));
                         gsnprintf(buf, sizeof(buf), "%s · %s", view->nodeShortName(chatPeer), lh);
                     } else {
                         gsnprintf(buf, sizeof(buf), "0x%08X", (unsigned)chatPeer);

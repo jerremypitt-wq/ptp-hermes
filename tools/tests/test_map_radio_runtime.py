@@ -22,6 +22,8 @@ def function(name):
 PRELUDE = r'''#include "PortduinoFS.h"
 #include "germes/GermesMap.h"
 #include "germes/GermesFileParsing.h"
+#include "germes/IHzRadioTx.h"
+#include "germes/GermesMeshtasticRx.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +35,9 @@ PRELUDE = r'''#include "PortduinoFS.h"
 fs::FS PortduinoFS;
 uint32_t clockMs = 1;
 uint32_t millis() { return clockMs; }
+constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
+constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
+constexpr uint8_t kHzSendOk = 0;
 constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
 constexpr const char *kPoi2Prefix = "GM:POI2:";
@@ -52,19 +57,46 @@ struct GermesConfig {
     void save() {}
 };
 struct GermesDossierInfo { uint8_t rank = 0; };
-struct FakeStore { const GermesDossierInfo *findDossier(uint32_t) { return nullptr; } };
-struct FakeUI {
-    void toast(const char *) {}
-    void mapOnNetUpdate() {}
-    void onMapPoint(const char *, const char *) {}
+struct FakeStore {
+    int messages = 0;
+    const GermesDossierInfo *findDossier(uint32_t) { return nullptr; }
+    void addMessage(uint32_t, uint32_t, uint8_t, uint32_t, const char *, bool, uint8_t, uint32_t, bool) { ++messages; }
 };
-class GermesView {
+struct FakeUI {
+    int messages = 0, points = 0, changes = 0;
+    void toast(const char *) {}
+    void mapOnNetUpdate() { ++changes; }
+    void onMapPoint(const char *, const char *) { ++points; }
+    void onMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t) { ++messages; }
+};
+struct GermesSound {
+    enum Tone { DIRECT, MESSAGE };
+    int plays = 0;
+    static GermesSound &instance() { static GermesSound sound; return sound; }
+    void play(Tone) { ++plays; }
+};
+class GermesView : public IHzRadioRx {
 public:
     uint32_t ownNode = 0;
     GmMapStore mapStore;
     FakeStore store;
     FakeUI *ui = nullptr;
+    bool msgsDirty = false;
+    uint32_t getActTime() const { return 1704067200; }
+    void handleDossierBeacon(uint32_t, const char *, bool) {}
+    void newMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t &, bool restore = false);
+    void onRadioText(HzRxText &) override;
+    bool onRadioPrivatePayload(const HzRxPrivatePayload &) override { return false; }
+    HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &) override { return HzNodeWriteResult::Unavailable; }
+    void onRadioNodeRemoved(uint32_t) override {}
+    void onRadioPosition(const HzRxPosition &) override {}
+    void onRadioMetrics(const HzRxDeviceMetrics &) override {}
+    void onRadioSignal(uint32_t, int32_t, float) override {}
+    void onRadioHops(uint32_t, uint8_t) override {}
+    void onRadioHeard(uint32_t) override {}
     bool connected = true;
+    bool rejectBroadcast = false;
+    int rejectAfter = -1;
     std::vector<std::string> sent;
     struct GmPoiRx {
         char id[28] = "";
@@ -78,7 +110,12 @@ public:
     };
     std::vector<GmPoiRx> poiRx_;
     bool radioConnected() const { return connected; }
-    void sendChannelRaw(uint8_t, const char *text) { sent.emplace_back(text); }
+    HzTxResult sendChannelRaw(uint8_t, const char *text) {
+        if (rejectBroadcast || (rejectAfter >= 0 && sent.size() >= static_cast<size_t>(rejectAfter)))
+            return HzTxResult::Rejected;
+        sent.emplace_back(text);
+        return HzTxResult::Unknown;
+    }
     bool mapSendDmRaw(uint32_t, uint8_t, const char *text) { sent.emplace_back(text); return connected; }
     bool mapAllocId(char *, size_t);
     bool mapSendPoint(const GmPoi &, uint32_t to = 0xffffffffu);
@@ -93,26 +130,37 @@ int main() {
     GermesView tx; tx.ownNode = 42;
     GmPoi p; strcpy(p.id, "42-7"); p.type = 1; p.tab = 77; p.name = "Roof";
     p.sender = "Sender"; p.x = 200; p.y = 300; p.ch = 1; p.comment = std::string(150, 'x');
+    tx.rejectBroadcast = true;
+    assert(!tx.mapSendPoint(p) && tx.sent.empty());
+    tx.rejectBroadcast = false;
+    tx.rejectAfter = 1; // первая часть уже в очереди, вторая отклонена
+    assert(!tx.mapSendPoint(p) && tx.sent.size() == 1);
+    tx.sent.clear(); tx.rejectAfter = -1;
     assert(tx.mapSendPoint(p));
     assert(tx.sent.size() == 2);
     for (auto &part : tx.sent) assert(part.size() <= 220 && part.rfind("GM:POI2:", 0) == 0);
     GermesView rx; rx.ownNode = 99;
+    FakeUI rxUi; rx.ui = &rxUi;
+    uint32_t time = 0;
     // The same source ID can arrive simultaneously over broadcast and DM.
-    rx.handlePoiBeacon(42, 0xffffffffu, 1, tx.sent[0].c_str(), false);
-    rx.handlePoiBeacon(42, 99, 1, tx.sent[0].c_str(), false);
-    assert(rx.poiRx_.size() == 2);
-    rx.handlePoiBeacon(42, 99, 1, tx.sent[1].c_str(), false);
-    rx.handlePoiBeacon(42, 0xffffffffu, 1, tx.sent[1].c_str(), false);
-    assert(rx.poiRx_.empty());
+    // Exercise the real callback -> neutral event -> real POI handler path.
+    rx.newMessage(42, 0xffffffffu, 1, tx.sent[0].c_str(), time);
+    rx.newMessage(42, 99, 1, tx.sent[0].c_str(), time);
+    assert(rx.poiRx_.size() == 2 && rx.poiRx_[0].got == 1 && rx.poiRx_[1].got == 1);
+    rx.newMessage(42, 99, 1, tx.sent[1].c_str(), time);
+    rx.newMessage(42, 0xffffffffu, 1, tx.sent[1].c_str(), time);
+    assert(rx.poiRx_.empty() && rxUi.points == 2 && rxUi.changes == 2);
+    assert(rx.store.messages == 0 && rxUi.messages == 0 && GermesSound::instance().plays == 0);
     const GmPoi *shared = rx.mapStore.find("42-7");
     const GmPoi *copy = rx.mapStore.findBySource("42-7");
     assert(shared && copy && shared->shared && !copy->shared);
     assert(shared->tab == 77 && copy->tab == 77 && shared->comment == p.comment && copy->comment == p.comment);
     std::string copyId = copy->id;
-    rx.handlePoiDelete(42, 99, "GM:POID:42-7|42|0", false); // a DM delete cannot remove broadcast or copy
-    assert(rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()));
-    rx.handlePoiDelete(42, 0xffffffffu, "GM:POID:42-7|42|0", false);
-    assert(!rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()));
+    rx.newMessage(42, 99, 1, "GM:POID:42-7|42|0", time); // DM cannot remove broadcast or copy
+    assert(rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 2);
+    rx.newMessage(42, 0xffffffffu, 1, "GM:POID:42-7|42|0", time);
+    assert(!rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 3);
+    assert(rx.store.messages == 0 && rxUi.messages == 0 && GermesSound::instance().plays == 0);
     assert(rx.mapStore.removeEverywhere(copyId.c_str()));
     assert(rx.mapStore.directDismissed("42-7"));
     for (auto &part : tx.sent) rx.handlePoiBeacon(42, 99, 1, part.c_str(), false);
@@ -161,7 +209,8 @@ class MapRadioRuntime(unittest.TestCase):
         if not cxx:
             self.skipTest("g++ not installed")
         methods = [function(name) for name in ("GermesView::mapAllocId", "GermesView::mapSendPoint",
-                    "GermesView::purgePoiRx", "GermesView::handlePoiBeacon", "GermesView::handlePoiDelete")]
+                    "GermesView::purgePoiRx", "GermesView::handlePoiBeacon", "GermesView::handlePoiDelete",
+                    "GermesView::newMessage", "GermesView::onRadioText")]
         with tempfile.TemporaryDirectory(prefix="gm-radio-") as directory:
             tmp = Path(directory)
             (tmp / "PortduinoFS.h").write_text(FS_STUB, encoding="utf-8")
@@ -170,7 +219,9 @@ class MapRadioRuntime(unittest.TestCase):
             (tmp / "main.cpp").write_text(PRELUDE + "\n".join(methods) + MAIN, encoding="utf-8")
             binary = tmp / "test"
             cmd = [cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DARCH_PORTDUINO", "-I", str(tmp),
-                   "-I", str(ROOT / "src"), str(ROOT / "src/germes/GermesMap.cpp"), str(tmp / "main.cpp"), "-o", str(binary)]
+                   "-I", str(ROOT / "tools/tests/fixtures/radio_boundary"), "-I", str(ROOT / "src"),
+                   str(ROOT / "src/germes/GermesMap.cpp"), str(ROOT / "src/germes/GermesMeshtasticRx.cpp"),
+                   str(tmp / "main.cpp"), "-o", str(binary)]
             built = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             result = subprocess.run([str(binary)], capture_output=True, text=True)

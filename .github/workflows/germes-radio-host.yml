@@ -1,0 +1,108 @@
+name: Germes radio boundary (host)
+
+on:
+  pull_request:
+    paths:
+      - src/germes/**
+      - fw/**
+      - variants/**
+      - lib/mesh/**
+      - platformio.ini
+      - tools/tests/check_radio_real_headers.sh
+      - tools/tests/test_radio_boundary_runtime.py
+      - tools/tests/test_radio_view_runtime.py
+      - tools/tests/test_radio_receive_runtime.py
+      - tools/tests/test_radio_node_ui_runtime.py
+      - tools/tests/test_radio_node_writer_runtime.py
+      - tools/tests/test_radio_node_ownership_runtime.py
+      - tools/tests/test_memory_node_cache_runtime.py
+      - tools/tests/test_peer_journal_runtime.py
+      - tools/tests/test_peer_journal_littlefs.py
+      - tools/tests/test_chat_retention_runtime.py
+      - tools/tests/test_map_radio_runtime.py
+      - tools/tests/test_overlay_profiles.py
+      - tools/tests/fixtures/radio_boundary/**
+      - tools/tests/fixtures/peer_journal/**
+      - tools/build/tests/test_persisted_files_runtime.py
+      - tools/build/tests/test_group_contacts_runtime.py
+      - tools/build/tests/test_lang.py
+      - tools/build/tests/test_lang_runtime.py
+      - tools/build/gen_lang.py
+      - .github/workflows/germes-radio-host.yml
+  push:
+    branches: [main]
+    paths:
+      - src/germes/**
+      - fw/**
+      - variants/**
+      - lib/mesh/**
+      - platformio.ini
+      - tools/tests/check_radio_real_headers.sh
+      - tools/tests/test_radio_boundary_runtime.py
+      - tools/tests/test_radio_view_runtime.py
+      - tools/tests/test_radio_receive_runtime.py
+      - tools/tests/test_radio_node_ui_runtime.py
+      - tools/tests/test_radio_node_writer_runtime.py
+      - tools/tests/test_radio_node_ownership_runtime.py
+      - tools/tests/test_memory_node_cache_runtime.py
+      - tools/tests/test_peer_journal_runtime.py
+      - tools/tests/test_peer_journal_littlefs.py
+      - tools/tests/test_chat_retention_runtime.py
+      - tools/tests/test_map_radio_runtime.py
+      - tools/tests/test_overlay_profiles.py
+      - tools/tests/fixtures/radio_boundary/**
+      - tools/tests/fixtures/peer_journal/**
+      - tools/build/tests/test_persisted_files_runtime.py
+      - tools/build/tests/test_group_contacts_runtime.py
+      - tools/build/tests/test_lang.py
+      - tools/build/tests/test_lang_runtime.py
+      - tools/build/gen_lang.py
+      - .github/workflows/germes-radio-host.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: germes-radio-host-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  radio-host:
+    name: Radio adapter and map (simulated)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install host LittleFS test dependency
+        run: python -m pip install 'littlefs-python>=0.16,<0.17'
+      - name: Test existing adapter and neutral interface
+        run: |
+          python tools/tests/test_radio_boundary_runtime.py
+          python tools/tests/test_radio_view_runtime.py
+          python tools/tests/test_radio_receive_runtime.py
+          python tools/tests/test_radio_node_ui_runtime.py
+          python tools/tests/test_radio_node_writer_runtime.py
+          python tools/tests/test_radio_node_ownership_runtime.py
+          python tools/tests/test_memory_node_cache_runtime.py
+          python tools/tests/test_peer_journal_runtime.py
+          python tools/tests/test_peer_journal_littlefs.py
+          python tools/tests/test_chat_retention_runtime.py
+          python tools/build/tests/test_group_contacts_runtime.py
+          python tools/build/tests/test_persisted_files_runtime.py
+          python tools/build/tests/test_lang.py
+          python tools/build/tests/test_lang_runtime.py
+          python tools/tests/test_map_radio_runtime.py
+          python tools/tests/test_overlay_profiles.py
+      - name: Test experimental cache, peer journal and chat retention with ASAN and UBSAN
+        run: |
+          GERMES_CACHE_SANITIZE=1 python tools/tests/test_memory_node_cache_runtime.py
+          GERMES_PEER_SANITIZE=1 python tools/tests/test_peer_journal_runtime.py
+          GERMES_CHAT_SANITIZE=1 python tools/tests/test_chat_retention_runtime.py
+      - name: Check pinned headers and NodeStores with ASAN and UBSAN
+        run: GERMES_RADIO_SANITIZE=1 bash tools/tests/check_radio_real_headers.sh
+      - name: State test scope
+        run: echo 'Host tests and simulated LittleFS only. No native network, firmware build or hardware test.'

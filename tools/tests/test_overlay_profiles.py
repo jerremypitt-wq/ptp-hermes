@@ -35,6 +35,17 @@ class FirmwareOverlayProfiles(unittest.TestCase):
                 self.assertNotIn("// @GERMES_OVERLAY_PANEL@", target)
                 config = (fw / "src/germes/config.h").read_text(encoding="utf-8")
                 self.assertIn("class LGFX_ELECROW_ADV_" + panel, config)
+                # Адаптеры и нейтральные контракты должны попасть в дерево
+                # каждой панели. Экспериментальные кэш, оценщик и журнал тоже
+                # копируются, но текущим видом/радио не используются.
+                for name in ("IHzRadioTx.h", "IHzRadioRx.h", "IHzNodeSource.h", "IHzNodeWriter.h", "GermesTimeSync.h",
+                             "GermesMeshtasticRadio.h", "GermesMeshtasticRadio.cpp",
+                             "GermesMeshtasticRx.h", "GermesMeshtasticRx.cpp",
+                             "HzMemoryNodeCache.h", "HzMemoryNodeCache.cpp",
+                             "HzNodeRetentionAdvisor.h", "HzNodeRetentionAdvisor.cpp",
+                             "HzPeerJournal.h", "HzPeerJournal.cpp"):
+                    self.assertEqual((fw / "src/germes" / name).read_bytes(),
+                                     (ROOT / "src/germes" / name).read_bytes(), name)
                 source = (f'#include "{hdr.as_posix()}"\n'
                           f'#if !defined(GERMES_PACKET_LINK) || !defined(GERMES_PANEL_{panel})\n#error wrong profile\n#endif\n'
                           f'#if GERMES_PANEL_RGB != {int(panel != "35")}\n#error wrong display family\n#endif\n')

@@ -103,6 +103,8 @@ class GermesUI
     lv_obj_t *addNavHeader(lv_obj_t *parent, const char *title, const char *sub);
     lv_obj_t *addFooterHint(lv_obj_t *parent, const char *text);
     void refreshStatus(void);
+    void addNodeStorageNotices(lv_obj_t *parent);
+    void maybeShowNodeCapacityNotice(void);
 
     lv_obj_t *stTime = nullptr;
     lv_obj_t *stOnline = nullptr;
@@ -400,6 +402,7 @@ class GermesUI
     // tick-состояние
     uint32_t lastTickMs = 0;
     uint32_t lastSlowMs = 0;
+    bool nodeCapacityNoticeShown = false; // однократный тост после заставки/запора
     uint32_t lastContactsMs = 0;
     uint32_t lastDetectorMs = 0;
     uint32_t chatRevShown = 0; // ревизия открытого диалога, отрисованная в списке

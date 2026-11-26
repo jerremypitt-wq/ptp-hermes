@@ -3,7 +3,9 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesView.h"
-#include "graphics/common/ViewController.h"
+#include "germes/GermesMeshtasticRadio.h"
+#include "germes/GermesMeshtasticRx.h"
+#include "germes/GermesTimeSync.h"
 #include "graphics/driver/DisplayDriver.h"
 #include "germes/GermesDisplay.h"
 #include "germes/GermesSound.h"
@@ -49,12 +51,8 @@ constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
 constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
 constexpr uint32_t kBeaconMinIntervalMs = 5000; // rate-limit маяков
 constexpr uint32_t kBeaconPeriodicMs = 15 * 60 * 1000; // переозвучка досье
-// Синхронизация времени от мастера: PRIVATE_APP-пакет, который ПТП
-// перехватывают в packetReceived и применяют. Формат: "GMT1" + uint32 LE epoch.
+// Синхронизация времени от мастера: PRIVATE_APP с GMT1 (см. GermesTimeSync.h).
 // Штатные клиенты PRIVATE_APP молча игнорируют - эфир не засоряем.
-constexpr const char *kTimeSyncMagic = "GMT1";
-constexpr size_t kTimeSyncMagicLen = 4;
-constexpr size_t kTimeSyncPayloadLen = 8;
 constexpr uint32_t kTimeSyncMinEpoch = 1704067200; // 2024-01-01 UTC
 constexpr uint32_t kTimeSyncMaxEpoch = 2082758400; // 2036-01-01 UTC
 // Точки карты (см. docs/MAP.md раздел 2): широковещательный текст в канале,
@@ -123,33 +121,23 @@ GermesView &GermesView::instance(void)
     return *gui;
 }
 
-// Подкласс контроллера: открывает protected generic send() для сырых пакетов
-// (синхронизация времени через PRIVATE_APP). Форк не трогаем.
-class GmController : public ViewController {
-  public:
-    bool sendRaw(uint32_t to, uint8_t ch, uint8_t hopLimit, meshtastic_PortNum portnum,
-                 const unsigned char *bytes, size_t len)
-    {
-        // NOTE: send() читает все 233 байта буфера независимо от len (см. форк),
-        // поэтому передаём только полный занулённый буфер - перечтения нет.
-        unsigned char buf[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};
-        if (len > sizeof(buf))
-            return false;
-        memcpy(buf, bytes, len);
-        return send(to, ch, hopLimit, 0, portnum, false, false, buf, len);
-    }
-};
-
-GmController *GermesView::gmController(void)
-{
-    return static_cast<GmController *>(controller);
-}
-
 GermesView::GermesView(const DisplayDriverConfig *cfg, DisplayDriver *driver)
-    : MeshtasticView(cfg, driver, new GmController)
+    : MeshtasticView(cfg, driver, new GmMeshtasticController)
 {
+    // Базовый вид хранит сырой указатель на созданный выше контроллер; в
+    // существующем пути оба живут до перезагрузки. Адаптер уже содержит
+    // единственную базу для чтения, записи и выбора режима лички.
+    auto *adapter = static_cast<GmMeshtasticController *>(controller);
+    radioTx = adapter;
+    nodeSource = adapter;
+    nodeWriter = adapter;
     memset(radioCh, 0, sizeof(radioCh));
     time(&bootTime);
+}
+
+void GermesView::clearTransportHistory(void)
+{
+    radioTx->clearMessageHistory();
 }
 
 void GermesView::init(IClientBase *client)
@@ -358,72 +346,62 @@ void GermesView::setMyInfo(uint32_t nodeNum, meshtastic_MyNodeInfo_device_id_t d
     announceDossier(); // радио реально живо - представиться сети
 }
 
-void GermesView::upsertNodeUser(uint32_t nodeNum, uint8_t channel, uint32_t lastHeard, const meshtastic_User &cfg,
-                                 bool viaMqtt)
-{
-    if (!nodeStore.find(nodeNum) && nodeStore.size() >= MAX_NUM_NODES_VIEW) {
-        uint32_t purge = nodeStore.selectPurgeCandidate(nodeNum, ownNode, (uint32_t)curtime);
-        if (purge) {
-            groupContacts.remove(purge);
-            nodeStore.remove(purge);
-        } else
-            return;
-    }
-    uint32_t lh = lastHeard ? lastHeard : (uint32_t)curtime;
-    nodeStore.upsertUser(nodeNum, channel, lh, cfg, viaMqtt);
-    nodesDirty = true;
-    if (nodeNum == ownNode)
-        pushOwnerFromDossier(); // своя nodeinfo: дефолтное имя? - усыновить
-}
-
 void GermesView::addOrUpdateNode(uint32_t nodeNum, uint8_t channel, uint32_t lastHeard, eRole role, bool hasKey,
                                   bool viaMqtt)
 {
-    if (!nodeStore.find(nodeNum) && nodeStore.size() >= MAX_NUM_NODES_VIEW) {
-        uint32_t purge = nodeStore.selectPurgeCandidate(nodeNum, ownNode, (uint32_t)curtime);
-        if (purge) {
-            groupContacts.remove(purge);
-            nodeStore.remove(purge);
-        } else
-            return;
-    }
-    uint32_t lh = lastHeard ? lastHeard : (uint32_t)curtime;
-    nodeStore.upsertUnknown(nodeNum, channel, lh, (uint8_t)role, hasKey, viaMqtt);
-    nodesDirty = true;
+    GmMeshtasticRx::noUserSnapshot(*this, nodeNum, channel, lastHeard, static_cast<uint8_t>(role), hasKey, viaMqtt);
 }
 
 void GermesView::addOrUpdateNode(uint32_t nodeNum, uint8_t channel, uint32_t lastHeard, const meshtastic_User &cfg)
 {
-    if (nodeStore.find(nodeNum) && cfg.hw_model == meshtastic_HardwareModel_UNSET &&
-        strncmp(cfg.long_name, "Meshtastic ", 11) == 0) {
-        // Синтетическая заглушка из базового packetReceived («Meshtastic XXXX»):
-        // настоящее имя уже есть - не затирать, только освежить время.
-        // В форке сюда не попасть (там гейт hasKnownNodeForPacket), в апстриме
-        // базовый `nodes` пуст всегда - без гарда имя затиралось бы каждый пакет.
-        updateLastHeard(nodeNum);
-        return;
-    }
-    upsertNodeUser(nodeNum, channel, lastHeard, cfg, false);
+    GmMeshtasticRx::userSnapshot(*this, nodeNum, channel, lastHeard, cfg);
 }
 
 void GermesView::updateNode(uint32_t nodeNum, uint8_t channel, const meshtastic_User &cfg)
 {
-    const NodeRecord *r = nodeStore.find(nodeNum);
-    uint32_t lh = r ? r->lastHeard : (uint32_t)curtime;
-    upsertNodeUser(nodeNum, channel, lh, cfg, r ? r->viaMqtt : false);
+    GmMeshtasticRx::userUpdate(*this, nodeNum, channel, cfg);
+}
+
+HzNodeWriteResult GermesView::onRadioNode(const HzRxNodeUpdate &update)
+{
+    if (!nodeWriter)
+        return HzNodeWriteResult::Unavailable;
+    HzNodeInfo existing;
+    if (update.onlyIfMissing && findNode(update.node, existing)) {
+        // Заглушка не меняет имя, ключ или канал; ровно как прежде, только
+        // освежаем метку в домене часов панели.
+        onRadioHeard(update.node);
+        return HzNodeWriteResult::Unchanged;
+    }
+    const HzNodeWriteResult result = nodeWriter->upsertNode(
+        update, ownNode, static_cast<uint32_t>(curtime), &groupContacts, [](void *context, uint32_t node) {
+            static_cast<GermesGroupContacts *>(context)->remove(node);
+        });
+    if (result == HzNodeWriteResult::Inserted || result == HzNodeWriteResult::Updated ||
+        result == HzNodeWriteResult::Unchanged) {
+        nodesDirty = true;
+        if (update.mode != HzNodeUpdateMode::NoUserSnapshot && update.node == ownNode)
+            pushOwnerFromDossier(); // после записи своей nodeinfo, как и раньше
+    } else if (result == HzNodeWriteResult::Full && !nodeAdmissionBlocked_) {
+        // Не спамить на каждый пакет. Сохраняем предупреждение на всю загрузку:
+        // освободившееся место не гарантирует повтор пропущенных nodeinfo.
+        nodeAdmissionBlocked_ = true;
+        nodesDirty = true;
+        ILOG_WARN("Germes: screen node cache full; new nodes were not added (history protection)");
+    }
+    return result;
 }
 
 void GermesView::updatePosition(uint32_t nodeNum, int32_t lat, int32_t lon, int32_t alt, uint32_t sats,
                                  uint32_t precision)
 {
-    NodePosition pos;
-    pos.known = true;
-    pos.latitude = lat;
-    pos.longitude = lon;
-    pos.altitude = alt;
-    pos.satellites = sats;
-    pos.precision = precision;
-    nodeStore.updatePosition(nodeNum, pos);
+    onRadioPosition({nodeNum, lat, lon, alt, sats, precision});
+}
+
+void GermesView::onRadioPosition(const HzRxPosition &position)
+{
+    if (nodeWriter)
+        nodeWriter->updatePosition(position);
 }
 
 #ifdef GERMES_PACKET_LINK
@@ -444,31 +422,55 @@ void GermesView::updateMetrics(uint32_t nodeNum, uint32_t bat_level, float volta
 
 void GermesView::updateMetrics(uint32_t nodeNum, const meshtastic_DeviceMetrics &metrics)
 {
-    nodeStore.updateDeviceMetrics(nodeNum, metrics);
-    if (nodeNum == ownNode && metrics.has_battery_level && metrics.battery_level <= 100)
-        battery = metrics.battery_level;
+    GmMeshtasticRx::deviceMetrics(*this, nodeNum, metrics);
+}
+
+void GermesView::onRadioMetrics(const HzRxDeviceMetrics &metrics)
+{
+    if (nodeWriter)
+        nodeWriter->updateMetrics(metrics);
+    if (metrics.node == ownNode && metrics.hasBatteryLevel && metrics.batteryLevel <= 100)
+        battery = metrics.batteryLevel;
 }
 
 void GermesView::updateSignalStrength(uint32_t nodeNum, int32_t rssi, float snr)
 {
-    nodeStore.updateSignal(nodeNum, rssi, snr);
+    onRadioSignal(nodeNum, rssi, snr);
+}
+
+void GermesView::onRadioSignal(uint32_t node, int32_t rssi, float snr)
+{
+    if (nodeWriter)
+        nodeWriter->updateSignal(node, rssi, snr);
     nodesDirty = true;
 }
 
 void GermesView::updateHopsAway(uint32_t nodeNum, uint8_t hopsAway)
 {
-    nodeStore.updateHops(nodeNum, (int8_t)hopsAway);
+    onRadioHops(nodeNum, hopsAway);
+}
+
+void GermesView::onRadioHops(uint32_t node, uint8_t hops)
+{
+    if (nodeWriter)
+        nodeWriter->updateHops(node, hops);
     nodesDirty = true;
 }
 
 void GermesView::updateLastHeard(uint32_t nodeNum)
+{
+    onRadioHeard(nodeNum);
+}
+
+void GermesView::onRadioHeard(uint32_t node)
 {
     // Живой пакет: штамповать в домене часов панели, иначе при выставленных
     // часах все узлы вечно «офлайн» (смешались бы секунды с эпохи и с загрузки).
     uint32_t now = getActTime();
     if (now < 1000000)
         now = (uint32_t)curtime;
-    nodeStore.updateLastHeard(nodeNum, now);
+    if (nodeWriter)
+        nodeWriter->updateLastHeard(node, now);
     nodesDirty = true;
 }
 
@@ -558,20 +560,39 @@ void GermesView::packetReceived(const meshtastic_MeshPacket &p)
 
 void GermesView::removeNode(uint32_t nodeNum)
 {
-    groupContacts.remove(nodeNum);
-    nodeStore.remove(nodeNum);
+    onRadioNodeRemoved(nodeNum);
+}
+
+void GermesView::onRadioNodeRemoved(uint32_t node)
+{
+    groupContacts.remove(node);
+    if (nodeWriter)
+        nodeWriter->removeNode(node);
     nodesDirty = true;
 }
 
 #ifndef GERMES_PACKET_LINK
 bool GermesView::hasKnownNodeForPacket(uint32_t nodeNum) const
 {
-    return nodeStore.find(nodeNum) != nullptr;
+    HzNodeInfo node;
+    return findNode(nodeNum, node);
 }
 #endif
 
 void GermesView::newMessage(uint32_t from, uint32_t to, uint8_t ch, const char *msg, uint32_t &msgtime, bool restore)
 {
+    // ViewController вызывает этот callback отдельно от packetReceived. Не
+    // разбирать текст ещё и в packetReceived: были бы дубли истории и звука.
+    GmMeshtasticRx::text(*this, from, to, ch, msg, msgtime, restore);
+}
+
+void GermesView::onRadioText(HzRxText &message)
+{
+    const uint32_t from = message.from, to = message.to;
+    const uint8_t ch = message.channel;
+    const char *msg = message.text;
+    uint32_t &msgtime = message.timestamp;
+    const bool restore = message.restored;
     if (!msg)
         return;
     if (to == 0xFFFFFFFFu && !strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen)) {
@@ -756,17 +777,17 @@ void GermesView::notifyShutdown(void)
 
 const char *GermesView::nodeLongName(uint32_t nodeNum) const
 {
-    const NodeRecord *r = nodeStore.find(nodeNum);
-    if (r && r->hasUser && r->user.long_name[0])
-        return r->user.long_name;
+    HzNodeInfo node;
+    if (findNode(nodeNum, node) && node.hasUser && node.longName[0])
+        return node.longName;
     return "?";
 }
 
 const char *GermesView::nodeShortName(uint32_t nodeNum) const
 {
-    const NodeRecord *r = nodeStore.find(nodeNum);
-    if (r && r->hasUser && r->user.short_name[0])
-        return r->user.short_name;
+    HzNodeInfo node;
+    if (findNode(nodeNum, node) && node.hasUser && node.shortName[0])
+        return node.shortName;
     return "?";
 }
 
@@ -775,12 +796,12 @@ const char *GermesView::displayName(uint32_t nodeNum) const
     const GermesDossierInfo *d = store.findDossier(nodeNum);
     if (d && d->callsign[0])
         return d->callsign;
-    const NodeRecord *r = nodeStore.find(nodeNum);
-    if (r && r->hasUser) {
-        if (r->user.long_name[0])
-            return r->user.long_name;
-        if (r->user.short_name[0])
-            return r->user.short_name;
+    HzNodeInfo node;
+    if (findNode(nodeNum, node) && node.hasUser) {
+        if (node.longName[0])
+            return node.longName;
+        if (node.shortName[0])
+            return node.shortName;
     }
     // Узла ещё нет в справочниках: стабильный короткий фолбэк вместо «?».
     static char fb[4][8];
@@ -792,15 +813,15 @@ const char *GermesView::displayName(uint32_t nodeNum) const
 
 bool GermesView::isNodeHeardWithin(uint32_t nodeNum, uint32_t windowSec) const
 {
-    const NodeRecord *r = nodeStore.find(nodeNum);
-    if (!r || r->lastHeard == 0)
+    HzNodeInfo node;
+    if (!findNode(nodeNum, node) || node.lastHeard == 0)
         return false;
     time_t now;
     time(&now);
     uint32_t ref = now > 1000000 ? (uint32_t)now : getActTime();
     if (ref < 1000000)
-        ref = r->lastHeard;
-    return (ref - r->lastHeard) <= windowSec;
+        ref = node.lastHeard;
+    return (ref - node.lastHeard) <= windowSec;
 }
 
 bool GermesView::isNodeOnline(uint32_t nodeNum) const
@@ -811,16 +832,16 @@ bool GermesView::isNodeOnline(uint32_t nodeNum) const
 uint32_t GermesView::onlineCount(void) const
 {
     uint32_t n = 0;
-    for (auto &kv : nodeStore.records()) {
-        if (kv.first != ownNode && isNodeOnline(kv.first))
+    forEachNode([&](const HzNodeInfo &node) {
+        if (node.id != ownNode && isNodeOnline(node.id))
             n++;
-    }
+    });
     return n;
 }
 
 uint32_t GermesView::nodeCount(void) const
 {
-    return (uint32_t)nodeStore.size();
+    return nodeSource ? (uint32_t)nodeSource->nodeCount() : 0;
 }
 
 const meshtastic_Channel *GermesView::radioChannel(uint8_t idx) const
@@ -870,14 +891,8 @@ bool GermesView::takeChannelsDirty(void)
 
 uint8_t GermesView::nodeChannel(uint32_t nodeNum) const
 {
-    const NodeRecord *r = nodeStore.find(nodeNum);
-    return r ? r->channel : 0;
-}
-
-bool GermesView::nodeHasKey(uint32_t nodeNum) const
-{
-    const NodeRecord *r = nodeStore.find(nodeNum);
-    return r && r->hasKey && !r->hasBadKey;
+    HzNodeInfo node;
+    return findNode(nodeNum, node) ? node.channel : 0;
 }
 
 uint8_t GermesView::nodeHopLimit(uint32_t nodeNum) const
@@ -885,9 +900,9 @@ uint8_t GermesView::nodeHopLimit(uint32_t nodeNum) const
     uint8_t hop = gotLoRa ? (uint8_t)lora.hop_limit : 3;
     if (hop == 0)
         hop = 3;
-    const NodeRecord *r = nodeStore.find(nodeNum);
-    if (r && r->hopsAway >= 0) {
-        uint8_t need = (uint8_t)r->hopsAway + 1;
+    HzNodeInfo node;
+    if (findNode(nodeNum, node) && node.hopsAway >= 0) {
+        uint8_t need = (uint8_t)node.hopsAway + 1;
         if (need < hop)
             return need;
     }
@@ -909,17 +924,20 @@ void truncate230(std::string &s)
 }
 } // namespace
 
-void GermesView::sendChannelRaw(uint8_t ch, const char *text)
+HzTxResult GermesView::sendChannelRaw(uint8_t ch, const char *text)
 {
     if (!text || !*text)
-        return;
+        return HzTxResult::Rejected;
     std::string s = text;
     truncate230(s);
     uint8_t hop = gotLoRa ? (uint8_t)lora.hop_limit : 3;
     if (hop == 0)
         hop = 3;
     uint32_t reqId = requests.addRequest(ch, ResponseHandler::TextMessageRequest, nullptr, nullptr);
-    controller->sendTextMessage(0xFFFFFFFFu, ch, hop, getActTime(), reqId, false, s.c_str());
+    HzTxResult result = radioTx->sendChannelText({ch, hop, getActTime(), reqId}, s.c_str());
+    if (result == HzTxResult::Rejected)
+        requests.removeRequest(reqId);
+    return result;
 }
 
 void GermesView::sendChannelMessage(uint8_t ch, const char *text)
@@ -928,12 +946,12 @@ void GermesView::sendChannelMessage(uint8_t ch, const char *text)
         return;
     if (!radioConnected() && ui)
         ui->toast(HZ_NO_LINK);
-    sendChannelRaw(ch, text);
+    HzTxResult result = sendChannelRaw(ch, text);
     std::string s = text;
     truncate230(s);
-    // Широковещание не подтверждается доставкой по протоколу - пометку
-    // «не доставлено» для общих каналов не ставим никогда.
-    uint8_t st = kHzSendOk;
+    // Широковещание не подтверждает доставку. Ошибку ставим только когда
+    // бэкенд явно отклонил отправку; Unknown сохраняет прежнее поведение.
+    uint8_t st = result == HzTxResult::Rejected ? kHzSendFailed : kHzSendOk;
     store.addMessage(ownNode, 0xFFFFFFFFu, ch, getActTime(), s.c_str(), false, st);
     msgsDirty = true;
 }
@@ -974,14 +992,7 @@ void GermesView::broadcastTimeSync(void)
     if (hop == 0)
         hop = 3;
     GermesConfig &cfg = GermesConfig::instance();
-    unsigned char payload[kTimeSyncPayloadLen];
-    memcpy(payload, kTimeSyncMagic, kTimeSyncMagicLen);
-    payload[4] = (unsigned char)(ep & 0xFF);
-    payload[5] = (unsigned char)((ep >> 8) & 0xFF);
-    payload[6] = (unsigned char)((ep >> 16) & 0xFF);
-    payload[7] = (unsigned char)((ep >> 24) & 0xFF);
-    if (gmController()->sendRaw(0xFFFFFFFFu, cfg.generalCh, hop, meshtastic_PortNum_PRIVATE_APP, payload,
-                                kTimeSyncPayloadLen)) {
+    if (radioTx->broadcastTime(cfg.generalCh, hop, ep)) {
         if (ui)
             ui->toast("Время разослано");
     } else if (ui) {
@@ -992,15 +1003,21 @@ void GermesView::broadcastTimeSync(void)
 
 bool GermesView::handleTimeSync(const meshtastic_MeshPacket &p)
 {
-    if (p.which_payload_variant != meshtastic_MeshPacket_decoded_tag)
+    return GmMeshtasticRx::privatePayload(*this, p);
+}
+
+bool GermesView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
+{
+    return handleTimeSyncPayload(payload.from, payload.bytes, payload.size);
+}
+
+bool GermesView::handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len)
+{
+    uint32_t ep = 0;
+    if (!HzTimeSync::decode(payload, len, ep))
         return false;
-    const meshtastic_Data &d = p.decoded;
-    if (d.payload.size < kTimeSyncPayloadLen || memcmp(d.payload.bytes, kTimeSyncMagic, kTimeSyncMagicLen) != 0)
-        return false;
-    if (p.from == ownNode)
+    if (from == ownNode)
         return true; // своё эхо (релей вернул) - часы уже такие
-    uint32_t ep = (uint32_t)d.payload.bytes[4] | ((uint32_t)d.payload.bytes[5] << 8) |
-                  ((uint32_t)d.payload.bytes[6] << 16) | ((uint32_t)d.payload.bytes[7] << 24);
     if (ep < kTimeSyncMinEpoch || ep >= kTimeSyncMaxEpoch) {
         ILOG_INFO("Germes: time sync out of range %u", (unsigned)ep);
         return true;
@@ -1011,9 +1028,9 @@ bool GermesView::handleTimeSync(const meshtastic_MeshPacket &p)
         char db[16], tb[16];
         GermesUI::fmtDate(ep, db, sizeof(db));
         GermesUI::fmtTime(ep, tb, sizeof(tb));
-        ui->toast("Время: %s %s (%.32s)", db, tb, displayName(p.from));
+        ui->toast("Время: %s %s (%.32s)", db, tb, displayName(from));
     }
-    ILOG_INFO("Germes: time sync applied %u from 0x%08x", (unsigned)ep, (unsigned)p.from);
+    ILOG_INFO("Germes: time sync applied %u from 0x%08x", (unsigned)ep, (unsigned)from);
     return true;
 }
 
@@ -1162,9 +1179,10 @@ bool GermesView::mapSendPoint(const GmPoi &p, uint32_t to)
         else
             snprintf(buf, sizeof(buf), "%s%s|%u|%u|%u|%s|%u|%u|%s|%s", prefix, p.id, total, i + 1,
                      p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), chunk);
-        if (to == 0xFFFFFFFFu)
-            sendChannelRaw(ch, buf);
-        else if (!mapSendDmRaw(to, ch, buf))
+        if (to == 0xFFFFFFFFu) {
+            if (sendChannelRaw(ch, buf) == HzTxResult::Rejected)
+                return false; // предыдущие части уже могли попасть в очередь
+        } else if (!mapSendDmRaw(to, ch, buf))
             return false;
     }
     ILOG_INFO("Germes: POI '%s' sent (%u part(s))", p.id, (unsigned)total);
@@ -1178,7 +1196,8 @@ bool GermesView::mapSendDelete(const char *id, uint8_t ch)
     GermesConfig &cfg = GermesConfig::instance();
     char buf[64];
     snprintf(buf, sizeof(buf), "%s%s|%u|%u", kPoiDelPrefix, id, (unsigned)ownNode, (unsigned)cfg.rank);
-    sendChannelRaw(ch > 7 ? cfg.generalCh : ch, buf);
+    if (sendChannelRaw(ch > 7 ? cfg.generalCh : ch, buf) == HzTxResult::Rejected)
+        return false;
     ILOG_INFO("Germes: POID '%s' sent", id);
     return true;
 }
@@ -1206,10 +1225,13 @@ bool GermesView::mapSendDmRaw(uint32_t peer, uint8_t ch, const char *text)
     std::string s = text;
     truncate230(s);
     uint32_t reqId = requests.addRequest(peer, ResponseHandler::TextMessageRequest, nullptr, nullptr);
-    controller->sendTextMessage(peer, ch, nodeHopLimit(peer), getActTime(), reqId, nodeHasKey(peer),
-                                s.c_str());
+    HzTxResult result = radioTx->sendDirectText(peer, {ch, nodeHopLimit(peer), getActTime(), reqId}, s.c_str());
+    if (result == HzTxResult::Rejected) {
+        requests.removeRequest(reqId);
+        return false;
+    }
     // ACK от пира сам снимет заявку (handleTextDelivery терпит чужие reqId).
-    return true;
+    return true; // Unknown в текущем Meshtastic сохраняет прежнее поведение
 }
 
 bool GermesView::mapSendDeleteDm(const char *id, uint32_t peer)
@@ -1484,11 +1506,11 @@ void GermesView::sendDirectMessage(uint32_t peer, const char *text)
     }
     uint8_t ch = nodeChannel(peer);
     uint32_t reqId = requests.addRequest(peer, ResponseHandler::TextMessageRequest, nullptr, nullptr);
-    controller->sendTextMessage(peer, ch, nodeHopLimit(peer), getActTime(), reqId, nodeHasKey(peer), s.c_str());
+    HzTxResult result = radioTx->sendDirectText(peer, {ch, nodeHopLimit(peer), getActTime(), reqId}, s.c_str());
     uint8_t st;
     uint32_t track = 0;
-    if (onlineCount() == 0) {
-        st = kHzSendFailed; // в эфире никого - доставка невозможна
+    if (result == HzTxResult::Rejected || onlineCount() == 0) {
+        st = kHzSendFailed; // отклонено бэкендом или в эфире никого
         requests.removeRequest(reqId);
     } else {
         st = kHzSendPending; // ждём ACK (резолв в handleResponse/pollTools)
@@ -1512,21 +1534,12 @@ void GermesView::applyOwnerFromDossier(void)
         return;
     }
     GermesConfig &cfg = GermesConfig::instance();
-    meshtastic_User user{};
     std::string ln = cfg.meshLongName();
     std::string sn = cfg.meshShortName();
-    strncpy(user.long_name, ln.c_str(), sizeof(user.long_name) - 1);
-    strncpy(user.short_name, sn.c_str(), sizeof(user.short_name) - 1);
-    user.hw_model = meshtastic_HardwareModel_UNSET;
-    // Не затирать модель железа и флаг лицензии на узле (у штатного UI тут
-    // TODO "don't overwrite is_licensed" - делаем сразу правильно).
-    const NodeRecord *self = nodeStore.find(ownNode);
-    if (self && self->hasUser) {
-        user.hw_model = self->user.hw_model;
-        user.is_licensed = self->user.is_licensed;
-    }
-    ILOG_INFO("Germes: set owner '%s' / '%s'", user.long_name, user.short_name);
-    controller->sendConfig(user, ownNode);
+    ILOG_INFO("Germes: set owner '%.39s' / '%.4s'", ln.c_str(), sn.c_str());
+    // Адаптер сохраняет прежние модель/лицензию и не меняет кэш узлов до
+    // ответной nodeinfo. Как и раньше, результат отправки здесь не проверяется.
+    radioTx->configureOwnerNames(ownNode, ln.c_str(), sn.c_str());
 }
 
 void GermesView::applyChannelSettings(uint8_t idx, const char *name, uint8_t simpleKey)
@@ -1639,31 +1652,36 @@ void GermesView::silenceFirmwareBuzzer(void)
 
 void GermesView::pushOwnerFromDossier(void)
 {
-    // Вызывается ТОЛЬКО когда пришла своя nodeinfo (см. upsertNodeUser).
-    // set_owner в прошивке 2.8 планирует ребут при changed != 0, а вслепую
-    // (без своей записи) changed почти наверняка != 0 (hw_model/is_licensed/
-    // is_unmessagable нечем сравнить) - так и получался boot-loop.
-    // Поэтому: толкаем лишь дефолтное заводское имя («Meshtastic ****»)
-    // и лишь когда запись НАСТОЯЩАЯ (hw_model != UNSET, т.е. пришла по сети
-    // ретранслированная своя nodeinfo, а не синтетическая заглушка базового
-    // packetReceived). Всё остальное - только кнопкой «Применить к радио»
-    // из досье (осознанный один ребут).
-    if (ownerPushed || ownNode == 0)
+    // set_owner может запланировать перезагрузку. Критерий имени для UI не
+    // даёт права посылать конфигурацию: её проверяет сам текущий транспорт
+    // по своей записи владельца. Это не аутентификация и не защита от гонок.
+    if (ownerPushed || ownNode == 0 || !radioTx)
         return;
     GermesConfig &cfg = GermesConfig::instance();
     if (!cfg.callsign[0])
         return; // досье не заполнено - радио не трогаем
-    const NodeRecord *self = nodeStore.find(ownNode);
-    if (!self || !self->hasUser || !self->user.long_name[0])
-        return; // своей nodeinfo нет - НЕ ТРОГАТЬ радио вслепую
-    if (self->user.hw_model == meshtastic_HardwareModel_UNSET)
-        return; // синтетическая заглушка, настоящее имя неизвестно - ждать
-    if (strncmp(self->user.long_name, "Meshtastic ", 11) != 0) {
+    const HzAutoOwnerState state = radioTx->autoOwnerState(ownNode);
+    if (state == HzAutoOwnerState::AlreadyNamed) {
         ownerPushed = true;
         return; // имя уже осмысленное - не дёргать радио
     }
-    applyOwnerFromDossier(); // дефолт -> имя из досье, один раз
-    ownerPushed = true;
+    if (state != HzAutoOwnerState::FactoryDefault)
+        return; // нет нужных сведений или бэкенд не поддерживает автоматику
+    if (!radioConnected()) {
+        // Сохранить прежнее поведение для отключённого радио: уведомление и
+        // единственная попытка за загрузку, без запроса set_owner.
+        if (ui)
+            ui->toast(HZ_NO_LINK);
+        ownerPushed = true;
+        return;
+    }
+    std::string ln = cfg.meshLongName();
+    std::string sn = cfg.meshShortName();
+    ILOG_INFO("Germes: set owner '%.39s' / '%.4s'", ln.c_str(), sn.c_str());
+    // Повторная проверка в транспорте до отправки; её результат не ACK.
+    const HzAutoOwnerState result = radioTx->tryAutoOwnerNames(ownNode, ln.c_str(), sn.c_str());
+    if (result == HzAutoOwnerState::FactoryDefault || result == HzAutoOwnerState::AlreadyNamed)
+        ownerPushed = true; // как прежде, даже если нижний API отказал
 }
 
 void GermesView::rebootNode(void)
@@ -1691,17 +1709,25 @@ void GermesView::resetNodeDb(void)
             ui->toast(HZ_NO_LINK);
         return;
     }
-    // Панель тоже забывает чужие узлы (живых радио перевыучит из эфира).
+    // Панель тоже забывает чужие узлы, сохраняя свою запись как есть.
+    // Сначала собираем ID: изменять базу во время обхода нельзя.
     std::vector<uint32_t> drop;
-    for (auto &kv : nodeStore.records()) {
-        if (kv.first != ownNode)
-            drop.push_back(kv.first);
+    forEachNode([&](const HzNodeInfo &node) {
+        if (node.id != ownNode)
+            drop.push_back(node.id);
+    });
+    if (nodeWriter) {
+        for (uint32_t n : drop)
+            nodeWriter->removeNode(n);
     }
-    for (uint32_t n : drop)
-        nodeStore.remove(n);
     groupContacts.clear();
     nodesDirty = true;
-    controller->requestReset(false, ownNode);
+    // Локальный кэш уже очищен. Результат клиента не является ACK от радио;
+    // при отказе нельзя говорить, что запрос отправлен или что кэш сохранён.
+    const bool requested = controller->requestReset(false, ownNode);
+    if (ui)
+        ui->toast(requested ? "Сброс запрошен. Выполнение не подтверждено."
+                            : "Узлы с экрана удалены. Запрос сброса не подтверждён.");
 }
 
 void GermesView::factoryResetNode(void)

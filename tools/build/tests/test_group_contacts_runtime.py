@@ -104,7 +104,10 @@ struct GermesConfig {
     static GermesConfig &instance() { static GermesConfig c; return c; }
 };
 struct MeshtasticView { void packetReceived(const meshtastic_MeshPacket &) {} };
-struct Nodes { void remove(uint32_t) {} };
+struct Nodes {
+    uint32_t lastRemoved = 0;
+    bool removeNode(uint32_t node) { lastRemoved = node; return true; }
+};
 class GermesView : public MeshtasticView {
 public:
     GermesGroupContacts groupContacts;
@@ -112,6 +115,7 @@ public:
     bool radioChKnown[c_max_channels] = {};
     struct { GermesChannelInfo channels[c_max_channels]; } store;
     Nodes nodeStore;
+    Nodes *nodeWriter = &nodeStore;
     struct GmPacketEntry { uint32_t time = 0, from = 0, to = 0; uint8_t ch = 0; uint16_t port = 0, size = 0; int16_t rssi = 0; float snr = 0; };
     struct GmNodeStats { uint32_t node = 0; unsigned txt = 0, pos = 0, inf = 0, trc = 0, tel = 0, nbr = 0, sum = 0; };
     static constexpr size_t kPacketLogMax = 30, kStatsMaxNodes = 250;
@@ -130,6 +134,7 @@ public:
     void packetReceived(const meshtastic_MeshPacket &);
     void updateChannelConfig(const meshtastic_Channel &);
     void removeNode(uint32_t);
+    void onRadioNodeRemoved(uint32_t);
     void notifyDisconnected(const char *);
 };
 '''
@@ -170,6 +175,7 @@ int main() {
     cfg.generalCh = 1; view.syncGroupContacts(); assert(!view.groupContacts.contains(101));
     cfg.generalCh = 0; view.syncGroupContacts(); assert(!view.groupContacts.contains(101));
     view.packetReceived(p); view.removeNode(101); assert(!view.groupContacts.contains(101));
+    assert(view.nodeStore.lastRemoved == 101);
     view.packetReceived(p); assert(view.groupContacts.contains(101));
     group.role = meshtastic_Channel_Role_DISABLED; view.updateChannelConfig(group);
     assert(!view.groupContacts.contains(101));
@@ -253,7 +259,9 @@ class GroupContactsRuntime(unittest.TestCase):
         update = view.split("void GermesView::updateChannelConfig(", 1)[1].split("void GermesView::updateDeviceConfig", 1)[0]
         self.assertIn("syncGroupContacts()", update)
         remove = view.split("void GermesView::removeNode(", 1)[1].split("#ifndef", 1)[0]
-        self.assertIn("groupContacts.remove(nodeNum)", remove)
+        self.assertIn("onRadioNodeRemoved(nodeNum)", remove)
+        self.assertIn("groupContacts.remove(node)", remove)
+        self.assertIn("nodeWriter->removeNode(node)", remove)
         self.assertIn('lv_label_set_text(fgl, "Группировка")', chat)
         self.assertIn("LV_FLEX_FLOW_ROW_WRAP", chat)
         self.assertIn("contactsFilter == 2 && !view->isGroupContact", chat)

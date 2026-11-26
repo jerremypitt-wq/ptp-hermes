@@ -10,13 +10,16 @@
 #endif
 
 #include "graphics/common/MeshtasticView.h"
-#include "graphics/common/NodeStore.h"
 #include "germes/GermesBattery.h"
 #include "germes/GermesBatteryStats.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesGroupContacts.h"
 #include "germes/GermesMap.h"
 #include "germes/GermesStore.h"
+#include "germes/IHzNodeSource.h"
+#include "germes/IHzNodeWriter.h"
+#include "germes/IHzRadioRx.h"
+#include "germes/IHzRadioTx.h"
 #include <string>
 #include <vector>
 
@@ -28,8 +31,7 @@ class GermesUI;
 extern volatile uint32_t gmUartRxBytes;  // сырых байт с провода
 extern volatile uint32_t gmUartRxFrames; // валидных кадров FromRadio
 
-class GmController;
-class GermesView : public MeshtasticView
+class GermesView : public MeshtasticView, public IHzRadioRx
 {
   public:
     static GermesView &instance(void);
@@ -67,6 +69,18 @@ class GermesView : public MeshtasticView
     void newMessage(uint32_t from, uint32_t to, uint8_t ch, const char *msg, uint32_t &msgtime,
                     bool restore = false) override;
     void restoreMessage(const LogMessage &msg) override;
+
+    // Нейтральные события приложения. Существующие Meshtastic callbacks
+    // переводятся сюда ровно один раз; настройка и ACK пока не отделены.
+    void onRadioText(HzRxText &message) override;
+    bool onRadioPrivatePayload(const HzRxPrivatePayload &payload) override;
+    HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &update) override;
+    void onRadioNodeRemoved(uint32_t node) override;
+    void onRadioPosition(const HzRxPosition &position) override;
+    void onRadioMetrics(const HzRxDeviceMetrics &metrics) override;
+    void onRadioSignal(uint32_t node, int32_t rssi, float snr) override;
+    void onRadioHops(uint32_t node, uint8_t hops) override;
+    void onRadioHeard(uint32_t node) override;
 
     void removeNode(uint32_t nodeNum) override;
 #ifndef GERMES_PACKET_LINK
@@ -156,9 +170,26 @@ class GermesView : public MeshtasticView
 
     // --- Доступ для интерфейса ---
     GermesStore &getStore(void) { return store; }
-    NodeStore &getNodes(void) { return nodeStore; }
-    ViewController *getController(void) { return controller; }
+    bool findNode(uint32_t id, HzNodeInfo &out) const
+    {
+        if (nodeSource)
+            return nodeSource->findNode(id, out);
+        out = HzNodeInfo{};
+        return false;
+    }
+    // Без копии всей базы и без выделения памяти. Посетитель синхронный;
+    // нельзя изменять/удалять узлы во время обхода.
+    template <typename Visitor> void forEachNode(const Visitor &visitor) const
+    {
+        if (nodeSource) {
+            nodeSource->visitNodes(&visitor, [](const void *context, const HzNodeInfo &node) {
+                (*static_cast<const Visitor *>(context))(node);
+            });
+        }
+    }
     GermesUI *getUI(void) { return ui; }
+    // Очистить вторую копию журнала, принадлежащую радиостеку.
+    void clearTransportHistory(void);
 
     // Текущее время: между синхронизациями идёт по millis() от последней
     // известной метки (RTC на плате нет - это стандартный подход для ESP32).
@@ -194,6 +225,10 @@ class GermesView : public MeshtasticView
     bool isNodeHeardWithin(uint32_t nodeNum, uint32_t windowSec) const; // слышали не раньше windowSec назад
     uint32_t onlineCount(void) const;
     uint32_t nodeCount(void) const;
+    // Во время этой загрузки хотя бы одну новую запись не удалось добавить
+    // из-за лимита/отсутствия безопасной жертвы. Флаг не означает, что кэш
+    // до сих пор полон: пропущенные обновления могли не повториться.
+    bool nodeAdmissionBlocked(void) const { return nodeAdmissionBlocked_; }
     // Подтверждение декодированным пакетом локального канала подразделения.
     void refreshGroupContacts(void);
     bool isGroupContact(uint32_t node) const { return groupContacts.contains(node); }
@@ -218,7 +253,7 @@ class GermesView : public MeshtasticView
 
     // --- Действия (интерфейс -> радиомодуль) ---
     void sendChannelMessage(uint8_t ch, const char *text);
-    void sendChannelRaw(uint8_t ch, const char *text); // без записи в локальную историю (маяки)
+    HzTxResult sendChannelRaw(uint8_t ch, const char *text); // без локальной истории (маяки)
     void announceDossier(void);                        // маяк «GM:DOSSIER:» в общий канал
     // --- Карта: точки (см. docs/MAP.md) ---
     GmMapStore &getMapStore(void) { return mapStore; }
@@ -253,7 +288,11 @@ class GermesView : public MeshtasticView
     static GermesView *gui;
 
     GermesUI *ui = nullptr;
-    NodeStore nodeStore;
+    // Заимствованы у controller базового вида; чтение и запись должны
+    // ссылаться на одну и ту же базу в течение жизни singleton-вида.
+    IHzRadioTx *radioTx = nullptr;
+    const IHzNodeSource *nodeSource = nullptr;
+    IHzNodeWriter *nodeWriter = nullptr;
     GermesStore store;
     GermesGroupContacts groupContacts;
     void syncGroupContacts(void);
@@ -282,6 +321,7 @@ class GermesView : public MeshtasticView
     time_t bootTime = 0;
 
     bool nodesDirty = false;
+    bool nodeAdmissionBlocked_ = false; // sticky до перезагрузки; не счётчик уникальных узлов
     bool msgsDirty = false;
     bool channelsDirty = false;
     bool toolsDirty = false;
@@ -302,8 +342,6 @@ class GermesView : public MeshtasticView
     void notePacketTools(const meshtastic_MeshPacket &p); // лог+статистика из packetReceived
     void handleTextDelivery(uint32_t from, uint32_t id, const meshtastic_Routing &routing);
 
-    void upsertNodeUser(uint32_t nodeNum, uint8_t channel, uint32_t lastHeard, const meshtastic_User &cfg,
-                        bool viaMqtt);
     // Разобрать маяк досье (canReply=false для восстановленных из истории)
     void handleDossierBeacon(uint32_t from, const char *msg, bool canReply);
     // --- Карта: точки (см. docs/MAP.md) ---
@@ -326,13 +364,12 @@ class GermesView : public MeshtasticView
     void handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify);
     void handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bool canNotify);
     void purgePoiRx(uint32_t now); // выкинуть несобранные старше таймаута
-    bool handleTimeSync(const meshtastic_MeshPacket &p); // PRIVATE_APP GMT1, true = съеден
-    GmController *gmController(void); // controller - всегда GmController (см. ctor)
+    bool handleTimeSync(const meshtastic_MeshPacket &p); // адаптер PRIVATE_APP, true = съеден
+    bool handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len); // GMT1
     uint32_t lastMsgRewriteMs = 0; // троттлинг перезаписи лога после ACK
     uint32_t lastBeaconMs = 0; // rate-limit маяков
     uint32_t lastPeriodicBeaconMs = 0; // переозвучка досье раз в 15 минут
     uint8_t nodeChannel(uint32_t nodeNum) const;
-    bool nodeHasKey(uint32_t nodeNum) const;
     uint8_t nodeHopLimit(uint32_t nodeNum) const;
 
     GermesView(const GermesView &) = delete;

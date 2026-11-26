@@ -298,11 +298,16 @@ void GermesUI::refreshTools(void)
         // забирает ветка контактов тика (экраны взаимоисключающие).
         // Троттлинг 3 с: флаги прилетают на каждый пакет, а полный пересбор
         // списка узлов каждую секунду вешает скролл (паттерн контактов).
-        bool fire = dirty || view->takeNodesDirty();
+        // Забираем оба флага даже при dirty=true; при троттлинге возвращаем
+        // сигнал, чтобы первое переполнение не потерялось до перерисовки.
+        const bool nodeDirty = view->takeNodesDirty();
+        const bool fire = dirty || nodeDirty;
         uint32_t now = nowMs();
         if (fire && now - lastDetectorMs >= 3000) {
             lastDetectorMs = now;
             refreshDetector();
+        } else if (fire) {
+            view->pokeNodesDirty();
         }
         break;
     }
@@ -354,21 +359,26 @@ void GermesUI::refreshDetector(void)
 {
     if (current != Screen::TOOL_DETECTOR || !detList || !lv_obj_is_valid(detList))
         return;
-    if (fingerDown())
-        return; // палец на экране - не выбивать строку из-под tap'а
+    if (fingerDown()) {
+        // В том числе при первом открытии детектора: иначе отказ мог уже
+        // погасить dirty-флаг, и предупреждение не появится до нового пакета.
+        view->pokeNodesDirty();
+        return; // не выбивать строку из-под tap'а
+    }
     const GermesPalette &p = GermesTheme::current();
     lv_obj_clean(detList);
+    addNodeStorageNotices(detList);
 
     struct Row {
         uint32_t id;
         uint32_t lh;
     };
     std::vector<Row> rows;
-    for (auto &kv : view->getNodes().records()) {
-        if (kv.first == view->getMyNodeNum())
-            continue;
-        rows.push_back({kv.first, kv.second.lastHeard});
-    }
+    view->forEachNode([&](const HzNodeInfo &node) {
+        if (node.id == view->getMyNodeNum())
+            return;
+        rows.push_back({node.id, node.lastHeard});
+    });
     // свежие сверху
     std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.lh > b.lh; });
 
@@ -386,7 +396,8 @@ void GermesUI::refreshDetector(void)
     }
 
     for (auto &r : rows) {
-        const NodeRecord *rec = view->getNodes().find(r.id);
+        HzNodeInfo rec;
+        const bool haveRec = view->findNode(r.id, rec);
         bool online = view->isNodeOnline(r.id);
 
         lv_obj_t *row = lv_obj_create(detList);
@@ -428,10 +439,10 @@ void GermesUI::refreshDetector(void)
         lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
 
         char sub[96];
-        if (rec && rec->lastHeard != 0) {
+        if (haveRec && rec.lastHeard != 0) {
             char lh[24];
-            fmtLastHeard(view, rec->lastHeard, lh, sizeof(lh));
-            gsnprintf(sub, sizeof(sub), "RSSI %d · SNR %.1f · %s", (int)rec->rssi, (double)rec->snr, lh);
+            fmtLastHeard(view, rec.lastHeard, lh, sizeof(lh));
+            gsnprintf(sub, sizeof(sub), "RSSI %d · SNR %.1f · %s", (int)rec.rssi, (double)rec.snr, lh);
         } else {
             gsnprintf(sub, sizeof(sub), "не слышно");
         }
@@ -460,11 +471,11 @@ void GermesUI::buildToolPick(void)
         uint32_t lh;
     };
     std::vector<Row> rows;
-    for (auto &kv : view->getNodes().records()) {
-        if (kv.first == view->getMyNodeNum())
-            continue;
-        rows.push_back({kv.first, kv.second.lastHeard});
-    }
+    view->forEachNode([&](const HzNodeInfo &node) {
+        if (node.id == view->getMyNodeNum())
+            return;
+        rows.push_back({node.id, node.lastHeard});
+    });
     for (size_t i = 0; i < rows.size(); i++) {
         for (size_t j = i + 1; j < rows.size(); j++) {
             if (rows[j].lh > rows[i].lh) {
@@ -522,8 +533,9 @@ void GermesUI::buildToolPick(void)
         lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
 
         char lh[24];
-        const NodeRecord *rec = view->getNodes().find(r.id);
-        fmtLastHeard(view, rec ? rec->lastHeard : 0, lh, sizeof(lh));
+        HzNodeInfo rec;
+        const bool haveRec = view->findNode(r.id, rec);
+        fmtLastHeard(view, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
         char sub[64];
         gsnprintf(sub, sizeof(sub), "!%04x · %s", (unsigned)(r.id & 0xFFFF), lh);
         lv_obj_t *sl = lv_label_create(col);

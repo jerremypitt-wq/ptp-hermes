@@ -83,6 +83,7 @@ class ChatRetentionRuntime(unittest.TestCase):
         guard += "    ++refreshCount; detectorWarning = view->nodeAdmissionBlocked();\n}\n"
         actual = "\n".join((function("GermesUI::addNodeStorageNotices", ui),
                             function("GermesUI::maybeShowNodeCapacityNotice", ui),
+                            function("GermesUI::maybeShowRadioSaveNotice", ui),
                             function("GermesUI::refreshTools", tools), guard))
         with tempfile.TemporaryDirectory(prefix="gm-capacity-ui-") as directory:
             source = Path(directory) / "ui.cpp"
@@ -110,6 +111,10 @@ class ChatRetentionRuntime(unittest.TestCase):
         self.assertIn("current == Screen::LOCK || germesPanelAsleep()", ui)
         self.assertIn("current != Screen::TOOL_DETECTOR && view->takeNodesDirty()", ui)
         self.assertIn("maybeShowNodeCapacityNotice();", ui)
+        self.assertIn("maybeShowRadioSaveNotice();", ui)
+        self.assertLess(ui.index("    maybeShowRadioSaveNotice();"), ui.index("    maybeShowNodeCapacityNotice();"))
+        self.assertIn('lv_label_set_text(stLink, "FS!")', ui)
+        self.assertIn('if (view->radioSaveFailed())', function("GermesUI::buildSetAbout", setup))
         self.assertIn("addNodeStorageNotices(contactsList)", contacts)
         detector = function("GermesUI::refreshDetector", tools)
         self.assertIn("addNodeStorageNotices(detList)", detector)
@@ -118,6 +123,7 @@ class ChatRetentionRuntime(unittest.TestCase):
         table = (ROOT / "src/germes/GermesLang.cpp").read_text(encoding="utf-8")
         self.assertIn('"Список узлов экрана был заполнен. Некоторые узлы могли не добавиться."', table)
         self.assertIn('"База радио может забывать узлы независимо от экрана."', table)
+        self.assertIn('"Ошибка записи радио. Данные могли не сохраниться."', table)
         notices = function("GermesUI::addNodeStorageNotices", ui)
         self.assertIn('if (view->nodeAdmissionBlocked())', notices)
         self.assertIn('lv_label_set_text(radioHint, "База радио может забывать узлы независимо от экрана.")', notices)

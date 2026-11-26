@@ -3,6 +3,7 @@
 Uses the actual overlay plus the host preprocessor; this is not an ESP build.
 """
 from pathlib import Path
+import gzip
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,13 @@ class FirmwareOverlayProfiles(unittest.TestCase):
             fw = Path(directory)
             (fw / "src/graphics").mkdir(parents=True)
             (fw / "src/graphics/tftSetup.cpp").write_text("// upstream\n")
-            (fw / "src/FSCommon.h").write_text("#define FSBegin() FSCom.begin(true) // format on failure\n")
+            fixtures = ROOT / "tools/tests/fixtures/overlay"
+            (fw / "src/FSCommon.h").write_bytes((fixtures / "FSCommon.h").read_bytes())
+            (fw / "src/mesh").mkdir()
+            (fw / "src/mesh/NodeDB.cpp").write_bytes(gzip.decompress((fixtures / "NodeDB.cpp.gz").read_bytes()))
+            for name in ("SafeFile.cpp", "SafeFile.h", "FSCommon.cpp"):
+                shutil.copyfile(fixtures / name, fw / "src" / name)
+            shutil.copyfile(fixtures / "mesh-pb-constants.cpp", fw / "src/mesh/mesh-pb-constants.cpp")
             (fw / "platformio.ini").write_text(PIN)
             for panel in ("35", "50", "70"):
                 result = subprocess.run([sys.executable, str(OVERLAY), "--fw", str(fw),
@@ -43,7 +50,8 @@ class FirmwareOverlayProfiles(unittest.TestCase):
                              "GermesMeshtasticRx.h", "GermesMeshtasticRx.cpp",
                              "HzMemoryNodeCache.h", "HzMemoryNodeCache.cpp",
                              "HzNodeRetentionAdvisor.h", "HzNodeRetentionAdvisor.cpp",
-                             "HzPeerJournal.h", "HzPeerJournal.cpp"):
+                             "HzPeerJournal.h", "HzPeerJournal.cpp",
+                             "GermesStorageFault.h", "GermesStorageFault.cpp"):
                     self.assertEqual((fw / "src/germes" / name).read_bytes(),
                                      (ROOT / "src/germes" / name).read_bytes(), name)
                 source = (f'#include "{hdr.as_posix()}"\n'
@@ -61,6 +69,8 @@ class FirmwareOverlayProfiles(unittest.TestCase):
                 self.assertNotEqual(rgb_conflict.returncode, 0)
             self.assertIn("FSCom.begin(false)", (fw / "src/FSCommon.h").read_text())
             self.assertTrue((fw / "src/FSCommon.h.stock-germes").is_file())
+            self.assertIn("GermesStorageFault::noteRadioSaveFailure", (fw / "src/mesh/NodeDB.cpp").read_text())
+            self.assertTrue((fw / "src/mesh/NodeDB.cpp.stock-germes").is_file())
 
 
 if __name__ == "__main__":

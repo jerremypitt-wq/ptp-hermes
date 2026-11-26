@@ -310,6 +310,7 @@ PAIRS = [
     ("В сети: %u !", "Online: %u !"),
     ("Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.", "Screen node list was full. Some nodes may not have been added."),
     ("База радио может забывать узлы независимо от экрана.", "The radio can forget nodes independently of this screen."),
+    ("Ошибка записи радио. Данные могли не сохраниться.", "Radio save failed. Some data may not have been saved."),
     ("Нет связи", "No link"),
     ("Нет ответа", "No answer"),
     ("В избранном", "Favorite"),

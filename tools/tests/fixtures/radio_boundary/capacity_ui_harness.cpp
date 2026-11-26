@@ -7,10 +7,11 @@
 static bool asleep = false;
 static bool germesPanelAsleep() { return asleep; }
 // Текст и создание меток моделируются без проверки реальной геометрии LVGL.
-struct FakeObject { std::string text; };
+struct FakeObject { std::string text; bool hidden = false; };
 static FakeObject labels[8];
 static unsigned labelCount = 0;
 static bool lv_obj_is_valid(FakeObject *object) { return object != nullptr; }
+static bool lv_obj_has_flag(FakeObject *object, int) { return object->hidden; }
 static FakeObject *lv_label_create(FakeObject *) { assert(labelCount < 8); return &labels[labelCount++]; }
 static void lv_label_set_text(FakeObject *label, const char *text) { label->text = text; }
 static void lv_label_set_long_mode(FakeObject *, int) {}
@@ -19,7 +20,7 @@ static void lv_obj_set_style_text_font(FakeObject *, int, int) {}
 static void lv_obj_set_style_text_color(FakeObject *, uint32_t, int) {}
 static int lv_pct(int value) { return value; }
 static uint32_t gmColor(uint32_t color) { return color; }
-constexpr int LV_LABEL_LONG_WRAP = 0, LV_PART_MAIN = 0;
+constexpr int LV_LABEL_LONG_WRAP = 0, LV_PART_MAIN = 0, LV_OBJ_FLAG_HIDDEN = 1;
 struct GermesPalette { uint32_t danger = 1, textDim = 2; };
 struct GermesTheme {
     static int fontSmall() { return 0; }
@@ -28,8 +29,9 @@ struct GermesTheme {
 using lv_obj_t = FakeObject;
 
 struct FakeView {
-    bool blocked = false, nodesDirty = false, toolsDirty = false;
+    bool blocked = false, radioFailed = false, nodesDirty = false, toolsDirty = false;
     bool nodeAdmissionBlocked() const { return blocked; }
+    bool radioSaveFailed() const { return radioFailed; }
     bool takeNodesDirty() { const bool value = nodesDirty; nodesDirty = false; return value; }
     bool takeToolsDirty() { const bool value = toolsDirty; toolsDirty = false; return value; }
     void pokeNodesDirty() { nodesDirty = true; }
@@ -40,16 +42,16 @@ class GermesUI {
     enum class Screen { BOOT, MENU, LOCK, TOOL_DETECTOR, TOOL_SCAN, TOOL_ROUTE, TOOL_STATS, TOOL_LOG };
     FakeView *view;
     Screen current = Screen::BOOT;
-    bool nodeCapacityNoticeShown = false, finger = false, detectorWarning = false;
+    bool nodeCapacityNoticeShown = false, radioSaveNoticeShown = false, finger = false, detectorWarning = false;
     uint32_t now = 0, lastDetectorMs = 0;
     unsigned toastCount = 0, refreshCount = 0;
     const char *toastText = nullptr;
-    FakeObject detectorList;
-    FakeObject *detList = &detectorList;
+    FakeObject detectorList, toastObject;
+    FakeObject *detList = &detectorList, *toastBtn = nullptr;
     explicit GermesUI(FakeView *v) : view(v) {}
     uint32_t nowMs() const { return now; }
     bool fingerDown() const { return finger; }
-    void toast(const char *text) { ++toastCount; toastText = text; }
+    void toast(const char *text) { ++toastCount; toastText = text; toastBtn = &toastObject; toastBtn->hidden = false; }
     void refreshDetector(); // настоящий ранний guard; остальная отрисовка — double
     void refreshScan() {}
     void refreshRoute() {}
@@ -57,6 +59,7 @@ class GermesUI {
     void refreshLog() {}
     void addNodeStorageNotices(lv_obj_t *parent);
     void maybeShowNodeCapacityNotice();
+    void maybeShowRadioSaveNotice();
     void refreshTools();
 };
 
@@ -90,6 +93,35 @@ int main()
     assert(std::strcmp(ui.toastText, "Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.") == 0);
     ui.maybeShowNodeCapacityNotice();
     assert(ui.toastCount == 1);
+
+    // Одновременные сбои после запуска: сначала запись радио, затем кэш.
+    // Заставка, PIN, сон и занятый тост откладывают оба предупреждения.
+    FakeView faults; faults.blocked = true; faults.radioFailed = true;
+    GermesUI queued(&faults);
+    queued.maybeShowRadioSaveNotice();
+    assert(queued.toastCount == 0);
+    queued.current = GermesUI::Screen::LOCK;
+    queued.maybeShowRadioSaveNotice();
+    assert(queued.toastCount == 0);
+    queued.current = GermesUI::Screen::MENU; asleep = true;
+    queued.maybeShowRadioSaveNotice();
+    assert(queued.toastCount == 0);
+    asleep = false;
+    FakeObject otherToast; queued.toastBtn = &otherToast;
+    queued.maybeShowRadioSaveNotice();
+    assert(queued.toastCount == 0 && !queued.radioSaveNoticeShown);
+    otherToast.hidden = true;
+    queued.maybeShowRadioSaveNotice();
+    assert(queued.toastCount == 1 && queued.radioSaveNoticeShown);
+    assert(std::strcmp(queued.toastText, "Ошибка записи радио. Данные могли не сохраниться.") == 0);
+    queued.maybeShowNodeCapacityNotice();
+    assert(queued.toastCount == 1 && !queued.nodeCapacityNoticeShown);
+    queued.toastBtn->hidden = true;
+    queued.maybeShowNodeCapacityNotice();
+    assert(queued.toastCount == 2 && queued.nodeCapacityNoticeShown);
+    queued.toastBtn->hidden = true;
+    queued.maybeShowRadioSaveNotice();
+    assert(queued.toastCount == 2); // ошибка остаётся липкой, тост один раз
 
     // Полное хранилище возникло в детекторе до окончания троттлинга.
     ui.current = GermesUI::Screen::TOOL_DETECTOR;

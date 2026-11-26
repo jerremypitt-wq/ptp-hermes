@@ -4,6 +4,7 @@
 
 Запуск: python tools/build/tests/test_build.py (чистый Python, ~секунда).
 """
+import gzip
 import importlib.util
 import json
 import os
@@ -323,8 +324,17 @@ fwroot = os.path.join(TMP, "fwroot")
 os.makedirs(os.path.join(fwroot, "src", "graphics"), exist_ok=True)
 with open(os.path.join(fwroot, "src", "graphics", "tftSetup.cpp"), "w") as f:
     f.write("// stock tft\n")
-with open(os.path.join(fwroot, "src", "FSCommon.h"), "wb") as f:
-    f.write(b"// default FS\n#define FSBegin() FSCom.begin(true) // format on failure\n")
+fixtures = os.path.join(REPO, "tools", "tests", "fixtures", "overlay")
+shutil.copyfile(os.path.join(fixtures, "FSCommon.h"), os.path.join(fwroot, "src", "FSCommon.h"))
+os.makedirs(os.path.join(fwroot, "src", "mesh"), exist_ok=True)
+with gzip.open(os.path.join(fixtures, "NodeDB.cpp.gz"), "rb") as f:
+    stock_nodedb = f.read()
+with open(os.path.join(fwroot, "src", "mesh", "NodeDB.cpp"), "wb") as f:
+    f.write(stock_nodedb)
+for name in ("SafeFile.cpp", "SafeFile.h", "FSCommon.cpp"):
+    shutil.copyfile(os.path.join(fixtures, name), os.path.join(fwroot, "src", name))
+shutil.copyfile(os.path.join(fixtures, "mesh-pb-constants.cpp"),
+                os.path.join(fwroot, "src", "mesh", "mesh-pb-constants.cpp"))
 with open(os.path.join(fwroot, "platformio.ini"), "w") as f:
     f.write("lib_deps = protocol://x#" + ovmod.DEVICEUI_PIN + "\n")
 OVP = os.path.join(REPO, "fw", "overlay.py")
@@ -336,6 +346,9 @@ check("ov-marker", build.overlay_ok(fwroot))
 fs_header = os.path.join(fwroot, "src", "FSCommon.h")
 check("ov-fs-safe", ovmod.FS_SAFE in open(fs_header, "rb").read())
 check("ov-fs-backup", ovmod.FS_OLD in open(fs_header + ".stock-germes", "rb").read())
+nodedb_path = os.path.join(fwroot, "src", "mesh", "NodeDB.cpp")
+check("ov-nodedb-safe", ovmod.NODEDB_FORMAT_SAFE in open(nodedb_path, "rb").read())
+check("ov-nodedb-backup", open(nodedb_path + ".stock-germes", "rb").read() == stock_nodedb)
 check("ov-target", os.path.isfile(os.path.join(hzdst, "germes_target.h")))
 with open(os.path.join(REPO, "src", "germes", "GermesStrings.h"), "rb") as f:
     real_hz = f.read()
@@ -363,6 +376,8 @@ r = subprocess.run([sys.executable, OVP, "--fw", fwroot, "--revert"],
 check("ov-revert-exit", r.returncode == 0, r.stdout + r.stderr)
 check("ov-fs-revert", ovmod.FS_OLD in open(fs_header, "rb").read()
       and not os.path.exists(fs_header + ".stock-germes"))
+check("ov-nodedb-revert", open(nodedb_path, "rb").read() == stock_nodedb
+      and not os.path.exists(nodedb_path + ".stock-germes"))
 
 print("== build.py: игровой пакет в data/gmmap ==")
 try:

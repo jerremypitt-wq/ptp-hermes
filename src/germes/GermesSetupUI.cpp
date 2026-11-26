@@ -2437,6 +2437,15 @@ void GermesUI::buildSetAbout(void)
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
 
+    if (view->radioSaveFailed()) {
+        lv_obj_t *warning = lv_label_create(body);
+        lv_label_set_text(warning, "Ошибка записи радио. Данные могли не сохраниться.");
+        lv_label_set_long_mode(warning, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(warning, lv_pct(100));
+        lv_obj_set_style_text_font(warning, GermesTheme::fontSmall(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(warning, gmColor(p.danger), LV_PART_MAIN);
+    }
+
     GermesConfig &cfg = GermesConfig::instance();
     char lines[11][96];
     // Название и расшифровка - от бренда: «ПТК «Гермес» (полевой тактический

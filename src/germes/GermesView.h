@@ -16,6 +16,9 @@
 #include "germes/GermesGroupContacts.h"
 #include "germes/GermesMap.h"
 #include "germes/GermesStore.h"
+#ifdef GERMES_PACKET_LINK
+#include "germes/GermesStorageFault.h"
+#endif
 #include "germes/IHzNodeSource.h"
 #include "germes/IHzNodeWriter.h"
 #include "germes/IHzRadioRx.h"
@@ -229,6 +232,16 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     // из-за лимита/отсутствия безопасной жертвы. Флаг не означает, что кэш
     // до сих пор полон: пропущенные обновления могли не повториться.
     bool nodeAdmissionBlocked(void) const { return nodeAdmissionBlocked_; }
+    // Только отказы конкретного пути сохранения встроенного радио за эту
+    // загрузку. Другие ошибки ФС и внешнего радио здесь не обнаруживаются.
+    bool radioSaveFailed(void) const
+    {
+#ifdef GERMES_PACKET_LINK
+        return GermesStorageFault::radioSaveFailed();
+#else
+        return false;
+#endif
+    }
     // Подтверждение декодированным пакетом локального канала подразделения.
     void refreshGroupContacts(void);
     bool isGroupContact(uint32_t node) const { return groupContacts.contains(node); }

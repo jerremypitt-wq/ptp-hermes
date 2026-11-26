@@ -252,7 +252,12 @@ void GermesUI::refreshStatus(void)
     if (stLinkIcon && lv_obj_is_valid(stLinkIcon))
         lv_obj_set_style_image_recolor(stLinkIcon, gmColor(view->radioConnected() ? p.ok : p.danger),
                                        LV_PART_MAIN);
-    if (view->radioConnected()) {
+    if (view->radioSaveFailed()) {
+        // Пока не перезагрузились, показываем проблему записи вместо текста
+        // связи. На больших панелях значок связи остаётся независимым.
+        lv_label_set_text(stLink, "FS!");
+        lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
+    } else if (view->radioConnected()) {
         lv_label_set_text(stLink, "MESH");
         lv_obj_set_style_text_color(stLink, gmColor(p.ok), LV_PART_MAIN);
     } else {
@@ -288,8 +293,24 @@ void GermesUI::maybeShowNodeCapacityNotice(void)
     if (nodeCapacityNoticeShown || !view->nodeAdmissionBlocked() || current == Screen::BOOT ||
         current == Screen::LOCK || germesPanelAsleep())
         return;
+    // Не затирать другое уведомление, особенно об ошибке сохранения радио.
+    if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN))
+        return;
     nodeCapacityNoticeShown = true;
     toast("Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
+}
+
+void GermesUI::maybeShowRadioSaveNotice(void)
+{
+    // Сбой мог случиться ещё при запуске или под запором. Подождать пока
+    // экран виден; постоянная расшифровка остаётся в разделе «О приборе».
+    if (radioSaveNoticeShown || !view->radioSaveFailed() || current == Screen::BOOT ||
+        current == Screen::LOCK || germesPanelAsleep())
+        return;
+    if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN))
+        return;
+    radioSaveNoticeShown = true;
+    toast("Ошибка записи радио. Данные могли не сохраниться.");
 }
 
 lv_obj_t *GermesUI::addNavHeader(lv_obj_t *parent, const char *title, const char *sub)
@@ -1625,6 +1646,9 @@ void GermesUI::tick(void)
         }
     }
 
+    // Ошибка сохранения важнее заполнения экранного списка. Второй тост
+    // появится после первого, а не затрёт его в том же тике.
+    maybeShowRadioSaveNotice();
     maybeShowNodeCapacityNotice();
 
     // медленные обновления раз в секунду

@@ -402,7 +402,7 @@ class GermesUI
     // tick-состояние
     uint32_t lastTickMs = 0;
     uint32_t lastSlowMs = 0;
-    bool nodeCapacityNoticeShown = false; // однократный тост после заставки/запора
+    bool nodeCapacityNoticeShown = false; // однократный тост после заставки/блокировки
     uint32_t lastContactsMs = 0;
     uint32_t lastDetectorMs = 0;
     uint32_t chatRevShown = 0; // ревизия открытого диалога, отрисованная в списке

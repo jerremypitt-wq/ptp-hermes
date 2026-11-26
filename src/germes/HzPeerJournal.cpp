@@ -231,6 +231,8 @@ HzPeerJournalCore::State HzPeerJournalCore::open()
     if (second == Probe::Missing) {
         if (a.generation != 1)
             return fail(State::Inconsistent); // мог исчезнуть более новый слот
+        // Неотличимо от потери уже записанного поколения 2. Это не проверка
+        // первичной установки и не гарантия обнаружения удаления/отката.
         active_ = 0;
         generation_ = a.generation;
         return state_ = State::Ready;

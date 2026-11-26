@@ -282,8 +282,8 @@ void GermesUI::addNodeStorageNotices(lv_obj_t *parent)
 
 void GermesUI::maybeShowNodeCapacityNotice(void)
 {
-    // Первое переполнение могло произойти на заставке, при запоре или во
-    // сне. Сообщить один раз после пробуждения/разблокировки; постоянные
+    // Первое переполнение могло произойти на заставке, экране блокировки или
+    // во сне. Сообщить один раз после пробуждения/разблокировки; постоянные
     // предупреждения остаются в строке состояния, контактах и детекторе.
     if (nodeCapacityNoticeShown || !view->nodeAdmissionBlocked() || current == Screen::BOOT ||
         current == Screen::LOCK || germesPanelAsleep())

@@ -314,6 +314,88 @@ void uncertainWrites()
     assert(j.open() == State::Ready && j.generation() == 1 && j.count() == 0);
 }
 
+// Предел обнаружения потери, а не гарантия защиты: после исчезновения файлов
+// один и тот же наблюдаемый набор байтов может иметь разные истории. Удаление
+// вне бэкенда моделирует нарушение нормальных условий и будущую порчу ФС.
+void missingSlotAmbiguity()
+{
+    MemorySlots fresh;
+    HzPeerJournal<3> firstBoot(fresh);
+    initialize(firstBoot);
+    assert(fresh.present[0] && !fresh.present[1]);
+    const auto initialBytes = fresh.bank[0];
+    const unsigned initialWrites = fresh.writes;
+    HzPeerJournal<3> cleanReboot(fresh);
+    assert(cleanReboot.open() == State::Ready && cleanReboot.generation() == 1);
+    assert(cleanReboot.check() == State::Ready && cleanReboot.count() == 0);
+    assert(fresh.writes == initialWrites);
+
+    // После успешного поколения 2 потеря слота 1 неотличима от cleanReboot.
+    auto lostLatest = fresh;
+    HzPeerJournal<3> live(lostLatest);
+    assert(live.open() == State::Ready);
+    assert(live.remember(update(7, "closed conversation")) == Result::Saved);
+    assert(live.generation() == 2 && generation(lostLatest.bank[1]) == 2);
+    assert(lostLatest.bank[0] == initialBytes);
+    const unsigned writesBeforeLoss = lostLatest.writes;
+    lostLatest.present[1] = false;
+    lostLatest.bank[1].clear();
+    // До перезапуска RAM ещё знает, что должен существовать слот поколения 2.
+    assert(live.check() == State::Uncertain);
+    assert(live.remember(update(8)) == Result::NotReady);
+    assert(lostLatest.writes == writesBeforeLoss);
+    // Новый объект видит в точности то же, что после свежей инициализации.
+    assert(lostLatest.present == fresh.present && lostLatest.bank == fresh.bank);
+    HzPeerJournal<3> lostReboot(lostLatest);
+    HzSavedPeer out;
+    assert(lostReboot.open() == State::Ready && lostReboot.generation() == 1);
+    assert(lostReboot.check() == State::Ready && lostReboot.count() == 0);
+    assert(!lostReboot.copyPeer(7, out));
+    assert(lostLatest.writes == writesBeforeLoss);
+    // Это известная опасность, а не желаемое свойство будущей базы: дальнейшая
+    // запись допустима и не восстанавливает потерянного собеседника.
+    assert(lostReboot.remember(update(8, "new")) == Result::Saved);
+    assert(lostReboot.copyPeer(8, out) && !lostReboot.copyPeer(7, out));
+
+    // Напротив, отсутствие слота 0 при поколении 2 и отсутствие любого из
+    // слотов при поколении 3 не принимаются как готовое состояние.
+    MemorySlots twoSlots;
+    HzPeerJournal<3> versions(twoSlots);
+    initialize(versions);
+    assert(versions.remember(update(1)) == Result::Saved);
+    {
+        auto lostOld = twoSlots;
+        lostOld.present[0] = false;
+        HzPeerJournal<3> probe(lostOld);
+        assert(probe.open() == State::Inconsistent);
+    }
+    assert(versions.remember(update(2)) == Result::Saved);
+    for (size_t missing = 0; missing < 2; ++missing) {
+        auto lostOne = twoSlots;
+        lostOne.present[missing] = false;
+        HzPeerJournal<3> probe(lostOne);
+        assert(probe.open() == State::Inconsistent);
+    }
+
+    // Отсутствие обоих слотов одинаково для пустого носителя и потери базы.
+    MemorySlots neverInitialized;
+    auto lostBoth = twoSlots;
+    lostBoth.present = {};
+    lostBoth.bank = {};
+    const unsigned writesBeforeBothLost = lostBoth.writes;
+    HzPeerJournal<3> brandNew(neverInitialized);
+    HzPeerJournal<3> missingHistory(lostBoth);
+    assert(brandNew.open() == State::Uninitialized);
+    assert(missingHistory.open() == State::Uninitialized);
+    assert(missingHistory.remember(update(3)) == Result::NotReady);
+    assert(lostBoth.writes == writesBeforeBothLost && neverInitialized.writes == 0);
+    // Метод не получает доказательства происхождения и не проверяет UI.
+    // Его явный вызов в таком состоянии создаст пустую базу поверх потери.
+    assert(missingHistory.initializeNew() == Result::Saved);
+    assert(missingHistory.generation() == 1 && missingHistory.count() == 0);
+    assert(!missingHistory.copyPeer(1, out) && !missingHistory.copyPeer(2, out));
+}
+
 void failuresAndFormat()
 {
     MemorySlots initial;
@@ -552,6 +634,7 @@ int main()
     maximumCapacity();
     invalidInputsAndZeroCapacity();
     uncertainWrites();
+    missingSlotAmbiguity();
     failuresAndFormat();
     fuzzOpen();
     referenceSequence();

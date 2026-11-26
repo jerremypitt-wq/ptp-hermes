@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 try:
@@ -40,16 +41,20 @@ if UserContext is not None:
                 self.buffer[:] = raw
             self.armed = False
             self.cut_at = None
+            self.torn = False
+            self.cut_operation = None
             self.steps = 0
             self.tripped = False
 
-        def arm(self, cut_at=None):
+        def arm(self, cut_at=None, torn=False):
             self.armed = True
             self.cut_at = cut_at
+            self.torn = torn
+            self.cut_operation = None
             self.steps = 0
             self.tripped = False
 
-        def fail_now(self):
+        def fail_now(self, operation):
             if not self.armed:
                 return False
             if self.tripped:
@@ -57,17 +62,40 @@ if UserContext is not None:
             self.steps += 1
             if self.cut_at == self.steps:
                 self.tripped = True
+                self.cut_operation = operation
                 return True
             return False
 
         def prog(self, cfg, block, off, data):
-            return -5 if self.fail_now() else super().prog(cfg, block, off, data)
+            # A NOR program can clear bits but cannot turn a 0 back into a 1.
+            # UserContext.prog normally overwrites bytes; use bitwise AND here.
+            # The prefix tear is only one model, not the behaviour of real ESP.
+            start = block * cfg.block_size + off
+            if block < 0 or block >= cfg.block_count or off < 0 or off + len(data) > cfg.block_size:
+                return -5
+            already_tripped = self.tripped
+            failure = self.fail_now("prog")
+            if failure:
+                if already_tripped or not self.torn:
+                    return -5
+                data = data[:len(data) // 2]  # partial program, then power loss
+            for index, value in enumerate(data):
+                self.buffer[start + index] &= value
+            return -5 if failure else 0
 
         def erase(self, cfg, block):
-            return -5 if self.fail_now() else super().erase(cfg, block)
+            if block < 0 or block >= cfg.block_count:
+                return -5
+            already_tripped = self.tripped
+            if self.fail_now("erase"):
+                if not already_tripped and self.torn:
+                    start = block * cfg.block_size
+                    self.buffer[start:start + cfg.block_size // 2] = b"\xff" * (cfg.block_size // 2)
+                return -5
+            return super().erase(cfg, block)
 
         def sync(self, cfg):
-            return -5 if self.fail_now() else super().sync(cfg)
+            return -5 if self.fail_now("sync") else super().sync(cfg)
 
 
 class LittleFsSlots:
@@ -225,6 +253,34 @@ class PeerJournalLittleFs(unittest.TestCase):
             self.assertEqual(journal.has(peer), 1, f"peer {peer} lost after remount")
         return flash, fs, journal
 
+    def test_flash_model_ands_bits_and_freezes_after_torn_operations(self):
+        cfg = SimpleNamespace(block_size=BLOCK_SIZE, block_count=BLOCK_COUNT)
+        flash = Flash()
+        start = BLOCK_SIZE
+        self.assertEqual(flash.prog(cfg, 1, 0, b"\x0f\xf0"), 0)
+        self.assertEqual(flash.prog(cfg, 1, 0, b"\xff\xff"), 0)
+        self.assertEqual(flash.buffer[start:start + 2], b"\x0f\xf0")
+        flash.arm(1, torn=True)
+        self.assertEqual(flash.prog(cfg, 1, 0, b"\x00\x00"), -5)
+        self.assertEqual(flash.cut_operation, "prog")
+        self.assertEqual(flash.buffer[start:start + 2], b"\x00\xf0")
+        frozen = bytes(flash.buffer)
+        self.assertEqual(flash.prog(cfg, 1, 0, b"\x00\x00"), -5)
+        self.assertEqual(flash.erase(cfg, 1), -5)
+        self.assertEqual(flash.sync(cfg), -5)
+        self.assertEqual(bytes(flash.buffer), frozen)
+
+        flash = Flash()
+        self.assertEqual(flash.prog(cfg, 1, 0, b"\x00" * BLOCK_SIZE), 0)
+        flash.arm(1, torn=True)
+        self.assertEqual(flash.erase(cfg, 1), -5)
+        self.assertEqual(flash.cut_operation, "erase")
+        self.assertEqual(flash.buffer[start:start + BLOCK_SIZE],
+                         b"\xff" * (BLOCK_SIZE // 2) + b"\x00" * (BLOCK_SIZE // 2))
+        frozen = bytes(flash.buffer)
+        self.assertEqual(flash.erase(cfg, 1), -5)
+        self.assertEqual(bytes(flash.buffer), frozen)
+
     def test_real_littlefs_interrupted_block_operations(self):
         # First admission (other bank missing), then each bank as the target
         # of a replacement. Earlier peers are treated like closed conversations.
@@ -236,6 +292,7 @@ class PeerJournalLittleFs(unittest.TestCase):
         fs.unmount()
         four = bytes(flash.buffer)
         total = 0
+        operation_kinds = set()
         for base, expected, incoming in ((empty, 0, 1), (three, 3, 4), (four, 4, 5)):
             flash, fs, journal = self.reopened(base, expected)
             flash.arm()
@@ -247,27 +304,54 @@ class PeerJournalLittleFs(unittest.TestCase):
             total += steps
             outcomes = set()
             for cutoff in range(1, steps + 1):
-                with self.subTest(existing=expected, cutoff=cutoff, total=steps):
-                    flash, fs, journal = self.reopened(base, expected)
-                    flash.arm(cutoff)
-                    result = journal.remember(incoming)
-                    self.assertTrue(flash.tripped, f"fault point {cutoff} was not exercised")
-                    self.assertIn(result, (SAVED, INDETERMINATE))
-                    journal.close()
-                    # No clean unmount: after the injected failure all further block
-                    # writes are rejected, and the next mount gets the frozen bytes.
-                    raw_after_cut = bytes(flash.buffer)
-                    _new_flash, new_fs, reopened = self.reopened(raw_after_cut, expected)
-                    present = reopened.has(incoming)
-                    self.assertIn(present, (0, 1))
-                    outcomes.add(present)
-                    self.assertEqual(reopened.count(), expected + present)
-                    if result == SAVED:
-                        self.assertEqual(present, 1, "reported durable save disappeared")
-                    reopened.close()
-                    new_fs.unmount()
+                for torn in (False, True):
+                    with self.subTest(existing=expected, cutoff=cutoff, total=steps, torn=torn):
+                        flash, fs, journal = self.reopened(base, expected)
+                        flash.arm(cutoff, torn=torn)
+                        result = journal.remember(incoming)
+                        self.assertTrue(flash.tripped, f"fault point {cutoff} was not exercised")
+                        operation_kinds.add(flash.cut_operation)
+                        self.assertIn(result, (SAVED, INDETERMINATE))
+                        journal.close()
+                        # No clean unmount: after the injected failure all further block
+                        # writes are rejected, and the next mount gets the frozen bytes.
+                        raw_after_cut = bytes(flash.buffer)
+                        _new_flash, new_fs, reopened = self.reopened(raw_after_cut, expected)
+                        present = reopened.has(incoming)
+                        self.assertIn(present, (0, 1))
+                        outcomes.add(present)
+                        self.assertEqual(reopened.count(), expected + present)
+                        if result == SAVED:
+                            self.assertEqual(present, 1, "reported durable save disappeared")
+                        reopened.close()
+                        new_fs.unmount()
             self.assertIn(0, outcomes, "faults did not exercise a lost pending update")
-        print(f"LittleFS: {total} simulated prog/erase/sync interruptions across three writes")
+        self.assertEqual(operation_kinds, {"prog", "erase", "sync"})
+        print(f"LittleFS: {total} interruption points; before and partial prog/erase models across three writes")
+
+    def test_external_slot_deletion_is_ambiguous_after_remount(self):
+        # This is outside the storage contract, not a power-cut guarantee.
+        flash, fs, journal = self.reopened(self.seed(0), 0)
+        self.assertEqual(journal.remember(1), SAVED)
+        self.assertEqual(journal.has(1), 1)
+        journal.close()
+        fs.remove(LittleFsSlots.path(1))
+        fs.unmount()
+
+        flash, fs, journal = self.reopened(bytes(flash.buffer), 0)
+        # Same logical files as a freshly initialized journal: undetectable loss.
+        self.assertEqual(journal.count(), 0)
+        self.assertEqual(journal.has(1), 0)
+        journal.close()
+        fs.remove(LittleFsSlots.path(0))
+        fs.unmount()
+
+        _flash, fs = mount(bytes(flash.buffer))
+        journal = NativeJournal(self.lib, fs)
+        self.assertEqual(journal.open(), UNINITIALIZED)
+        self.assertEqual(journal.count(), 0)
+        journal.close()
+        fs.unmount()
 
     def test_filesystem_full_is_reported_without_losing_existing_peers(self):
         flash, fs, journal = self.reopened(self.seed())

@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src/germes/HzMeshRelay.cpp"
 HARNESS = ROOT / "tools/tests/fixtures/native_relay/relay_harness.cpp"
 MODEL_HARNESS = ROOT / "tools/tests/fixtures/native_relay/relay_model_harness.cpp"
+AIRTIME = ROOT / "src/germes/HzLoRaAirtime.cpp"
+AIRTIME_BUDGET = ROOT / "src/germes/HzTxAirtimeBudget.cpp"
 PROBE = ROOT / "src/germes/HzNativeProbe.cpp"
 PROBE_FIXTURES = ROOT / "tools/tests/fixtures/native_relay/probe"
 SANITIZE = os.environ.get("GERMES_RELAY_SANITIZE") == "1"
@@ -123,7 +125,8 @@ class NativeRelayRuntime(unittest.TestCase):
             binary = root / "probe"
             command = [self.cxx, *flags, "-DGERMES_NATIVE_PROBE", "-I", str(PROBE_FIXTURES),
                        "-I", str(poison), "-I", str(ROOT / "src"),
-                       str(SOURCE), str(PROBE), str(PROBE_FIXTURES / "probe_host.cpp"), "-o", str(binary)]
+                       str(SOURCE), str(AIRTIME), str(AIRTIME_BUDGET), str(PROBE),
+                       str(PROBE_FIXTURES / "probe_host.cpp"), "-o", str(binary)]
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             result = subprocess.run([str(binary)], capture_output=True, text=True)
@@ -145,7 +148,8 @@ class NativeRelayRuntime(unittest.TestCase):
         self.assertEqual(base["framework"], "arduino")
         self.assertNotIn("lib_deps", base)
         filters = base["build_src_filter"].split()
-        self.assertEqual(filters, ["-<*>", "+<germes/HzMeshRelay.cpp>", "+<germes/HzNativeProbe.cpp>"])
+        self.assertEqual(filters, ["-<*>", "+<germes/HzMeshRelay.cpp>", "+<germes/HzLoRaAirtime.cpp>",
+                                   "+<germes/HzTxAirtimeBudget.cpp>", "+<germes/HzNativeProbe.cpp>"])
         self.assertEqual(config["platformio"]["default_envs"], "native-relay-probe")
         self.assertIn("env:native-relay-probe", config)
         self.assertIn("GERMES_NATIVE_PROBE", base["build_flags"])

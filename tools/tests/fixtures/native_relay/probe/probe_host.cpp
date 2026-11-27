@@ -14,7 +14,7 @@ int main()
     setup();
     assert(Serial.baud == 115200);
     assert(std::strstr(Serial.output,
-                       "GERMES NATIVE DIAGNOSTIC relay-selftest=PASS; NO UI, NO RADIO, NO STORAGE"));
+                       "GERMES NATIVE DIAGNOSTIC relay-selftest=PASS airtime-selftest=PASS; NO UI, NO RADIO, NO STORAGE"));
     loop();
     assert(delayed == 1000);
 }

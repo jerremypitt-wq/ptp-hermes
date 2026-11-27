@@ -27,6 +27,9 @@ fetch meshtastic/firmware 8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c "$work/firmwa
     '*/src/mesh/generated/meshtastic/*.h' '*/src/mesh/mesh-pb-constants.h' '*/src/memory/*.h'
 fetch lvgl/lvgl refs/tags/v9.3.0 "$work/lvgl" '*/lvgl.h' '*/lv_version.h' '*/src/*.h'
 fetch nanopb/nanopb refs/tags/nanopb-0.4.9.2 "$work/nanopb" '*/pb.h'
+fetch jgromes/RadioLib 510e00cfb05bbc3c2b7b524262785454944adb6e "$work/radiolib" \
+    '*/src/modules/SX126x/SX126x.cpp'
+python3 "$ROOT/tools/tests/check_airtime_radiolib.py" "$work/radiolib/src/modules/SX126x/SX126x.cpp"
 
 mkdir -p "$work/stubs"
 cat > "$work/stubs/Arduino.h" <<'EOF'
@@ -63,7 +66,7 @@ common=(
     -I "$ROOT/src" -I "$work/lvgl" -I "$work/nanopb" -I "$work/stubs"
 )
 for panel in 35 50 70; do
-    for unit in GermesView GermesSetupUI GermesMeshtasticRadio GermesMeshtasticRx HzMemoryNodeCache HzNodeRetentionAdvisor HzPeerJournal HzMeshRelay HzNativeProbe GermesChatUI GermesToolsUI GermesUI; do
+    for unit in GermesView GermesSetupUI GermesMeshtasticRadio GermesMeshtasticRx HzMemoryNodeCache HzNodeRetentionAdvisor HzPeerJournal HzMeshRelay HzLoRaAirtime HzTxAirtimeBudget HzNativeProbe GermesChatUI GermesToolsUI GermesUI; do
         src="$ROOT/src/germes/$unit.cpp"
         # Forked device-ui used by the standalone (external UART radio) build.
         "$CXX" "${common[@]}" -D ARCH_ESP32 -D "GERMES_PANEL_$panel" \

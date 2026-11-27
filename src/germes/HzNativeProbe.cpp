@@ -6,11 +6,15 @@
 #endif
 
 #include <Arduino.h>
+#include "germes/HzLoRaAirtime.h"
 #include "germes/HzMeshRelay.h"
+#include "germes/HzTxAirtimeBudget.h"
 
 // These IDs/times/bytes exist only in this synthetic local self-test. They are
 // not provisioned identities, packets, secrets, an on-air format, or an ACK.
 static HzMeshRelay<2, 8> relay(2);
+// Fictional values for a local-only test; not a legal or radio configuration.
+static HzTxAirtimeBudget<2> budget(1000000, 500000);
 
 void setup()
 {
@@ -35,8 +39,28 @@ void setup()
         ok = (relay.finish(offer.ticket, HzMeshRelayCore::Outcome::Rejected, 50) == HzMeshRelayCore::Finish::Done) && ok;
     ok = (relay.queued() == 0) && ok;
 
-    Serial.printf("GERMES NATIVE DIAGNOSTIC relay-selftest=%s; NO UI, NO RADIO, NO STORAGE\n",
-                  ok ? "PASS" : "FAIL");
+    HzLoRaAirtimeParams modulation;
+    modulation.bandwidthHz = 250000;
+    modulation.spreadingFactor = 11;
+    modulation.codingRateDenominator = 5;
+    modulation.preambleSymbols = 8;
+    modulation.header = HzLoRaAirtimeParams::Header::Explicit;
+    modulation.crc = HzLoRaAirtimeParams::Switch::On;
+    modulation.lowDataRateOptimize = HzLoRaAirtimeParams::Switch::Off;
+    uint64_t packetUs = 0, ticket = 0;
+    bool airtimeOk = HzLoRaAirtime::estimateUs(modulation, 10, packetUs) && packetUs == 247808;
+    airtimeOk = (budget.begin(0) == HzTxAirtimeBudgetCore::Start::Started) && airtimeOk;
+    airtimeOk = (budget.request(0, packetUs, ticket) == HzTxAirtimeBudgetCore::Request::Cooling) && airtimeOk;
+    const bool granted = budget.request(1000000, packetUs, ticket) == HzTxAirtimeBudgetCore::Request::Granted;
+    airtimeOk = granted && airtimeOk;
+    if (granted)
+        airtimeOk = (budget.finish(ticket, HzTxAirtimeBudgetCore::Outcome::Emitted, packetUs, 1247808) ==
+                     HzTxAirtimeBudgetCore::Finish::Done) && airtimeOk;
+    airtimeOk = (budget.request(1247808, 300000, ticket) == HzTxAirtimeBudgetCore::Request::BudgetExceeded) &&
+                airtimeOk;
+
+    Serial.printf("GERMES NATIVE DIAGNOSTIC relay-selftest=%s airtime-selftest=%s; NO UI, NO RADIO, NO STORAGE\n",
+                  ok ? "PASS" : "FAIL", airtimeOk ? "PASS" : "FAIL");
 }
 
 void loop()

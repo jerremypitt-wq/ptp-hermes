@@ -1,9 +1,11 @@
-name: Native relay diagnostic (build only)
+name: Native stack diagnostic (build only)
 
 on:
   pull_request:
     paths:
       - src/germes/HzMeshRelay.*
+      - src/germes/HzLoRaAirtime.*
+      - src/germes/HzTxAirtimeBudget.*
       - src/germes/HzNativeProbe.cpp
       - native/**
       - boards/elecrow-adv-s3.json
@@ -12,6 +14,8 @@ on:
     branches: [main]
     paths:
       - src/germes/HzMeshRelay.*
+      - src/germes/HzLoRaAirtime.*
+      - src/germes/HzTxAirtimeBudget.*
       - src/germes/HzNativeProbe.cpp
       - native/**
       - boards/elecrow-adv-s3.json

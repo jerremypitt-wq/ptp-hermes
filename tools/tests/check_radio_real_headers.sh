@@ -66,7 +66,7 @@ common=(
     -I "$ROOT/src" -I "$work/lvgl" -I "$work/nanopb" -I "$work/stubs"
 )
 for panel in 35 50 70; do
-    for unit in GermesView GermesSetupUI GermesMeshtasticRadio GermesMeshtasticRx HzMemoryNodeCache HzNodeRetentionAdvisor HzPeerJournal HzMeshRelay HzLoRaAirtime HzTxAirtimeBudget HzNativeProbe GermesChatUI GermesToolsUI GermesUI; do
+    for unit in GermesView GermesSetupUI GermesMeshtasticRadio GermesMeshtasticRx HzMemoryNodeCache HzNodeRetentionAdvisor HzPeerJournal HzMeshRelay HzLoRaAirtime HzTxAirtimeBudget HzNativeProbe HzSx1262Rx HzSx1262RadioLibRx HzNativeRxCompileProbe GermesChatUI GermesToolsUI GermesUI; do
         src="$ROOT/src/germes/$unit.cpp"
         # Forked device-ui used by the standalone (external UART radio) build.
         "$CXX" "${common[@]}" -D ARCH_ESP32 -D "GERMES_PANEL_$panel" \

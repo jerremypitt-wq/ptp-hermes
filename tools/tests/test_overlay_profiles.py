@@ -51,7 +51,7 @@ class FirmwareOverlayProfiles(unittest.TestCase):
                 config = (fw / "src/germes/config.h").read_text(encoding="utf-8")
                 self.assertIn("class LGFX_ELECROW_ADV_" + panel, config)
                 # Адаптеры и нейтральные контракты должны попасть в дерево
-                # каждой панели. Экспериментальные кэш, оценщик и журнал тоже
+                # каждой панели. Экспериментальные кэш, журнал и RX-слой тоже
                 # копируются, но текущим видом/радио не используются.
                 for name in ("IHzRadioTx.h", "IHzRadioRx.h", "IHzNodeSource.h", "IHzNodeWriter.h", "GermesTimeSync.h",
                              "GermesMeshtasticRadio.h", "GermesMeshtasticRadio.cpp",
@@ -59,7 +59,9 @@ class FirmwareOverlayProfiles(unittest.TestCase):
                              "HzMemoryNodeCache.h", "HzMemoryNodeCache.cpp",
                              "HzNodeRetentionAdvisor.h", "HzNodeRetentionAdvisor.cpp",
                              "HzPeerJournal.h", "HzPeerJournal.cpp", "GermesNodeDBGuard.h", "GermesNodeDBSave.h",
-                             "GermesAtomicFile.h", "GermesStorageFault.h", "GermesStorageFault.cpp"):
+                             "GermesAtomicFile.h", "GermesStorageFault.h", "GermesStorageFault.cpp",
+                             "HzSx1262Rx.h", "HzSx1262Rx.cpp", "HzSx1262ResourceGuard.h",
+                             "HzSx1262ResourceGuard.cpp", "HzSx1262RadioLibRx.h", "HzSx1262RadioLibRx.cpp"):
                     self.assertEqual((fw / "src/germes" / name).read_bytes(),
                                      (ROOT / "src/germes" / name).read_bytes(), name)
                 source = (f'#include "{hdr.as_posix()}"\n'

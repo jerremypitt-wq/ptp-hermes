@@ -128,7 +128,25 @@ struct SimHal final : RadioLibHal {
     }
 };
 
-static HzSx1262Pins pins() { return {SimHal::kCs, SimHal::kIrq, SimHal::kReset, SimHal::kBusy}; }
+// Synthetic IDs only; this is not a board profile or a statement about wiring.
+static HzSx1262ResourcePlan radioPlan()
+{
+    HzSx1262ResourcePlan p;
+    p.cs = SimHal::kCs; p.dio1 = SimHal::kIrq; p.reset = SimHal::kReset; p.busy = SimHal::kBusy;
+    p.sck = 20; p.miso = 21; p.mosi = 22; p.spiController = 3; p.powerDomain = 1;
+    p.power = HzSx1262ResourcePlan::Power::GpioControlled; p.powerGpio = 23;
+    p.inventory = HzSx1262ResourcePlan::Inventory::AssertedComplete;
+    return p;
+}
+struct SimResources {
+    HzExclusiveResources registry;
+    HzSx1262ResourceClaim claim;
+    SimResources() {
+        HzExclusiveResources::Conflict conflict;
+        assert(claim.acquire(registry, radioPlan(), nullptr, 0, conflict) == HzExclusiveResources::Acquire::Acquired);
+        assert(!conflict.found);
+    }
+};
 static HzSx1262RxConfig config()
 {
     HzSx1262RxConfig c;
@@ -159,15 +177,34 @@ static void expectFrequency(const SimHal &hal, uint32_t requestedHz) {
 
 static void invalidResources(SimHal &hal)
 {
-    for (int invalid = 0; invalid < 5; ++invalid) {
-        hal.resetModel(); auto p = pins();
-        HzSx1262Resources claim = HzSx1262Resources::Coordinated;
+    using A = HzExclusiveResources::Acquire;
+    for (int invalid = 0; invalid < 13; ++invalid) {
+        hal.resetModel(); auto p = radioPlan();
+        HzExclusiveResources registry;
+        HzExclusiveResources::Claim other;
+        HzExclusiveResources::Conflict conflict;
+        HzSx1262ResourceClaim claim;
         if (invalid == 0) p.cs = RADIOLIB_NC;
         if (invalid == 1) p.reset = p.cs;
         if (invalid == 2) p.busy = p.dio1;
         if (invalid == 3) p.dio1 = RADIOLIB_NC;
-        if (invalid == 4) claim = HzSx1262Resources::Unspecified;
-        HzSx1262RadioLibRx device(hal, p, claim); Rx rx(device);
+        if (invalid == 4) p.power = HzSx1262ResourcePlan::Power::Unspecified;
+        if (invalid == 5) p.sck = p.miso;
+        if (invalid == 6) p.mosi = RADIOLIB_NC;
+        if (invalid == 7) p.spiController = RADIOLIB_NC;
+        if (invalid == 8) p.powerDomain = RADIOLIB_NC;
+        if (invalid == 9) p.powerGpio = p.busy;
+        if (invalid == 10) p.powerGpio = RADIOLIB_NC;
+        if (invalid == 12) p.inventory = HzSx1262ResourcePlan::Inventory::Unspecified;
+        if (invalid == 11) {
+            const auto displayReset = HzResourceKey::gpio(p.reset);
+            assert(registry.acquire(other, &displayReset, 1, conflict) == A::Acquired);
+        }
+        auto result = claim.acquire(registry, p, nullptr, 0, conflict);
+        assert(result == (invalid == 11 ? A::Conflict : A::Invalid));
+        assert(conflict.found == (invalid == 11));
+        assert(claim.state() == HzSx1262ResourceClaim::State::Empty);
+        HzSx1262RadioLibRx device(hal, claim); Rx rx(device);
         assert(hal.transactions.empty() && !hal.pinCalls && !hal.initCalls);
         assert(rx.begin(config()) == Rx::Begin::DeviceError);
         assert(rx.errorStage() == Rx::Stage::Configure && rx.deviceError() == HzSx1262RadioLibRx::kInvalidResources);
@@ -177,9 +214,133 @@ static void invalidResources(SimHal &hal)
     }
 }
 
+static void resourceLifecycle(SimHal &hal)
+{
+    using A = HzExclusiveResources::Acquire;
+    using State = HzSx1262ResourceClaim::State;
+    using Release = HzSx1262ResourceClaim::Release;
+    using Safe = HzSx1262ResourceClaim::SafeToRelease;
+    const auto reset = HzResourceKey::gpio(SimHal::kReset);
+    HzExclusiveResources::Conflict conflict;
+
+    // A second adapter cannot bind the same reservation. Releasing it is
+    // forbidden throughout the first adapter's lifetime, even after stop().
+    hal.resetModel();
+    {
+        SimResources r; HzExclusiveResources::Claim display;
+        {
+            HzSx1262RadioLibRx first(hal, r.claim), second(hal, r.claim);
+            Rx rx(first), other(second);
+            assert(r.claim.state() == State::Bound);
+            assert(other.begin(config()) == Rx::Begin::DeviceError);
+            assert(other.deviceError() == HzSx1262RadioLibRx::kInvalidResources);
+            assert(other.stop() == Rx::Stop::Stopped);
+            assert(hal.transactions.empty() && !hal.pinCalls && !hal.initCalls);
+            assert(rx.begin(config()) == Rx::Begin::Started);
+            assert(r.claim.release(Safe::ExternallyMadeSafe) == Release::Bound);
+            assert(r.registry.acquire(display, &reset, 1, conflict) == A::Conflict && conflict.found);
+            assert(rx.stop() == Rx::Stop::Stopped);
+            assert(r.claim.release(Safe::ExternallyMadeSafe) == Release::Bound);
+        }
+        assert(r.claim.state() == State::Held);
+        assert(r.claim.release(Safe::Unspecified) == Release::NotAcknowledged);
+        assert(r.registry.acquire(display, &reset, 1, conflict) == A::Conflict);
+        assert(r.claim.release(Safe::ExternallyMadeSafe) == Release::Released);
+        assert(r.registry.acquire(display, &reset, 1, conflict) == A::Acquired);
+        assert(r.registry.release(display));
+    }
+    hal.noTransmit();
+
+    // A claim acquired after construction cannot retroactively bind an
+    // adapter constructed with an empty plan (which captured invalid pins).
+    hal.resetModel();
+    {
+        HzExclusiveResources registry; HzSx1262ResourceClaim claim;
+        {
+            HzSx1262RadioLibRx device(hal, claim); Rx rx(device);
+            assert(claim.acquire(registry, radioPlan(), nullptr, 0, conflict) == A::Acquired);
+            assert(rx.begin(config()) == Rx::Begin::DeviceError);
+            assert(rx.deviceError() == HzSx1262RadioLibRx::kInvalidResources);
+            assert(rx.stop() == Rx::Stop::Stopped);
+            assert(hal.transactions.empty() && !hal.pinCalls && !hal.initCalls);
+        }
+        assert(claim.state() == State::Held);
+        assert(claim.release(Safe::ExternallyMadeSafe) == Release::Released);
+    }
+
+    // A failed stop can be retried while the same adapter is still bound.
+    hal.resetModel();
+    {
+        SimResources r;
+        {
+            HzSx1262RadioLibRx device(hal, r.claim); Rx rx(device);
+            assert(rx.begin(config()) == Rx::Begin::Started);
+            hal.busyStuck = true;
+            assert(rx.stop() == Rx::Stop::DeviceError);
+            assert(r.claim.release(Safe::ExternallyMadeSafe) == Release::Bound);
+            hal.busyStuck = false;
+            assert(rx.stop() == Rx::Stop::Stopped);
+        }
+        assert(r.claim.state() == State::Held);
+        assert(r.claim.release(Safe::ExternallyMadeSafe) == Release::Released);
+    }
+    hal.noTransmit();
+
+    // No implicit hardware I/O or release from the adapter destructor. A
+    // running or unsuccessfully stopped radio remains software-quarantined.
+    for (bool failStop : {false, true}) {
+        hal.resetModel();
+        SimResources r; HzExclusiveResources::Claim competitor;
+        size_t beforeDestructor = 0; int pinsBeforeDestructor = 0;
+        {
+            HzSx1262RadioLibRx device(hal, r.claim); Rx rx(device);
+            assert(rx.begin(config()) == Rx::Begin::Started);
+            if (failStop) {
+                hal.busyStuck = true;
+                assert(rx.stop() == Rx::Stop::DeviceError);
+                assert(rx.errorStage() == Rx::Stage::Stop);
+                hal.busyStuck = false;
+            }
+            beforeDestructor = hal.transactions.size();
+            pinsBeforeDestructor = hal.pinCalls;
+        }
+        assert(hal.transactions.size() == beforeDestructor && hal.pinCalls == pinsBeforeDestructor);
+        assert(r.claim.state() == State::Quarantined);
+        assert(r.claim.release(Safe::ExternallyMadeSafe) == Release::Quarantined);
+        assert(r.registry.acquire(competitor, &reset, 1, conflict) == A::Conflict && conflict.found);
+        hal.noTransmit();
+    }
+
+    // Any later chip operation invalidates the last successful standby return,
+    // even a read: a new explicit successful stop is needed before destruction.
+    hal.resetModel();
+    {
+        SimResources r;
+        {
+            HzSx1262RadioLibRx device(hal, r.claim); Rx rx(device);
+            assert(rx.begin(config()) == Rx::Begin::Started);
+            assert(rx.stop() == Rx::Stop::Stopped);
+            HzSx1262RxIrq irq;
+            assert(static_cast<IHzSx1262RxDevice &>(device).readIrq(irq) == 0);
+        }
+        assert(r.claim.state() == State::Quarantined);
+    }
+    hal.noTransmit();
+
+    // Constructing and destroying an unused adapter does not touch hardware.
+    hal.resetModel();
+    {
+        SimResources r;
+        { HzSx1262RadioLibRx device(hal, r.claim); }
+        assert(r.claim.state() == State::Held);
+        assert(r.claim.release(Safe::ExternallyMadeSafe) == Release::Released);
+        assert(hal.transactions.empty() && !hal.pinCalls && !hal.initCalls);
+    }
+}
+
 static void packetsAndBounds(SimHal &hal)
 {
-    hal.resetModel(); HzSx1262RadioLibRx device(hal, pins(), HzSx1262Resources::Coordinated); Rx rx(device);
+    hal.resetModel(); SimResources resources; HzSx1262RadioLibRx device(hal, resources.claim); Rx rx(device);
     assert(rx.begin(config()) == Rx::Begin::Started && hal.listening);
     assert(hal.initCalls == 1 && hal.count(RADIOLIB_SX126X_CMD_SET_RX) == 1);
     expectFrequency(hal, 868825000);
@@ -252,7 +413,7 @@ static void explicitConfiguration(SimHal &hal)
     c.codingRateDenominator = 8; c.preambleSymbols = 12; c.syncWord = 0;
     c.tcxoMillivolts = 0; c.lowDataRateOptimize = HzSx1262RxConfig::Switch::On;
     c.regulator = HzSx1262RxConfig::Regulator::Ldo;
-    HzSx1262RadioLibRx device(hal, pins(), HzSx1262Resources::Coordinated); Rx rx(device);
+    SimResources resources; HzSx1262RadioLibRx device(hal, resources.claim); Rx rx(device);
     assert(rx.begin(c) == Rx::Begin::Started);
     expectFrequency(hal, 430000000);
     assert((hal.last(RADIOLIB_SX126X_CMD_SET_MODULATION_PARAMS) == std::vector<uint8_t>{
@@ -276,7 +437,7 @@ static void oscillatorFallback(SimHal &hal)
     // Model the RadioLib fallback path: TCXO startup fails, then an XTAL
     // configuration succeeds. This must not masquerade as the requested 3.3 V.
     hal.failOn(RADIOLIB_SX126X_CMD_SET_PACKET_TYPE);
-    HzSx1262RadioLibRx device(hal, pins(), HzSx1262Resources::Coordinated); Rx rx(device);
+    SimResources resources; HzSx1262RadioLibRx device(hal, resources.claim); Rx rx(device);
     assert(rx.begin(config()) == Rx::Begin::DeviceError);
     assert(rx.errorStage() == Rx::Stage::Configure && rx.deviceError() == HzSx1262RadioLibRx::kOscillatorFallback);
     assert(hal.count(RADIOLIB_SX126X_CMD_SET_RX) == 0 && !hal.listening);
@@ -296,7 +457,7 @@ static void errors(SimHal &hal)
         {RADIOLIB_SX126X_CMD_SET_RX, Rx::Stage::Arm}
     }};
     for (const auto &test : tests) {
-        hal.resetModel(); HzSx1262RadioLibRx device(hal, pins(), HzSx1262Resources::Coordinated); Rx rx(device);
+        hal.resetModel(); SimResources resources; HzSx1262RadioLibRx device(hal, resources.claim); Rx rx(device);
         assert(rx.begin(config()) == Rx::Begin::Started);
         hal.inject(20, 250);
         // For a wrapping payload fail on the second read: even the successful
@@ -312,7 +473,7 @@ static void errors(SimHal &hal)
         assert(rx.stop() == Rx::Stop::Stopped);
         hal.noTransmit();
     }
-    hal.resetModel(); HzSx1262RadioLibRx device(hal, pins(), HzSx1262Resources::Coordinated); Rx rx(device);
+    hal.resetModel(); SimResources resources; HzSx1262RadioLibRx device(hal, resources.claim); Rx rx(device);
     assert(rx.begin(config()) == Rx::Begin::Started);
     hal.busyStuck = true;
     HzSx1262RxPacket p;
@@ -328,6 +489,7 @@ int main()
     // RadioLib stores its first HAL for a global timestamp; keep it alive for
     // the entire process rather than leaving that pointer aimed at a dead fake.
     SimHal hal;
-    invalidResources(hal); packetsAndBounds(hal); explicitConfiguration(hal); oscillatorFallback(hal); errors(hal);
-    std::puts("pinned RadioLib + synthetic SPI model: RX only, IRQ/CRC, wrapped 255-byte buffers and faults passed; no hardware");
+    invalidResources(hal); resourceLifecycle(hal); packetsAndBounds(hal);
+    explicitConfiguration(hal); oscillatorFallback(hal); errors(hal);
+    std::puts("pinned RadioLib + synthetic SPI model: RX only, resource lifecycle, IRQ/CRC, wrapped 255-byte buffers and faults passed; no hardware");
 }

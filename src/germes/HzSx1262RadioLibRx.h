@@ -1,6 +1,6 @@
 #pragma once
 
-#include "germes/HzSx1262Rx.h"
+#include "germes/HzSx1262ResourceGuard.h"
 #include <RadioLib.h>
 
 #if !RADIOLIB_STATIC_ONLY
@@ -13,21 +13,8 @@
 // + 255 bytes of data. RadioLib's static buffer size applies to every unit.
 static_assert(RADIOLIB_STATIC_SPI_ARRAY_SIZE >= 258, "RadioLib static SPI buffer is too small for SX1262 RX");
 
-// No board-specific pin preset is provided. These four values are the pins
-// passed to RadioLib's Module; the external HAL owner configures SPI's SCK,
-// MISO and MOSI, electrical power, chip select and any board-specific mux.
-struct HzSx1262Pins {
-    uint32_t cs = RADIOLIB_NC;
-    uint32_t dio1 = RADIOLIB_NC;
-    uint32_t reset = RADIOLIB_NC;
-    uint32_t busy = RADIOLIB_NC;
-};
-
-// 'Coordinated' is a caller assertion, not a runtime check. It must cover
-// radio, SPI controller, reset, IRQ, BUSY, CS and power/mux pins for the whole
-// lifetime, including during begin()/stop() and recovery. Shared reset and
-// display or other bus owners must be handled by the eventual board layer.
-enum class HzSx1262Resources : uint8_t { Unspecified, Coordinated };
+// The software plan and RadioLib must agree on the sentinel for an absent pin.
+static_assert(HzResourceKey::kUnknown == RADIOLIB_NC, "RadioLib pin sentinel changed");
 
 // Real, experimental adapter to the pinned RadioLib SX1262 API. It exposes no
 // transmit operation, but this is not a sandbox: an independently accessible
@@ -36,10 +23,17 @@ enum class HzSx1262Resources : uint8_t { Unspecified, Coordinated };
 // programs PA parameters even though this adapter never starts TX. Some
 // RadioLib initialization helpers do not propagate every SPI error and can
 // block on BUSY; no complete fault detection or time bound is claimed.
-// The HAL must outlive this object and use a coordinated SPI bus. RadioLib
-// calls hal.init(), whose side effects depend on the supplied HAL. For Arduino
-// a preinitialized explicit-SPI ArduinoHal is needed, not its default HAL.
-// No board power-enable/mux or interrupt handler is provided here.
+// Requires a previously acquired, unbound software claim; its plan supplies
+// the module pins. A failed/double binding rejects configure before I/O. The
+// claim and registry must outlive this object. The registry is cooperative:
+// it cannot detect missing owners, verify the HAL's SPI/pins, enforce physical
+// exclusivity, initialize power/mux or provide a lock. RadioLib calls hal.init(),
+// whose side effects depend on the supplied HAL. The HAL must outlive this
+// object. For Arduino a preinitialized explicit-SPI ArduinoHal is needed, not
+// its default HAL. There is no board-specific power control or ISR here.
+// Call Rx::stop() and check success before destruction. The destructor does
+// not touch hardware or release the claim; if no later standby has returned
+// success after hardware I/O, it quarantines the claim for the registry lifetime.
 class HzSx1262RadioLibRx final : public IHzSx1262RxDevice
 {
   public:
@@ -51,7 +45,8 @@ class HzSx1262RadioLibRx final : public IHzSx1262RxDevice
     static constexpr int16_t kInvalidBuffer = -32003;
     static constexpr int16_t kOscillatorFallback = -32004;
 
-    HzSx1262RadioLibRx(RadioLibHal &hal, const HzSx1262Pins &pins, HzSx1262Resources resources);
+    HzSx1262RadioLibRx(RadioLibHal &hal, HzSx1262ResourceClaim &resources);
+    ~HzSx1262RadioLibRx() override;
     HzSx1262RadioLibRx(const HzSx1262RadioLibRx &) = delete;
     HzSx1262RadioLibRx &operator=(const HzSx1262RadioLibRx &) = delete;
     HzSx1262RadioLibRx(HzSx1262RadioLibRx &&) = delete;
@@ -67,11 +62,11 @@ class HzSx1262RadioLibRx final : public IHzSx1262RxDevice
     int16_t readBuffer(uint8_t offset, uint8_t *destination, size_t length) override;
     int16_t packetStatus(uint8_t status[3]) override;
 
-    static bool validPins(const HzSx1262Pins &pins);
-    HzSx1262Pins pins_;
-    HzSx1262Resources resources_;
+    HzSx1262ResourceClaim &resources_;
     Module module_;
     SX1262 radio_;
+    bool bound_ = false;
     bool touched_ = false;
+    bool lastStandbyReturnedSuccess_ = false;
     bool configured_ = false;
 };

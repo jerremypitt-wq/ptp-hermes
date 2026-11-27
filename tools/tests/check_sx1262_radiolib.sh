@@ -61,8 +61,8 @@ for file in "$rl"/Hal.cpp "$rl"/Module.cpp "$rl"/protocols/PhysicalLayer/Physica
     "$CXX" "${common[@]}" -fno-sanitize=nonnull-attribute -c "$file" -o "$obj"
     objects+=("$obj")
 done
-for file in "$ROOT/src/germes/HzSx1262Rx.cpp" "$ROOT/src/germes/HzSx1262RadioLibRx.cpp" \
-            "$ROOT/tools/tests/fixtures/native_sx1262_rx/radiolib_harness.cpp"; do
+for file in "$ROOT/src/germes/HzSx1262Rx.cpp" "$ROOT/src/germes/HzSx1262ResourceGuard.cpp" \
+            "$ROOT/src/germes/HzSx1262RadioLibRx.cpp" "$ROOT/tools/tests/fixtures/native_sx1262_rx/radiolib_harness.cpp"; do
     obj="$work/$(basename "$file" .cpp).o"
     "$CXX" "${common[@]}" -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers -c "$file" -o "$obj"
     objects+=("$obj")
@@ -74,7 +74,7 @@ done
 # tiny Arduino double and the real RadioLib headers (generic host build).
 "$CXX" "${common[@]}" "${link[@]}" -DGERMES_NATIVE_RX_COMPILE_ONLY \
     -I "$ROOT/tools/tests/fixtures/native_relay/probe" \
-    "$ROOT/src/germes/HzNativeRxCompileProbe.cpp" \
+    "$ROOT/src/germes/HzNativeRxCompileProbe.cpp" "$ROOT/src/germes/HzSx1262ResourceGuard.cpp" \
     "$ROOT/tools/tests/fixtures/native_sx1262_rx/compile_probe_host.cpp" -o "$work/compile-probe"
 "$work/compile-probe"
 

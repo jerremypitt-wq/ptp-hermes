@@ -691,6 +691,34 @@ except (OSError, ValueError) as e:
                 result = subprocess.run([str(binary), case], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_complete_node_save_order_and_early_returns_on_host_doubles(self):
+        if sys.platform.startswith("win"):
+            self.skipTest("C++ host doubles run in Linux CI; CLI checks run on Windows")
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ unavailable")
+        self.apply()
+        patched = self.node.read_text(encoding="utf-8")
+        body = function(patched, "bool NodeDB::saveNodeDatabaseToDisk()")
+        template = (FIXTURES / "save_node_full_harness.cpp").read_text(encoding="utf-8")
+        marker = "// @PATCHED_FULL_NODE_SAVE@"
+        self.assertEqual(template.count(marker), 1)
+        source = Path(self.directory.name) / "save-node-full.cpp"
+        binary = Path(self.directory.name) / "save-node-full"
+        source.write_text(template.replace(marker, body), encoding="utf-8")
+        flags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror"]
+        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+            flags += ["-O1", "-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
+        result = subprocess.run([cxx, *flags, "-I", str(ROOT / "src"), str(source),
+                                 str(ROOT / "src/germes/GermesStorageFault.cpp"), "-o", str(binary)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for case in ("success", "licensed", "no-key", "xmodem", "deferred", "denied", "power", "size",
+                     "hot-failure", "warm-failure"):
+            with self.subTest(case=case):
+                result = subprocess.run([str(binary), case], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

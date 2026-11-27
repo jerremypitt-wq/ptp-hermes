@@ -328,23 +328,24 @@ try: m.main()
 except (OSError, ValueError) as e:
     print(e, file=sys.stderr); sys.exit(2)
 '''
-        for blocked in ("FSCommon.h", "NodeDB.cpp", "NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp"):
-            with self.subTest(blocked=blocked), tempfile.TemporaryDirectory(prefix="gm-overlay-write-") as directory:
-                fw = make_fw(Path(directory) / "fw")
-                before = snapshot(fw)
-                result = subprocess.run([sys.executable, "-c", script, str(OVERLAY), str(fw), blocked],
-                                        capture_output=True, text=True)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn("injected replace failure", result.stderr)
-                target = fw / ("src/FSCommon.h" if blocked == "FSCommon.h" else "src/mesh/" + blocked)
-                stock = (STOCK_FS if blocked == "FSCommon.h" else STOCK_NODEDB if blocked == "NodeDB.cpp"
-                         else (FIXTURES / blocked).read_bytes())
-                self.assertEqual(target.read_bytes(), stock)
-                self.assertEqual(Path(str(target) + ".stock-germes").read_bytes(), stock)
-                self.assertFalse(list(fw.rglob(".germes-overlay-*")))
-                reverted = run_overlay(fw, "--revert")
-                self.assertEqual(reverted.returncode, 0, reverted.stdout + reverted.stderr)
-                self.assertEqual(snapshot(fw), before)
+        for crlf in (False, True):
+            for blocked in ("FSCommon.h", "NodeDB.cpp", "NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp"):
+                with self.subTest(blocked=blocked, crlf=crlf), tempfile.TemporaryDirectory(prefix="gm-overlay-write-") as directory:
+                    fw = make_fw(Path(directory) / "fw", crlf=crlf)
+                    before = snapshot(fw)
+                    result = subprocess.run([sys.executable, "-c", script, str(OVERLAY), str(fw), blocked],
+                                            capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("injected replace failure", result.stderr)
+                    relative = "src/FSCommon.h" if blocked == "FSCommon.h" else "src/mesh/" + blocked
+                    target = fw / relative
+                    stock = before[relative][1]  # exact input bytes, independent of checkout line endings
+                    self.assertEqual(target.read_bytes(), stock)
+                    self.assertEqual(Path(str(target) + ".stock-germes").read_bytes(), stock)
+                    self.assertFalse(list(fw.rglob(".germes-overlay-*")))
+                    reverted = run_overlay(fw, "--revert")
+                    self.assertEqual(reverted.returncode, 0, reverted.stdout + reverted.stderr)
+                    self.assertEqual(snapshot(fw), before)
         self.assertEqual(snapshot(self.fw), initial)
 
     def test_missing_managed_file_can_be_restored_from_verified_backup(self):
@@ -452,9 +453,9 @@ except (OSError, ValueError) as e:
         source = tmp / "harness.cpp"
         source.write_text(template, encoding="utf-8")
         crc_source = FIXTURES / "warm_host/ErriezCRC32.c"
-        self.assertEqual(hashlib.sha256(crc_source.read_bytes()).hexdigest(),
+        self.assertEqual(hashlib.sha256(crc_source.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
                          "62d9707843293244d681299eba51803a330223f0fde35022b4f567690e926050")
-        self.assertEqual(hashlib.sha256((crc_source.parent / "ErriezCRC32.h").read_bytes()).hexdigest(),
+        self.assertEqual(hashlib.sha256((crc_source.parent / "ErriezCRC32.h").read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
                          "7831a70b7759d5e0e3eca9c2b5e218f0d9e82b189a0c37cb9c94a4dd6a736ed5")
         flags = ["-O1", "-g", "-fno-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"] \
             if os.environ.get("GERMES_STORAGE_SANITIZE") == "1" else []

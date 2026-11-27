@@ -8,6 +8,8 @@ on:
       - variants/**
       - lib/mesh/**
       - platformio.ini
+      - native/platformio.ini
+      - boards/elecrow-adv-s3.json
       - tools/tests/check_radio_real_headers.sh
       - tools/tests/test_radio_boundary_runtime.py
       - tools/tests/test_radio_view_runtime.py
@@ -18,12 +20,14 @@ on:
       - tools/tests/test_memory_node_cache_runtime.py
       - tools/tests/test_peer_journal_runtime.py
       - tools/tests/test_peer_journal_littlefs.py
+      - tools/tests/test_native_relay_runtime.py
       - tools/tests/test_chat_retention_runtime.py
       - tools/tests/test_map_radio_runtime.py
       - tools/tests/test_overlay_profiles.py
       - tools/tests/test_overlay_storage.py
       - tools/tests/fixtures/radio_boundary/**
       - tools/tests/fixtures/peer_journal/**
+      - tools/tests/fixtures/native_relay/**
       - tools/tests/fixtures/overlay/**
       - tools/build/tests/test_persisted_files_runtime.py
       - tools/build/tests/test_group_contacts_runtime.py
@@ -39,6 +43,8 @@ on:
       - variants/**
       - lib/mesh/**
       - platformio.ini
+      - native/platformio.ini
+      - boards/elecrow-adv-s3.json
       - tools/tests/check_radio_real_headers.sh
       - tools/tests/test_radio_boundary_runtime.py
       - tools/tests/test_radio_view_runtime.py
@@ -49,12 +55,14 @@ on:
       - tools/tests/test_memory_node_cache_runtime.py
       - tools/tests/test_peer_journal_runtime.py
       - tools/tests/test_peer_journal_littlefs.py
+      - tools/tests/test_native_relay_runtime.py
       - tools/tests/test_chat_retention_runtime.py
       - tools/tests/test_map_radio_runtime.py
       - tools/tests/test_overlay_profiles.py
       - tools/tests/test_overlay_storage.py
       - tools/tests/fixtures/radio_boundary/**
       - tools/tests/fixtures/peer_journal/**
+      - tools/tests/fixtures/native_relay/**
       - tools/tests/fixtures/overlay/**
       - tools/build/tests/test_persisted_files_runtime.py
       - tools/build/tests/test_group_contacts_runtime.py
@@ -94,6 +102,7 @@ jobs:
           python tools/tests/test_memory_node_cache_runtime.py
           python tools/tests/test_peer_journal_runtime.py
           python tools/tests/test_peer_journal_littlefs.py
+          python tools/tests/test_native_relay_runtime.py
           python tools/tests/test_chat_retention_runtime.py
           python tools/build/tests/test_group_contacts_runtime.py
           python tools/build/tests/test_persisted_files_runtime.py
@@ -102,10 +111,11 @@ jobs:
           python tools/tests/test_map_radio_runtime.py
           python tools/tests/test_overlay_profiles.py
           python tools/tests/test_overlay_storage.py
-      - name: Test experimental cache, peer journal and chat retention with ASAN and UBSAN
+      - name: Test experimental cache, journal, relay and chat retention with ASAN and UBSAN
         run: |
           GERMES_CACHE_SANITIZE=1 python tools/tests/test_memory_node_cache_runtime.py
           GERMES_PEER_SANITIZE=1 python tools/tests/test_peer_journal_runtime.py
+          GERMES_RELAY_SANITIZE=1 python tools/tests/test_native_relay_runtime.py
           GERMES_CHAT_SANITIZE=1 python tools/tests/test_chat_retention_runtime.py
           GERMES_STORAGE_SANITIZE=1 python tools/tests/test_overlay_storage.py
       - name: Check pinned headers and NodeStores with ASAN and UBSAN

@@ -202,36 +202,42 @@ class OverlayStorage(unittest.TestCase):
             self.assertEqual(legacy.read_bytes(), original_legacy)
 
     def test_previous_nodedb_patch_upgrade_and_revert_require_stock_backup(self):
-        for crlf in (False, True):
-            with self.subTest(crlf=crlf), tempfile.TemporaryDirectory(prefix="gm-overlay-upgrade-") as directory:
-                fw = make_fw(Path(directory) / "fw", crlf=crlf)
-                node = fw / "src/mesh/NodeDB.cpp"
-                backup = Path(str(node) + ".stock-germes")
-                stock = node.read_bytes()
-                normalized, newline = overlay.normalized_source(stock, str(node))
-                previous = overlay.replace_checked(normalized, overlay.NODEDB_PREVIOUS_PATCHES).replace(b"\n", newline)
-                node.write_bytes(previous)
-                before = snapshot(fw)
-                # The old patched file without a verified stock backup is never adopted.
-                result = run_overlay(fw, "--force")
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(snapshot(fw), before)
-                backup.write_bytes(stock)
-                result = run_overlay(fw)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                new, _ = overlay.normalized_source(node.read_bytes(), str(node))
-                self.assertEqual(overlay.replace_checked(new, overlay.NODEDB_PATCHES, reverse=True), STOCK_NODEDB)
-                self.assertEqual(backup.read_bytes(), stock)
-                result = run_overlay(fw, "--revert")
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(node.read_bytes(), stock)
-                self.assertFalse(backup.exists())
-                # Reverting the previous version directly must also work.
-                node.write_bytes(previous)
-                backup.write_bytes(stock)
-                result = run_overlay(fw, "--revert")
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(node.read_bytes(), stock)
+        # Exact LF result from the published 9105d6e overlay, not merely a
+        # previous patch reconstructed with accidentally changed constants.
+        prior_guard = overlay.replace_checked(STOCK_NODEDB, overlay.NODEDB_LOAD_GUARD_PATCHES)
+        self.assertEqual(hashlib.sha256(prior_guard).hexdigest(),
+                         "0823fefaa22f3b72501921c8514e84166892e49272f9ef2e47a7261473ad2aa3")
+        for label, patches in (("early", overlay.NODEDB_PREVIOUS_PATCHES), ("load-guard", overlay.NODEDB_LOAD_GUARD_PATCHES)):
+            for crlf in (False, True):
+                with self.subTest(version=label, crlf=crlf), tempfile.TemporaryDirectory(prefix="gm-overlay-upgrade-") as directory:
+                    fw = make_fw(Path(directory) / "fw", crlf=crlf)
+                    node = fw / "src/mesh/NodeDB.cpp"
+                    backup = Path(str(node) + ".stock-germes")
+                    stock = node.read_bytes()
+                    normalized, newline = overlay.normalized_source(stock, str(node))
+                    previous = overlay.replace_checked(normalized, patches).replace(b"\n", newline)
+                    node.write_bytes(previous)
+                    before = snapshot(fw)
+                    # No verified stock backup means no safe upgrade, even with --force.
+                    result = run_overlay(fw, "--force")
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(snapshot(fw), before)
+                    backup.write_bytes(stock)
+                    result = run_overlay(fw)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    new, _ = overlay.normalized_source(node.read_bytes(), str(node))
+                    self.assertEqual(overlay.replace_checked(new, overlay.NODEDB_PATCHES, reverse=True), STOCK_NODEDB)
+                    self.assertEqual(backup.read_bytes(), stock)
+                    result = run_overlay(fw, "--revert")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(node.read_bytes(), stock)
+                    self.assertFalse(backup.exists())
+                    # Reverting the previous version directly must also work.
+                    node.write_bytes(previous)
+                    backup.write_bytes(stock)
+                    result = run_overlay(fw, "--revert")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(node.read_bytes(), stock)
 
     def test_unexpected_source_cannot_be_forced_and_no_copy_occurs(self):
         # A new format call outside the expected function is also rejected.
@@ -537,9 +543,11 @@ except (OSError, ValueError) as e:
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             cases = ["cleanup", "full", "low-memory", "space", "invalid-inbound", "self-full", "self-over", "self-key-mismatch",
-                     "self-present", "self-space", "identity-old", "identity-new-collision", "fresh-identity"]
+                     "self-key-missing", "self-key-partial", "self-key-zero", "self-invalid-no-row", "self-unprovisioned",
+                     "self-keyless", "self-present", "self-space", "identity-old", "identity-new-collision", "fresh-identity"]
             if warm:
-                cases.extend(["warm-hit", "identity-old-warm", "identity-new-warm"])
+                cases.extend(["warm-hit", "identity-old-warm", "identity-new-warm", "self-warm-match", "self-warm-keyless",
+                              "self-warm-mismatch", "self-warm-owner-missing", "self-warm-owner-zero"])
             for case in cases:
                 with self.subTest(warm=warm, case=case):
                     result = subprocess.run([str(binary), case], capture_output=True, text=True)

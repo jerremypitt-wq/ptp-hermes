@@ -160,7 +160,7 @@ SHA-256 закреплённых `FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigrat
 | `fw/germes_target_firmware.h` | `src/germes/germes_target.h` (флаг `GERMES_PACKET_LINK` и выбранная панель) |
 | `fw/germes_envs.ini` | `variants/esp32s3/germes.ini` (автоматически через `build.py`) |
 | `fw/tftSetup_germes.cpp` | `src/graphics/tftSetup.cpp` (клей; оригинал → `.stock`) |
-| `src/FSCommon.h` апстрима | `FSBegin(false)` вместо автоформата (оригинал → `.stock-germes`) |
+| `src/FSCommon.h` апстрима | `FSBegin()` вызывает `FSCom.begin(false)` вместо автоформата (оригинал → `.stock-germes`) |
 | `src/mesh/NodeDB.cpp` апстрима | ограничения вытеснения, загрузки и записи радио, индикация ошибок (оригинал → `.stock-germes`) |
 | `src/mesh/NodeDBLegacyMigration.cpp` апстрима | проверка ошибок чтения legacy-базы (оригинал → `.stock-germes`) |
 | `src/mesh/WarmNodeStore.cpp` апстрима | проверка загрузки и временная копия `warm.dat` (оригинал → `.stock-germes`) |

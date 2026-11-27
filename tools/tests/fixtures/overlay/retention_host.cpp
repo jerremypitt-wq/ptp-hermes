@@ -98,6 +98,13 @@ struct FakeWarm {
     }
     void remove(NodeNum n) { ++removes; entries.erase(n); }
     bool contains(NodeNum n) const { return entries.count(n) != 0; }
+    bool copyKey(NodeNum n, uint8_t out[32]) const
+    {
+        const auto it = entries.find(n);
+        if (it == entries.end() || memfll(it->second.public_key, 0, sizeof(it->second.public_key))) return false;
+        std::memcpy(out, it->second.public_key, sizeof(it->second.public_key));
+        return true;
+    }
     bool saveIfDirty() { ++saves; return true; }
 };
 #endif
@@ -277,14 +284,21 @@ int main(int argc, char **argv)
         return 0;
     }
 #endif
-    if (test == "self-full" || test == "self-over" || test == "self-key-mismatch") {
+    if (test == "self-full" || test == "self-over" || test == "self-key-mismatch" ||
+        test == "self-key-missing" || test == "self-key-partial" || test == "self-key-zero" ||
+        test == "self-invalid-no-row") {
         if (test == "self-full") loaded(db, {node(2, 2), node(3, 3), node(4, 4), node(5, 5)});
-        if (test == "self-over") loaded(db, {node(1, 9), node(2, 2), node(3, 3), node(4, 4), node(5, 5)});
-        if (test == "self-key-mismatch") loaded(db, {node(1, 8), node(2, 2)});
+        else if (test == "self-over") loaded(db, {node(1, 9), node(2, 2), node(3, 3), node(4, 4), node(5, 5)});
+        else if (test == "self-invalid-no-row") loaded(db, {node(2, 2), node(3, 3)});
+        else loaded(db, {node(1, test == "self-key-mismatch" ? 8 : 9), node(2, 2)});
+        if (test == "self-key-missing") owner.public_key.size = 0;
+        if (test == "self-key-partial" || test == "self-invalid-no-row") owner.public_key.size = 5;
+        if (test == "self-key-zero") std::memset(owner.public_key.bytes, 0, 32);
         const auto disk = nodeDatabase.nodes;
         db.nodeDBSelfCare();
         assert(defaultInstalls == 1 && demotions == 0);
-        assert(disk.size() >= 2 && disk[1].num == (test == "self-full" ? 3u : 2u));
+        assert(disk.size() >= 2 && disk[1].num ==
+               (test == "self-full" || test == "self-invalid-no-row" ? 3u : 2u));
         blocked(db);
         return 0;
     }
@@ -298,6 +312,42 @@ int main(int argc, char **argv)
         assert(db.saveNodeDatabaseToDisk() && writes == 1);
         return 0;
     }
+    if (test == "self-unprovisioned" || test == "self-keyless") {
+        if (test == "self-unprovisioned") loaded(db, {});
+        else loaded(db, {node(1, 0), node(2, 2)});
+        owner.public_key.size = 0; // expected on a fresh/keyless device
+        db.nodeDBSelfCare();
+        assert(db.getMeshNode(1) && db.getMeshNode(1)->public_key.size == 0);
+        assert(defaultInstalls == 0 && !GermesStorageFault::radioSaveFailed());
+        assert(!germesNodeDBGate.finishBoot());
+        // This fake checks the gate only; actual firmware can skip keyless saves.
+        assert(db.saveNodeDatabaseToDisk() && writes == 1);
+        return 0;
+    }
+#if WARM_NODE_COUNT > 0
+    if (test == "self-warm-match" || test == "self-warm-keyless" || test == "self-warm-mismatch" ||
+        test == "self-warm-owner-missing" || test == "self-warm-owner-zero") {
+        loaded(db, {node(2, 2)});
+        WarmNodeEntry saved{}; saved.num = 1;
+        if (test != "self-warm-keyless")
+            std::memset(saved.public_key, test == "self-warm-mismatch" ? 8 : 9, sizeof(saved.public_key));
+        db.warmStore.entries[1] = saved;
+        if (test == "self-warm-owner-missing" || test == "self-warm-keyless") owner.public_key.size = 0;
+        if (test == "self-warm-owner-zero") std::memset(owner.public_key.bytes, 0, 32);
+        db.nodeDBSelfCare();
+        if (test == "self-warm-match" || test == "self-warm-keyless") {
+            assert(defaultInstalls == 0 && !GermesStorageFault::radioSaveFailed());
+            assert(db.getMeshNode(1));
+            assert(db.getMeshNode(1)->public_key.size == (test == "self-warm-match" ? 32u : 0u));
+            assert(!germesNodeDBGate.finishBoot());
+            assert(db.saveNodeDatabaseToDisk() && writes == 1);
+        } else {
+            assert(defaultInstalls == 1 && db.warmStore.saves == 0);
+            blocked(db); // RAM may change; no hot or warm persistence is attempted
+        }
+        return 0;
+    }
+#endif
     if (test == "identity-old" || test == "identity-new-collision") {
         if (test == "identity-old") { loaded(db, {node(1, 9), node(2, 2)}); derivedNum = 500; }
         else { loaded(db, {node(2, 2), node(500, 5)}); derivedNum = 500; }

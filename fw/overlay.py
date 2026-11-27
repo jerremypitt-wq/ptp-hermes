@@ -617,10 +617,32 @@ NODEDB_SELF_KEY_OLD = b'''    meshtastic_NodeInfoLite *selfNode = getMeshNode(se
                memcmp(selfNode->public_key.bytes, owner.public_key.bytes, 32) != 0) {
         LOG_WARN("NodeDB self-care: self 0x%08x key mismatch, refreshing", (unsigned)self);
     }'''
+# Kept byte-for-byte so firmware trees patched by 266ff29 can be upgraded or
+# reverted only with their verified original backup.
 NODEDB_SELF_KEY_SAFE = b'''    meshtastic_NodeInfoLite *selfNode = getMeshNode(self);
     if (selfNode && owner.public_key.size == 32 && selfNode->public_key.size == 32 &&
         memcmp(selfNode->public_key.bytes, owner.public_key.bytes, 32) != 0) {
         LOG_ERROR("NodeDB self key mismatch; preserve file and block writes");
+        germesNodeDBGate.reject();
+        installDefaultNodeDatabase();
+        selfNode = nullptr;
+    } else if (!selfNode && numMeshNodes > 0) {
+        LOG_WARN("NodeDB self-care: self 0x%08x absent from DB, re-adding", (unsigned)self);
+    }'''
+NODEDB_SELF_KEY_GUARDED = b'''    meshtastic_NodeInfoLite *selfNode = getMeshNode(self);
+    // CopyUserToNodeInfoLite would overwrite even a good stored key with an
+    // absent or malformed owner key. Check both tiers before self promotion.
+    bool germesOwnKeyMismatch = selfNode && selfNode->public_key.size == 32 &&
+        (owner.public_key.size != 32 || memcmp(selfNode->public_key.bytes, owner.public_key.bytes, 32) != 0);
+#if WARM_NODE_COUNT > 0
+    uint8_t germesWarmSelfKey[32];
+    if (!selfNode && warmStore.copyKey(self, germesWarmSelfKey))
+        germesOwnKeyMismatch = owner.public_key.size != 32 || memcmp(germesWarmSelfKey, owner.public_key.bytes, 32) != 0;
+#endif
+    // An absent key is legitimate on a fresh device; partial or all-zero keys
+    // are not. A saved key in either tier must agree even if owner is keyless.
+    if (!GermesNodeDBGuard::validPublicKey(owner.public_key.bytes, owner.public_key.size) || germesOwnKeyMismatch) {
+        LOG_ERROR("NodeDB self key invalid or mismatched; preserve files and block writes");
         germesNodeDBGate.reject();
         installDefaultNodeDatabase();
         selfNode = nullptr;
@@ -684,7 +706,9 @@ NODEDB_WARM_COMMIT_SAFE = b'''    // A warm take can move a key to the hot DB. D
         ok = false;
     }'''
 
-NODEDB_PATCHES = NODEDB_PREVIOUS_PATCHES + (
+# Exact load/warm guard as published in 266ff29/9105d6e. Its prior self-key
+# replacement is upgraded below rather than silently treated as unknown.
+NODEDB_LOAD_GUARD_PATCHES = NODEDB_PREVIOUS_PATCHES + (
     (NODEDB_GUARD_INCLUDE_OLD, NODEDB_GUARD_INCLUDE_SAFE, 1),
     (NODEDB_GUARD_GLOBAL_OLD, NODEDB_GUARD_GLOBAL_SAFE, 1),
     (NODEDB_BEGIN_LOAD_OLD, NODEDB_BEGIN_LOAD_SAFE, 1),
@@ -711,6 +735,9 @@ NODEDB_PATCHES = NODEDB_PREVIOUS_PATCHES + (
     (NODEDB_SELFCARE_WARM_OLD, NODEDB_SELFCARE_WARM_SAFE, 1),
     (NODEDB_SIZE_OLD, NODEDB_SIZE_SAFE, 1),
     (NODEDB_WARM_COMMIT_OLD, NODEDB_WARM_COMMIT_SAFE, 1),
+)
+NODEDB_PATCHES = NODEDB_LOAD_GUARD_PATCHES + (
+    (NODEDB_SELF_KEY_SAFE, NODEDB_SELF_KEY_GUARDED, 1),
 )
 
 LEGACY_CALLBACK_OLD = b'''        if (istream->bytes_left && pb_decode(istream, meshtastic_NodeInfoLite_Legacy_fields, &node))
@@ -1184,7 +1211,7 @@ def main():
         # исходник был изменён: чужую работу нельзя молча перезаписать.
         fs_item = prepare_managed(fs_header, FS_SHA256, FS_PATCHES, revert=True)
         nodedb_item = prepare_managed(nodedb_cpp, NODEDB_SHA256, NODEDB_PATCHES, revert=True,
-                                      previous=(NODEDB_PREVIOUS_PATCHES,))
+                                      previous=(NODEDB_LOAD_GUARD_PATCHES, NODEDB_PREVIOUS_PATCHES))
         legacy_item = prepare_managed(legacy_cpp, LEGACY_SHA256, LEGACY_PATCHES, revert=True)
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         if os.path.isfile(tft_stock):
@@ -1222,10 +1249,10 @@ def main():
 
     # Проверяем оба файла и обе резервные копии ДО любых изменений, в том
     # числе при --dry-run и --force. Неизвестная прошивка не получит неполный
-    # защитный патч. Старый оверлей с FSBegin(false) и его бекапом допустим.
+    # защитный патч. Старый оверлей с FSCom.begin(false) и его бекапом допустим.
     fs_item = prepare_managed(fs_header, FS_SHA256, FS_PATCHES)
     nodedb_item = prepare_managed(nodedb_cpp, NODEDB_SHA256, NODEDB_PATCHES,
-                                  previous=(NODEDB_PREVIOUS_PATCHES,))
+                                  previous=(NODEDB_LOAD_GUARD_PATCHES, NODEDB_PREVIOUS_PATCHES))
     legacy_item = prepare_managed(legacy_cpp, LEGACY_SHA256, LEGACY_PATCHES)
     warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES)
     for relative, digest in WRITE_DEPENDENCIES.items():

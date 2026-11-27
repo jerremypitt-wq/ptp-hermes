@@ -29,8 +29,9 @@ struct GermesTheme {
 using lv_obj_t = FakeObject;
 
 struct FakeView {
-    bool blocked = false, radioFailed = false, nodesDirty = false, toolsDirty = false;
+    bool blocked = false, radioBlocked = false, radioFailed = false, nodesDirty = false, toolsDirty = false;
     bool nodeAdmissionBlocked() const { return blocked; }
+    bool radioAdmissionBlocked() const { return radioBlocked; }
     bool radioSaveFailed() const { return radioFailed; }
     bool takeNodesDirty() { const bool value = nodesDirty; nodesDirty = false; return value; }
     bool takeToolsDirty() { const bool value = toolsDirty; toolsDirty = false; return value; }
@@ -42,7 +43,8 @@ class GermesUI {
     enum class Screen { BOOT, MENU, LOCK, TOOL_DETECTOR, TOOL_SCAN, TOOL_ROUTE, TOOL_STATS, TOOL_LOG };
     FakeView *view;
     Screen current = Screen::BOOT;
-    bool nodeCapacityNoticeShown = false, radioSaveNoticeShown = false, finger = false, detectorWarning = false;
+    bool nodeCapacityNoticeShown = false, radioCapacityNoticeShown = false, radioSaveNoticeShown = false;
+    bool finger = false, detectorWarning = false;
     uint32_t now = 0, lastDetectorMs = 0;
     unsigned toastCount = 0, refreshCount = 0;
     const char *toastText = nullptr;
@@ -94,6 +96,27 @@ int main()
     ui.maybeShowNodeCapacityNotice();
     assert(ui.toastCount == 1);
 
+    FakeView radioFull; radioFull.radioBlocked = true;
+    GermesUI radioUi(&radioFull); radioUi.current = GermesUI::Screen::MENU;
+    labelCount = 0;
+    radioUi.addNodeStorageNotices(&parent);
+    assert(labelCount == 2 && labels[0].text == "Радио не добавило узел: база полна или мало памяти.");
+    radioUi.maybeShowNodeCapacityNotice();
+    assert(radioUi.toastCount == 1 && radioUi.radioCapacityNoticeShown && !radioUi.nodeCapacityNoticeShown);
+    assert(radioFull.nodesDirty);
+    assert(std::strcmp(radioUi.toastText, "Радио не добавило узел: база полна или мало памяти.") == 0);
+    // Если кэш экрана заполнится позднее, он получит отдельный тост.
+    radioFull.blocked = true; radioUi.maybeShowNodeCapacityNotice();
+    assert(radioUi.toastCount == 1);
+    radioUi.toastBtn->hidden = true; radioUi.maybeShowNodeCapacityNotice();
+    assert(radioUi.toastCount == 2 && radioUi.nodeCapacityNoticeShown);
+
+    // Если первым предупредил экран, радио позже тоже получает свой тост.
+    view.radioBlocked = true; ui.maybeShowNodeCapacityNotice();
+    assert(ui.toastCount == 1 && !ui.radioCapacityNoticeShown);
+    ui.toastBtn->hidden = true; ui.maybeShowNodeCapacityNotice();
+    assert(ui.toastCount == 2 && ui.radioCapacityNoticeShown && view.nodesDirty);
+
     // Одновременные сбои после запуска: сначала запись радио, затем кэш.
     // Заставка, PIN, сон и занятый тост откладывают оба предупреждения.
     FakeView faults; faults.blocked = true; faults.radioFailed = true;
@@ -113,7 +136,7 @@ int main()
     otherToast.hidden = true;
     queued.maybeShowRadioSaveNotice();
     assert(queued.toastCount == 1 && queued.radioSaveNoticeShown);
-    assert(std::strcmp(queued.toastText, "Ошибка записи радио. Данные могли не сохраниться.") == 0);
+    assert(std::strcmp(queued.toastText, "Ошибка базы или записи радио. Данные могут не сохраняться.") == 0);
     queued.maybeShowNodeCapacityNotice();
     assert(queued.toastCount == 1 && !queued.nodeCapacityNoticeShown);
     queued.toastBtn->hidden = true;

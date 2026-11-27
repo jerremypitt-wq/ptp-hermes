@@ -232,8 +232,17 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     // из-за лимита/отсутствия безопасной жертвы. Флаг не означает, что кэш
     // до сих пор полон: пропущенные обновления могли не повториться.
     bool nodeAdmissionBlocked(void) const { return nodeAdmissionBlocked_; }
-    // Только отказы конкретного пути сохранения встроенного радио за эту
-    // загрузку. Другие ошибки ФС и внешнего радио здесь не обнаруживаются.
+    // Независимый отказ радио при заполнении его базы или нехватке памяти.
+    bool radioAdmissionBlocked(void) const
+    {
+#ifdef GERMES_PACKET_LINK
+        return GermesStorageFault::radioAdmissionBlocked();
+#else
+        return false;
+#endif
+    }
+    // Отдельные ошибки загрузки/записи встроенного радио за эту загрузку.
+    // Другие ошибки ФС и внешнего радио здесь не обнаруживаются.
     bool radioSaveFailed(void) const
     {
 #ifdef GERMES_PACKET_LINK

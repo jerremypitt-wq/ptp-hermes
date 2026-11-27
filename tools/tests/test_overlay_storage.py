@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tarfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +25,9 @@ overlay = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(overlay)
 STOCK_NODEDB = gzip.decompress((FIXTURES / "NodeDB.cpp.gz").read_bytes())
 STOCK_FS = (FIXTURES / "FSCommon.h").read_bytes().replace(b"\r\n", b"\n")
+PROTO_NAMES = ("deviceonly.pb.h", "deviceonly.pb.cpp", "deviceonly_legacy.pb.h", "deviceonly_legacy.pb.cpp")
+with tarfile.open(FIXTURES / "proto_test_sources.tar.gz", "r:gz") as archive:
+    STOCK_PROTO = {name: archive.extractfile("meshtastic/" + name).read() for name in PROTO_NAMES}
 
 
 def function(source, signature):
@@ -39,8 +43,13 @@ def make_fw(root, crlf=False):
     ending = lambda data: data.replace(b"\n", b"\r\n") if crlf else data
     (root / "src/FSCommon.h").write_bytes(ending(STOCK_FS))
     (root / "src/mesh/NodeDB.cpp").write_bytes(ending(STOCK_NODEDB))
+    for name in ("NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp"):
+        (root / "src/mesh" / name).write_bytes(ending((FIXTURES / name).read_bytes().replace(b"\r\n", b"\n")))
     for relative in overlay.WRITE_DEPENDENCIES:
-        data = (FIXTURES / Path(relative).name).read_bytes().replace(b"\r\n", b"\n")
+        name = Path(relative).name
+        data = STOCK_PROTO[name] if "/generated/meshtastic/" in relative else (FIXTURES / name).read_bytes()
+        data = data.replace(b"\r\n", b"\n")
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
         (root / relative).write_bytes(ending(data))
     (root / "platformio.ini").write_text("device-ui #" + overlay.DEVICEUI_PIN + "\n", encoding="utf-8")
     return root
@@ -70,8 +79,12 @@ class OverlayStorage(unittest.TestCase):
         self.fw = make_fw(Path(self.directory.name) / "fw")
         self.fs = self.fw / "src/FSCommon.h"
         self.node = self.fw / "src/mesh/NodeDB.cpp"
+        self.legacy = self.fw / "src/mesh/NodeDBLegacyMigration.cpp"
+        self.warm = self.fw / "src/mesh/WarmNodeStore.cpp"
         self.fs_backup = Path(str(self.fs) + ".stock-germes")
         self.node_backup = Path(str(self.node) + ".stock-germes")
+        self.legacy_backup = Path(str(self.legacy) + ".stock-germes")
+        self.warm_backup = Path(str(self.warm) + ".stock-germes")
 
     def tearDown(self):
         self.directory.cleanup()
@@ -91,6 +104,10 @@ class OverlayStorage(unittest.TestCase):
     def test_fixture_is_real_pin_and_exact_patch_preserves_manual_reset(self):
         self.assertEqual(hashlib.sha256(STOCK_FS).hexdigest(), overlay.FS_SHA256)
         self.assertEqual(hashlib.sha256(STOCK_NODEDB).hexdigest(), overlay.NODEDB_SHA256)
+        stock_legacy = self.legacy.read_bytes()
+        stock_warm = self.warm.read_bytes()
+        self.assertEqual(hashlib.sha256(stock_legacy).hexdigest(), overlay.LEGACY_SHA256)
+        self.assertEqual(hashlib.sha256(stock_warm).hexdigest(), overlay.WARM_SHA256)
         self.assertEqual(STOCK_NODEDB.count(overlay.NODEDB_FORMAT_OLD), 1)
         self.assertEqual(STOCK_NODEDB.count(b"const bool formatted = fsFormat();"), 1)
         for relative, digest in overlay.WRITE_DEPENDENCIES.items():
@@ -101,6 +118,10 @@ class OverlayStorage(unittest.TestCase):
         self.apply()
         self.assertEqual(self.fs_backup.read_bytes(), STOCK_FS)
         self.assertEqual(self.node_backup.read_bytes(), STOCK_NODEDB)
+        self.assertEqual(self.legacy_backup.read_bytes(), stock_legacy)
+        self.assertEqual(self.warm_backup.read_bytes(), stock_warm)
+        self.assertEqual(overlay.replace_checked(self.legacy.read_bytes(), overlay.LEGACY_PATCHES, reverse=True), stock_legacy)
+        self.assertEqual(overlay.replace_checked(self.warm.read_bytes(), overlay.WARM_PATCHES, reverse=True), stock_warm)
         patched = self.node.read_text(encoding="utf-8")
         original = STOCK_NODEDB.decode("utf-8")
         for signature in ("bool NodeDB::factoryReset(", "void NodeDB::resetNodes("):
@@ -111,8 +132,16 @@ class OverlayStorage(unittest.TestCase):
         self.assertIn("GermesStorageFault::noteRadioSaveFailure()", save)
         node_save = function(patched, "bool NodeDB::saveNodeDatabaseToDisk()")
         proto_save = function(patched, "bool NodeDB::saveProto(")
-        self.assertIn(overlay.NODEDB_WRITE_SAFE.decode(), node_save)
+        self.assertIn(overlay.NODEDB_SIZE_SAFE.decode(), node_save)
+        self.assertIn(overlay.NODEDB_WARM_COMMIT_SAFE.decode(), node_save)
+        self.assertIn(overlay.NODEDB_SAVE_GATE_SAFE.decode(), node_save)
         self.assertIn(overlay.NODEDB_PROTO_SAFE.decode(), proto_save)
+        load = function(patched, "void NodeDB::loadFromDisk()")
+        constructor = function(patched, "NodeDB::NodeDB()")
+        self.assertIn(overlay.NODEDB_AUTO_RESET_SAFE.decode(), load)
+        self.assertNotIn('rmDir("/prefs")', load)
+        self.assertIn(overlay.NODEDB_BOOT_SAVE_SAFE.decode(), constructor)
+        self.assertLess(constructor.index("nodeDBSelfCare();"), constructor.index("germesNodeDBGate.finishBoot();"))
         self.assertIn(overlay.FS_SAFE, self.fs.read_bytes())
         # The whole checked file, not only a snippet, round-trips to the pin.
         self.assertEqual(overlay.replace_checked(self.node.read_bytes(), overlay.NODEDB_PATCHES, reverse=True), STOCK_NODEDB)
@@ -126,23 +155,83 @@ class OverlayStorage(unittest.TestCase):
         self.assertEqual(snapshot(self.fw), before)
         self.apply()  # a clean revert can be applied again
 
+    def test_compile_guards_reject_unsupported_firmware_modes(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ unavailable")
+        # Preprocess the exact overlay conditionals without their includes.
+        node = overlay.NODEDB_GUARD_INCLUDE_SAFE.decode()
+        node = node[node.index("#if !defined(ARCH_ESP32)"):node.index('#include "germes/GermesNodeDBGuard.h"')]
+        warm = overlay.WARM_INCLUDE_SAFE.decode()
+        warm = warm[warm.index("#if !defined(ARCH_ESP32)"):warm.index('#include "germes/GermesNodeDBGuard.h"')]
+        cases = (([], False, False), (["-DARCH_ESP32"], False, False),
+                 (["-DFSCom=LittleFS"], False, False), (["-DARCH_ESP32", "-DFSCom=LittleFS"], True, True),
+                 (["-DARCH_ESP32", "-DFSCom=LittleFS", "-DMESHTASTIC_ENCRYPTED_STORAGE"], False, True),
+                 (["-DARCH_ESP32", "-DFSCom=LittleFS", "-DFACTORY_INSTALL"], False, True))
+        for flags, node_ok, warm_ok in cases:
+            for name, block, expected in (("node", node, node_ok), ("warm", warm, warm_ok)):
+                with self.subTest(flags=flags, guard=name):
+                    result = subprocess.run([cxx, "-E", "-x", "c++", *flags, "-"], input=block,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, expected, result.stderr)
+
     def test_windows_crlf_and_previous_fs_only_overlay(self):
         with tempfile.TemporaryDirectory(prefix="gm-overlay-crlf-") as directory:
             fw = make_fw(Path(directory) / "fw", crlf=True)
             fs = fw / "src/FSCommon.h"
             node = fw / "src/mesh/NodeDB.cpp"
+            warm = fw / "src/mesh/WarmNodeStore.cpp"
+            legacy = fw / "src/mesh/NodeDBLegacyMigration.cpp"
             original_fs, original_node = fs.read_bytes(), node.read_bytes()
+            original_warm, original_legacy = warm.read_bytes(), legacy.read_bytes()
             # Simulate a user upgrading the previous version of this overlay.
             Path(str(fs) + ".stock-germes").write_bytes(original_fs)
             fs.write_bytes(original_fs.replace(overlay.FS_OLD, overlay.FS_SAFE))
             result = run_overlay(fw)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertNotIn(b"\n", node.read_bytes().replace(b"\r\n", b""))
+            for source in (node, warm, legacy):
+                self.assertNotIn(b"\n", source.read_bytes().replace(b"\r\n", b""))
             self.assertEqual(Path(str(node) + ".stock-germes").read_bytes(), original_node)
+            self.assertEqual(Path(str(warm) + ".stock-germes").read_bytes(), original_warm)
+            self.assertEqual(Path(str(legacy) + ".stock-germes").read_bytes(), original_legacy)
             result = run_overlay(fw, "--revert")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(fs.read_bytes(), original_fs)
             self.assertEqual(node.read_bytes(), original_node)
+            self.assertEqual(warm.read_bytes(), original_warm)
+            self.assertEqual(legacy.read_bytes(), original_legacy)
+
+    def test_previous_nodedb_patch_upgrade_and_revert_require_stock_backup(self):
+        for crlf in (False, True):
+            with self.subTest(crlf=crlf), tempfile.TemporaryDirectory(prefix="gm-overlay-upgrade-") as directory:
+                fw = make_fw(Path(directory) / "fw", crlf=crlf)
+                node = fw / "src/mesh/NodeDB.cpp"
+                backup = Path(str(node) + ".stock-germes")
+                stock = node.read_bytes()
+                normalized, newline = overlay.normalized_source(stock, str(node))
+                previous = overlay.replace_checked(normalized, overlay.NODEDB_PREVIOUS_PATCHES).replace(b"\n", newline)
+                node.write_bytes(previous)
+                before = snapshot(fw)
+                # The old patched file without a verified stock backup is never adopted.
+                result = run_overlay(fw, "--force")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(snapshot(fw), before)
+                backup.write_bytes(stock)
+                result = run_overlay(fw)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                new, _ = overlay.normalized_source(node.read_bytes(), str(node))
+                self.assertEqual(overlay.replace_checked(new, overlay.NODEDB_PATCHES, reverse=True), STOCK_NODEDB)
+                self.assertEqual(backup.read_bytes(), stock)
+                result = run_overlay(fw, "--revert")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(node.read_bytes(), stock)
+                self.assertFalse(backup.exists())
+                # Reverting the previous version directly must also work.
+                node.write_bytes(previous)
+                backup.write_bytes(stock)
+                result = run_overlay(fw, "--revert")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(node.read_bytes(), stock)
 
     def test_unexpected_source_cannot_be_forced_and_no_copy_occurs(self):
         # A new format call outside the expected function is also rejected.
@@ -154,6 +243,15 @@ class OverlayStorage(unittest.TestCase):
         self.fs.write_bytes(STOCK_FS.replace(overlay.FS_OLD, overlay.FS_OLD + b"\n" + overlay.FS_OLD))
         result = self.reject_without_changes("--force", "--dry-run")
         self.assertIn("FSCommon.h", result.stderr)
+        self.fs.write_bytes(STOCK_FS)
+        stock_legacy = self.legacy.read_bytes()
+        self.legacy.write_bytes(stock_legacy + b"\n// local migration change\n")
+        result = self.reject_without_changes("--force")
+        self.assertIn("NodeDBLegacyMigration.cpp", result.stderr)
+        self.legacy.write_bytes(stock_legacy)
+        self.warm.write_bytes(self.warm.read_bytes() + b"\n// local warm-store change\n")
+        result = self.reject_without_changes("--force")
+        self.assertIn("WarmNodeStore.cpp", result.stderr)
 
     def test_mixed_line_endings_are_rejected(self):
         self.node.write_bytes(STOCK_NODEDB.replace(b"\n", b"\r\n", 1))
@@ -178,11 +276,13 @@ class OverlayStorage(unittest.TestCase):
         self.reject_without_changes("--revert")
 
     def test_bad_backup_or_missing_patched_backup_is_never_overwritten(self):
-        for which in ("fs-bad", "node-bad", "fs-missing", "node-missing"):
+        for which in ("fs-bad", "node-bad", "legacy-bad", "warm-bad", "fs-missing", "node-missing", "legacy-missing", "warm-missing"):
             with self.subTest(which=which), tempfile.TemporaryDirectory(prefix="gm-overlay-backup-") as directory:
                 fw = make_fw(Path(directory) / "fw")
                 self.assertEqual(run_overlay(fw).returncode, 0)
-                target = fw / ("src/FSCommon.h.stock-germes" if which.startswith("fs") else "src/mesh/NodeDB.cpp.stock-germes")
+                target = fw / {"fs": "src/FSCommon.h.stock-germes", "node": "src/mesh/NodeDB.cpp.stock-germes",
+                               "legacy": "src/mesh/NodeDBLegacyMigration.cpp.stock-germes",
+                               "warm": "src/mesh/WarmNodeStore.cpp.stock-germes"}[which.split("-")[0]]
                 if which.endswith("bad"):
                     target.write_bytes(b"local user data, not a stock backup\n")
                 else:
@@ -228,7 +328,7 @@ try: m.main()
 except (OSError, ValueError) as e:
     print(e, file=sys.stderr); sys.exit(2)
 '''
-        for blocked in ("FSCommon.h", "NodeDB.cpp"):
+        for blocked in ("FSCommon.h", "NodeDB.cpp", "NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp"):
             with self.subTest(blocked=blocked), tempfile.TemporaryDirectory(prefix="gm-overlay-write-") as directory:
                 fw = make_fw(Path(directory) / "fw")
                 before = snapshot(fw)
@@ -236,8 +336,9 @@ except (OSError, ValueError) as e:
                                         capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("injected replace failure", result.stderr)
-                target = fw / ("src/FSCommon.h" if blocked == "FSCommon.h" else "src/mesh/NodeDB.cpp")
-                stock = STOCK_FS if blocked == "FSCommon.h" else STOCK_NODEDB
+                target = fw / ("src/FSCommon.h" if blocked == "FSCommon.h" else "src/mesh/" + blocked)
+                stock = (STOCK_FS if blocked == "FSCommon.h" else STOCK_NODEDB if blocked == "NodeDB.cpp"
+                         else (FIXTURES / blocked).read_bytes())
                 self.assertEqual(target.read_bytes(), stock)
                 self.assertEqual(Path(str(target) + ".stock-germes").read_bytes(), stock)
                 self.assertFalse(list(fw.rglob(".germes-overlay-*")))
@@ -317,6 +418,234 @@ except (OSError, ValueError) as e:
         result = subprocess.run([str(binary)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_pinned_warm_load_and_atomic_write_on_host_doubles(self):
+        if sys.platform.startswith("win"):
+            self.skipTest("C++ host doubles run in Linux CI; CLI checks run on Windows")
+        cxx, cc = shutil.which("g++"), shutil.which("gcc")
+        if not cxx or not cc:
+            self.skipTest("gcc/g++ unavailable")
+        self.apply()
+        tmp = Path(self.directory.name) / "warm"
+        tmp.mkdir()
+        for name in ("SafeFile.cpp", "SafeFile.h"):
+            shutil.copyfile(FIXTURES / name, tmp / name)
+        warm = self.warm.read_text(encoding="utf-8")
+        header = (FIXTURES / "WarmNodeStore.h").read_text(encoding="utf-8")
+        entries = header[header.index("struct WarmNodeEntry {"):header.index("// Gated on NRF52840_XXAA:")]
+        on_disk = warm[warm.index("struct WarmStoreHeader {"):warm.index("#ifdef FSCom\nstatic const char *warmFileName")]
+        # The pinned source contains separate nRF and file methods; extract the
+        # actual patched ESP/file body, not the unrelated nRF implementation.
+        file_part = warm[warm.index("// ---- File persistence:"):]
+        template = (FIXTURES / "warm_host/harness.cpp").read_text(encoding="utf-8")
+        parts = {
+            "// @PINNED_WARM_ENTRY_DEFINITIONS@": entries,
+            "// @PINNED_WARM_HEADER_DEFINITIONS@": on_disk,
+            "// @PATCHED_WARM_FILE_STATE@": overlay.WARM_FILE_SAFE.decode(),
+            "// @PINNED_PACK_ENTRIES@": function(file_part, "static uint16_t packEntries("),
+            "// @PATCHED_WARM_LOAD@": function(file_part, "void WarmNodeStore::load()"),
+            "// @PATCHED_WARM_SAVE@": function(file_part, "bool WarmNodeStore::save()"),
+            "// @PINNED_WARM_SAVE_IF_DIRTY@": function(warm, "bool WarmNodeStore::saveIfDirty()"),
+        }
+        for marker, body in parts.items():
+            self.assertEqual(template.count(marker), 1, marker)
+            template = template.replace(marker, body)
+        source = tmp / "harness.cpp"
+        source.write_text(template, encoding="utf-8")
+        crc_source = FIXTURES / "warm_host/ErriezCRC32.c"
+        self.assertEqual(hashlib.sha256(crc_source.read_bytes()).hexdigest(),
+                         "62d9707843293244d681299eba51803a330223f0fde35022b4f567690e926050")
+        self.assertEqual(hashlib.sha256((crc_source.parent / "ErriezCRC32.h").read_bytes()).hexdigest(),
+                         "7831a70b7759d5e0e3eca9c2b5e218f0d9e82b189a0c37cb9c94a4dd6a736ed5")
+        flags = ["-O1", "-g", "-fno-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"] \
+            if os.environ.get("GERMES_STORAGE_SANITIZE") == "1" else []
+        obj = tmp / "crc.o"
+        result = subprocess.run([cc, "-std=c11", *flags, "-c", str(crc_source), "-o", str(obj)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        binary = tmp / "warm-test"
+        cxxflags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror"]
+        if flags:
+            cxxflags += ["-no-pie"]
+        result = subprocess.run([cxx, *cxxflags, *flags, "-I", str(tmp), "-I", str(FIXTURES / "warm_host"),
+                                 "-I", str(ROOT / "src"), str(tmp / "SafeFile.cpp"), str(source), str(obj),
+                                 str(ROOT / "src/germes/GermesStorageFault.cpp"), "-Wl,--wrap=stat", "-o", str(binary)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        cases = ("fresh", "valid", "empty-valid", "legacy-v1", "legacy-v2", "no-mount", "root-open-fail",
+                 "root-not-directory", "stat-error", "open-error", "directory", "size-error", "header-truncated",
+                 "header-short-read", "entries-short-read", "allocation-error", "bad-magic", "bad-reserved",
+                 "bad-entry-size", "over-cap", "empty-crc", "bad-crc", "trailing", "zero-node", "broadcast-node",
+                 "duplicate-node", "write-header-short", "write-body-short", "write-open-fail", "write-stale-remove-fail",
+                 "write-rename-fail", "write-readback-fail", "write-read-open-fail", "write-read-short",
+                 "write-bad-temp-size", "write-temp-directory", "write-power-fail", "xor-collision")
+        for case in cases:
+            with self.subTest(case=case):
+                result = subprocess.run([str(binary), case], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_patched_radio_retention_and_boot_identity_on_host_doubles(self):
+        if sys.platform.startswith("win"):
+            self.skipTest("C++ host doubles run in Linux CI; CLI checks run on Windows")
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ unavailable")
+        self.apply()
+        tmp = Path(self.directory.name) / "retention"
+        tmp.mkdir()
+        archive = FIXTURES / "proto_test_sources.tar.gz"
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(),
+                         "c4522ebc9ab0ad07f568f6fb613c328eee4c183d32bf68d6bd47b9f2b8a58dbc")
+        with tarfile.open(archive, "r:gz") as source:
+            for member in source.getmembers():
+                self.assertTrue(member.isdir() or member.isfile())
+                self.assertFalse(Path(member.name).is_absolute())
+                self.assertNotIn("..", Path(member.name).parts)
+            source.extractall(tmp)
+        patched = self.node.read_text(encoding="utf-8")
+        header = (FIXTURES / "WarmNodeStore.h").read_text(encoding="utf-8")
+        entries = header[header.index("struct WarmNodeEntry {"):header.index("// Gated on NRF52840_XXAA:")]
+        template = (FIXTURES / "retention_host.cpp").read_text(encoding="utf-8")
+        parts = {
+            "// @PINNED_WARM_ENTRY_DEFINITIONS@": entries,
+            "// @PATCHED_IS_FULL@": function(patched, "bool NodeDB::isFull()"),
+            "// @PATCHED_GET_MESH_NODE@": function(patched, "meshtastic_NodeInfoLite *NodeDB::getMeshNode("),
+            "// @PATCHED_GET_OR_CREATE@": function(patched, "meshtastic_NodeInfoLite *NodeDB::getOrCreateMeshNode("),
+            "// @PATCHED_CLEANUP@": function(patched, "void NodeDB::cleanupMeshDB()"),
+            "// @PATCHED_SELFCARE@": function(patched, "void NodeDB::nodeDBSelfCare()"),
+            "// @PATCHED_REMOVE@": function(patched, "void NodeDB::removeNodeByNum("),
+            "// @PATCHED_IDENTITY@": function(patched, "bool NodeDB::createNewIdentity()"),
+            "// @PATCHED_CONTACT@": function(patched, "void NodeDB::addFromContact("),
+            "// @PATCHED_UPDATE_USER@": function(patched, "bool NodeDB::updateUser("),
+            "// @PATCHED_COMMIT_REMOTE_KEY@": function(patched, "void NodeDB::commitRemoteKey("),
+        }
+        for marker, body in parts.items():
+            self.assertEqual(template.count(marker), 1, marker)
+            template = template.replace(marker, body)
+        source = tmp / "retention.cpp"
+        source.write_text(template, encoding="utf-8")
+        flags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror",
+                 "-Wno-missing-field-initializers", "-Wno-sign-compare", "-Wno-unused-parameter"]
+        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+            flags += ["-O1", "-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
+        # Compile both with and without the upstream optional warm tier.
+        for warm in (0, 4):
+            binary = tmp / f"retention-{warm}"
+            result = subprocess.run([cxx, *flags, f"-DWARM_NODE_COUNT={warm}", "-I", str(tmp / "nanopb"),
+                                     "-I", str(FIXTURES / "warm_host"), "-I", str(ROOT / "src"), "-I", str(tmp),
+                                     str(source), str(ROOT / "src/germes/GermesStorageFault.cpp"), "-o", str(binary)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            cases = ["cleanup", "full", "low-memory", "space", "invalid-inbound", "self-full", "self-over", "self-key-mismatch",
+                     "self-present", "self-space", "identity-old", "identity-new-collision", "fresh-identity"]
+            if warm:
+                cases.extend(["warm-hit", "identity-old-warm", "identity-new-warm"])
+            for case in cases:
+                with self.subTest(warm=warm, case=case):
+                    result = subprocess.run([str(binary), case], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_pinned_protobuf_node_load_and_migration_on_host_doubles(self):
+        if sys.platform.startswith("win"):
+            self.skipTest("C++ host doubles run in Linux CI; CLI checks run on Windows")
+        cxx, cc = shutil.which("g++"), shutil.which("gcc")
+        if not cxx or not cc:
+            self.skipTest("gcc/g++ unavailable")
+        self.apply()
+        tmp = Path(self.directory.name) / "node-load"
+        tmp.mkdir()
+        archive = FIXTURES / "proto_test_sources.tar.gz"
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(),
+                         "c4522ebc9ab0ad07f568f6fb613c328eee4c183d32bf68d6bd47b9f2b8a58dbc")
+        # This is a checked-in, hashed fixture, not an archive from the device.
+        with tarfile.open(archive, "r:gz") as source:
+            for member in source.getmembers():
+                self.assertTrue(member.isdir() or member.isfile())
+                self.assertFalse(Path(member.name).is_absolute())
+                self.assertNotIn("..", Path(member.name).parts)
+            source.extractall(tmp)
+        patched = self.node.read_text(encoding="utf-8")
+        legacy = (self.fw / "src/mesh/NodeDBLegacyMigration.cpp").read_text(encoding="utf-8")
+        decision_start = patched.index(overlay.NODEDB_LOAD_DECISION_SAFE.decode())
+        decision_end = patched.index("    // Left UNTRIMMED on purpose:", decision_start)
+        template = (FIXTURES / "load_host/harness.cpp").read_text(encoding="utf-8")
+        pieces = {
+            "// @PINNED_READCB@": function((FIXTURES / "mesh-pb-constants.cpp").read_text(encoding="utf-8"), "bool readcb("),
+            "// @PATCHED_CURRENT_CALLBACK@": function(patched, "bool meshtastic_NodeDatabase_callback("),
+            "// @PATCHED_LEGACY_CALLBACK@": function(legacy, "bool meshtastic_NodeDatabase_Legacy_callback("),
+            "// @PINNED_ARM_TARGETS@": function(patched, "void NodeDB::armNodeDatabaseDecodeTargets()"),
+            "// @PINNED_DISARM_TARGETS@": function(patched, "void NodeDB::disarmNodeDatabaseDecodeTargets()"),
+            "// @PATCHED_LOAD_PROTO@": function(patched, "LoadFileResult NodeDB::loadProto("),
+            "// @PATCHED_MIGRATION@": function(legacy, "bool NodeDB::migrateLegacyNodeDatabase()"),
+            "// @PATCHED_AUTO_RESET_CHECK@": overlay.NODEDB_AUTO_RESET_SAFE.decode(),
+            "// @PATCHED_LOAD_DECISION@": patched[decision_start:decision_end],
+            "// @PATCHED_WARM_LOAD_GATE@": overlay.NODEDB_WARM_LOAD_SAFE.decode(),
+            "// @PATCHED_SAVE_GATE@": overlay.NODEDB_SAVE_GATE_SAFE.decode(),
+            "// @PATCHED_BOOT_SAVE@": overlay.NODEDB_BOOT_SAVE_SAFE.decode(),
+        }
+        for marker, body in pieces.items():
+            self.assertEqual(template.count(marker), 1, marker)
+            template = template.replace(marker, body)
+        harness = tmp / "harness.cpp"
+        harness.write_text(template, encoding="utf-8")
+        flags = ["-DPB_ENABLE_MALLOC=1", "-DPB_VALIDATE_UTF8=1"]
+        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+            flags += ["-O1", "-g", "-fno-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
+        objects = []
+        for name in ("pb_common", "pb_decode", "pb_encode"):
+            obj = tmp / (name + ".o")
+            result = subprocess.run([cc, "-std=c11", *flags, "-I", str(tmp / "nanopb"),
+                                     "-c", str(tmp / "nanopb" / (name + ".c")), "-o", str(obj)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            objects.append(str(obj))
+        binary = tmp / "node-load-test"
+        cxxflags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-missing-field-initializers", "-Wno-sign-compare"]
+        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+            cxxflags += ["-no-pie"]
+        result = subprocess.run([cxx, *cxxflags, *flags, "-I", str(FIXTURES / "load_host"),
+                                 "-I", str(ROOT / "src"), "-I", str(tmp), "-I", str(tmp / "nanopb"),
+                                 str(harness), str(ROOT / "src/germes/GermesStorageFault.cpp"),
+                                 *map(str, sorted((tmp / "meshtastic").glob("*.cpp"))), *objects,
+                                 "-Wl,--wrap=stat", "-o", str(binary)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        cases = ("presence", "fresh", "gate-sticky", "valid", "deferred", "no-mount", "legacy-only",
+                 "legacy-plus-current", "legacy-stat-error", "node-stat-error", "open-error", "directory",
+                 "zero-size", "empty", "too-large", "short-read", "unknown-skip-read-fail", "nested-node",
+                 "nested-position", "nested-telemetry", "nested-status", "nested-environment", "old-version",
+                 "future-version", "missing-version", "modern-over-cap", "legacy", "legacy-full",
+                 "legacy-open-fail", "legacy-over-cap", "legacy-nested", "warm-load-error", "modern-padding",
+                 "modern-zero-node", "modern-broadcast", "modern-partial-key", "modern-zero-key", "modern-duplicate",
+                 "legacy-rich", "legacy-zero-node", "legacy-broadcast", "legacy-partial-key", "legacy-zero-key",
+                 "legacy-duplicate")
+        for case in cases:
+            with self.subTest(case=case):
+                result = subprocess.run([str(binary), case], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        # Exercise the actual checked NodeDB writer with the same real nanopb
+        # and NodeDB callback, including paired XOR-preserving corruption.
+        verified = (FIXTURES / "verified_host.cpp").read_text(encoding="utf-8")
+        marker = "// @PATCHED_CURRENT_CALLBACK@"
+        self.assertEqual(verified.count(marker), 1)
+        verified = verified.replace(marker, function(patched, "bool meshtastic_NodeDatabase_callback("))
+        verified_source = tmp / "verified.cpp"
+        verified_source.write_text(verified, encoding="utf-8")
+        verified_binary = tmp / "node-verified-test"
+        result = subprocess.run([cxx, *cxxflags, *flags, "-I", str(tmp / "nanopb"),
+                                 "-I", str(FIXTURES / "warm_host"), "-I", str(ROOT / "src"), "-I", str(tmp),
+                                 str(verified_source), *map(str, sorted((tmp / "meshtastic").glob("*.cpp"))),
+                                 *objects, "-o", str(verified_binary)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        verified_cases = ("success", "write-short", "write-open-fail", "read-open-fail", "stale-remove-fail",
+                          "rename-fail", "read-short", "read-corrupt", "bad-size", "directory", "xor-collision",
+                          "trailing", "changing-message", "size-too-small", "size-too-large", "null-path",
+                          "null-descriptor", "null-message")
+        for case in verified_cases:
+            with self.subTest(verified=case):
+                result = subprocess.run([str(verified_binary), case], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_patched_save_function_on_host_doubles(self):
         if sys.platform.startswith("win"):
             self.skipTest("C++ host doubles run in Linux CI; CLI checks run on Windows")
@@ -329,7 +658,8 @@ except (OSError, ValueError) as e:
         template = (FIXTURES / "save_to_disk_harness.cpp").read_text(encoding="utf-8")
         substitutions = {
             "// @PATCHED_SAVE_TO_DISK@": save,
-            "// @PATCHED_NODE_SAVE_SNIPPET@": overlay.NODEDB_WRITE_SAFE.decode("utf-8"),
+            "// @PATCHED_NODE_SAVE_SNIPPET@": overlay.NODEDB_SIZE_SAFE.decode("utf-8"),
+            "// @PATCHED_WARM_COMMIT@": overlay.NODEDB_WARM_COMMIT_SAFE.decode("utf-8"),
             "// @PATCHED_NODE_POWER_SNIPPET@": overlay.NODEDB_WRITE_POWER_SAFE.decode("utf-8"),
         }
         for marker, body in substitutions.items():
@@ -347,7 +677,7 @@ except (OSError, ValueError) as e:
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for case in ("success", "retry1", "retry2", "readable", "unreadable", "power-start", "power-zero-mask",
                      "power-retry1", "power-retry2", "power-final", "direct-failure", "direct-success",
-                     "direct-power", "atomic-flag"):
+                     "direct-power", "direct-size-failure", "direct-warm-failure", "atomic-flag"):
             with self.subTest(case=case):
                 result = subprocess.run([str(binary), case], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

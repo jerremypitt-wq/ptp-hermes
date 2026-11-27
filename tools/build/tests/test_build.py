@@ -12,6 +12,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import types
 
@@ -331,10 +332,17 @@ with gzip.open(os.path.join(fixtures, "NodeDB.cpp.gz"), "rb") as f:
     stock_nodedb = f.read()
 with open(os.path.join(fwroot, "src", "mesh", "NodeDB.cpp"), "wb") as f:
     f.write(stock_nodedb)
+for name in ("NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp", "WarmNodeStore.h", "NodeDB.h",
+             "mesh-pb-constants.cpp", "mesh-pb-constants.h"):
+    shutil.copyfile(os.path.join(fixtures, name), os.path.join(fwroot, "src", "mesh", name))
 for name in ("SafeFile.cpp", "SafeFile.h", "FSCommon.cpp"):
     shutil.copyfile(os.path.join(fixtures, name), os.path.join(fwroot, "src", name))
-shutil.copyfile(os.path.join(fixtures, "mesh-pb-constants.cpp"),
-                os.path.join(fwroot, "src", "mesh", "mesh-pb-constants.cpp"))
+generated = os.path.join(fwroot, "src", "mesh", "generated", "meshtastic")
+os.makedirs(generated, exist_ok=True)
+with tarfile.open(os.path.join(fixtures, "proto_test_sources.tar.gz"), "r:gz") as archive:
+    for name in ("deviceonly.pb.h", "deviceonly.pb.cpp", "deviceonly_legacy.pb.h", "deviceonly_legacy.pb.cpp"):
+        with open(os.path.join(generated, name), "wb") as output:
+            output.write(archive.extractfile("meshtastic/" + name).read())
 with open(os.path.join(fwroot, "platformio.ini"), "w") as f:
     f.write("lib_deps = protocol://x#" + ovmod.DEVICEUI_PIN + "\n")
 OVP = os.path.join(REPO, "fw", "overlay.py")

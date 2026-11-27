@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Оверлей ПДА «Гермес» поверх дерева прошивки Meshtastic.
 
-Копирование файлов + точечные патчи FSCommon.h и NodeDB.cpp - БЕЗ правок
-platformio.ini и БЕЗ форка прошивки. Оригиналы сохраняются в .stock-germes;
+Копирование файлов + точечные патчи FSCommon.h, NodeDB.cpp,
+NodeDBLegacyMigration.cpp и WarmNodeStore.cpp - БЕЗ правок platformio.ini
+и БЕЗ форка прошивки. Оригиналы сохраняются в .stock-germes;
 неизвестный исходник или повреждённая копия останавливают наложение.
 Сборка после наложения - стоковым env Meshtastic для нужной панели Elecrow.
 Раньше это был 3.5", теперь проект живёт на планшетах: env и класс панели
@@ -15,8 +16,8 @@ platformio.ini и БЕЗ форка прошивки. Оригиналы сох�
  4. fw/germes_target_firmware.h      -> <fw>/src/germes/germes_target.h (вкус!)
  5. fw/tftSetup_germes.cpp          -> <fw>/src/graphics/tftSetup.cpp (бекап .stock)
  6. FSCommon.h: не форматировать ФС при сбое монтирования (с бекапом).
- 7. NodeDB.cpp: не форматировать общую ФС и не удалять старый nodes.proto
-    перед записью нового (с бекапом; это не полная гарантия сохранности).
+ 7. NodeDB, миграция и WarmNodeStore: ограничение вытеснения и проверка
+    загрузки/записи (с бекапом исходников; не гарантия сохранности данных).
  8. Boot-заливка в установленном device-ui: зелёный -> чёрный (идемпотентно).
 
 Использование (Windows, PowerShell, из клона прошивки на теге v2.8.1):
@@ -90,15 +91,23 @@ FS_SAFE = b"#define FSBegin() FSCom.begin(false) // Germes: preserve user data o
 # CRLF Windows нормализуется к LF для проверки, но при записи сохраняется.
 FS_SHA256 = "cdbe60c178bb075127ed2c2c0f77a5350591fe2c34119fd1711136a856b6a042"
 NODEDB_SHA256 = "82c1491c1542fb96e28a653b1e8e381f44996ff67d5c2256d3564bf990f9534c"
-# Запись nodes.proto зависит и от этих неизменяемых реализаций: SafeFile не
-# удаляет старый файл при fullAtomic, writecb сообщает о короткой записи, а
-# renameFile делегирует замену ФС. Если они изменятся, проверка останавливает
-# сборку до наложения; сами файлы оверлей не меняет.
+LEGACY_SHA256 = "193d3865f7d95488bd61e2ec154d02051ebd0b870f0ce1478a204a4135d45ec9"
+WARM_SHA256 = "7254a96955a7af0510f4a675276b31ca26aebe7cc751db32ff22460f5b099d47"
+# Загрузка/запись зависят и от неизменяемых реализаций, лимитов и схем ниже.
+# При расхождении проверка останавливает наложение; сами файлы не изменяются.
+# Это не пин всех транзитивных зависимостей и не гарантия корректности VFS.
 WRITE_DEPENDENCIES = {
     "src/SafeFile.cpp": "f192b2afda5d845726b1ee25ca1c9c3a48f0b48bffbda57d7305a823a6574270",
     "src/SafeFile.h": "8b45416ad8057c2f4a3b27771a3662a33c8efb8dff9b71b7bd3c328842a64560",
     "src/FSCommon.cpp": "6fd90535f73f3bc159efc4ab17b3a6bfe94cb00df2e74dbc5c5dc139300aed81",
     "src/mesh/mesh-pb-constants.cpp": "f73653753fd8099542dd0df0c6317368f2d7a079cdaf3e7c124dcf667efe69a2",
+    "src/mesh/WarmNodeStore.h": "dfc98645c36bddee9b2b17a29bc903a1b79414654c104b599114ca7021f65dce",
+    "src/mesh/NodeDB.h": "8ab02f02bfbb7b68d5c05ebc60bd207fc91c1e6a0a089b45207803757e04037f",
+    "src/mesh/mesh-pb-constants.h": "1a23a5f3ec3d9af6aa723cfc0e85c71ddc4fe29f175f9a31906368e5133dcaca",
+    "src/mesh/generated/meshtastic/deviceonly.pb.h": "8ad5f95b8cca1bd2ad6df69cfc2813cc0a25df1abad9f338fbd889d956c644d5",
+    "src/mesh/generated/meshtastic/deviceonly.pb.cpp": "2a614c5e470d09ce8d9ff8f4ace6501923e9613b56a0b0f77c3d991dfec1bd7a",
+    "src/mesh/generated/meshtastic/deviceonly_legacy.pb.h": "1c3eca7a60baa54743c0a8b271cf8b34eb590f2c4ccb7273fdc4ab4894c3b173",
+    "src/mesh/generated/meshtastic/deviceonly_legacy.pb.cpp": "132f70242a403d49f32b5e00692d16de01b06e1f8d384413d7d9a2ac190061da",
 }
 
 NODEDB_FORMAT_OLD = b'''        LOG_ERROR("Save to disk failed and the filesystem is unreadable, formatting");
@@ -233,7 +242,9 @@ NODEDB_WRITE_POWER_SAFE = b'''        LOG_ERROR("saveNodeDatabaseToDisk() on uns
 # (original, replacement, expected occurrence count). The reverse patch must
 # reproduce the exact pinned SHA; --force never bypasses these checks.
 FS_PATCHES = ((FS_OLD, FS_SAFE, 1),)
-NODEDB_PATCHES = (
+# Exact previous release, also accepted for upgrade/revert with its verified
+# stock backup. The new patches apply on top of that byte-for-byte result.
+NODEDB_PREVIOUS_PATCHES = (
     (NODEDB_INCLUDE_OLD, NODEDB_INCLUDE_SAFE, 1),
     (NODEDB_PROTO_OLD, NODEDB_PROTO_SAFE, 1),
     (NODEDB_WRITE_OLD, NODEDB_WRITE_SAFE, 1),
@@ -246,6 +257,747 @@ NODEDB_PATCHES = (
     (NODEDB_WARM_COMMENT_OLD, NODEDB_WARM_COMMENT_SAFE, 1),
     (NODEDB_READABLE_OLD, NODEDB_READABLE_SAFE, 1),
     (NODEDB_FORMAT_OLD, NODEDB_FORMAT_SAFE, 1),
+)
+
+# Loading is supported only for the Elecrow ESP32/LittleFS plaintext build.
+# Encrypted storage has a separate reload and migration path; accepting it here
+# without protecting those paths would make the write gate misleading.
+NODEDB_GUARD_INCLUDE_OLD = NODEDB_INCLUDE_SAFE
+NODEDB_GUARD_INCLUDE_SAFE = NODEDB_INCLUDE_SAFE + b'''#if !defined(ARCH_ESP32) || !defined(FSCom)
+#error "Germes NodeDB guard requires ESP32 LittleFS"
+#endif
+#if defined(MESHTASTIC_ENCRYPTED_STORAGE) || defined(FACTORY_INSTALL)
+#error "Germes NodeDB guard does not support encrypted storage or FACTORY_INSTALL"
+#endif
+#include "germes/GermesNodeDBGuard.h"
+#include "germes/GermesNodeDBSave.h"
+'''
+NODEDB_GUARD_GLOBAL_OLD = b'NodeDB *nodeDB = nullptr;'
+NODEDB_GUARD_GLOBAL_SAFE = b'''NodeDB *nodeDB = nullptr;
+// Only the constructor loads NodeDB in this supported plaintext build.
+static GermesNodeDBGuard::BootGate germesNodeDBGate;'''
+NODEDB_BEGIN_LOAD_OLD = b'''void NodeDB::loadFromDisk()
+{
+    // Mark the current device state'''
+NODEDB_BEGIN_LOAD_SAFE = b'''void NodeDB::loadFromDisk()
+{
+    germesNodeDBGate.begin();
+    // Mark the current device state'''
+
+NODEDB_AUTO_RESET_OLD = b'''#ifdef FSCom
+#if defined(FACTORY_INSTALL) && !defined(ARCH_PORTDUINO)
+    spiLock->lock();
+    if (!FSCom.exists("/prefs/" xstr(BUILD_EPOCH))) {
+        LOG_WARN("Factory Install Reset");
+        rmDir("/prefs");
+        FSCom.mkdir("/prefs");
+        File f2 = FSCom.open("/prefs/" xstr(BUILD_EPOCH), FILE_O_WRITE);
+        if (f2) {
+            f2.flush();
+            f2.close();
+        }
+    }
+    spiLock->unlock();
+#endif // FACTORY_INSTALL, not PORTDUINO
+    spiLock->lock();
+    if (FSCom.exists(legacyPrefFileName)) {
+        spiLock->unlock();
+        LOG_WARN("Legacy prefs version, factory reset");
+        if (loadProto(configFileName, meshtastic_LocalConfig_size, sizeof(meshtastic_LocalConfig), &meshtastic_LocalConfig_msg,
+                      &config) == LoadFileResult::LOAD_SUCCESS &&
+            config.has_security && config.security.private_key.size > 0) {
+            LOG_DEBUG("Backup security config and keys");
+            backupSecurity = config.security;
+        }
+        spiLock->lock();
+        rmDir("/prefs");
+        spiLock->unlock();
+    } else {
+        spiLock->unlock();
+    }
+
+#endif // FSCom'''
+NODEDB_AUTO_RESET_SAFE = b'''    // Never erase /prefs merely because an old db.proto was found. A failed
+    // probe is not absence either. Leave both files for an offline backup and
+    // block automatic nodes.proto writes until the ambiguity is resolved.
+    bool germesLegacyPrefsUncertain = true;
+#ifdef FSCom
+    {
+        concurrency::LockGuard guard(spiLock);
+        germesLegacyPrefsUncertain =
+            GermesNodeDBGuard::probe(legacyPrefFileName) != GermesNodeDBGuard::Presence::Missing;
+    }
+#endif
+    if (germesLegacyPrefsUncertain)
+        LOG_ERROR("Legacy prefs present or unreadable; not erasing /prefs");'''
+
+NODEDB_LOAD_OPEN_OLD = b'''    auto f = FSCom.open(filename, FILE_O_READ);
+
+    if (f) {
+        LOG_INFO("Load %s", filename);
+        pb_istream_t stream = {&readcb, &f, protoSize};'''
+NODEDB_LOAD_OPEN_SAFE = b'''    const bool germesNodeFile = strcmp(filename, nodeDatabaseFileName) == 0 &&
+        (fields == &meshtastic_NodeDatabase_msg || fields == &meshtastic_NodeDatabase_Legacy_msg);
+    if (germesNodeFile) {
+        const auto presence = GermesNodeDBGuard::probe(filename);
+        if (presence == GermesNodeDBGuard::Presence::Missing)
+            return LoadFileResult::NOT_FOUND;
+        if (presence != GermesNodeDBGuard::Presence::Present)
+            return LoadFileResult::OTHER_FAILURE;
+    }
+
+    auto f = FSCom.open(filename, FILE_O_READ);
+
+    if (f) {
+        LOG_INFO("Load %s", filename);
+        const size_t germesFileSize = germesNodeFile ? f.size() : 0;
+        if (germesNodeFile && (f.isDirectory() || germesFileSize == 0 || germesFileSize > protoSize)) {
+            f.close();
+            return LoadFileResult::DECODE_FAILED;
+        }
+        pb_istream_t stream = {germesNodeFile ? &GermesNodeDBGuard::readExact : &readcb, &f,
+                               germesNodeFile ? germesFileSize : protoSize};'''
+NODEDB_LOAD_DECODE_OLD = b'''        if (fields != &meshtastic_NodeDatabase_msg &&
+            fields != &meshtastic_NodeDatabase_Legacy_msg) // both NodeDatabase descriptors contain std::vector members
+            memset(dest_struct, 0, objSize);
+        if (!pb_decode(&stream, fields, dest_struct)) {'''
+NODEDB_LOAD_DECODE_SAFE = b'''        if (fields != &meshtastic_NodeDatabase_msg &&
+            fields != &meshtastic_NodeDatabase_Legacy_msg) // both NodeDatabase descriptors contain std::vector members
+            memset(dest_struct, 0, objSize);
+        if (!pb_decode(&stream, fields, dest_struct) || (germesNodeFile && stream.bytes_left != 0)) {'''
+
+NODEDB_LOAD_DECISION_OLD = b'''    // Avoid push_back's power-of-2 capacity growth wasting RAM at small N.
+    nodeDatabase.nodes.reserve(MAX_NUM_NODES);
+
+    auto state = loadProto(nodeDatabaseFileName, getMaxNodesAllocatedSize(), sizeof(meshtastic_NodeDatabase),
+                           &meshtastic_NodeDatabase_msg, &nodeDatabase);
+    if (nodeDatabase.version < DEVICESTATE_MIN_VER) {
+        LOG_WARN("NodeDatabase %d is old, discard", nodeDatabase.version);
+        installDefaultNodeDatabase();
+    } else if (nodeDatabase.version < DEVICESTATE_CUR_VER) {
+        if (migrateLegacyNodeDatabase())
+            migrationSavePending = true;
+        else
+            installDefaultNodeDatabase();
+    } else {'''
+NODEDB_LOAD_DECISION_SAFE = b'''    // Do not let an earlier or partial decode supply a version or nodes.
+    nodeDatabase.version = 0;
+    nodeDatabase.nodes.clear();
+    nodeDatabase.nodes.reserve(MAX_NUM_NODES);
+
+    // Each repeated message also has a tag and a length prefix. The upstream
+    // ceiling accounts for message payloads but not those wrapper bytes.
+    const size_t germesLoadCeiling = std::max<size_t>(MAX_NUM_NODES, NODEDB_MIGRATION_LOAD_CEILING);
+    auto state = germesLegacyPrefsUncertain ? LoadFileResult::OTHER_FAILURE :
+        loadProto(nodeDatabaseFileName, getMaxNodesAllocatedSize() + germesLoadCeiling * 5 * 6,
+                  sizeof(meshtastic_NodeDatabase), &meshtastic_NodeDatabase_msg, &nodeDatabase);
+    if (state == LoadFileResult::NOT_FOUND) {
+        installDefaultNodeDatabase();
+        germesNodeDBGate.accept(true);
+    } else if (state != LoadFileResult::LOAD_SUCCESS || nodeDatabase.version < DEVICESTATE_MIN_VER ||
+               nodeDatabase.version > DEVICESTATE_CUR_VER) {
+        LOG_ERROR("NodeDatabase unreadable or unsupported; keep file and block writes");
+        germesNodeDBGate.reject();
+        installDefaultNodeDatabase();
+    } else if (nodeDatabase.version < DEVICESTATE_CUR_VER) {
+        if (migrateLegacyNodeDatabase()) {
+            migrationSavePending = true;
+            germesNodeDBGate.accept(false);
+        } else {
+            LOG_ERROR("NodeDatabase legacy migration failed; keep file and block writes");
+            germesNodeDBGate.reject();
+            installDefaultNodeDatabase();
+        }
+    } else if (nodeDatabase.nodes.size() > static_cast<size_t>(MAX_NUM_NODES)) {
+        LOG_ERROR("NodeDatabase exceeds local capacity; keep file and block writes");
+        germesNodeDBGate.reject();
+        installDefaultNodeDatabase();
+    } else {
+        germesNodeDBGate.accept(false);'''
+
+# The upstream callbacks swallowed nested nanopb failures. A successful outer
+# decode then looked complete even when an individual entry was dropped.
+NODEDB_SUBDECODE_PATCHES = tuple(
+    (f'            if (pb_decode(istream, {fields}, &{name})) {{'.encode(),
+     f'            if (!pb_decode(istream, {fields}, &{name}))\n                return false;\n            {{'.encode(), 1)
+    for fields, name in (
+        ("meshtastic_NodeInfoLite_fields", "node"),
+        ("meshtastic_NodePositionEntry_fields", "entry"),
+        ("meshtastic_NodeTelemetryEntry_fields", "entry"),
+        ("meshtastic_NodeStatusEntry_fields", "entry"),
+        ("meshtastic_NodeEnvironmentEntry_fields", "entry"),
+    )
+)
+NODEDB_PUSH_OLD = b'                vec->push_back(node);'
+NODEDB_PUSH_SAFE = b'''                if (node.num == 0 || node.num == UINT32_MAX || vec->size() >= static_cast<size_t>(MAX_NUM_NODES))
+                    return false; // invalid entry or oversized file: do not rewrite
+                for (const auto &existing : *vec)
+                    if (existing.num == node.num)
+                        return false; // duplicate identities need offline inspection
+                if (node.public_key.size != 0 && node.public_key.size != 32)
+                    return false;
+                if (node.public_key.size == 32 &&
+                    std::all_of(node.public_key.bytes, node.public_key.bytes + 32, [](uint8_t b) { return b == 0; }))
+                    return false;
+                vec->push_back(node);'''
+
+NODEDB_BOOT_SAVE_OLD = b'''    // If we migrated from legacy during loadFromDisk(), persist the migrated DB
+    // only after identity and self-care are established.
+    if (migrationSavePending) {
+        saveNodeDatabaseToDisk();
+        migrationSavePending = false;
+    }
+
+    // If node database has not been saved for the first time, save it now
+#ifdef FSCom
+    if (!FSCom.exists(nodeDatabaseFileName)) {
+        saveNodeDatabaseToDisk();
+    }
+#endif'''
+NODEDB_BOOT_SAVE_SAFE = b'''    // Direct saves during boot were deferred, not allowed to replace the file.
+    // Only a verified load/migration or proven absence can open the gate.
+    const bool germesDeferredNodeSave = germesNodeDBGate.finishBoot();
+    if (germesDeferredNodeSave || migrationSavePending)
+        saveNodeDatabaseToDisk();
+    migrationSavePending = false;'''
+NODEDB_SAVE_GATE_OLD = b'''bool NodeDB::saveNodeDatabaseToDisk()
+{
+    // Don't persist the node DB'''
+NODEDB_SAVE_GATE_SAFE = b'''bool NodeDB::saveNodeDatabaseToDisk()
+{
+    const auto germesWrite = germesNodeDBGate.beforeWrite();
+    if (germesWrite == GermesNodeDBGuard::Write::Deferred) {
+        LOG_DEBUG("Defer NodeDB save until boot load and self-care complete");
+        return true;
+    }
+    if (germesWrite == GermesNodeDBGuard::Write::Denied) {
+        LOG_ERROR("NodeDB save blocked after uncertain load");
+        GermesStorageFault::noteRadioSaveFailure();
+        return false;
+    }
+    // Don't persist the node DB'''
+
+NODEDB_ADMISSION_ID_OLD = b'''meshtastic_NodeInfoLite *NodeDB::getOrCreateMeshNode(NodeNum n)
+{
+    meshtastic_NodeInfoLite *lite = getMeshNode(n);'''
+NODEDB_ADMISSION_ID_SAFE = b'''meshtastic_NodeInfoLite *NodeDB::getOrCreateMeshNode(NodeNum n)
+{
+    // Neither an empty padding slot nor broadcast can identify a peer.
+    if (n == 0 || n == UINT32_MAX)
+        return nullptr;
+    meshtastic_NodeInfoLite *lite = getMeshNode(n);'''
+
+NODEDB_CONTACT_START_OLD = b'''void NodeDB::addFromContact(meshtastic_SharedContact contact)
+{
+    meshtastic_NodeInfoLite *info = getOrCreateMeshNode(contact.node_num);
+    if (!info || !contact.has_user) {'''
+NODEDB_CONTACT_START_SAFE = b'''void NodeDB::addFromContact(meshtastic_SharedContact contact)
+{
+    // Do not create or modify a peer from a malformed contact. In particular,
+    // an all-zero full-size key must not replace a known key and poison the
+    // next guarded load. A genuinely absent key remains allowed.
+    if (!contact.has_user || !GermesNodeDBGuard::validPublicKey(contact.user.public_key.bytes,
+                                                                 contact.user.public_key.size)) {
+        LOG_WARN("Reject contact with missing user or invalid public key");
+        return;
+    }
+    meshtastic_NodeInfoLite *info = getOrCreateMeshNode(contact.node_num);
+    if (!info) {'''
+
+NODEDB_USER_START_OLD = b'''bool NodeDB::updateUser(uint32_t nodeId, meshtastic_User &p, uint8_t channelIndex, bool xeddsaSigned)
+{
+    // Only a signed update may change the identity of a proven signer; our own record is exempt.'''
+NODEDB_USER_START_SAFE = b'''bool NodeDB::updateUser(uint32_t nodeId, meshtastic_User &p, uint8_t channelIndex, bool xeddsaSigned)
+{
+    if (!GermesNodeDBGuard::validPublicKey(p.public_key.bytes, p.public_key.size)) {
+        LOG_WARN("Reject NodeInfo with invalid public key");
+        return false;
+    }
+    // Only a signed update may change the identity of a proven signer; our own record is exempt.'''
+
+NODEDB_COMMIT_KEY_OLD = b'''void NodeDB::commitRemoteKey(NodeNum n, const uint8_t key32[32], KeyCommitTrust trust)
+{
+    if (!key32 || n == 0)
+        return;'''
+NODEDB_COMMIT_KEY_SAFE = b'''void NodeDB::commitRemoteKey(NodeNum n, const uint8_t key32[32], KeyCommitTrust trust)
+{
+    if (!key32 || n == 0 || !GermesNodeDBGuard::validPublicKey(key32, 32))
+        return;'''
+
+NODEDB_EVICTION_OLD = b'''        if (isFull()) {
+            LOG_INFO("Node database full: %i nodes, %u bytes free. Erase oldest", numMeshNodes, memGet.getFreeHeap());
+            // look for oldest node and erase it
+            // Newest-possible sentinel: a zeroed init ranks older than every candidate, so nothing
+            // would ever be selected. Keep it maximal even though the index guards below also cover it.
+            EvictionRecency oldest = {UINT32_MAX, true};
+            EvictionRecency oldestBoring = {UINT32_MAX, true};
+            int oldestIndex = -1;
+            int oldestBoringIndex = -1;
+            for (int i = 1; i < numMeshNodes; i++) {
+                const meshtastic_NodeInfoLite *cand = &meshNodes->at(i);
+                const bool isFavoriteNode = nodeInfoLiteIsFavorite(cand);
+                const bool isIgnored = nodeInfoLiteIsIgnored(cand);
+                const bool isVerified = nodeInfoLiteIsKeyManuallyVerified(cand);
+                // last_heard, except that nodes heard this boot before the clock became trusted
+                // rank by their RAM arrival stamp instead of the 0 in the stored field.
+                const EvictionRecency candRecency = evictionRecency(cand);
+                // Simply the oldest non-favorite, non-ignored, non-verified node
+                if (!isFavoriteNode && !isIgnored && !isVerified &&
+                    (oldestIndex == -1 || evictionRecencyOlder(candRecency, oldest))) {
+                    oldest = candRecency;
+                    oldestIndex = i;
+                }
+                // The oldest "boring" node
+                if (!isFavoriteNode && !isIgnored && cand->public_key.size == 0 &&
+                    (oldestBoringIndex == -1 || evictionRecencyOlder(candRecency, oldestBoring))) {
+                    oldestBoring = candRecency;
+                    oldestBoringIndex = i;
+                }
+            }
+            // if we found a "boring" node, evict it
+            if (oldestBoringIndex != -1) {
+                oldestIndex = oldestBoringIndex;
+            }
+
+            if (oldestIndex != -1) {
+                const meshtastic_NodeInfoLite &evicted = meshNodes->at(oldestIndex);
+#if WARM_NODE_COUNT > 0
+                // Demote to the warm tier so the identity (and crucially the
+                // PKI key) outlives the hot-store slot.
+                warmStore.absorb(evicted.num, evicted.last_heard, evicted.public_key.size == 32 ? evicted.public_key.bytes : NULL,
+                                 evicted.role, warmProtectedCategory(evicted), nodeInfoLiteHasXeddsaSigned(&evicted));
+#endif
+                eraseNodeSatellites(evicted.num);
+                // Shove the remaining nodes down the chain
+                for (int i = oldestIndex; i < numMeshNodes - 1; i++) {
+                    meshNodes->at(i) = meshNodes->at(i + 1);
+                }
+                (numMeshNodes)--;
+            }
+        }
+'''
+NODEDB_EVICTION_SAFE = b'''        if (isFull()) {
+            LOG_WARN("Node database full or low on memory; refusing new node");
+            GermesStorageFault::noteRadioAdmissionBlocked();
+            return nullptr;
+        }
+'''
+NODEDB_APPEND_COMMENT_OLD = b'''        // Don't append past the end of the vector. The protected-node cap
+        // (numProtectedNodes() <= MAX_NUM_NODES-2) means the eviction above frees
+        // a slot in normal operation; this guards the legacy case of a pre-cap
+        // database that is full of protected nodes - refuse rather than overrun.'''
+NODEDB_APPEND_COMMENT_SAFE = b'''        // Never evict a peer to admit a new one. Keep this additional bound
+        // check in case capacity changes between the checks.'''
+NODEDB_CLEANUP_OLD = b'''        // Keep ignored (blocked) nodes even without user info: a block set by
+        // bare node ID has no NodeInfo and would otherwise be purged here,
+        // silently dropping the block.
+        if (nodeInfoLiteHasUser(&n) || nodeInfoLiteIsIgnored(&n)) {'''
+NODEDB_CLEANUP_SAFE = b'''        // A key or a private conversation can exist without NodeInfo. Keep
+        // every real node, including keyless entries; only blank slots go.
+        if (n.num != 0) {'''
+NODEDB_SELFCARE_OLD = b'''    const NodeNum self = getNodeNum();
+    const bool nodesOverCap = numMeshNodes > MAX_NUM_NODES;
+
+    // Confirm self is present'''
+NODEDB_SELFCARE_SAFE = b'''    const NodeNum self = getNodeNum();
+    // Never truncate an over-cap file or evict a peer to make room for self.
+    // Keep the on-disk file, use temporary defaults and surface the fault.
+    if (numMeshNodes > MAX_NUM_NODES || (numMeshNodes > 0 && !getMeshNode(self) && isFull())) {
+        LOG_ERROR("NodeDB cannot fit all peers and self; preserve file and block writes");
+        germesNodeDBGate.reject();
+        installDefaultNodeDatabase();
+    }
+    const bool nodesOverCap = numMeshNodes > MAX_NUM_NODES;
+
+    // Confirm self is present'''
+NODEDB_SELF_KEY_OLD = b'''    meshtastic_NodeInfoLite *selfNode = getMeshNode(self);
+    if (!selfNode && numMeshNodes > 0) {
+        LOG_WARN("NodeDB self-care: self 0x%08x absent from DB, re-adding", (unsigned)self);
+    } else if (selfNode && owner.public_key.size == 32 && selfNode->public_key.size == 32 &&
+               memcmp(selfNode->public_key.bytes, owner.public_key.bytes, 32) != 0) {
+        LOG_WARN("NodeDB self-care: self 0x%08x key mismatch, refreshing", (unsigned)self);
+    }'''
+NODEDB_SELF_KEY_SAFE = b'''    meshtastic_NodeInfoLite *selfNode = getMeshNode(self);
+    if (selfNode && owner.public_key.size == 32 && selfNode->public_key.size == 32 &&
+        memcmp(selfNode->public_key.bytes, owner.public_key.bytes, 32) != 0) {
+        LOG_ERROR("NodeDB self key mismatch; preserve file and block writes");
+        germesNodeDBGate.reject();
+        installDefaultNodeDatabase();
+        selfNode = nullptr;
+    } else if (!selfNode && numMeshNodes > 0) {
+        LOG_WARN("NodeDB self-care: self 0x%08x absent from DB, re-adding", (unsigned)self);
+    }'''
+NODEDB_IDENTITY_OLD = b'''    if (getMeshNode(oldNodeNum) != NULL) {
+        LOG_DEBUG("Old node num 0x%08x now 0x%08x, remove stale identity", oldNodeNum, newNodeNum);
+        removeNodeByNum(oldNodeNum);'''
+NODEDB_IDENTITY_SAFE = b'''    // Boot-time identity changes can remove the old row or overwrite a row
+    // at the newly derived number, including a key promoted from warm. Preserve
+    // both on-disk stores for offline inspection if either number is present.
+    bool germesIdentityCollision = getMeshNode(oldNodeNum) || getMeshNode(newNodeNum);
+#if WARM_NODE_COUNT > 0
+    germesIdentityCollision = germesIdentityCollision || warmStore.contains(oldNodeNum) || warmStore.contains(newNodeNum);
+#endif
+    if (germesNodeDBGate.isLoading() && germesIdentityCollision) {
+        LOG_ERROR("Node identity changed at boot; preserve NodeDB file and block writes");
+        germesNodeDBGate.reject();
+    }
+    if (getMeshNode(oldNodeNum) != NULL) {
+        LOG_DEBUG("Old node num 0x%08x now 0x%08x, remove stale identity", oldNodeNum, newNodeNum);
+        removeNodeByNum(oldNodeNum);'''
+NODEDB_RX_FULL_OLD = b'''            if (isFull()) {
+                if (Throttle::isWithinTimespanMs(lastFullEvictionMs, NODEDB_FULL_EVICTION_INTERVAL_MS)) {'''
+NODEDB_RX_FULL_SAFE = b'''            if (isFull()) {
+                // This branch can return before getOrCreateMeshNode sees it.
+                GermesStorageFault::noteRadioAdmissionBlocked();
+                if (Throttle::isWithinTimespanMs(lastFullEvictionMs, NODEDB_FULL_EVICTION_INTERVAL_MS)) {'''
+NODEDB_WARM_LOAD_OLD = b'''    warmStore.load();'''
+NODEDB_WARM_LOAD_SAFE = b'''    warmStore.load();
+    if (GermesStorageFault::warmLoadFailed()) {
+        LOG_ERROR("WarmStore load uncertain; preserve both stores and block NodeDB writes");
+        germesNodeDBGate.reject();
+    }'''
+NODEDB_SELFCARE_WARM_OLD = b'''        saveNodeDatabaseToDisk();
+#if WARM_NODE_COUNT > 0
+        warmStore.saveIfDirty();
+#endif'''
+NODEDB_SELFCARE_WARM_SAFE = b'''        // A successful NodeDB save commits the warm tier itself. Never write
+        // it separately after a failed/deferred NodeDB save.
+        saveNodeDatabaseToDisk();'''
+NODEDB_SIZE_OLD = b'''    size_t nodeDatabaseSize;
+    pb_get_encoded_size(&nodeDatabaseSize, meshtastic_NodeDatabase_fields, &nodeDatabase);
+''' + NODEDB_WRITE_SAFE
+NODEDB_SIZE_SAFE = b'''    size_t nodeDatabaseSize = 0;
+    const bool germesSized = pb_get_encoded_size(&nodeDatabaseSize, meshtastic_NodeDatabase_fields, &nodeDatabase);
+    // Do not open a file if sizing failed. Re-encode against a readback of
+    // the temporary file before replacing the original; SafeFile's 8-bit XOR
+    // alone can accept paired corruption and then lose a promoted warm key.
+    bool ok = germesSized && GermesNodeDBSave::save(nodeDatabaseFileName, nodeDatabaseSize,
+                                                    &meshtastic_NodeDatabase_msg, &nodeDatabase);
+    if (!ok)
+        GermesStorageFault::noteRadioSaveFailure();'''
+NODEDB_WARM_COMMIT_OLD = NODEDB_WARM_COMMENT_SAFE + b'''
+    warmStore.saveIfDirty();'''
+NODEDB_WARM_COMMIT_SAFE = b'''    // A warm take can move a key to the hot DB. Do not persist its removal
+    // unless nodes.proto was successfully committed first; retry either failure.
+    if (ok && !warmStore.saveIfDirty()) {
+        GermesStorageFault::noteRadioSaveFailure();
+        ok = false;
+    }'''
+
+NODEDB_PATCHES = NODEDB_PREVIOUS_PATCHES + (
+    (NODEDB_GUARD_INCLUDE_OLD, NODEDB_GUARD_INCLUDE_SAFE, 1),
+    (NODEDB_GUARD_GLOBAL_OLD, NODEDB_GUARD_GLOBAL_SAFE, 1),
+    (NODEDB_BEGIN_LOAD_OLD, NODEDB_BEGIN_LOAD_SAFE, 1),
+    (NODEDB_AUTO_RESET_OLD, NODEDB_AUTO_RESET_SAFE, 1),
+    (NODEDB_LOAD_OPEN_OLD, NODEDB_LOAD_OPEN_SAFE, 1),
+    (NODEDB_LOAD_DECODE_OLD, NODEDB_LOAD_DECODE_SAFE, 1),
+    (NODEDB_LOAD_DECISION_OLD, NODEDB_LOAD_DECISION_SAFE, 1),
+    *NODEDB_SUBDECODE_PATCHES,
+    (NODEDB_PUSH_OLD, NODEDB_PUSH_SAFE, 1),
+    (NODEDB_BOOT_SAVE_OLD, NODEDB_BOOT_SAVE_SAFE, 1),
+    (NODEDB_SAVE_GATE_OLD, NODEDB_SAVE_GATE_SAFE, 1),
+    (NODEDB_CLEANUP_OLD, NODEDB_CLEANUP_SAFE, 1),
+    (NODEDB_SELFCARE_OLD, NODEDB_SELFCARE_SAFE, 1),
+    (NODEDB_SELF_KEY_OLD, NODEDB_SELF_KEY_SAFE, 1),
+    (NODEDB_IDENTITY_OLD, NODEDB_IDENTITY_SAFE, 1),
+    (NODEDB_RX_FULL_OLD, NODEDB_RX_FULL_SAFE, 1),
+    (NODEDB_ADMISSION_ID_OLD, NODEDB_ADMISSION_ID_SAFE, 1),
+    (NODEDB_CONTACT_START_OLD, NODEDB_CONTACT_START_SAFE, 1),
+    (NODEDB_USER_START_OLD, NODEDB_USER_START_SAFE, 1),
+    (NODEDB_COMMIT_KEY_OLD, NODEDB_COMMIT_KEY_SAFE, 1),
+    (NODEDB_EVICTION_OLD, NODEDB_EVICTION_SAFE, 1),
+    (NODEDB_APPEND_COMMENT_OLD, NODEDB_APPEND_COMMENT_SAFE, 1),
+    (NODEDB_WARM_LOAD_OLD, NODEDB_WARM_LOAD_SAFE, 1),
+    (NODEDB_SELFCARE_WARM_OLD, NODEDB_SELFCARE_WARM_SAFE, 1),
+    (NODEDB_SIZE_OLD, NODEDB_SIZE_SAFE, 1),
+    (NODEDB_WARM_COMMIT_OLD, NODEDB_WARM_COMMIT_SAFE, 1),
+)
+
+LEGACY_CALLBACK_OLD = b'''        if (istream->bytes_left && pb_decode(istream, meshtastic_NodeInfoLite_Legacy_fields, &node))
+            vec->push_back(node);'''
+LEGACY_CALLBACK_SAFE = b'''        if (istream->bytes_left) {
+            if (!pb_decode(istream, meshtastic_NodeInfoLite_Legacy_fields, &node))
+                return false;
+            if (node.num == 0 || node.num == UINT32_MAX || vec->size() >= static_cast<size_t>(MAX_NUM_NODES))
+                return false; // no invalid or partial over-cap migration
+            for (const auto &existing : *vec)
+                if (existing.num == node.num)
+                    return false;
+            if (node.has_user && node.user.public_key.size != 0 && node.user.public_key.size != 32)
+                return false;
+            if (node.has_user && node.user.public_key.size == 32 &&
+                std::all_of(node.user.public_key.bytes, node.user.public_key.bytes + 32, [](uint8_t b) { return b == 0; }))
+                return false;
+            vec->push_back(node);
+        }'''
+LEGACY_CEILING_OLD = b'''    const size_t legacyBufSize = legacyEmptyEncoded + (MAX_NUM_NODES * meshtastic_NodeInfoLite_Legacy_size);'''
+LEGACY_CEILING_SAFE = b'''    const size_t legacyBufSize = legacyEmptyEncoded +
+        (static_cast<size_t>(MAX_NUM_NODES) * (meshtastic_NodeInfoLite_Legacy_size + 6));'''
+LEGACY_VALIDATE_OLD = b'''    if (legacyState != LoadFileResult::LOAD_SUCCESS) {
+        LOG_ERROR("Failed to load NodeDatabase via legacy descriptor; installing default");'''
+LEGACY_VALIDATE_SAFE = b'''    if (legacyState != LoadFileResult::LOAD_SUCCESS || legacyDb.version != nodeDatabase.version ||
+        legacyDb.nodes.size() > static_cast<size_t>(MAX_NUM_NODES)) {
+        LOG_ERROR("Failed to completely load NodeDatabase via legacy descriptor");'''
+LEGACY_PATCHES = (
+    (LEGACY_CALLBACK_OLD, LEGACY_CALLBACK_SAFE, 1),
+    (LEGACY_CEILING_OLD, LEGACY_CEILING_SAFE, 1),
+    (LEGACY_VALIDATE_OLD, LEGACY_VALIDATE_SAFE, 1),
+)
+
+
+# WarmNodeStore is a separate file: a node promoted from warm to hot must not
+# lose the old warm snapshot after a failed/partial load or a short write.
+WARM_INCLUDE_OLD = b'#include "FSCommon.h"\n'
+WARM_INCLUDE_SAFE = WARM_INCLUDE_OLD + b'''#if !defined(ARCH_ESP32) || !defined(FSCom)
+#error "Germes WarmStore guard requires ESP32 LittleFS"
+#endif
+#include "germes/GermesNodeDBGuard.h"
+#include "germes/GermesAtomicFile.h"
+'''
+WARM_FILE_OLD = b'static const char *warmFileName = "/prefs/warm.dat";'
+WARM_FILE_SAFE = WARM_FILE_OLD + b'''
+// Set only after a complete verified load, or a proven absent file.
+static std::atomic<bool> germesWarmLoadSafe{false};'''
+WARM_LOAD_OLD = b'''void WarmNodeStore::load()
+{
+    if (!entries)
+        return;
+    // Clear first - all failure paths below then correctly represent "empty",
+    // even if load() is called on an already-used instance.
+    memset(entries, 0, WARM_NODE_COUNT * sizeof(WarmNodeEntry));
+    concurrency::LockGuard g(spiLock);
+    auto f = FSCom.open(warmFileName, FILE_O_READ);
+    if (!f)
+        return;
+    WarmStoreHeader h;
+    if ((size_t)f.read((uint8_t *)&h, sizeof(h)) != sizeof(h)) {
+        f.close();
+        LOG_WARN("WarmStore: %s header read failed, starting empty", warmFileName);
+        return;
+    }
+    // Older snapshots are still accepted: same record size, fewer metadata bits in
+    // last_heard. Both are normalised to the current format below.
+    const bool known = h.magic == WARM_STORE_MAGIC || h.magic == WARM_STORE_MAGIC_V2 || h.magic == WARM_STORE_MAGIC_V1;
+    const WarmFormat fmt = h.magic == WARM_STORE_MAGIC_V1   ? WarmFormat::V1
+                           : h.magic == WARM_STORE_MAGIC_V2 ? WarmFormat::V2
+                                                            : WarmFormat::Current;
+    const bool legacy = fmt != WarmFormat::Current;
+    if (!known || h.entrySize != sizeof(WarmNodeEntry) || h.count > WARM_NODE_COUNT) {
+        f.close();
+        LOG_WARN("WarmStore: %s header invalid (magic=0x%08x entrySize=%u count=%u), starting empty", warmFileName, h.magic,
+                 h.entrySize, h.count);
+        return;
+    }
+    if (h.count) {
+        const size_t len = (size_t)h.count * sizeof(WarmNodeEntry);
+        const bool readOk = (size_t)f.read((uint8_t *)entries, len) == len;
+        f.close();
+        if (!readOk) {
+            LOG_WARN("WarmStore: %s entries read failed, starting empty", warmFileName);
+            return;
+        }
+        // CRC covers the bytes as written (v1 still has the old last_heard), so check before migrating.
+        if (crc32Buffer(entries, len) != h.crc) {
+            LOG_WARN("WarmStore: %s CRC mismatch, starting empty", warmFileName);
+            memset(entries, 0, WARM_NODE_COUNT * sizeof(WarmNodeEntry));
+            return;
+        }
+        // Normalise older records, then mark dirty so save() rewrites in the current format:
+        // v1's timestamp would be misread as role/protected, v2's bit 6 as an unverified signer.
+        if (fmt == WarmFormat::V1) {
+            for (size_t i = 0; i < WARM_NODE_COUNT; i++)
+                if (entries[i].num)
+                    entries[i].last_heard = 0;
+            dirty = true;
+        } else if (fmt == WarmFormat::V2) {
+            for (size_t i = 0; i < WARM_NODE_COUNT; i++)
+                if (entries[i].num)
+                    entries[i].last_heard &= ~(WARM_XEDDSA_SIGNED_MASK << WARM_XEDDSA_SIGNED_SHIFT);
+            dirty = true;
+        }
+    } else {
+        f.close();
+    }
+    LOG_INFO("WarmStore: loaded %u warm nodes from %s%s", h.count, warmFileName,
+             legacy ? " (migrated from an older format)" : "");
+}'''
+WARM_LOAD_SAFE = b'''void WarmNodeStore::load()
+{
+    // There is only one plaintext boot load on the supported ESP target.
+    germesWarmLoadSafe.store(false, std::memory_order_release);
+    if (!entries) {
+        GermesStorageFault::noteWarmLoadFailure();
+        return;
+    }
+    memset(entries, 0, WARM_NODE_COUNT * sizeof(WarmNodeEntry));
+    auto fail = [this]() {
+        memset(entries, 0, WARM_NODE_COUNT * sizeof(WarmNodeEntry));
+        GermesStorageFault::noteWarmLoadFailure();
+    };
+    concurrency::LockGuard g(spiLock);
+    const auto presence = GermesNodeDBGuard::probe(warmFileName);
+    if (presence == GermesNodeDBGuard::Presence::Missing) {
+        germesWarmLoadSafe.store(true, std::memory_order_release);
+        return;
+    }
+    if (presence != GermesNodeDBGuard::Presence::Present) {
+        LOG_ERROR("WarmStore: presence unknown; preserve file");
+        fail();
+        return;
+    }
+    auto f = FSCom.open(warmFileName, FILE_O_READ);
+    if (!f) {
+        LOG_ERROR("WarmStore: open failed; preserve file");
+        fail();
+        return;
+    }
+    WarmStoreHeader h{};
+    if (f.isDirectory() || f.size() < sizeof(h) || (size_t)f.read((uint8_t *)&h, sizeof(h)) != sizeof(h)) {
+        f.close();
+        LOG_ERROR("WarmStore: header read failed; preserve file");
+        fail();
+        return;
+    }
+    const bool known = h.magic == WARM_STORE_MAGIC || h.magic == WARM_STORE_MAGIC_V2 || h.magic == WARM_STORE_MAGIC_V1;
+    const WarmFormat fmt = h.magic == WARM_STORE_MAGIC_V1   ? WarmFormat::V1
+                           : h.magic == WARM_STORE_MAGIC_V2 ? WarmFormat::V2
+                                                            : WarmFormat::Current;
+    const bool legacy = fmt != WarmFormat::Current;
+    if (!known || h.reserved != 0 || h.entrySize != sizeof(WarmNodeEntry) || h.count > WARM_NODE_COUNT ||
+        f.size() != sizeof(h) + (size_t)h.count * sizeof(WarmNodeEntry)) {
+        f.close();
+        LOG_ERROR("WarmStore: invalid size or header; preserve file");
+        fail();
+        return;
+    }
+    const size_t len = (size_t)h.count * sizeof(WarmNodeEntry);
+    if (len && (size_t)f.read((uint8_t *)entries, len) != len) {
+        f.close();
+        LOG_ERROR("WarmStore: entries read failed; preserve file");
+        fail();
+        return;
+    }
+    f.close();
+    // Also validate the CRC of an empty snapshot. CRC is not authentication.
+    if (crc32Buffer(entries, len) != h.crc) {
+        LOG_ERROR("WarmStore: CRC mismatch; preserve file");
+        fail();
+        return;
+    }
+    for (size_t i = 0; i < h.count; ++i) {
+        if (entries[i].num == 0 || entries[i].num == UINT32_MAX) {
+            LOG_ERROR("WarmStore: invalid node number; preserve file");
+            fail();
+            return;
+        }
+        for (size_t j = 0; j < i; ++j) {
+            if (entries[j].num == entries[i].num) {
+                LOG_ERROR("WarmStore: duplicate node; preserve file");
+                fail();
+                return;
+            }
+        }
+    }
+    if (fmt == WarmFormat::V1) {
+        for (size_t i = 0; i < h.count; ++i)
+            entries[i].last_heard = 0;
+        dirty = h.count != 0;
+    } else if (fmt == WarmFormat::V2) {
+        for (size_t i = 0; i < h.count; ++i)
+            entries[i].last_heard &= ~(WARM_XEDDSA_SIGNED_MASK << WARM_XEDDSA_SIGNED_SHIFT);
+        dirty = h.count != 0;
+    }
+    germesWarmLoadSafe.store(true, std::memory_order_release);
+    LOG_INFO("WarmStore: loaded %u warm nodes from %s%s", h.count, warmFileName,
+             legacy ? " (migrated from an older format)" : "");
+}'''
+WARM_SAVE_OLD = b'''bool WarmNodeStore::save()
+{
+    if (!entries)
+        return false;
+    if (!powerHAL_isPowerLevelSafe()) {
+        LOG_ERROR("Trying to save WarmStore on unsafe device power level");
+        return false;
+    }
+
+    std::vector<WarmNodeEntry> packed(WARM_NODE_COUNT);
+    WarmStoreHeader h;
+    h.magic = WARM_STORE_MAGIC;
+    h.reserved = 0;
+    h.count = packEntries(entries, packed.data());
+    h.entrySize = sizeof(WarmNodeEntry);
+    h.crc = crc32Buffer(packed.data(), h.count * sizeof(WarmNodeEntry));
+
+    // SafeFile already does its own spiLock in its constructor and close().
+    // Avoid nesting spiLocks, as this will hang until watchdog reset!
+
+    {
+        concurrency::LockGuard g(spiLock);
+        FSCom.mkdir("/prefs");
+    }
+
+    auto f = SafeFile(warmFileName, false);
+
+    {
+        concurrency::LockGuard g(spiLock);
+        f.write((const uint8_t *)&h, sizeof(h));
+        f.write((const uint8_t *)packed.data(), h.count * sizeof(WarmNodeEntry));
+    }
+
+    bool ok = f.close();
+    if (!ok)
+        LOG_ERROR("WarmStore: can't write %s", warmFileName);
+    else
+        LOG_DEBUG("WarmStore: saved %u warm nodes to %s", h.count, warmFileName);
+    return ok;
+}'''
+WARM_SAVE_SAFE = b'''bool WarmNodeStore::save()
+{
+    if (!entries || !germesWarmLoadSafe.load(std::memory_order_acquire)) {
+        LOG_ERROR("WarmStore: save blocked after uncertain load");
+        GermesStorageFault::noteRadioSaveFailure();
+        return false;
+    }
+    if (!powerHAL_isPowerLevelSafe()) {
+        LOG_ERROR("Trying to save WarmStore on unsafe device power level");
+        GermesStorageFault::noteRadioSaveFailure();
+        return false;
+    }
+
+    std::vector<WarmNodeEntry> packed(WARM_NODE_COUNT);
+    WarmStoreHeader h{};
+    h.magic = WARM_STORE_MAGIC;
+    h.reserved = 0;
+    h.count = packEntries(entries, packed.data());
+    h.entrySize = sizeof(WarmNodeEntry);
+    const size_t len = (size_t)h.count * sizeof(WarmNodeEntry);
+    h.crc = crc32Buffer(packed.data(), len);
+    {
+        concurrency::LockGuard g(spiLock);
+        FSCom.mkdir("/prefs");
+    }
+
+    // Compare both the header and packed records byte-for-byte after closing
+    // and reopening the temp. Unlike the upstream XOR, paired corruption does
+    // not pass this readback. A failed check must never rename the old file.
+    GermesAtomicFile::CheckedTemp f(warmFileName);
+    const auto *headerBytes = reinterpret_cast<const uint8_t *>(&h);
+    const auto *entryBytes = reinterpret_cast<const uint8_t *>(packed.data());
+    const bool committed = f.write(headerBytes, sizeof(h)) && f.write(entryBytes, len) && f.beginVerify() &&
+                           f.compare(headerBytes, sizeof(h)) && f.compare(entryBytes, len) && f.commit();
+    if (!committed) {
+        LOG_ERROR("WarmStore: can't write %s", warmFileName);
+        GermesStorageFault::noteRadioSaveFailure();
+    } else {
+        LOG_DEBUG("WarmStore: saved %u warm nodes to %s", h.count, warmFileName);
+    }
+    return committed;
+}'''
+WARM_PATCHES = (
+    (WARM_INCLUDE_OLD, WARM_INCLUDE_SAFE, 1),
+    (WARM_FILE_OLD, WARM_FILE_SAFE, 1),
+    (WARM_LOAD_OLD, WARM_LOAD_SAFE, 1),
+    (WARM_SAVE_OLD, WARM_SAVE_SAFE, 1),
 )
 
 
@@ -268,18 +1020,23 @@ def replace_checked(text, patches, reverse=False):
     return text
 
 
-def classify_managed(raw, path, digest, patches):
-    """Only the exact pinned source or its exact reversible patch is accepted."""
+def classify_managed(raw, path, digest, patches, previous=()):
+    """Accept only the pin, this exact patch, or an explicitly known prior patch."""
     text, newline = normalized_source(raw, path)
     if hashlib.sha256(text).hexdigest() == digest:
         patched = replace_checked(text, patches)
         return "stock", patched.replace(b"\n", newline)
-    try:
-        restored = replace_checked(text, patches, reverse=True)
-        if hashlib.sha256(restored).hexdigest() == digest and replace_checked(restored, patches) == text:
-            return "patched", raw
-    except ValueError:
-        pass
+    for candidate in (patches, *previous):
+        try:
+            restored = replace_checked(text, candidate, reverse=True)
+            if hashlib.sha256(restored).hexdigest() != digest or replace_checked(restored, candidate) != text:
+                continue
+            if candidate is patches:
+                return "patched", raw
+            upgraded = replace_checked(restored, patches)
+            return "upgrade", upgraded.replace(b"\n", newline)
+        except ValueError:
+            pass
     raise ValueError(f"{path}: исходник не совпадает с проверенным Meshtastic v2.8.1 или нашим патчем")
 
 
@@ -296,7 +1053,7 @@ def read_regular(path, required=True):
         return f.read()
 
 
-def prepare_managed(path, digest, patches, revert=False):
+def prepare_managed(path, digest, patches, revert=False, previous=()):
     """Preflight all managed files before making any overlay/revert changes."""
     backup = path + ".stock-germes"
     raw = read_regular(path, required=not revert)
@@ -308,8 +1065,8 @@ def prepare_managed(path, digest, patches, revert=False):
     if raw is None:
         # Only --revert may restore an accidentally removed managed file.
         return {"path": path, "backup": backup, "saved": saved, "raw": None, "state": "missing"}
-    state, patched = classify_managed(raw, path, digest, patches)
-    if state == "patched" and saved is None:
+    state, patched = classify_managed(raw, path, digest, patches, previous=previous)
+    if state in ("patched", "upgrade") and saved is None:
         raise ValueError(f"{path}: патч найден, но нет {backup}; откат небезопасен")
     return {"path": path, "backup": backup, "saved": saved, "raw": raw, "state": state, "patched": patched}
 
@@ -419,12 +1176,17 @@ def main():
     tft_stock = tft_dst + ".stock"
     fs_header = os.path.join(fw, "src", "FSCommon.h")
     nodedb_cpp = os.path.join(fw, "src", "mesh", "NodeDB.cpp")
+    legacy_cpp = os.path.join(fw, "src", "mesh", "NodeDBLegacyMigration.cpp")
+    warm_cpp = os.path.join(fw, "src", "mesh", "WarmNodeStore.cpp")
 
     if args.revert:
         # Отказ до любых изменений, если бекап повреждён или управляемый
         # исходник был изменён: чужую работу нельзя молча перезаписать.
         fs_item = prepare_managed(fs_header, FS_SHA256, FS_PATCHES, revert=True)
-        nodedb_item = prepare_managed(nodedb_cpp, NODEDB_SHA256, NODEDB_PATCHES, revert=True)
+        nodedb_item = prepare_managed(nodedb_cpp, NODEDB_SHA256, NODEDB_PATCHES, revert=True,
+                                      previous=(NODEDB_PREVIOUS_PATCHES,))
+        legacy_item = prepare_managed(legacy_cpp, LEGACY_SHA256, LEGACY_PATCHES, revert=True)
+        warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
                 shutil.copy2(tft_stock, tft_dst)
@@ -434,6 +1196,8 @@ def main():
             print("  нет tftSetup.cpp.stock - клей не откатываю")
         revert_managed(fs_item, args.dry_run)
         revert_managed(nodedb_item, args.dry_run)
+        revert_managed(legacy_item, args.dry_run)
+        revert_managed(warm_item, args.dry_run)
         if os.path.isdir(germes_dst):
             if not args.dry_run:
                 shutil.rmtree(germes_dst)
@@ -460,7 +1224,10 @@ def main():
     # числе при --dry-run и --force. Неизвестная прошивка не получит неполный
     # защитный патч. Старый оверлей с FSBegin(false) и его бекапом допустим.
     fs_item = prepare_managed(fs_header, FS_SHA256, FS_PATCHES)
-    nodedb_item = prepare_managed(nodedb_cpp, NODEDB_SHA256, NODEDB_PATCHES)
+    nodedb_item = prepare_managed(nodedb_cpp, NODEDB_SHA256, NODEDB_PATCHES,
+                                  previous=(NODEDB_PREVIOUS_PATCHES,))
+    legacy_item = prepare_managed(legacy_cpp, LEGACY_SHA256, LEGACY_PATCHES)
+    warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES)
     for relative, digest in WRITE_DEPENDENCIES.items():
         dependency = os.path.join(fw, *relative.split("/"))
         text, _ = normalized_source(read_regular(dependency), dependency)
@@ -519,9 +1286,11 @@ def main():
     print("6) Безопасное монтирование файловой системы (FSCommon.h):")
     apply_managed(fs_item, args.dry_run)
     total += 1
-    print("7) Без автоформата и с временной копией nodes.proto (NodeDB.cpp):")
+    print("7) Защита загрузки и записи радио (NodeDB, миграция и warm.dat):")
     apply_managed(nodedb_item, args.dry_run)
-    total += 1
+    apply_managed(legacy_item, args.dry_run)
+    apply_managed(warm_item, args.dry_run)
+    total += 3
 
     if not args.no_bootpatch:
         print("8) boot-заливка в установленном device-ui:")

@@ -37,18 +37,30 @@ class NodeDB {
 // upstream also calls this directly during self-care and deliberate reset.
 static const char *nodeDatabaseFileName = "nodes.proto";
 static int meshtastic_NodeDatabase_msg = 0;
-static bool pretendWriteResult = true, sawAtomic = false;
-static bool saveProto(const char *, size_t, const int *, const int *, bool fullAtomic)
+static const int *meshtastic_NodeDatabase_fields = &meshtastic_NodeDatabase_msg;
+static bool pretendWriteResult = true, pretendSizeResult = true, pretendWarmResult = true, sawAtomic = false;
+static int warmCalls = 0;
+static bool pb_get_encoded_size(size_t *size, const int *, const int *)
 {
-    sawAtomic = fullAtomic;
+    *size = 4;
+    return pretendSizeResult;
+}
+namespace GermesNodeDBSave {
+static bool save(const char *, size_t, const int *, const int *)
+{
+    sawAtomic = true;
     return pretendWriteResult;
 }
-static bool directNodeSave(bool result)
+}
+static struct {
+    bool saveIfDirty() { ++warmCalls; return pretendWarmResult; }
+} warmStore;
+static bool directNodeSave(bool result, bool sizing = true, bool warm = true)
 {
-    pretendWriteResult = result;
-    size_t nodeDatabaseSize = 4;
+    pretendWriteResult = result; pretendSizeResult = sizing; pretendWarmResult = warm;
     int nodeDatabase = 0;
     // @PATCHED_NODE_SAVE_SNIPPET@
+    // @PATCHED_WARM_COMMIT@
     return ok;
 }
 static bool directNodePower(bool safe)
@@ -76,15 +88,25 @@ int main(int argc, char **argv)
     const char *test = argv[1];
     NodeDB db;
     if (std::strcmp(test, "direct-failure") == 0) {
-        assert(!directNodeSave(false) && sawAtomic);
+        assert(!directNodeSave(false) && sawAtomic && warmCalls == 0);
         assert(GermesStorageFault::radioSaveFailed());
-        assert(directNodeSave(true)); // a later success does not clear the warning
+        assert(directNodeSave(true) && warmCalls == 1); // a later success does not clear the warning
         assert(GermesStorageFault::radioSaveFailed());
         return 0;
     }
     if (std::strcmp(test, "direct-success") == 0) {
-        assert(directNodeSave(true) && sawAtomic);
+        assert(directNodeSave(true) && sawAtomic && warmCalls == 1);
         assert(!GermesStorageFault::radioSaveFailed());
+        return 0;
+    }
+    if (std::strcmp(test, "direct-size-failure") == 0) {
+        assert(!directNodeSave(true, false) && !sawAtomic && warmCalls == 0);
+        assert(GermesStorageFault::radioSaveFailed());
+        return 0;
+    }
+    if (std::strcmp(test, "direct-warm-failure") == 0) {
+        assert(!directNodeSave(true, true, false) && sawAtomic && warmCalls == 1);
+        assert(GermesStorageFault::radioSaveFailed());
         return 0;
     }
     if (std::strcmp(test, "direct-power") == 0) {

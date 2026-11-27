@@ -1,5 +1,6 @@
-// Real pinned SafeFile.cpp and real writecb/saveProto bodies with host doubles.
-// FakeFS is not ESP LittleFS and does not model power loss or VFS semantics.
+// Real pinned SafeFile.cpp and real writecb/saveProto bodies for the generic
+// preference path. NodeDB uses a separate checked temp writer. FakeFS is not
+// ESP LittleFS and does not model power loss or VFS semantics.
 #include "SafeFile.h"
 #include "germes/GermesStorageFault.h"
 #include <algorithm>
@@ -104,7 +105,7 @@ static bool pb_encode(pb_ostream_t *stream, const pb_msgdesc_t *, const void *ob
     if (encodeMode == EncodeMode::ShortWrite) fakeFS.shortWrite = true;
     if (!stream->callback(stream, bytes.data(), bytes.size())) return false;
     if (encodeMode == EncodeMode::SameXorCorruption) {
-        auto &tmp = fakeFS.files["/prefs/nodes.proto.tmp"];
+        auto &tmp = fakeFS.files["/prefs/other.proto.tmp"];
         assert(tmp.size() >= 2);
         tmp[0] ^= 1; tmp[1] ^= 1; // two flipped bits cancel in the 8-bit XOR
     }
@@ -121,8 +122,8 @@ class NodeDB {
 // @STOCK_SAVE_PROTO@
 // @PATCHED_SAVE_PROTO@
 
-static const char *name = "/prefs/nodes.proto";
-static const char *tmp = "/prefs/nodes.proto.tmp";
+static const char *name = "/prefs/other.proto";
+static const char *tmp = "/prefs/other.proto.tmp";
 static const std::vector<uint8_t> oldData{'O', 'L', 'D'};
 // Last two bytes XOR to zero: a short write of the first two can pass the
 // upstream 8-bit XOR readback despite losing the tail.

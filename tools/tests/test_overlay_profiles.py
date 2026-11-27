@@ -7,6 +7,7 @@ import gzip
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -28,9 +29,16 @@ class FirmwareOverlayProfiles(unittest.TestCase):
             (fw / "src/FSCommon.h").write_bytes((fixtures / "FSCommon.h").read_bytes())
             (fw / "src/mesh").mkdir()
             (fw / "src/mesh/NodeDB.cpp").write_bytes(gzip.decompress((fixtures / "NodeDB.cpp.gz").read_bytes()))
+            for name in ("NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp", "WarmNodeStore.h", "NodeDB.h",
+                         "mesh-pb-constants.cpp", "mesh-pb-constants.h"):
+                shutil.copyfile(fixtures / name, fw / "src/mesh" / name)
             for name in ("SafeFile.cpp", "SafeFile.h", "FSCommon.cpp"):
                 shutil.copyfile(fixtures / name, fw / "src" / name)
-            shutil.copyfile(fixtures / "mesh-pb-constants.cpp", fw / "src/mesh/mesh-pb-constants.cpp")
+            generated = fw / "src/mesh/generated/meshtastic"
+            generated.mkdir(parents=True)
+            with tarfile.open(fixtures / "proto_test_sources.tar.gz", "r:gz") as archive:
+                for name in ("deviceonly.pb.h", "deviceonly.pb.cpp", "deviceonly_legacy.pb.h", "deviceonly_legacy.pb.cpp"):
+                    (generated / name).write_bytes(archive.extractfile("meshtastic/" + name).read())
             (fw / "platformio.ini").write_text(PIN)
             for panel in ("35", "50", "70"):
                 result = subprocess.run([sys.executable, str(OVERLAY), "--fw", str(fw),
@@ -50,8 +58,8 @@ class FirmwareOverlayProfiles(unittest.TestCase):
                              "GermesMeshtasticRx.h", "GermesMeshtasticRx.cpp",
                              "HzMemoryNodeCache.h", "HzMemoryNodeCache.cpp",
                              "HzNodeRetentionAdvisor.h", "HzNodeRetentionAdvisor.cpp",
-                             "HzPeerJournal.h", "HzPeerJournal.cpp",
-                             "GermesStorageFault.h", "GermesStorageFault.cpp"):
+                             "HzPeerJournal.h", "HzPeerJournal.cpp", "GermesNodeDBGuard.h", "GermesNodeDBSave.h",
+                             "GermesAtomicFile.h", "GermesStorageFault.h", "GermesStorageFault.cpp"):
                     self.assertEqual((fw / "src/germes" / name).read_bytes(),
                                      (ROOT / "src/germes" / name).read_bytes(), name)
                 source = (f'#include "{hdr.as_posix()}"\n'

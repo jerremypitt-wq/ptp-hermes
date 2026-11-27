@@ -229,7 +229,7 @@ void GermesUI::refreshStatus(void)
     else
         lv_label_set_text_fmt(stTime, view->timeUncertain() ? "~%s" : "%s", buf);
     // «!» остаётся до перезагрузки: пропущенные nodeinfo могли не повториться.
-    const bool nodeIncomplete = view->nodeAdmissionBlocked();
+    const bool nodeIncomplete = view->nodeAdmissionBlocked() || view->radioAdmissionBlocked();
     lv_label_set_text_fmt(stOnline, nodeIncomplete ? "В сети: %u !" : "В сети: %u", (unsigned)view->onlineCount());
     lv_obj_set_style_text_color(stOnline, gmColor(nodeIncomplete ? p.danger : p.text), LV_PART_MAIN);
     // непрочитанные (только привязанные чаты + лички)
@@ -253,8 +253,8 @@ void GermesUI::refreshStatus(void)
         lv_obj_set_style_image_recolor(stLinkIcon, gmColor(view->radioConnected() ? p.ok : p.danger),
                                        LV_PART_MAIN);
     if (view->radioSaveFailed()) {
-        // Пока не перезагрузились, показываем проблему записи вместо текста
-        // связи. На больших панелях значок связи остаётся независимым.
+        // Пока не перезагрузились, показываем проблему загрузки/записи
+        // вместо текста связи. Значок связи остаётся независимым.
         lv_label_set_text(stLink, "FS!");
         lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
     } else if (view->radioConnected()) {
@@ -276,7 +276,15 @@ void GermesUI::addNodeStorageNotices(lv_obj_t *parent)
         lv_obj_set_style_text_font(warning, GermesTheme::fontSmall(), LV_PART_MAIN);
         lv_obj_set_style_text_color(warning, gmColor(GermesTheme::current().danger), LV_PART_MAIN);
     }
-    // У радио есть собственная NodeDB; этот экран не управляет её вытеснением.
+    if (view->radioAdmissionBlocked()) {
+        lv_obj_t *warning = lv_label_create(parent);
+        lv_label_set_text(warning, "Радио не добавило узел: база полна или мало памяти.");
+        lv_label_set_long_mode(warning, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(warning, lv_pct(100));
+        lv_obj_set_style_text_font(warning, GermesTheme::fontSmall(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(warning, gmColor(GermesTheme::current().danger), LV_PART_MAIN);
+    }
+    // Другие пути потери узлов в радио всё ещё возможны.
     lv_obj_t *radioHint = lv_label_create(parent);
     lv_label_set_text(radioHint, "База радио может забывать узлы независимо от экрана.");
     lv_label_set_long_mode(radioHint, LV_LABEL_LONG_WRAP);
@@ -290,14 +298,23 @@ void GermesUI::maybeShowNodeCapacityNotice(void)
     // Первое переполнение могло произойти на заставке, экране блокировки или
     // во сне. Сообщить один раз после пробуждения/разблокировки; постоянные
     // предупреждения остаются в строке состояния, контактах и детекторе.
-    if (nodeCapacityNoticeShown || !view->nodeAdmissionBlocked() || current == Screen::BOOT ||
-        current == Screen::LOCK || germesPanelAsleep())
+    const bool radioPending = view->radioAdmissionBlocked() && !radioCapacityNoticeShown;
+    const bool screenPending = view->nodeAdmissionBlocked() && !nodeCapacityNoticeShown;
+    if ((!radioPending && !screenPending) || current == Screen::BOOT || current == Screen::LOCK || germesPanelAsleep())
         return;
     // Не затирать другое уведомление, особенно об ошибке сохранения радио.
     if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN))
         return;
-    nodeCapacityNoticeShown = true;
-    toast("Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
+    // Два независимых отказа получают отдельные тосты. У радио может не быть
+    // callback узла, поэтому дополнительно обновляем открытые списки.
+    if (radioPending) {
+        radioCapacityNoticeShown = true;
+        view->pokeNodesDirty();
+        toast("Радио не добавило узел: база полна или мало памяти.");
+    } else {
+        nodeCapacityNoticeShown = true;
+        toast("Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
+    }
 }
 
 void GermesUI::maybeShowRadioSaveNotice(void)
@@ -310,7 +327,7 @@ void GermesUI::maybeShowRadioSaveNotice(void)
     if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN))
         return;
     radioSaveNoticeShown = true;
-    toast("Ошибка записи радио. Данные могли не сохраниться.");
+    toast("Ошибка базы или записи радио. Данные могут не сохраняться.");
 }
 
 lv_obj_t *GermesUI::addNavHeader(lv_obj_t *parent, const char *title, const char *sub)

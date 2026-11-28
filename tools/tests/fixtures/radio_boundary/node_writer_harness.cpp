@@ -513,15 +513,20 @@ static void testUserAndObservations()
     v.updateNode(42, 255, u);
     assert(v.nodeStore.find(42)->unmessagable);
     const HzTextOptions opt{0, 3, 0, 0};
-    assert(v.radioTx->sendDirectText(42, opt, "key") == HzTxResult::Unknown && v.adapter.lastPkc);
+    assert(v.radioTx->sendDirectText(42, opt, "partial") == HzTxResult::Rejected && v.adapter.textCalls == 0);
+    u.public_key.size = 32; // только размер, не проверенная принадлежность ключа
+    v.updateNode(42, 255, u);
+    assert(v.radioTx->sendDirectText(42, opt, "key") == HzTxResult::Unknown && v.adapter.lastPkc &&
+           v.adapter.textCalls == 1);
     v.nodeStore.markBadKey(42);
     v.updateNode(42, 255, u);
     assert(v.nodeStore.find(42)->hasBadKey); // тот же ключ не снимает ошибку
-    assert(v.radioTx->sendDirectText(42, opt, "bad") == HzTxResult::Unknown && !v.adapter.lastPkc);
+    assert(v.radioTx->sendDirectText(42, opt, "bad") == HzTxResult::Rejected && v.adapter.textCalls == 1);
     u.public_key.bytes[1] = 8;
     v.updateNode(42, 255, u);
     assert(!v.nodeStore.find(42)->hasBadKey && v.nodeStore.find(42)->lastHeard == 10);
-    assert(v.radioTx->sendDirectText(42, opt, "new") == HzTxResult::Unknown && v.adapter.lastPkc);
+    assert(v.radioTx->sendDirectText(42, opt, "new") == HzTxResult::Unknown && v.adapter.lastPkc &&
+           v.adapter.textCalls == 2);
     v.nodeStore.updateLastHeard(42, 0);
     v.updateNode(42, 255, u);
     assert(v.nodeStore.find(42)->lastHeard == v.curtime && v.nodeStore.find(42)->viaMqtt);
@@ -844,7 +849,7 @@ static void testAllDmProtectedAtCapacity()
     assert(view.nodeStore.find(peer) && view.nodeStore.size() == MAX_NUM_NODES_VIEW);
     assert(view.adapter.sendDirectText(peer, options, "still protected") == HzTxResult::Unknown && view.adapter.lastPkc);
     // usePkc в двойнике не доказывает ни реального шифрования, ни сохранности
-    // ключа на радио; существующая политика отправки здесь не меняется.
+    // или принадлежности ключа на радио.
 }
 
 static void testAdvisorWithSimulatedDmDirectory()

@@ -27,7 +27,7 @@ int main()
     std::strcpy(user.long_name, "Alpha");
     std::strcpy(user.short_name, "A1");
     user.hw_model = static_cast<meshtastic_HardwareModel>(1);
-    user.public_key.size = 1;
+    user.public_key.size = 32;
     user.public_key.bytes[0] = 10;
     store.upsertUser(42, 3, 1000, user, false);
     assert(source.findNode(42, out) && source.nodeCount() == 1);
@@ -47,11 +47,11 @@ int main()
     const HzTextOptions opts{3, 4, 1000, 1};
     assert(tx.sendDirectText(42, opts, "one") == HzTxResult::Unknown && adapter.sent == 1 && adapter.pkc);
     store.markBadKey(42);
-    assert(tx.sendDirectText(42, opts, "two") == HzTxResult::Unknown && adapter.sent == 2 && !adapter.pkc);
-    user.public_key.bytes[0] = 11; // смена ключа снимает прежнюю отметку ошибки
+    assert(tx.sendDirectText(42, opts, "two") == HzTxResult::Rejected && adapter.sent == 1);
+    user.public_key.bytes[0] = 11; // смена ключа снимает прежнюю отметку ошибки, но не доказывает доверие
     store.upsertUser(42, 255, 1001, user, false);
     assert(source.findNode(42, out) && out.channel == 3 && out.lastHeard == 1001);
-    assert(tx.sendDirectText(42, opts, "three") == HzTxResult::Unknown && adapter.sent == 3 && adapter.pkc);
+    assert(tx.sendDirectText(42, opts, "three") == HzTxResult::Unknown && adapter.sent == 2 && adapter.pkc);
 
     store.updateSignal(42, -99, -2.5f);
     assert(source.findNode(42, out) && out.hasSignal && out.rssi == -99 && out.snr == -2.5f && out.hopsAway == 0);

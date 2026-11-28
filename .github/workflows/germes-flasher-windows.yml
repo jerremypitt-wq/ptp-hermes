@@ -9,6 +9,7 @@ on:
       - fw/overlay.py
       - tools/tests/test_overlay_storage.py
       - tools/tests/fixtures/overlay/**
+      - tools/tests/fixtures/meshtastic_pki/**
       - tools/build/build.py
       - tools/build/package.py
       - tools/build/poi_pack.py
@@ -26,6 +27,7 @@ on:
       - fw/overlay.py
       - tools/tests/test_overlay_storage.py
       - tools/tests/fixtures/overlay/**
+      - tools/tests/fixtures/meshtastic_pki/**
       - tools/build/build.py
       - tools/build/package.py
       - tools/build/poi_pack.py

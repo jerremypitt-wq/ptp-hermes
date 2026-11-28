@@ -332,6 +332,12 @@ with gzip.open(os.path.join(fixtures, "NodeDB.cpp.gz"), "rb") as f:
     stock_nodedb = f.read()
 with open(os.path.join(fwroot, "src", "mesh", "NodeDB.cpp"), "wb") as f:
     f.write(stock_nodedb)
+pki_fixtures = os.path.join(REPO, "tools", "tests", "fixtures", "meshtastic_pki")
+os.makedirs(os.path.join(fwroot, "src", "modules"), exist_ok=True)
+for name, dest in (("CryptoEngine.cpp", "mesh"), ("TextMessageModule.cpp", "modules")):
+    with gzip.open(os.path.join(pki_fixtures, name + ".gz"), "rb") as source:
+        with open(os.path.join(fwroot, "src", dest, name), "wb") as target:
+            target.write(source.read())
 for name in ("NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp", "WarmNodeStore.h", "NodeDB.h",
              "mesh-pb-constants.cpp", "mesh-pb-constants.h"):
     shutil.copyfile(os.path.join(fixtures, name), os.path.join(fwroot, "src", "mesh", name))
@@ -357,6 +363,10 @@ check("ov-fs-backup", ovmod.FS_OLD in open(fs_header + ".stock-germes", "rb").re
 nodedb_path = os.path.join(fwroot, "src", "mesh", "NodeDB.cpp")
 check("ov-nodedb-safe", ovmod.NODEDB_FORMAT_SAFE in open(nodedb_path, "rb").read())
 check("ov-nodedb-backup", open(nodedb_path + ".stock-germes", "rb").read() == stock_nodedb)
+crypto_path = os.path.join(fwroot, "src", "mesh", "CryptoEngine.cpp")
+text_path = os.path.join(fwroot, "src", "modules", "TextMessageModule.cpp")
+check("ov-crypto-log", ovmod.CRYPTO_PATCHES[0][1] in open(crypto_path, "rb").read())
+check("ov-text-log", ovmod.TEXT_MODULE_PATCHES[0][1] in open(text_path, "rb").read())
 check("ov-target", os.path.isfile(os.path.join(hzdst, "germes_target.h")))
 with open(os.path.join(REPO, "src", "germes", "GermesStrings.h"), "rb") as f:
     real_hz = f.read()
@@ -386,6 +396,10 @@ check("ov-fs-revert", ovmod.FS_OLD in open(fs_header, "rb").read()
       and not os.path.exists(fs_header + ".stock-germes"))
 check("ov-nodedb-revert", open(nodedb_path, "rb").read() == stock_nodedb
       and not os.path.exists(nodedb_path + ".stock-germes"))
+check("ov-crypto-revert", ovmod.CRYPTO_PATCHES[0][0] in open(crypto_path, "rb").read()
+      and not os.path.exists(crypto_path + ".stock-germes"))
+check("ov-text-revert", ovmod.TEXT_MODULE_PATCHES[0][0] in open(text_path, "rb").read()
+      and not os.path.exists(text_path + ".stock-germes"))
 
 print("== build.py: игровой пакет в data/gmmap ==")
 try:

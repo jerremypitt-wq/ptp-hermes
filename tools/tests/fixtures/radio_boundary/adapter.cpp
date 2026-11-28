@@ -81,8 +81,8 @@ static void testAdapter()
     RecordingController adapter;
     IHzRadioTx &radio = adapter;
     HzTextOptions opt{3, 4, 1704067200u, 123};
-    // Пустой NodeStore уже принадлежит контроллеру. Когда получатель ещё не
-    // известен, сохраняется прежний Meshtastic fallback на канал.
+    // Пустой NodeStore уже принадлежит контроллеру. Личка без подходящих
+    // сведений в экранном кэше не передаётся нижнему уровню.
     assert(adapter.nodeCount() == 0);
     std::string utf8 = "Привет, Гермес!";
     assert(radio.sendChannelText(opt, utf8.c_str()) == HzTxResult::Unknown);
@@ -93,26 +93,37 @@ static void testAdapter()
         assert(adapter.bytes[i] == 0);
 
     NodeStore &store = adapter.testNodes();
-    assert(radio.sendDirectText(42, opt, "unknown") == HzTxResult::Unknown);
-    assert(adapter.texts == 2 && adapter.to == 42 && !adapter.usePkc);
-    store.entries[42].hasKey = true;
+    assert(radio.sendDirectText(42, opt, "unknown") == HzTxResult::Rejected);
+    assert(radio.sendDirectText(0, opt, "zero") == HzTxResult::Rejected);
+    assert(radio.sendDirectText(0xFFFFFFFFu, opt, "broadcast") == HzTxResult::Rejected);
+    assert(adapter.texts == 1);
+    NodeRecord &peer = store.entries[42];
+    assert(radio.sendDirectText(42, opt, "no key") == HzTxResult::Rejected);
+    peer.hasKey = true; // сведения о пользователе и длине отсутствуют
+    assert(radio.sendDirectText(42, opt, "no user") == HzTxResult::Rejected);
+    peer.hasUser = true;
+    for (uint8_t size : {uint8_t(0), uint8_t(1), uint8_t(31), uint8_t(33)}) {
+        peer.user.publicKeySize = size;
+        assert(radio.sendDirectText(42, opt, "incomplete key") == HzTxResult::Rejected);
+    }
+    assert(adapter.texts == 1);
+    peer.user.publicKeySize = 32;
     assert(radio.sendDirectText(42, opt, "known") == HzTxResult::Unknown);
-    assert(adapter.texts == 3 && adapter.to == 42 && adapter.usePkc);
-    store.entries[42].hasBadKey = true;
-    assert(radio.sendDirectText(42, opt, "bad key") == HzTxResult::Unknown);
-    assert(adapter.texts == 4 && !adapter.usePkc);
-    store.entries[42].hasKey = false;
-    store.entries[42].hasBadKey = false;
-    assert(radio.sendDirectText(42, opt, "no key") == HzTxResult::Unknown);
-    assert(adapter.texts == 5 && !adapter.usePkc);
+    assert(adapter.texts == 2 && adapter.to == 42 && adapter.usePkc);
+    peer.hasBadKey = true;
+    assert(radio.sendDirectText(42, opt, "bad key") == HzTxResult::Rejected);
+    peer.hasKey = false;
+    peer.hasBadKey = false;
+    assert(radio.sendDirectText(42, opt, "no key") == HzTxResult::Rejected);
+    peer.hasKey = true;
     assert(radio.sendDirectText(42, opt, nullptr) == HzTxResult::Rejected);
-    assert(adapter.texts == 5);
+    assert(adapter.texts == 2);
     std::string max(meshtastic_Constants_DATA_PAYLOAD_LEN - 1, 'x');
     assert(radio.sendChannelText(opt, max.c_str()) == HzTxResult::Unknown);
-    assert(adapter.texts == 6 && adapter.text == max);
+    assert(adapter.texts == 3 && adapter.text == max && !adapter.usePkc);
     max.push_back('y');
     assert(radio.sendChannelText(opt, max.c_str()) == HzTxResult::Rejected);
-    assert(adapter.texts == 6); // журнал требует длину меньше DATA_PAYLOAD_LEN
+    assert(adapter.texts == 3); // журнал требует длину меньше DATA_PAYLOAD_LEN
 
     assert(radio.broadcastTime(6, 2, 0x01020304u));
     assert(adapter.raw == 1 && adapter.to == 0xFFFFFFFFu && adapter.channel == 6 && adapter.hopLimit == 2);

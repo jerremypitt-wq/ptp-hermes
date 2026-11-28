@@ -1723,21 +1723,8 @@ void GermesUI::tick(void)
                     view->pokeNodesDirty();
                 }
             }
-            else if (current == Screen::CHAT && !chatIsChannel) {
-                // обновить подпись лички (last heard)
-                if (chatSub && lv_obj_is_valid(chatSub)) {
-                    char buf[64];
-                    HzNodeInfo node;
-                    if (view->findNode(chatPeer, node)) {
-                        char lh[24];
-                        fmtLastHeard(view, node.lastHeard, lh, sizeof(lh));
-                        gsnprintf(buf, sizeof(buf), "%s · %s", view->nodeShortName(chatPeer), lh);
-                    } else {
-                        gsnprintf(buf, sizeof(buf), "0x%08X", (unsigned)chatPeer);
-                    }
-                    lv_label_set_text(chatSub, buf);
-                }
-            }
+            // В личном чате постоянное предупреждение о непроверенной защите
+            // не заменяется подписью контакта при обновлениях базы узлов.
         }
     }
 }

@@ -55,6 +55,16 @@ class RadioBoundaryRuntime(unittest.TestCase):
         self.assertNotIn("meshtastic_", interface)
         self.assertNotIn('"graphics/', interface)
 
+    def test_private_chat_warning_stays_visible_instead_of_security_claim(self):
+        chat = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
+        ui = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
+        build = chat[chat.index("void GermesUI::buildChat(void)"):chat.index("// ---------------- навигация")]
+        self.assertIn('gsnprintf(sub, sizeof(sub), "Защита не подтверждена")', build)
+        self.assertIn("if (!chatIsChannel && chatSub)", build)
+        self.assertIn("GermesTheme::current().text", build)
+        self.assertIn("view->channelIsLocked(chatCh)", build)  # lock is channel-only
+        self.assertNotIn("lv_label_set_text(chatSub, buf)", ui)  # node refresh cannot overwrite warning
+
     def test_real_header_checks_follow_project_pins(self):
         script = (ROOT / "tools/tests/check_radio_real_headers.sh").read_text(encoding="utf-8")
         overlay = (ROOT / "fw/overlay.py").read_text(encoding="utf-8")

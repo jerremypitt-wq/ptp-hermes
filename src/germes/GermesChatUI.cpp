@@ -87,18 +87,16 @@ void GermesUI::buildChat(void)
         gsnprintf(sub, sizeof(sub), "%s · %s", view->channelLabel(chatCh), lock);
     } else {
         formatSender(chatPeer, title, sizeof(title));
-        HzNodeInfo node;
-        if (view->findNode(chatPeer, node)) {
-            char lh[24];
-            fmtLastHeard(view, node.lastHeard, lh, sizeof(lh));
-            gsnprintf(sub, sizeof(sub), "%s · %s", view->nodeShortName(chatPeer), lh);
-        } else {
-            gsnprintf(sub, sizeof(sub), "0x%08X", (unsigned)chatPeer);
-        }
+        // PKI лишь запрашивается. Текущий API не подтверждает личность,
+        // входящую защиту и поведение внешнего радио, а история не шифруется.
+        // Не заменять это предупреждение состоянием узла при обновлении UI.
+        gsnprintf(sub, sizeof(sub), "Защита не подтверждена");
     }
 
     addStatusBar(scr);
     addNavHeader(scr, title, sub);
+    if (!chatIsChannel && chatSub)
+        lv_obj_set_style_text_color(chatSub, gmColor(GermesTheme::current().text), LV_PART_MAIN);
 
     const GermesBoard::Metrics &m = GermesBoard::ui();
     int16_t top = gStatusH() + gHeaderH() + 2;

@@ -1507,6 +1507,8 @@ void GermesView::sendDirectMessage(uint32_t peer, const char *text)
     uint8_t ch = nodeChannel(peer);
     uint32_t reqId = requests.addRequest(peer, ResponseHandler::TextMessageRequest, nullptr, nullptr);
     HzTxResult result = radioTx->sendDirectText(peer, {ch, nodeHopLimit(peer), getActTime(), reqId}, s.c_str());
+    if (result == HzTxResult::Rejected && radioConnected() && ui)
+        ui->toast("Личное сообщение не отправлено");
     uint8_t st;
     uint32_t track = 0;
     if (result == HzTxResult::Rejected || onlineCount() == 0) {

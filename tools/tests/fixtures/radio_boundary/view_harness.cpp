@@ -173,6 +173,7 @@ int main()
     view.sendDirectMessage(42, "no key");
     assert(view.store.status == kHzSendFailed && view.store.tracked == 0 &&
            view.pendingTexts.size() == 1 && view.requests.removed.back() == 106);
+    assert(ui.toasts.back() == "Личное сообщение не отправлено");
     assert(!view.mapSendDmRaw(42, 6, "point"));
     assert(view.requests.removed.back() == 107);
     radio.textResult = HzTxResult::Queued;

@@ -38,12 +38,20 @@ HzTxResult GmMeshtasticController::sendChannelText(const HzTextOptions &options,
 
 HzTxResult GmMeshtasticController::sendDirectText(uint32_t peer, const HzTextOptions &options, const char *text)
 {
-    // Та же база, что обслуживает чтение и обновления узлов: PKI при
-    // наличии исправного ключа, иначе прежний fallback на канал. Для новой
-    // закрытой сети эта политика не является гарантией конфиденциальности.
+    // Это лишь предварительный фильтр экранной базы: она не хранит полный
+    // ключ и не подтверждает личность. Радио использует свою отдельную NodeDB.
+    // Не отправлять в общий канал при неизвестном/неполном/плохом ключе.
+    if (!peer || peer == kBroadcast)
+        return HzTxResult::Rejected;
     const NodeRecord *node = nodes_.find(peer);
-    bool usePkc = node && node->hasKey && !node->hasBadKey;
-    return sendTextTo(peer, options, usePkc, text);
+    if (!node || !node->hasUser || !node->hasKey || node->hasBadKey || node->user.publicKeySize != 32)
+        return HzTxResult::Rejected;
+
+    // Всегда явно требовать PKI, а не доверять автоматическому выбору режима.
+    // Закреплённый Router отклоняет запрос при невозможности PKI, но внешний
+    // радиомодуль может вести себя иначе. Это не проверка личности, шифрования
+    // или доставки; ViewController возвращает void, поэтому ответ Unknown.
+    return sendTextTo(peer, options, true, text);
 }
 
 bool GmMeshtasticController::broadcastTime(uint8_t channel, uint8_t hopLimit, uint32_t epoch)

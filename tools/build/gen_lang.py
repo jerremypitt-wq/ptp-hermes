@@ -336,6 +336,8 @@ PAIRS = [
     ("Пока тихо в эфире...\nНапиши первым.", "Quiet on air...\nBe the first to write."),
     ("Личных чатов пока нет.\nОткрой Контакты и напиши бойцу.", "No direct chats yet.\nOpen Contacts and message a fighter."),
     ("Личные чаты очищены", "Direct chats cleared"),
+    ("Личное сообщение не отправлено", "Direct message not sent"),
+    ("Защита не подтверждена", "Privacy not verified"),
     ("Удалить ВСЮ историю личных сообщений на этом приборе?", "Delete ALL direct message history on this device?"),
     ("Выбери контакт", "Pick a contact"),
     ("Выбери контакт слева", "Pick a contact on the left"),

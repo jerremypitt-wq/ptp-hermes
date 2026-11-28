@@ -16,6 +16,7 @@ on:
       - tools/tests/check_radio_real_headers.sh
       - tools/tests/check_airtime_radiolib.py
       - tools/tests/test_radio_boundary_runtime.py
+      - tools/tests/test_meshtastic_pki_path.py
       - tools/tests/test_radio_view_runtime.py
       - tools/tests/test_radio_receive_runtime.py
       - tools/tests/test_radio_node_ui_runtime.py
@@ -31,11 +32,13 @@ on:
       - tools/tests/test_overlay_profiles.py
       - tools/tests/test_overlay_storage.py
       - tools/tests/fixtures/radio_boundary/**
+      - tools/tests/fixtures/meshtastic_pki/**
       - tools/tests/fixtures/peer_journal/**
       - tools/tests/fixtures/native_relay/**
       - tools/tests/fixtures/native_airtime/**
       - tools/tests/fixtures/overlay/**
       - tools/build/tests/test_persisted_files_runtime.py
+      - tools/build/tests/test_build.py
       - tools/build/tests/test_group_contacts_runtime.py
       - tools/build/tests/test_lang.py
       - tools/build/tests/test_lang_runtime.py
@@ -57,6 +60,7 @@ on:
       - tools/tests/check_radio_real_headers.sh
       - tools/tests/check_airtime_radiolib.py
       - tools/tests/test_radio_boundary_runtime.py
+      - tools/tests/test_meshtastic_pki_path.py
       - tools/tests/test_radio_view_runtime.py
       - tools/tests/test_radio_receive_runtime.py
       - tools/tests/test_radio_node_ui_runtime.py
@@ -72,11 +76,13 @@ on:
       - tools/tests/test_overlay_profiles.py
       - tools/tests/test_overlay_storage.py
       - tools/tests/fixtures/radio_boundary/**
+      - tools/tests/fixtures/meshtastic_pki/**
       - tools/tests/fixtures/peer_journal/**
       - tools/tests/fixtures/native_relay/**
       - tools/tests/fixtures/native_airtime/**
       - tools/tests/fixtures/overlay/**
       - tools/build/tests/test_persisted_files_runtime.py
+      - tools/build/tests/test_build.py
       - tools/build/tests/test_group_contacts_runtime.py
       - tools/build/tests/test_lang.py
       - tools/build/tests/test_lang_runtime.py
@@ -106,6 +112,7 @@ jobs:
       - name: Test existing adapter and neutral interface
         run: |
           python tools/tests/test_radio_boundary_runtime.py
+          python tools/tests/test_meshtastic_pki_path.py
           python tools/tests/test_radio_view_runtime.py
           python tools/tests/test_radio_receive_runtime.py
           python tools/tests/test_radio_node_ui_runtime.py
@@ -134,6 +141,7 @@ jobs:
           GERMES_SX1262_SANITIZE=1 python tools/tests/test_native_sx1262_rx_runtime.py
           GERMES_CHAT_SANITIZE=1 python tools/tests/test_chat_retention_runtime.py
           GERMES_STORAGE_SANITIZE=1 python tools/tests/test_overlay_storage.py
+          GERMES_PKI_SANITIZE=1 python tools/tests/test_meshtastic_pki_path.py
       - name: Check pinned headers and NodeStores with ASAN and UBSAN
         run: GERMES_RADIO_SANITIZE=1 bash tools/tests/check_radio_real_headers.sh
       - name: Test RX adapter with pinned RadioLib and a simulated SPI chip

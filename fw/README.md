@@ -127,7 +127,7 @@ Select-String "GERMES_PACKET_LINK" .\src\germes\germes_target.h
 # & $py -m platformio device monitor -b 115200
 ```
 
-`pio pkg install` нужен ДО оверлея, чтобы шаг 8 (boot-заливка) застал
+`pio pkg install` нужен ДО оверлея, чтобы шаг 9 (boot-заливка) застал
 установленный device-ui. Если libdeps не было — overlay предупредит, файлы
 всё равно скопируются; тогда повторить `overlay.py` после первой сборки.
 
@@ -135,8 +135,9 @@ Select-String "GERMES_PACKET_LINK" .\src\germes\germes_target.h
 инструмент `tools/flasher/` (один `.exe` + папка пакета): см. его README.
 
 Проверка без сборки: `overlay.py --fw . --dry-run`. Оверлей проверяет полные
-SHA-256 закреплённых `FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigration.cpp` и
-`WarmNodeStore.cpp`, а также неизменённые `SafeFile.{h,cpp}`, `FSCommon.cpp`,
+SHA-256 закреплённых `FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigration.cpp`,
+`WarmNodeStore.cpp`, `CryptoEngine.cpp` и `TextMessageModule.cpp`, а также
+неизменённые `SafeFile.{h,cpp}`, `FSCommon.cpp`,
 `NodeDB.h`, `WarmNodeStore.h`, `mesh-pb-constants.{h,cpp}` и файлы схем
 `deviceonly`/`deviceonly_legacy` (`.pb.h` и `.pb.cpp`). Окончания CRLF
 допустимы. Это не проверка всех транзитивных зависимостей. Только оригинал
@@ -148,13 +149,15 @@ SHA-256 закреплённых `FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigrat
 оверлея одновременно на одном дереве.
 
 Откат: `overlay.py --fw . --revert` восстановит `tftSetup.cpp` из `.stock`,
-`FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigration.cpp` и `WarmNodeStore.cpp`
-из `.stock-germes`, затем удалит `src/germes`.
+`FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigration.cpp`, `WarmNodeStore.cpp`,
+`CryptoEngine.cpp` и `TextMessageModule.cpp` из `.stock-germes`, затем удалит
+`src/germes`.
 Если управляемый исходник или копия были изменены, откат останавливается, не
 перезаписывая их; сначала сохраните свои правки и разберитесь с расхождением.
 `--revert --dry-run` только проверяет и показывает действия. Boot-патч в `.pio`
-не откатывается. Откат исходников **возвращает стоковые риски форматирования и
-записи**, а не восстанавливает файлы с устройства.
+не откатывается. Откат исходников **возвращает стоковые риски форматирования,
+записи и вывода секретов/текста в журналы**, а не восстанавливает файлы с
+устройства.
 
 ## Карта файлов
 
@@ -170,6 +173,8 @@ SHA-256 закреплённых `FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigrat
 | `src/mesh/NodeDB.cpp` апстрима | ограничения вытеснения, загрузки и записи радио, индикация ошибок (оригинал → `.stock-germes`) |
 | `src/mesh/NodeDBLegacyMigration.cpp` апстрима | проверка ошибок чтения legacy-базы (оригинал → `.stock-germes`) |
 | `src/mesh/WarmNodeStore.cpp` апстрима | проверка загрузки и временная копия `warm.dat` (оригинал → `.stock-germes`) |
+| `src/mesh/CryptoEngine.cpp` апстрима | без двух выводов части производного общего ключа PKI (оригинал → `.stock-germes`) |
+| `src/modules/TextMessageModule.cpp` апстрима | без вывода текста в конкретном радио-логе (оригинал → `.stock-germes`) |
 
 Почему это работает без правок ini: `src/germes/` компилируется общим
 `src_filter +<*>`; quoted-инклуды (`"config.h"`, `"germes_target.h"`,
@@ -190,7 +195,11 @@ extra-скрипт самого device-ui по `-D VIEW_320x240`; логи `ILOG
   (видно и в скане I2C самой прошивки), тач работает без правок.
 - Перезагрузка из настроек / сбросы действуют на весь ПДА (строки в UI
   так и говорят), т.к. радио — часть той же прошивки.
-- Шаг 8 красит boot-заливку из зелёной (0x3DDA83) в чёрную — тот же патч,
+- Шаг 8 убирает две строки с частью PKI-ключа и одну строку с текстом из
+  журнала встроенного радио, не меняя криптографию и не удаляя историю. Это
+  не устраняет остальные логи (в частности device-ui) и не шифрует файлы.
+  Внешнее UART-радио этот патч не затрагивает.
+- Шаг 9 красит boot-заливку из зелёной (0x3DDA83) в чёрную — тот же патч,
   что `bin/patch_deviceui_boot.py` делает для standalone.
 
 ## Диагностика

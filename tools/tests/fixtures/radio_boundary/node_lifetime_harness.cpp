@@ -64,7 +64,7 @@ static void testConstructorAndIsolation()
 
         char name[] = "Alpha";
         const char shortName[] = "A1";
-        const uint8_t key[] = {7, 0, 9};
+        const uint8_t key[32] = {7, 0, 9}; // тестовый размер, не проверенная identity
         HzRxNodeUpdate update;
         update.node = 42; update.channel = 3; update.lastHeard = 111;
         update.user.longName = {name, sizeof(name) - 1};

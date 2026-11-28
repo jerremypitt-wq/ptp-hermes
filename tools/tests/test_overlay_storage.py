@@ -25,6 +25,9 @@ overlay = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(overlay)
 STOCK_NODEDB = gzip.decompress((FIXTURES / "NodeDB.cpp.gz").read_bytes())
 STOCK_FS = (FIXTURES / "FSCommon.h").read_bytes().replace(b"\r\n", b"\n")
+PKI_FIXTURES = ROOT / "tools/tests/fixtures/meshtastic_pki"
+STOCK_CRYPTO = gzip.decompress((PKI_FIXTURES / "CryptoEngine.cpp.gz").read_bytes())
+STOCK_TEXT_MODULE = gzip.decompress((PKI_FIXTURES / "TextMessageModule.cpp.gz").read_bytes())
 PROTO_NAMES = ("deviceonly.pb.h", "deviceonly.pb.cpp", "deviceonly_legacy.pb.h", "deviceonly_legacy.pb.cpp")
 with tarfile.open(FIXTURES / "proto_test_sources.tar.gz", "r:gz") as archive:
     STOCK_PROTO = {name: archive.extractfile("meshtastic/" + name).read() for name in PROTO_NAMES}
@@ -39,10 +42,13 @@ def make_fw(root, crlf=False):
     root = Path(root)
     (root / "src/graphics").mkdir(parents=True)
     (root / "src/mesh").mkdir()
+    (root / "src/modules").mkdir()
     (root / "src/graphics/tftSetup.cpp").write_bytes(b"// original tft\n")
     ending = lambda data: data.replace(b"\n", b"\r\n") if crlf else data
     (root / "src/FSCommon.h").write_bytes(ending(STOCK_FS))
     (root / "src/mesh/NodeDB.cpp").write_bytes(ending(STOCK_NODEDB))
+    (root / "src/mesh/CryptoEngine.cpp").write_bytes(ending(STOCK_CRYPTO))
+    (root / "src/modules/TextMessageModule.cpp").write_bytes(ending(STOCK_TEXT_MODULE))
     for name in ("NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp"):
         (root / "src/mesh" / name).write_bytes(ending((FIXTURES / name).read_bytes().replace(b"\r\n", b"\n")))
     for relative in overlay.WRITE_DEPENDENCIES:
@@ -81,10 +87,14 @@ class OverlayStorage(unittest.TestCase):
         self.node = self.fw / "src/mesh/NodeDB.cpp"
         self.legacy = self.fw / "src/mesh/NodeDBLegacyMigration.cpp"
         self.warm = self.fw / "src/mesh/WarmNodeStore.cpp"
+        self.crypto = self.fw / "src/mesh/CryptoEngine.cpp"
+        self.text_module = self.fw / "src/modules/TextMessageModule.cpp"
         self.fs_backup = Path(str(self.fs) + ".stock-germes")
         self.node_backup = Path(str(self.node) + ".stock-germes")
         self.legacy_backup = Path(str(self.legacy) + ".stock-germes")
         self.warm_backup = Path(str(self.warm) + ".stock-germes")
+        self.crypto_backup = Path(str(self.crypto) + ".stock-germes")
+        self.text_backup = Path(str(self.text_module) + ".stock-germes")
 
     def tearDown(self):
         self.directory.cleanup()
@@ -108,6 +118,8 @@ class OverlayStorage(unittest.TestCase):
         stock_warm = self.warm.read_bytes()
         self.assertEqual(hashlib.sha256(stock_legacy).hexdigest(), overlay.LEGACY_SHA256)
         self.assertEqual(hashlib.sha256(stock_warm).hexdigest(), overlay.WARM_SHA256)
+        self.assertEqual(hashlib.sha256(STOCK_CRYPTO).hexdigest(), overlay.CRYPTO_SHA256)
+        self.assertEqual(hashlib.sha256(STOCK_TEXT_MODULE).hexdigest(), overlay.TEXT_MODULE_SHA256)
         self.assertEqual(STOCK_NODEDB.count(overlay.NODEDB_FORMAT_OLD), 1)
         self.assertEqual(STOCK_NODEDB.count(b"const bool formatted = fsFormat();"), 1)
         for relative, digest in overlay.WRITE_DEPENDENCIES.items():
@@ -120,6 +132,16 @@ class OverlayStorage(unittest.TestCase):
         self.assertEqual(self.node_backup.read_bytes(), STOCK_NODEDB)
         self.assertEqual(self.legacy_backup.read_bytes(), stock_legacy)
         self.assertEqual(self.warm_backup.read_bytes(), stock_warm)
+        self.assertEqual(self.crypto_backup.read_bytes(), STOCK_CRYPTO)
+        self.assertEqual(self.text_backup.read_bytes(), STOCK_TEXT_MODULE)
+        # Exact reversible replacements only: no change to crypto calls,
+        # message delivery, persistence or unrelated diagnostics.
+        self.assertEqual(overlay.replace_checked(self.crypto.read_bytes(), overlay.CRYPTO_PATCHES, reverse=True), STOCK_CRYPTO)
+        self.assertEqual(overlay.replace_checked(self.text_module.read_bytes(), overlay.TEXT_MODULE_PATCHES, reverse=True),
+                         STOCK_TEXT_MODULE)
+        self.assertNotIn(b'printBytes("Attempt encrypt with shared_key', self.crypto.read_bytes())
+        self.assertNotIn(b'printBytes("Attempt decrypt with shared_key', self.crypto.read_bytes())
+        self.assertNotIn(b'msg=%.*s', self.text_module.read_bytes())
         self.assertEqual(overlay.replace_checked(self.legacy.read_bytes(), overlay.LEGACY_PATCHES, reverse=True), stock_legacy)
         self.assertEqual(overlay.replace_checked(self.warm.read_bytes(), overlay.WARM_PATCHES, reverse=True), stock_warm)
         patched = self.node.read_text(encoding="utf-8")
@@ -182,24 +204,31 @@ class OverlayStorage(unittest.TestCase):
             node = fw / "src/mesh/NodeDB.cpp"
             warm = fw / "src/mesh/WarmNodeStore.cpp"
             legacy = fw / "src/mesh/NodeDBLegacyMigration.cpp"
+            crypto = fw / "src/mesh/CryptoEngine.cpp"
+            text_module = fw / "src/modules/TextMessageModule.cpp"
             original_fs, original_node = fs.read_bytes(), node.read_bytes()
             original_warm, original_legacy = warm.read_bytes(), legacy.read_bytes()
+            original_crypto, original_text = crypto.read_bytes(), text_module.read_bytes()
             # Simulate a user upgrading the previous version of this overlay.
             Path(str(fs) + ".stock-germes").write_bytes(original_fs)
             fs.write_bytes(original_fs.replace(overlay.FS_OLD, overlay.FS_SAFE))
             result = run_overlay(fw)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            for source in (node, warm, legacy):
+            for source in (node, warm, legacy, crypto, text_module):
                 self.assertNotIn(b"\n", source.read_bytes().replace(b"\r\n", b""))
             self.assertEqual(Path(str(node) + ".stock-germes").read_bytes(), original_node)
             self.assertEqual(Path(str(warm) + ".stock-germes").read_bytes(), original_warm)
             self.assertEqual(Path(str(legacy) + ".stock-germes").read_bytes(), original_legacy)
+            self.assertEqual(Path(str(crypto) + ".stock-germes").read_bytes(), original_crypto)
+            self.assertEqual(Path(str(text_module) + ".stock-germes").read_bytes(), original_text)
             result = run_overlay(fw, "--revert")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(fs.read_bytes(), original_fs)
             self.assertEqual(node.read_bytes(), original_node)
             self.assertEqual(warm.read_bytes(), original_warm)
             self.assertEqual(legacy.read_bytes(), original_legacy)
+            self.assertEqual(crypto.read_bytes(), original_crypto)
+            self.assertEqual(text_module.read_bytes(), original_text)
 
     def test_previous_nodedb_patch_upgrade_and_revert_require_stock_backup(self):
         # Exact LF result from the published 9105d6e overlay, not merely a
@@ -255,9 +284,18 @@ class OverlayStorage(unittest.TestCase):
         result = self.reject_without_changes("--force")
         self.assertIn("NodeDBLegacyMigration.cpp", result.stderr)
         self.legacy.write_bytes(stock_legacy)
-        self.warm.write_bytes(self.warm.read_bytes() + b"\n// local warm-store change\n")
+        stock_warm = self.warm.read_bytes()
+        self.warm.write_bytes(stock_warm + b"\n// local warm-store change\n")
         result = self.reject_without_changes("--force")
         self.assertIn("WarmNodeStore.cpp", result.stderr)
+        self.warm.write_bytes(stock_warm)
+        for target in (self.crypto, self.text_module):
+            stock = target.read_bytes()
+            target.write_bytes(stock + b"\n// local change\n")
+            for flags in (("--force",), ("--force", "--dry-run"), ("--revert",)):
+                result = self.reject_without_changes(*flags)
+                self.assertIn(target.name, result.stderr)
+            target.write_bytes(stock)
 
     def test_mixed_line_endings_are_rejected(self):
         self.node.write_bytes(STOCK_NODEDB.replace(b"\n", b"\r\n", 1))
@@ -282,13 +320,16 @@ class OverlayStorage(unittest.TestCase):
         self.reject_without_changes("--revert")
 
     def test_bad_backup_or_missing_patched_backup_is_never_overwritten(self):
-        for which in ("fs-bad", "node-bad", "legacy-bad", "warm-bad", "fs-missing", "node-missing", "legacy-missing", "warm-missing"):
+        for which in ("fs-bad", "node-bad", "legacy-bad", "warm-bad", "crypto-bad", "text-bad",
+                      "fs-missing", "node-missing", "legacy-missing", "warm-missing", "crypto-missing", "text-missing"):
             with self.subTest(which=which), tempfile.TemporaryDirectory(prefix="gm-overlay-backup-") as directory:
                 fw = make_fw(Path(directory) / "fw")
                 self.assertEqual(run_overlay(fw).returncode, 0)
                 target = fw / {"fs": "src/FSCommon.h.stock-germes", "node": "src/mesh/NodeDB.cpp.stock-germes",
                                "legacy": "src/mesh/NodeDBLegacyMigration.cpp.stock-germes",
-                               "warm": "src/mesh/WarmNodeStore.cpp.stock-germes"}[which.split("-")[0]]
+                               "warm": "src/mesh/WarmNodeStore.cpp.stock-germes",
+                               "crypto": "src/mesh/CryptoEngine.cpp.stock-germes",
+                               "text": "src/modules/TextMessageModule.cpp.stock-germes"}[which.split("-")[0]]
                 if which.endswith("bad"):
                     target.write_bytes(b"local user data, not a stock backup\n")
                 else:
@@ -335,7 +376,8 @@ except (OSError, ValueError) as e:
     print(e, file=sys.stderr); sys.exit(2)
 '''
         for crlf in (False, True):
-            for blocked in ("FSCommon.h", "NodeDB.cpp", "NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp"):
+            for blocked in ("FSCommon.h", "NodeDB.cpp", "NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp",
+                            "CryptoEngine.cpp", "TextMessageModule.cpp"):
                 with self.subTest(blocked=blocked, crlf=crlf), tempfile.TemporaryDirectory(prefix="gm-overlay-write-") as directory:
                     fw = make_fw(Path(directory) / "fw", crlf=crlf)
                     before = snapshot(fw)
@@ -343,7 +385,12 @@ except (OSError, ValueError) as e:
                                             capture_output=True, text=True)
                     self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertIn("injected replace failure", result.stderr)
-                    relative = "src/FSCommon.h" if blocked == "FSCommon.h" else "src/mesh/" + blocked
+                    if blocked == "FSCommon.h":
+                        relative = "src/FSCommon.h"
+                    elif blocked == "TextMessageModule.cpp":
+                        relative = "src/modules/" + blocked
+                    else:
+                        relative = "src/mesh/" + blocked
                     target = fw / relative
                     stock = before[relative][1]  # exact input bytes, independent of checkout line endings
                     self.assertEqual(target.read_bytes(), stock)

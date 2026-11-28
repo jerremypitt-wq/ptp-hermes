@@ -41,6 +41,8 @@ int main() {
            "Screen node list was full. Some nodes may not have been added.");
     assert(std::string(gmTr("База радио может забывать узлы независимо от экрана.")) ==
            "The radio can forget nodes independently of this screen.");
+    assert(std::string(gmTr("Защита не подтверждена")) == "Privacy not verified");
+    assert(std::string(gmTr("Личное сообщение не отправлено")) == "Direct message not sent");
     lv_label_set_text_fmt(&label, "прошивка %s", "2.4.0");
     assert(label.text == "firmware 2.4.0");
     lv_label_set_text_fmt(&label, "Перезапуск: %s (код %d)", gmTr("сторож задачи"), 6);

@@ -2,8 +2,9 @@
 """Оверлей ПДА «Гермес» поверх дерева прошивки Meshtastic.
 
 Копирование файлов + точечные патчи FSCommon.h, NodeDB.cpp,
-NodeDBLegacyMigration.cpp и WarmNodeStore.cpp - БЕЗ правок platformio.ini
-и БЕЗ форка прошивки. Оригиналы сохраняются в .stock-germes;
+NodeDBLegacyMigration.cpp, WarmNodeStore.cpp, CryptoEngine.cpp и
+TextMessageModule.cpp - БЕЗ правок platformio.ini и БЕЗ форка прошивки.
+Оригиналы сохраняются в .stock-germes;
 неизвестный исходник или повреждённая копия останавливают наложение.
 Сборка после наложения - стоковым env Meshtastic для нужной панели Elecrow.
 Раньше это был 3.5", теперь проект живёт на планшетах: env и класс панели
@@ -18,7 +19,9 @@ NodeDBLegacyMigration.cpp и WarmNodeStore.cpp - БЕЗ правок platformio.
  6. FSCommon.h: не форматировать ФС при сбое монтирования (с бекапом).
  7. NodeDB, миграция и WarmNodeStore: ограничение вытеснения и проверка
     загрузки/записи (с бекапом исходников; не гарантия сохранности данных).
- 8. Boot-заливка в установленном device-ui: зелёный -> чёрный (идемпотентно).
+ 8. Убрать конкретные выводы части общего ключа PKI и текста из журнала радио.
+    Другие логи и открытая история остаются, внешнее UART-радио не меняется.
+ 9. Boot-заливка в установленном device-ui: зелёный -> чёрный (идемпотентно).
 
 Использование (Windows, PowerShell, из клона прошивки на теге v2.8.1):
   pio pkg install -e elecrow-adv1-43-50-70-tft
@@ -93,6 +96,23 @@ FS_SHA256 = "cdbe60c178bb075127ed2c2c0f77a5350591fe2c34119fd1711136a856b6a042"
 NODEDB_SHA256 = "82c1491c1542fb96e28a653b1e8e381f44996ff67d5c2256d3564bf990f9534c"
 LEGACY_SHA256 = "193d3865f7d95488bd61e2ec154d02051ebd0b870f0ce1478a204a4135d45ec9"
 WARM_SHA256 = "7254a96955a7af0510f4a675276b31ca26aebe7cc751db32ff22460f5b099d47"
+CRYPTO_SHA256 = "4a4b8385eceef33c647c7cf868a8518218fe20873d01260473271be4d5c4056d"
+TEXT_MODULE_SHA256 = "3660600a038958c059ac1069cf172742259b4660bcc1de26daac7399057d9719"
+
+# Не менять криптографию: убрать лишь вывод части производного общего ключа
+# и содержимого текста из двух конкретных диагностических строк. Другие
+# журналы (включая device-ui и историю) это НЕ защищает.
+CRYPTO_PATCHES = (
+    (b'    printBytes("Attempt encrypt with shared_key starting with: ", shared_key, 8);',
+     b'    // Germes: do not log derived PKI shared key during encryption.', 1),
+    (b'    printBytes("Attempt decrypt with shared_key starting with: ", shared_key, 8);',
+     b'    // Germes: do not log derived PKI shared key during decryption.', 1),
+)
+TEXT_MODULE_PATCHES = (
+    (b'    LOG_INFO("Received text msg from=0x%08x, id=0x%08x, msg=%.*s", mp.from, mp.id, p.payload.size, p.payload.bytes);',
+     b'    LOG_INFO("Received text msg from=0x%08x, id=0x%08x, size=%u", mp.from, mp.id, (unsigned)p.payload.size);', 1),
+)
+
 # Загрузка/запись зависят и от неизменяемых реализаций, лимитов и схем ниже.
 # При расхождении проверка останавливает наложение; сами файлы не изменяются.
 # Это не пин всех транзитивных зависимостей и не гарантия корректности VFS.
@@ -1205,6 +1225,8 @@ def main():
     nodedb_cpp = os.path.join(fw, "src", "mesh", "NodeDB.cpp")
     legacy_cpp = os.path.join(fw, "src", "mesh", "NodeDBLegacyMigration.cpp")
     warm_cpp = os.path.join(fw, "src", "mesh", "WarmNodeStore.cpp")
+    crypto_cpp = os.path.join(fw, "src", "mesh", "CryptoEngine.cpp")
+    text_module_cpp = os.path.join(fw, "src", "modules", "TextMessageModule.cpp")
 
     if args.revert:
         # Отказ до любых изменений, если бекап повреждён или управляемый
@@ -1214,6 +1236,8 @@ def main():
                                       previous=(NODEDB_LOAD_GUARD_PATCHES, NODEDB_PREVIOUS_PATCHES))
         legacy_item = prepare_managed(legacy_cpp, LEGACY_SHA256, LEGACY_PATCHES, revert=True)
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
+        crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
+        text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
                 shutil.copy2(tft_stock, tft_dst)
@@ -1225,6 +1249,8 @@ def main():
         revert_managed(nodedb_item, args.dry_run)
         revert_managed(legacy_item, args.dry_run)
         revert_managed(warm_item, args.dry_run)
+        revert_managed(crypto_item, args.dry_run)
+        revert_managed(text_item, args.dry_run)
         if os.path.isdir(germes_dst):
             if not args.dry_run:
                 shutil.rmtree(germes_dst)
@@ -1247,14 +1273,16 @@ def main():
         else:
             sys.exit("ОШИБКА: " + msg + " Проверьте тег либо добавьте --force.")
 
-    # Проверяем оба файла и обе резервные копии ДО любых изменений, в том
-    # числе при --dry-run и --force. Неизвестная прошивка не получит неполный
-    # защитный патч. Старый оверлей с FSCom.begin(false) и его бекапом допустим.
+    # Проверяем управляемые исходники и резервные копии ДО любых изменений,
+    # в том числе при --dry-run и --force. Неизвестная прошивка не получит
+    # неполный патч. Старый оверлей с FSCom.begin(false) и его бекапом допустим.
     fs_item = prepare_managed(fs_header, FS_SHA256, FS_PATCHES)
     nodedb_item = prepare_managed(nodedb_cpp, NODEDB_SHA256, NODEDB_PATCHES,
                                   previous=(NODEDB_LOAD_GUARD_PATCHES, NODEDB_PREVIOUS_PATCHES))
     legacy_item = prepare_managed(legacy_cpp, LEGACY_SHA256, LEGACY_PATCHES)
     warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES)
+    crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES)
+    text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES)
     for relative, digest in WRITE_DEPENDENCIES.items():
         dependency = os.path.join(fw, *relative.split("/"))
         text, _ = normalized_source(read_regular(dependency), dependency)
@@ -1318,9 +1346,13 @@ def main():
     apply_managed(legacy_item, args.dry_run)
     apply_managed(warm_item, args.dry_run)
     total += 3
+    print("8) Убрать отдельные секреты и текст из журналов радио:")
+    apply_managed(crypto_item, args.dry_run)
+    apply_managed(text_item, args.dry_run)
+    total += 2
 
     if not args.no_bootpatch:
-        print("8) boot-заливка в установленном device-ui:")
+        print("9) boot-заливка в установленном device-ui:")
         cands = glob.glob(os.path.join(fw, ".pio", "libdeps", ENV, "*", "include", "graphics",
                                        "driver", "LGFXDriver.h"))
         if not cands:

@@ -28,7 +28,11 @@ class FirmwareOverlayProfiles(unittest.TestCase):
             fixtures = ROOT / "tools/tests/fixtures/overlay"
             (fw / "src/FSCommon.h").write_bytes((fixtures / "FSCommon.h").read_bytes())
             (fw / "src/mesh").mkdir()
+            (fw / "src/modules").mkdir()
+            pki = ROOT / "tools/tests/fixtures/meshtastic_pki"
             (fw / "src/mesh/NodeDB.cpp").write_bytes(gzip.decompress((fixtures / "NodeDB.cpp.gz").read_bytes()))
+            (fw / "src/mesh/CryptoEngine.cpp").write_bytes(gzip.decompress((pki / "CryptoEngine.cpp.gz").read_bytes()))
+            (fw / "src/modules/TextMessageModule.cpp").write_bytes(gzip.decompress((pki / "TextMessageModule.cpp.gz").read_bytes()))
             for name in ("NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp", "WarmNodeStore.h", "NodeDB.h",
                          "mesh-pb-constants.cpp", "mesh-pb-constants.h"):
                 shutil.copyfile(fixtures / name, fw / "src/mesh" / name)
@@ -81,6 +85,10 @@ class FirmwareOverlayProfiles(unittest.TestCase):
             self.assertTrue((fw / "src/FSCommon.h.stock-germes").is_file())
             self.assertIn("GermesStorageFault::noteRadioSaveFailure", (fw / "src/mesh/NodeDB.cpp").read_text())
             self.assertTrue((fw / "src/mesh/NodeDB.cpp.stock-germes").is_file())
+            self.assertNotIn('printBytes("Attempt encrypt with shared_key', (fw / "src/mesh/CryptoEngine.cpp").read_text())
+            self.assertNotIn('msg=%.*s', (fw / "src/modules/TextMessageModule.cpp").read_text())
+            self.assertTrue((fw / "src/mesh/CryptoEngine.cpp.stock-germes").is_file())
+            self.assertTrue((fw / "src/modules/TextMessageModule.cpp.stock-germes").is_file())
 
 
 if __name__ == "__main__":

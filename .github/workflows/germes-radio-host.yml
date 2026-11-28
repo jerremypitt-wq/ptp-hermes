@@ -28,6 +28,10 @@ on:
       - tools/tests/test_native_relay_runtime.py
       - tools/tests/test_native_airtime_runtime.py
       - tools/tests/test_chat_retention_runtime.py
+      - tools/tests/test_message_lengths_runtime.py
+      - tools/tests/test_deviceui_text.py
+      - fw/deviceui_text.py
+      - bin/patch_deviceui_text.py
       - tools/tests/test_map_radio_runtime.py
       - tools/tests/test_overlay_profiles.py
       - tools/tests/test_overlay_storage.py
@@ -72,6 +76,10 @@ on:
       - tools/tests/test_native_relay_runtime.py
       - tools/tests/test_native_airtime_runtime.py
       - tools/tests/test_chat_retention_runtime.py
+      - tools/tests/test_message_lengths_runtime.py
+      - tools/tests/test_deviceui_text.py
+      - fw/deviceui_text.py
+      - bin/patch_deviceui_text.py
       - tools/tests/test_map_radio_runtime.py
       - tools/tests/test_overlay_profiles.py
       - tools/tests/test_overlay_storage.py
@@ -125,6 +133,8 @@ jobs:
           python tools/tests/test_native_airtime_runtime.py
           python tools/tests/test_native_sx1262_rx_runtime.py
           python tools/tests/test_chat_retention_runtime.py
+          python tools/tests/test_message_lengths_runtime.py
+          python tools/tests/test_deviceui_text.py
           python tools/build/tests/test_group_contacts_runtime.py
           python tools/build/tests/test_persisted_files_runtime.py
           python tools/build/tests/test_lang.py
@@ -140,6 +150,8 @@ jobs:
           GERMES_AIRTIME_SANITIZE=1 python tools/tests/test_native_airtime_runtime.py
           GERMES_SX1262_SANITIZE=1 python tools/tests/test_native_sx1262_rx_runtime.py
           GERMES_CHAT_SANITIZE=1 python tools/tests/test_chat_retention_runtime.py
+          GERMES_CHAT_SANITIZE=1 python tools/tests/test_message_lengths_runtime.py
+          GERMES_CHAT_SANITIZE=1 python tools/tests/test_deviceui_text.py
           GERMES_STORAGE_SANITIZE=1 python tools/tests/test_overlay_storage.py
           GERMES_PKI_SANITIZE=1 python tools/tests/test_meshtastic_pki_path.py
       - name: Check pinned headers and NodeStores with ASAN and UBSAN

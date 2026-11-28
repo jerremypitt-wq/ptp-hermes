@@ -19,6 +19,8 @@ static fs::FS &msgFs = LittleFS;
 namespace {
 constexpr const char *kMsgPath = "/germes.msg";
 constexpr const char *kDosPath = "/germes.dos"; // справочник досье (текст)
+constexpr size_t kMsgTextMax = 233; // полный предел входной Meshtastic payload
+constexpr size_t kMsgRecordMax = 14 + kMsgTextMax;
 constexpr size_t kMsgCompactSize = 96 * 1024; // больше - пережимать файл
 
 void putU16(uint8_t *b, uint16_t v)
@@ -43,12 +45,14 @@ uint32_t getU32(const uint8_t *b)
 }
 
 // Запись лога: 'M' + len u16 (байт дальше) + from u32 + to u32 + ch u8 +
-// time u32 + status u8 + текст. Текст обрезан до 230 байт отправителем.
+// time u32 + status u8 + текст (0..233 байт). Старые записи до 230 читаются без миграции.
 void writeRecord(File &f, const GermesMessage &m)
 {
     size_t tn = m.text.size();
-    if (tn > 230)
-        tn = 230;
+    if (tn > kMsgTextMax) {
+        ILOG_ERROR("Germes: message record rejected (text too long: %u)", (unsigned)tn);
+        return; // не выдавать усечённую запись за сохранённое сообщение
+    }
     uint8_t hdr[17];
     hdr[0] = 'M';
     putU16(hdr + 1, (uint16_t)(14 + tn));
@@ -310,11 +314,11 @@ void GermesStore::loadMessages(void)
             break;
         }
         uint16_t len = getU16(hdr + 1);
-        if (len < 14 || len > 244) {
+        if (len < 14 || len > kMsgRecordMax) {
             corrupt = true;
             break;
         }
-        uint8_t rec[244];
+        uint8_t rec[kMsgRecordMax];
         if (f.read(rec, len) != len) {
             corrupt = true;
             break;
@@ -323,7 +327,7 @@ void GermesStore::loadMessages(void)
         if (st > kHzSendFailed || st == kHzSendPending)
             st = kHzSendOk;
         size_t tn = (size_t)len - 14;
-        char txt[231];
+        char txt[kMsgTextMax + 1];
         memcpy(txt, rec + 14, tn);
         txt[tn] = '\0';
         addMessage(getU32(rec), getU32(rec + 4), rec[8], getU32(rec + 9), txt, false, st, 0, false);

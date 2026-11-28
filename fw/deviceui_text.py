@@ -1,0 +1,82 @@
+"""Pinned, reversible device-ui receive/log patch shared by both build paths.
+
+No cryptography or history migration. Enlarges the RAM buffer only; the
+serialized header and length-delimited record format remain unchanged.
+"""
+from pathlib import Path
+
+VIEW_HASHES = (
+    'bbfb41161aa4db54f16f035ddd3d2373cba8febe56b963cf8a37fe7951336c58',
+    'b56b241a2dda6bace7ba371c5f4a5c74af336c27275f74e25911c873d70e4c20',
+)
+LOG_HASH = 'ccdf8759ec145fc45d2b306f0ae3fd26d23e1f4650775fd457bb803bbb5b7416'
+
+
+def patch(old, new):
+    return (old.encode(), new.encode(), 1)
+
+
+VIEW_PATCHES = (
+    patch('        ILOG_INFO("received text message \'%s\'", (const char *)p.decoded.payload.bytes);',
+          '''        // Germes: protobuf bytes are not a C string. Reject ambiguous
+        // embedded NUL instead of displaying/logging different messages.
+        const size_t textSize = p.decoded.payload.size;
+        if (textSize > sizeof(p.decoded.payload.bytes) || textSize > messagePayloadSize) {
+            ILOG_WARN("text rejected: invalid payload length");
+            return false;
+        }
+        char text[messagePayloadSize + 1];
+        for (size_t i = 0; i < textSize; ++i) {
+            if (p.decoded.payload.bytes[i] == 0) {
+                ILOG_WARN("text rejected: embedded NUL");
+                return false;
+            }
+            text[i] = (char)p.decoded.payload.bytes[i];
+        }
+        text[textSize] = 0;'''),
+    patch('view->newMessage(p.from, p.to, p.channel, (const char *)p.decoded.payload.bytes, time);',
+          'view->newMessage(p.from, p.to, p.channel, text, time);'),
+)
+LOG_PATCHES = (
+    patch('uint8_t bytes[messagePayloadSize];', 'uint8_t bytes[messagePayloadSize + 1]; // RAM terminator, not serialized'),
+    patch('assert(_len < messagePayloadSize);', 'assert(_len <= messagePayloadSize);'),
+    patch('        memcpy(bytes, msg, _len);',
+          '        if (_len)\n            memcpy(bytes, msg, _len);\n        bytes[_len] = 0;'),
+    patch('if (len && _size < messagePayloadSize)', 'if (len && _size <= messagePayloadSize)'),
+)
+
+
+def prepare(root, manager, revert=False):
+    """Preflight both files before changing either; unknown sources fail closed."""
+    root = Path(root)
+    view = str(root / 'source/graphics/common/ViewController.cpp')
+    errors = []
+    for digest in VIEW_HASHES:
+        try:
+            item = manager.prepare_managed(view, digest, VIEW_PATCHES, revert=revert)
+            break
+        except ValueError as exc:
+            errors.append(str(exc))
+    else:
+        raise ValueError('; '.join(errors))
+    return [item, manager.prepare_managed(str(root / 'include/util/LogMessage.h'),
+                                          LOG_HASH, LOG_PATCHES, revert=revert)]
+
+
+def installed(libdeps):
+    return sorted(p.parent.parent.parent.parent for p in
+                  Path(libdeps).glob('*/source/graphics/common/ViewController.cpp'))
+
+if __name__ == '__main__':
+    import argparse
+    import importlib.util
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', help='installed device-ui root')
+    parser.add_argument('--revert', action='store_true')
+    args = parser.parse_args()
+    spec = importlib.util.spec_from_file_location('germes_text_manager', Path(__file__).with_name('overlay.py'))
+    manager = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(manager)
+    items = prepare(args.root, manager, revert=args.revert)
+    for item in items:
+        (manager.revert_managed if args.revert else manager.apply_managed)(item, False)

@@ -20,9 +20,12 @@ fetch() {
 
 # Pins match fw/overlay.py, platformio.ini and the current firmware build.
 fetch meshtastic/device-ui f77bb709cd83449467520d14344308c63690b624 "$work/upstream" \
-    '*/include/*' '*/generated/ui_320x240/*'
+    '*/include/*' '*/generated/ui_320x240/*' '*/source/graphics/common/ViewController.cpp'
 fetch jerremypitt-wq/device-ui 9ec70c8aedbf23e5ef8accb4246bd4cbcac82c77 "$work/fork" \
-    '*/include/*' '*/generated/ui_320x240/*' '*/source/graphics/common/NodeStore.cpp'
+    '*/include/*' '*/generated/ui_320x240/*' '*/source/graphics/common/NodeStore.cpp' '*/source/graphics/common/ViewController.cpp'
+# Apply the same checked receive/journal patch required by production View.
+python3 "$ROOT/fw/deviceui_text.py" "$work/upstream"
+python3 "$ROOT/fw/deviceui_text.py" "$work/fork"
 fetch meshtastic/firmware 8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c "$work/firmware" \
     '*/src/mesh/generated/meshtastic/*.h' '*/src/mesh/mesh-pb-constants.h' '*/src/memory/*.h'
 fetch lvgl/lvgl refs/tags/v9.3.0 "$work/lvgl" '*/lvgl.h' '*/lv_version.h' '*/src/*.h'

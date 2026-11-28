@@ -1228,6 +1228,21 @@ def main():
     crypto_cpp = os.path.join(fw, "src", "mesh", "CryptoEngine.cpp")
     text_module_cpp = os.path.join(fw, "src", "modules", "TextMessageModule.cpp")
 
+    # Preflight installed device-ui before any firmware modifications.
+    # No dependencies yet: overlay may prepare a source tree, but must be rerun
+    # after pio pkg install (the build helper already enforces that order).
+    import importlib.util
+    from types import SimpleNamespace
+    spec = importlib.util.spec_from_file_location("germes_deviceui_text", os.path.join(REPO, "fw", "deviceui_text.py"))
+    deviceui_text = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(deviceui_text)
+    ui_manager = SimpleNamespace(prepare_managed=prepare_managed)
+    ui_roots = deviceui_text.installed(os.path.join(fw, ".pio", "libdeps", ENV))
+    ui_items = [item for root in ui_roots
+                for item in deviceui_text.prepare(root, ui_manager, revert=args.revert)]
+    if not ui_roots:
+        print("WARNING: device-ui not installed; text safety patch NOT applied; rerun after pkg install")
+
     if args.revert:
         # Отказ до любых изменений, если бекап повреждён или управляемый
         # исходник был изменён: чужую работу нельзя молча перезаписать.
@@ -1238,6 +1253,8 @@ def main():
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
         text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
+        for item in ui_items:
+            revert_managed(item, args.dry_run)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
                 shutil.copy2(tft_stock, tft_dst)
@@ -1288,6 +1305,9 @@ def main():
         text, _ = normalized_source(read_regular(dependency), dependency)
         if hashlib.sha256(text).hexdigest() != digest:
             raise ValueError(f"{dependency}: изменена зависимость безопасной записи")
+
+    for item in ui_items:
+        apply_managed(item, args.dry_run)
 
     total = 0
     print("1) src/germes -> src/germes:")

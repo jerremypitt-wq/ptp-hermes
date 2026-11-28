@@ -24,6 +24,10 @@
 #include <time.h>
 #include <utility>
 
+// Refuse builds after device-ui reinstall until the checked overlay is rerun.
+static_assert(sizeof(((LogMessage *)nullptr)->bytes) == messagePayloadSize + 1,
+              "Germes: apply the pinned device-ui text patch after pkg install");
+
 #if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(GERMES_PACKET_LINK)) && \
     __has_include(<esp_system.h>)
 #include <esp_system.h>

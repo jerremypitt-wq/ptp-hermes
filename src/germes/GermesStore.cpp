@@ -21,7 +21,7 @@ constexpr const char *kMsgPath = "/germes.msg";
 constexpr const char *kDosPath = "/germes.dos"; // справочник досье (текст)
 constexpr size_t kMsgTextMax = 233; // полный предел входной Meshtastic payload
 constexpr size_t kMsgRecordMax = 14 + kMsgTextMax;
-constexpr size_t kMsgCompactSize = 96 * 1024; // больше - пережимать файл
+constexpr const char *kMsgTempPath = "/germes.msg.tmp";
 
 void putU16(uint8_t *b, uint16_t v)
 {
@@ -46,14 +46,13 @@ uint32_t getU32(const uint8_t *b)
 
 // Запись лога: 'M' + len u16 (байт дальше) + from u32 + to u32 + ch u8 +
 // time u32 + status u8 + текст (0..233 байт). Старые записи до 230 читаются без миграции.
-void writeRecord(File &f, const GermesMessage &m)
+size_t encodeRecord(uint8_t *hdr, const GermesMessage &m)
 {
     size_t tn = m.text.size();
     if (tn > kMsgTextMax) {
         ILOG_ERROR("Germes: message record rejected (text too long: %u)", (unsigned)tn);
-        return; // не выдавать усечённую запись за сохранённое сообщение
+        return 0; // не выдавать усечённую запись за сохранённое сообщение
     }
-    uint8_t hdr[17];
     hdr[0] = 'M';
     putU16(hdr + 1, (uint16_t)(14 + tn));
     putU32(hdr + 3, m.from);
@@ -62,9 +61,23 @@ void writeRecord(File &f, const GermesMessage &m)
     putU32(hdr + 12, m.time);
     // pending в файл не пишем: после перезагрузки его не резолвнуть.
     hdr[16] = (m.sendStatus == kHzSendPending) ? kHzSendOk : m.sendStatus;
-    f.write(hdr, sizeof(hdr));
-    if (tn > 0)
-        f.write((const uint8_t *)m.text.data(), tn);
+    if (tn)
+        memcpy(hdr + 17, m.text.data(), tn);
+    return 17 + tn;
+}
+// Bounded raw iterator: distinguish EOF (by size) from a failed read.
+// Preserve original bytes rather than re-encoding uncached archive records.
+bool readRecord(File &f, size_t total, size_t &offset, uint8_t *record, size_t &size)
+{
+    if (offset > total || total - offset < 3 || f.read(record, 3) != 3 || record[0] != 'M')
+        return false;
+    const size_t len = getU16(record + 1);
+    if (len < 14 || len > kMsgRecordMax || len > total - offset - 3 ||
+        f.read(record + 3, len) != len)
+        return false;
+    size = len + 3;
+    offset += size;
+    return true;
 }
 } // namespace
 
@@ -176,7 +189,7 @@ const GermesConvo *GermesStore::findDmConvo(uint32_t peer) const
 }
 
 GermesConvo &GermesStore::addMessage(uint32_t from, uint32_t to, uint8_t ch, uint32_t time, const char *text,
-                                       bool countUnread, uint8_t sendStatus, uint32_t reqId, bool persist)
+                                       bool countUnread, uint8_t sendStatus, uint32_t reqId, bool persist, size_t archiveOffset)
 {
     bool isBroadcast = (to == 0xFFFFFFFFu);
     GermesConvo *c = nullptr;
@@ -197,8 +210,13 @@ GermesConvo &GermesStore::addMessage(uint32_t from, uint32_t to, uint8_t ch, uin
     if (!persist && !c->messages.empty()) {
         for (auto &em : c->messages) {
             if (em.from == from && em.to == to && em.ch == ch && em.time == time &&
-                em.text == (text ? text : ""))
+                em.text == (text ? text : "")) {
+                // Persisted duplicates still have distinct archive positions.
+                // Do not collapse them: their delivery statuses can differ.
+                if (archiveOffset != (size_t)-1 && em.archiveOffset != archiveOffset)
+                    continue;
                 return *c;
+            }
         }
     }
     GermesMessage m;
@@ -210,6 +228,7 @@ GermesConvo &GermesStore::addMessage(uint32_t from, uint32_t to, uint8_t ch, uin
     m.outgoing = (from == myNode);
     m.sendStatus = sendStatus;
     m.reqId = reqId;
+    m.archiveOffset = archiveOffset;
     if (persist) {
         c->messages.push_back(m); // живой путь: время всегда новее, порядок свой
     } else {
@@ -264,7 +283,7 @@ bool GermesStore::markTextDelivered(uint32_t reqId, bool ok)
     if (hit) {
         if (hitDm)
             dmRev++;
-        // Перезапись лога - тяжёлая (весь файл до 96 КБ), не делать на
+        // Перезапись архива - тяжёлая (весь файл), не делать на
         // пакетном пути: View подберёт флаг в pollTools не чаще раза в 10 с.
         setRewritePending();
     }
@@ -290,69 +309,184 @@ const GermesMessage *GermesStore::findTextByReq(uint32_t reqId) const
     return nullptr;
 }
 
-void GermesStore::saveMessage(const GermesMessage &m)
+bool GermesStore::saveMessage(GermesMessage &m)
 {
+    if (messageWritesBlocked)
+        return false;
+    uint8_t record[3 + kMsgRecordMax];
+    const size_t size = encodeRecord(record, m);
+    if (!size) {
+        messageSaveFailure = true;
+        return false;
+    }
     File f = msgFs.open(kMsgPath, "a");
-    if (!f)
-        return;
-    writeRecord(f, m);
-    f.close();
+    const size_t offset = f ? f.size() : 0;
+    const bool ok = f && f.write(record, size) == size;
+    if (ok) m.archiveOffset = offset;
+    if (f) f.close();
+    if (!ok) {
+        // A partial append may have left an invalid tail. Never append behind
+        // it or compact it away from the limited RAM cache.
+        messageSaveFailure = messageWritesBlocked = true;
+        ILOG_ERROR("Germes: message append failed; history writes blocked");
+    }
+    return ok;
 }
 
 void GermesStore::loadMessages(void)
 {
-    File f = msgFs.open(kMsgPath, "r");
-    if (!f)
-        return;
-    size_t fsize = f.size();
-    bool corrupt = false;
-    uint32_t loaded = 0;
-    while (f.available() > 0) {
-        uint8_t hdr[3];
-        if (f.read(hdr, 3) != 3 || hdr[0] != 'M') {
-            corrupt = true;
-            break;
-        }
-        uint16_t len = getU16(hdr + 1);
-        if (len < 14 || len > kMsgRecordMax) {
-            corrupt = true;
-            break;
-        }
-        uint8_t rec[kMsgRecordMax];
-        if (f.read(rec, len) != len) {
-            corrupt = true;
-            break;
-        }
-        uint8_t st = rec[13];
-        if (st > kHzSendFailed || st == kHzSendPending)
-            st = kHzSendOk;
-        size_t tn = (size_t)len - 14;
-        char txt[kMsgTextMax + 1];
-        memcpy(txt, rec + 14, tn);
-        txt[tn] = '\0';
-        addMessage(getU32(rec), getU32(rec + 4), rec[8], getU32(rec + 9), txt, false, st, 0, false);
-        loaded++;
-    }
-    f.close();
-    ILOG_INFO("Germes: messages loaded %u%s", (unsigned)loaded, corrupt ? " (corrupt tail dropped)" : "");
-    if (corrupt || fsize > kMsgCompactSize)
-        rewriteMessages(); // выкинуть мусор / ужаться
+    loadHistory(false, 0);
 }
 
-void GermesStore::rewriteMessages(void)
+bool GermesStore::loadDmHistory(uint32_t peer)
 {
-    File f = msgFs.open(kMsgPath, "w");
-    if (!f)
-        return;
-    for (uint8_t i = 0; i < kMaxChannels; i++) {
-        for (auto &m : chanConvos[i].messages)
-            writeRecord(f, m);
+    // Existing cache may contain unsaved/pending messages: do not replace it.
+    if (findDmConvo(peer))
+        return true;
+    if (!myNode || !peer || peer == myNode)
+        return false;
+    return loadHistory(true, peer);
+}
+
+bool GermesStore::loadHistory(bool onlyPeer, uint32_t peer)
+{
+    File f = msgFs.open(kMsgPath, "r");
+    if (!f) {
+        if (msgFs.exists(kMsgPath)) {
+            messageSaveFailure = messageWritesBlocked = true;
+            return false;
+        }
+        return true;
     }
-    for (auto &c : dms) {
-        for (auto &m : c.messages)
-            writeRecord(f, m);
+    const size_t total = f.size();
+    size_t offset = 0;
+    uint8_t record[3 + kMsgRecordMax];
+    bool ok = true;
+    while (offset < total) {
+        const size_t position = offset;
+        size_t size = 0;
+        if (!readRecord(f, total, offset, record, size)) {
+            ok = false;
+            break;
+        }
+        const uint32_t from = getU32(record + 3), to = getU32(record + 7);
+        if (onlyPeer && (to == 0xffffffffu || (from == myNode ? to : from) != peer))
+            continue;
+        uint8_t status = record[16];
+        if (status > kHzSendFailed || status == kHzSendPending)
+            status = kHzSendOk;
+        char text[kMsgTextMax + 1];
+        const size_t length = size - 17;
+        memcpy(text, record + 17, length);
+        text[length] = '\0';
+        addMessage(from, to, record[11], getU32(record + 12), text, false, status, 0, false, position);
     }
     f.close();
+    if (!ok) {
+        messageSaveFailure = messageWritesBlocked = true;
+        ILOG_ERROR("Germes: history read failed; original retained, writes blocked");
+    }
+    return ok;
+}
+
+bool GermesStore::rewriteMessages(void)
+{
+    return rewriteArchive(HistoryFilter::KeepAll, 0);
+}
+
+bool GermesStore::rewriteArchive(HistoryFilter filter, uint32_t key)
+{
+    if (messageWritesBlocked)
+        return false;
+    auto fail = [this]() {
+        messageSaveFailure = true;
+        ILOG_ERROR("Germes: archive rewrite failed; original retained");
+        return false;
+    };
+    // The archive, NOT the bounded UI cache, is the source of truth.
+    // Keep only a mapping for cached records; disk records stream
+    // through a 250-byte buffer. No whole-archive allocation.
+    struct Cached { GermesMessage *message; size_t newOffset; };
+    std::vector<Cached> cached;
+    for (auto &c : chanConvos)
+        for (auto &m : c.messages) cached.push_back({&m, (size_t)-1});
+    for (auto &c : dms)
+        for (auto &m : c.messages) cached.push_back({&m, (size_t)-1});
+    std::stable_sort(cached.begin(), cached.end(), [](const Cached &a, const Cached &b) {
+        return a.message->archiveOffset < b.message->archiveOffset;
+    });
+    auto keep = [&](uint32_t from, uint32_t to, uint8_t channel) {
+        const bool dm = to != 0xffffffffu;
+        if (filter == HistoryFilter::DropAllDms) return !dm;
+        if (filter == HistoryFilter::DropChannel) return dm || channel != key;
+        if (filter == HistoryFilter::DropDm)
+            return !dm || (from == myNode ? to : from) != key;
+        return true;
+    };
+    // Re-run the same streaming transform for readback verification. Source
+    // and RAM must not be mutated concurrently (same UI task as before).
+    auto visit = [&](auto emit) {
+        File source = msgFs.open(kMsgPath, "r");
+        if (!source && msgFs.exists(kMsgPath)) {
+            messageWritesBlocked = true;
+            return false;
+        }
+        size_t offset = 0, outputOffset = 0;
+        const size_t total = source ? source.size() : 0;
+        uint8_t record[3 + kMsgRecordMax];
+        while (offset < total) {
+            const size_t position = offset;
+            size_t size = 0;
+            if (!readRecord(source, total, offset, record, size)) {
+                messageWritesBlocked = true;
+                source.close();
+                return false;
+            }
+            if (!keep(getU32(record + 3), getU32(record + 7), record[11])) continue;
+            auto entry = std::lower_bound(cached.begin(), cached.end(), position,
+                [](const Cached &item, size_t value) { return item.message->archiveOffset < value; });
+            if (entry != cached.end() && entry->message->archiveOffset == position) {
+                // Offset distinguishes identical messages sent in one second.
+                const auto status = entry->message->sendStatus;
+                record[16] = status == kHzSendPending ? kHzSendOk : status;
+                entry->newOffset = outputOffset;
+            }
+            if (!emit(record, size)) { source.close(); return false; }
+            outputOffset += size;
+        }
+        if (source) source.close();
+        for (auto &entry : cached) {
+            const auto &m = *entry.message;
+            if (m.archiveOffset != (size_t)-1 || !keep(m.from, m.to, m.ch)) continue;
+            const size_t size = encodeRecord(record, m);
+            if (!size || !emit(record, size)) return false;
+            entry.newOffset = outputOffset;
+            outputOffset += size;
+        }
+        return true;
+    };
+    File f = msgFs.open(kMsgTempPath, "w");
+    if (!f) return fail();
+    size_t expectedSize = 0;
+    bool ok = visit([&](const uint8_t *record, size_t size) {
+        if (f.write(record, size) != size) return false;
+        expectedSize += size;
+        return true;
+    });
+    f.close();
+    if (!ok) return fail();
+    f = msgFs.open(kMsgTempPath, "r");
+    if (!f) return fail();
+    uint8_t actual[3 + kMsgRecordMax];
+    ok = f.size() == expectedSize && visit([&](const uint8_t *record, size_t size) {
+        return f.read(actual, size) == size && memcmp(record, actual, size) == 0;
+    });
+    f.close();
+    if (!ok || !msgFs.rename(kMsgTempPath, kMsgPath)) return fail();
+    // Publish new positions only AFTER commit; failed replacement must not
+    // attach later ACKs to positions in an uncommitted temporary file.
+    for (auto &entry : cached) entry.message->archiveOffset = entry.newOffset;
+    return true;
 }
 
 std::vector<const GermesConvo *> GermesStore::dmList(void) const
@@ -454,21 +588,24 @@ void GermesStore::markRead(GermesConvo &c)
     c.unread = 0;
 }
 
-void GermesStore::clearConvo(GermesConvo &c)
+bool GermesStore::clearConvo(GermesConvo &c)
 {
+    if (!rewriteArchive(c.isChannel ? HistoryFilter::DropChannel : HistoryFilter::DropDm,
+                        c.isChannel ? c.ch : c.peer))
+        return false;
     c.messages.clear();
     c.unread = 0;
     c.rev++;
-    if (!c.isChannel)
-        dmRev++;
-    rewriteMessages();
+    if (!c.isChannel) dmRev++;
+    return true;
 }
 
-void GermesStore::clearAllDms(void)
+bool GermesStore::clearAllDms(void)
 {
+    if (!rewriteArchive(HistoryFilter::DropAllDms, 0)) return false;
     dms.clear();
     dmRev++;
-    rewriteMessages();
+    return true;
 }
 
 uint32_t GermesStore::maxDmTime(void) const

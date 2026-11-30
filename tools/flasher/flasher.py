@@ -3,7 +3,7 @@
 """GermesFlasher - полевая прошивка ПДА «Гермес» (ESP32-S3) без VSCode и интернета.
 
 В поле рядом с программой лежит папка пакета прошивки (flash.json + .bin,
-готовится дома через make_package.py), плата подключена к J2 (OTG, верхний USB-C).
+готовится дома через make_package.py), плата подключена к своему USB-разъёму прошивки кабелем с данными.
 Запуск - дальше всё само: порт определяется автоматически, прошивка льётся
 по манифесту. Сборка одного .exe для поля: build_exe.bat.
 """
@@ -36,19 +36,19 @@ def panel_label(m):
         return "не указана (пакет старого образца)"
     return PANEL_NAMES.get(p, p)
 
-VID_CH340 = 0x1A86  # USB-UART мост J1: консоль/логи, НЕ запись
-VID_CP210X = 0x10C4  # запасной вариант мостов
-VID_ESP_JTAG = 0x303A  # штатный USB-Serial/JTAG самого ESP32-S3 (разъём J2/OTG)
-# Порядок = приоритет автовыбора: сначала J2 (единственный проверенный путь
-# записи на CrowPanel), мосты — ниже. Встроенный USB драйверов не требует.
+VID_CH340 = 0x1A86  # USB-UART (в т.ч. CH340K на Advance 5") — поддерживает запись
+VID_CP210X = 0x10C4
+VID_ESP_JTAG = 0x303A  # встроенный USB ESP32-S3; не обязательный VID платы
+# VID — эвристика выбора, а не доказательство модели платы/разъёма.
 VID_PREFERRED = (VID_ESP_JTAG, VID_CH340, VID_CP210X)
-HINT_J2 = ("подсказка: прошивка идёт через J2 (OTG, порт с [303A:1001]); "
-           "порт с CH340 в имени — другой разъём, запись через него не пойдёт")
+HINT_USB = ("подсказка: USB-UART CH340/CP210x и встроенный USB ESP32-S3 поддерживают прошивку; "
+            "на Advance 5\" используется USB-C платы, порт CH340 допустим")
+PREFLIGHT_BAUD = 115200  # маленькую таблицу читаем надёжно, независимо от write baud
 CONNECT_PATTERNS = ("failed to connect", "no serial data received",
                     "timed out waiting for packet")
 BUSY_PATTERNS = ("could not open port", "access is denied", "permission denied")
 HINT_DANCE = ("плата не в режиме прошивки: зажми BOOT, коротко нажми RST, "
-              "держи BOOT и снова жми ПРОШИТЬ (кабель — в верхнем USB-C, J2/OTG). ")
+              "держи BOOT и снова жми ПРОШИТЬ (USB-кабель должен передавать данные). ")
 HINT_BUSY = ("порт занят другой программой: закрой монитор порта "
              "(ESP Decoder, PuTTY, монитор VSCode) и жми ПРОШИТЬ снова. ")
 
@@ -61,7 +61,7 @@ def fail_text(lead, code, err):
         msg += HINT_DANCE
     elif any(p in low for p in BUSY_PATTERNS):
         msg += HINT_BUSY
-    msg += "Подсказки: другой кабель/порт USB, скорость 460800."
+    msg += "Подсказки: другой кабель/порт USB, скорость 115200 (для проверки связи)."
     return msg
 
 
@@ -277,15 +277,15 @@ def pick_port(cli_port):
     ports = [p for p in ports if p.device]
     if not ports:
         return None, (
-            "не найдено COM-портов. Проверь: кабель воткнут в J2 (OTG, верхний "
-            "USB-C — разъём прошивки), кабель с данными (не charge-only)."
+            "не найдено COM-портов. Проверь USB-C платы, кабель с данными "
+            "(не charge-only) и драйвер USB-UART, если используется CH340/CP210x."
         )
     pref = [p for p in ports if (p.vid or 0) in VID_PREFERRED]
     cands = preferred_first(pref) or ports
     if len(cands) == 1:
         print(f"Порт определён автоматически: {describe(cands[0])}")
         if (cands[0].vid or 0) != VID_ESP_JTAG:
-            print(HINT_J2)
+            print(HINT_USB)
         return cands[0].device, None
     print("Найдено несколько портов:")
     for i, p in enumerate(cands, 1):
@@ -369,13 +369,16 @@ def prepare_firmware(m, port, baud, skip_fs, erase_all=False):
     # Even when replacing the FS, an existing device must have compatible
     # partitions so that the new image cannot overwrite unrelated data.
     print("Проверяю таблицу разделов ПДА перед записью...")
-    base = global_argv(m, port, baud)
+    read_baud = min(baud, PREFLIGHT_BAUD)
+    print(f"Чтение таблицы: {read_baud} бод (запись выбрана: {baud}).")
+    base = global_argv(m, port, read_baud)
     base[base.index("--after") + 1] = "no-reset"
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
         path = os.path.join(tmp, "device-partitions.bin")
         code, err = run_esptool(base + ["read-flash", "0x8000", "0x1000", path])
         if err or code != 0:
-            raise RuntimeError(f"Не удалось прочитать таблицу ПДА: {err or f'esptool код {code}'}; запись запрещена")
+            raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err) +
+                               " Не включайте стирание для обхода этой проверки. После отказа нажмите RST.")
         try:
             if os.path.getsize(path) != BLOCK:
                 raise ValueError("таблица разделов прочитана не полностью")
@@ -428,7 +431,7 @@ def pause_if_needed(args):
 def main(argv=None):
     win_console_utf8()
     ap = argparse.ArgumentParser(
-        prog=APP, description="Полевая прошивка ПДА «Гермес» через J2 (OTG), без VSCode и интернета."
+        prog=APP, description="Полевая прошивка ПДА «Гермес» через USB платы, без VSCode и интернета."
     )
     ap.add_argument("--package", help="папка пакета прошивки (по умолчанию - автопоиск рядом)")
     ap.add_argument("--port", help="COM-порт (по умолчанию - автоопределение)")

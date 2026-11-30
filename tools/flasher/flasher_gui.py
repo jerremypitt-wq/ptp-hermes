@@ -45,7 +45,7 @@ def parse_progress(text):
 
 
 def auto_pick(ports):
-    """Выбрать порт как CLI, но без вопроса в консоль: сначала J2 (303A), затем мосты."""
+    """Выбрать порт как CLI, но без вопроса в консоль: по VID, без привязки к числу разъёмов платы."""
     devs = [p for p in (ports or []) if p.device]
     if not devs:
         return None, "COM-порты не найдены"
@@ -55,7 +55,7 @@ def auto_pick(ports):
     if len(cands) > 1:
         note += f" (ещё {len(cands) - 1} шт. - можно выбрать вручную)"
     if (cands[0].vid or 0) != flasher.VID_ESP_JTAG:
-        note += ". " + flasher.HINT_J2
+        note += ". " + flasher.HINT_USB
     return cands[0].device, note
 
 
@@ -115,9 +115,8 @@ class FlashWorker(threading.Thread):
             port, note = auto_pick(ports)
             if not port:
                 self.fail(
-                    "Не найдено COM-портов. Проверь: кабель воткнут в J2 "
-                    "(OTG, верхний USB-C — разъём прошивки), кабель с данными "
-                    "(не charge-only)."
+                    "Не найдено COM-портов. Проверь USB-C платы, кабель с данными "
+                    "и драйвер USB-UART (CH340/CP210x), если он используется."
                 )
                 return
             print(note)
@@ -373,7 +372,7 @@ class App(tk.Tk):
         self.port_combo.config(values=values)
         self.port_combo.set(cur if cur in values else AUTO_PORT)
         if not devs:
-            self.status_var.set("Порты: ничего не найдено (воткни плату в J2 (OTG) и жми Обновить).")
+            self.status_var.set("Порты: ничего не найдено (подключи USB платы кабелем с данными и жми Обновить).")
         else:
             self.status_var.set(f"Порты: найдено {len(devs)} шт.")
 

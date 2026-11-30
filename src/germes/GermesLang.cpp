@@ -483,6 +483,7 @@ const Pair kTable[] = {
     {"Разделы слева", "Sections on the left"},
     {"Мастер-пароль", "Master PIN"},
     {"Лого", "Logo"},
+    {"Ошибка истории. Новые сообщения могут не сохраниться.", "History error. New messages may not be saved."},
     {"Язык устройства", "Device language"},
     {"Язык", "Language"},
     {"Язык интерфейса", "Interface language"},

@@ -32,6 +32,7 @@ int main()
     GermesStore store;
     GermesMessage oversized;
     oversized.text.assign(234, 'x');
-    store.saveMessage(oversized);
-    assert(PortduinoFS.files.at("/germes.msg")->empty());
+    assert(!store.saveMessage(oversized));
+    assert(store.messageSaveFailed());
+    assert(!PortduinoFS.files.count("/germes.msg"));
 }

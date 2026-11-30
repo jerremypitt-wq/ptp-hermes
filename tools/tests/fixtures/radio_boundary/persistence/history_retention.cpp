@@ -238,7 +238,7 @@ static void testHistoryCompactionDoesNotOpenEviction()
     assert(PortduinoFS.files[kMessages]->size() > 96 * 1024 && localLogContains(1, 2));
     GermesStore reloaded;
     reloaded.setMyNode(1);
-    reloaded.loadMessages(); // существующая автоматическая компрессия истории
+    reloaded.loadMessages(); // чтение не сокращает дисковый архив
     assert(!reloaded.findDmConvo(2));
     RecordingController adapter;
     fill(adapter);
@@ -335,21 +335,21 @@ static void testStorageErrorsStayClosed()
 
     // Очистка в памяти с отказом записи может оставить старый журнал на
     // диске. Защита не выводит «нет диалога» из пустого RAM-каталога.
-    PortduinoFS.failOpenWrites.insert(kMessages);
-    first.clearAllDms();
-    assert(!first.findDmConvo(2) && *PortduinoFS.files[kMessages] == complete);
+    PortduinoFS.failOpenWrites.insert("/germes.msg.tmp");
+    assert(!first.clearAllDms());
+    assert(first.findDmConvo(2) && *PortduinoFS.files[kMessages] == complete);
     PortduinoFS.failOpenWrites.clear();
     GermesStore returned;
     returned.setMyNode(1); returned.loadMessages();
     assert(returned.findDmConvo(2));
     assertBlocked(unavailable, 1, 1001);
 
-    // Короткое чтение может вызвать существующую перезапись повреждённого
-    // лога. Защита от вытеснения не зависит от её результата.
+    // Короткое чтение не должно переписывать оригинал.
     PortduinoFS.failReadAfter[kMessages] = 4;
     GermesStore shortRead;
     shortRead.setMyNode(1); shortRead.loadMessages();
     assert(!shortRead.findDmConvo(2));
+    assert(shortRead.messageSaveFailed() && *PortduinoFS.files[kMessages] == complete);
     assertBlocked(unavailable, 1, 1002);
 
     // Ошибка записи: сообщение остаётся в RAM, но после моделируемой

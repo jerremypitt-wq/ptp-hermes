@@ -258,6 +258,9 @@ void GermesUI::refreshStatus(void)
         // вместо текста связи. Значок связи остаётся независимым.
         lv_label_set_text(stLink, "FS!");
         lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
+    } else if (view->getStore().messageSaveFailed()) {
+        lv_label_set_text(stLink, "FS!");
+        lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
     } else if (view->radioConnected()) {
         lv_label_set_text(stLink, "MESH");
         lv_obj_set_style_text_color(stLink, gmColor(p.ok), LV_PART_MAIN);
@@ -316,6 +319,17 @@ void GermesUI::maybeShowNodeCapacityNotice(void)
         nodeCapacityNoticeShown = true;
         toast("Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
     }
+}
+
+void GermesUI::maybeShowHistorySaveNotice(void)
+{
+    if (historySaveNoticeShown || !view->getStore().messageSaveFailed() ||
+        current == Screen::BOOT || current == Screen::LOCK || germesPanelAsleep())
+        return;
+    if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN))
+        return;
+    historySaveNoticeShown = true;
+    toast("Ошибка истории. Новые сообщения могут не сохраниться.");
 }
 
 void GermesUI::maybeShowRadioSaveNotice(void)
@@ -1662,6 +1676,7 @@ void GermesUI::tick(void)
 
     // Ошибка сохранения важнее заполнения экранного списка. Второй тост
     // появится после первого, а не затрёт его в том же тике.
+    maybeShowHistorySaveNotice();
     maybeShowRadioSaveNotice();
     maybeShowNodeCapacityNotice();
 

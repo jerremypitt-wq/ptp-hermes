@@ -334,6 +334,25 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertIn("read-flash", self.calls[0])
 
+    def test_preflight_uses_conservative_baud_but_preserves_write_choice(self):
+        result, output = self.cli("--baud", "921600")
+        self.assertEqual(result, 0, output)
+        read, write = self.calls
+        self.assertIn("read-flash", read)
+        self.assertEqual(read[read.index("--baud") + 1], "115200")
+        self.assertIn("write-flash", write)
+        self.assertEqual(write[write.index("--baud") + 1], "921600")
+
+    def test_serial_noise_still_refuses_write_and_erase(self):
+        self.read_error = "Serial data stream stopped: Possible serial noise or corruption."
+        result, output = self.cli("--baud", "921600")
+        self.assertEqual(result, 1, output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("read-flash", self.calls[0])
+        self.assertIn("115200", output)
+        self.assertIn("запись запрещена", output)
+        self.assertNotIn("запись через него не пойдёт", output)
+
     def test_partial_fs_image_never_used_for_explicit_erase(self):
         (self.root / "littlefs.bin").write_bytes(b"partial")
         result, output = self.cli("--erase-all", "--write-fs")

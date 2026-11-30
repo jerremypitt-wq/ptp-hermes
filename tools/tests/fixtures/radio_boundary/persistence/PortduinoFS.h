@@ -63,6 +63,8 @@ namespace fs {
 class FS {
   public:
     std::map<std::string, std::shared_ptr<std::string>> files;
+    std::set<std::string> failRenames;
+    std::set<std::string> corruptOnRead;
     std::set<std::string> failOpenReads;
     std::set<std::string> failOpenWrites;
     std::map<std::string, size_t> failReadAfter;
@@ -71,6 +73,7 @@ class FS {
     void reset()
     {
         files.clear(); failOpenReads.clear(); failOpenWrites.clear();
+        failRenames.clear(); corruptOnRead.clear();
         failReadAfter.clear(); failWriteAfter.clear();
     }
     File open(const char *name, const char *mode)
@@ -87,10 +90,19 @@ class FS {
             it = files.find(path);
         }
         if (it == files.end()) return {};
+        if (!write && corruptOnRead.count(path) && !it->second->empty())
+            (*it->second)[0] ^= 1;
         const size_t readLimit = failReadAfter.count(path) ? failReadAfter[path] : std::numeric_limits<size_t>::max();
         const size_t writeLimit = failWriteAfter.count(path) ? failWriteAfter[path] : std::numeric_limits<size_t>::max();
         const size_t position = mode[0] == 'a' ? it->second->size() : 0;
         return File(it->second, position, write, readLimit, writeLimit);
+    }
+    bool exists(const char *name) const { return files.count(name) != 0; }
+    bool rename(const char *from, const char *to) {
+        if (failRenames.count(from) || !files.count(from)) return false;
+        files[to] = files.at(from);
+        files.erase(from);
+        return true;
     }
     bool remove(const char *name) { return files.erase(name) != 0; }
 };

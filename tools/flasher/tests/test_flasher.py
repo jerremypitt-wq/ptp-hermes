@@ -78,7 +78,7 @@ dev, note = gui.auto_pick(ports4)
 check("auto-native-beats-ch340", dev == "COM8", note)
 check("auto-no-hint-on-j2", "J2" not in note, note)
 dev, note = gui.auto_pick([P("COM3", 0x1A86, "USB-SERIAL CH340")])
-check("auto-bridge-hint", "J2" in note and "CH340" in note, note)
+check("auto-bridge-hint", "J2" not in note and "CH340" in note and "допустим" in note, note)
 
 print("== FlashWorker (мок esptool) ==")
 MANY = {
@@ -175,7 +175,7 @@ out = run_worker(fake_noconnect, port_choice="COM9", baud_choice="", erase_all=F
                  skip_fs=True)
 dones = [r for k, *r in out if k == "done"]
 check("worker-fail-hint", dones and dones[0][0] is False
-      and "зажми BOOT" in dones[0][1] and "J2" in dones[0][1], str(dones))
+      and "зажми BOOT" in dones[0][1] and "USB" in dones[0][1], str(dones))
 
 
 def fake_busy(argv):

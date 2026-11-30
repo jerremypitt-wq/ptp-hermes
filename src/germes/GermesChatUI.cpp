@@ -64,6 +64,7 @@ void GermesUI::showChatDm(uint32_t peer)
 {
     chatIsChannel = false;
     chatPeer = peer;
+    view->getStore().loadDmHistory(peer);
     buildChat();
 }
 
@@ -1157,9 +1158,12 @@ void GermesUI::cbClearChats(lv_event_t *e)
         GermesConfig &cfg = GermesConfig::instance();
         uint32_t cut = self->view->getActTime();
         uint32_t mt = self->view->getStore().maxDmTime();
+        if (!self->view->getStore().clearAllDms()) {
+            self->toast("Ошибка истории. Новые сообщения могут не сохраниться.");
+            return;
+        }
         cfg.dmsClearedAt = cut > mt ? cut : mt;
         cfg.save();
-        self->view->getStore().clearAllDms();
         self->buildOpenChats();
         self->refreshStatus();
         self->refreshMenuBadges();

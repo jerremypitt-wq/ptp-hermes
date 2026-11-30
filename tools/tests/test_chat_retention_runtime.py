@@ -84,6 +84,7 @@ class ChatRetentionRuntime(unittest.TestCase):
         actual = "\n".join((function("GermesUI::addNodeStorageNotices", ui),
                             function("GermesUI::maybeShowNodeCapacityNotice", ui),
                             function("GermesUI::maybeShowRadioSaveNotice", ui),
+                            function("GermesUI::maybeShowHistorySaveNotice", ui),
                             function("GermesUI::refreshTools", tools), guard))
         with tempfile.TemporaryDirectory(prefix="gm-capacity-ui-") as directory:
             source = Path(directory) / "ui.cpp"

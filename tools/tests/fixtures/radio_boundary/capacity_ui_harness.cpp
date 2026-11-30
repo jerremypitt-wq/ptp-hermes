@@ -29,6 +29,9 @@ struct GermesTheme {
 using lv_obj_t = FakeObject;
 
 struct FakeView {
+    bool historyFailed = false;
+    FakeView &getStore() { return *this; }
+    bool messageSaveFailed() const { return historyFailed; }
     bool blocked = false, radioBlocked = false, radioFailed = false, nodesDirty = false, toolsDirty = false;
     bool nodeAdmissionBlocked() const { return blocked; }
     bool radioAdmissionBlocked() const { return radioBlocked; }
@@ -44,6 +47,7 @@ class GermesUI {
     FakeView *view;
     Screen current = Screen::BOOT;
     bool nodeCapacityNoticeShown = false, radioCapacityNoticeShown = false, radioSaveNoticeShown = false;
+    bool historySaveNoticeShown = false;
     bool finger = false, detectorWarning = false;
     uint32_t now = 0, lastDetectorMs = 0;
     unsigned toastCount = 0, refreshCount = 0;
@@ -62,6 +66,7 @@ class GermesUI {
     void addNodeStorageNotices(lv_obj_t *parent);
     void maybeShowNodeCapacityNotice();
     void maybeShowRadioSaveNotice();
+    void maybeShowHistorySaveNotice();
     void refreshTools();
 };
 
@@ -145,6 +150,22 @@ int main()
     queued.toastBtn->hidden = true;
     queued.maybeShowRadioSaveNotice();
     assert(queued.toastCount == 2); // ошибка остаётся липкой, тост один раз
+
+    FakeView history; history.historyFailed = true;
+    GermesUI h(&history);
+    h.maybeShowHistorySaveNotice(); assert(h.toastCount == 0);
+    h.current = GermesUI::Screen::LOCK;
+    h.maybeShowHistorySaveNotice(); assert(h.toastCount == 0);
+    h.current = GermesUI::Screen::MENU; asleep = true;
+    h.maybeShowHistorySaveNotice(); assert(h.toastCount == 0);
+    asleep = false; h.toast("busy");
+    h.maybeShowHistorySaveNotice(); assert(!h.historySaveNoticeShown);
+    h.toastBtn->hidden = true;
+    h.maybeShowHistorySaveNotice();
+    assert(h.historySaveNoticeShown && h.toastCount == 2);
+    assert(std::strcmp(h.toastText, "Ошибка истории. Новые сообщения могут не сохраниться.") == 0);
+    h.toastBtn->hidden = true; h.maybeShowHistorySaveNotice();
+    assert(h.toastCount == 2);
 
     // Полное хранилище возникло в детекторе до окончания троттлинга.
     ui.current = GermesUI::Screen::TOOL_DETECTOR;

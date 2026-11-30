@@ -107,6 +107,7 @@ class GermesUI
     void addNodeStorageNotices(lv_obj_t *parent);
     void maybeShowNodeCapacityNotice(void);
     void maybeShowRadioSaveNotice(void);
+    void maybeShowHistorySaveNotice(void);
 
     lv_obj_t *stTime = nullptr;
     lv_obj_t *stOnline = nullptr;
@@ -407,6 +408,7 @@ class GermesUI
     uint32_t lastSlowMs = 0;
     bool nodeCapacityNoticeShown = false;  // переполнение кэша экрана
     bool radioCapacityNoticeShown = false; // отдельный отказ приёма новых узлов радио
+    bool historySaveNoticeShown = false;
     bool radioSaveNoticeShown = false;     // ошибки базы/записи радио за текущую загрузку
     uint32_t lastContactsMs = 0;
     uint32_t lastDetectorMs = 0;

@@ -11,6 +11,7 @@
 #include "germes/HzReplayWindow.h"
 #include "germes/HzNativeIngress.h"
 #include "germes/HzSequenceLease.h"
+#include "germes/HzSequenceRecordStore.h"
 #include "germes/HzTxAirtimeBudget.h"
 
 // These IDs/times/bytes exist only in this synthetic local self-test. They are
@@ -85,10 +86,11 @@ void setup()
 
     // No persistent backend exists here: refuse initialization rather than
     // inventing a reusable sequence/session after boot.
-    struct DenyLeaseStore final : IHzSequenceLeaseStore {
-        bool readHighWater(uint32_t, uint64_t, uint64_t &) noexcept override { return false; }
-        Advance advance(uint32_t, uint64_t, uint64_t, uint64_t) noexcept override { return Advance::Error; }
-    } denyStore;
+    struct DenyRecord final : IHzAtomicSequenceRecord {
+        bool read(uint8_t *, size_t, size_t &) noexcept override { return false; }
+        Write replace(const uint8_t *, size_t) noexcept override { return Write::Indeterminate; }
+    } denyRecord;
+    HzSequenceRecordStore denyStore(denyRecord);
     HzSequenceLease sequence(denyStore);
     uint64_t number = 123;
     const bool sequenceOk = sequence.begin(1, 99, 8) == HzSequenceLease::Start::StoreError &&

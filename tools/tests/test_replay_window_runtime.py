@@ -19,10 +19,11 @@ class ReplayWindow(unittest.TestCase):
             flags += ['-O1', '-g', '-fno-pie', '-no-pie', '-fno-omit-frame-pointer',
                       '-fsanitize=address,undefined']
         with tempfile.TemporaryDirectory(prefix='gm-replay-') as tmp:
-            binary = str(Path(tmp) / 'replay')
-            subprocess.run([cxx, *flags, '-I', str(ROOT / 'src'),
-                            str(ROOT / 'tools/tests/fixtures/replay/window.cpp'), '-o', binary], check=True)
-            subprocess.run([binary], check=True)
+            for suite in ('window', 'ingress'):
+                binary = str(Path(tmp) / suite)
+                subprocess.run([cxx, *flags, '-I', str(ROOT / 'src'),
+                                str(ROOT / f'tools/tests/fixtures/replay/{suite}.cpp'), '-o', binary], check=True)
+                subprocess.run([binary], check=True)
 
 
 if __name__ == '__main__':

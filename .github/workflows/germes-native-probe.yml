@@ -5,6 +5,7 @@ on:
     paths:
       - src/germes/HzMeshRelay.*
       - src/germes/HzReplayWindow.h
+      - src/germes/HzNativeIngress.h
       - src/germes/HzLoRaAirtime.*
       - src/germes/HzTxAirtimeBudget.*
       - src/germes/HzNativeProbe.cpp
@@ -20,6 +21,7 @@ on:
     paths:
       - src/germes/HzMeshRelay.*
       - src/germes/HzReplayWindow.h
+      - src/germes/HzNativeIngress.h
       - src/germes/HzLoRaAirtime.*
       - src/germes/HzTxAirtimeBudget.*
       - src/germes/HzNativeProbe.cpp

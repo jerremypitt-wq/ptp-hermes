@@ -9,6 +9,7 @@
 #include "germes/HzLoRaAirtime.h"
 #include "germes/HzMeshRelay.h"
 #include "germes/HzReplayWindow.h"
+#include "germes/HzNativeIngress.h"
 #include "germes/HzTxAirtimeBudget.h"
 
 // These IDs/times/bytes exist only in this synthetic local self-test. They are
@@ -71,8 +72,18 @@ void setup()
     replayOk = (replay.acceptVerified(1, 99, 1) == Replay::Result::TooOld) && replayOk;
     replayOk = (replay.acceptVerified(1, 100, 66) == Replay::Result::WrongSession) && replayOk;
 
-    Serial.printf("GERMES NATIVE DIAGNOSTIC relay-selftest=%s airtime-selftest=%s replay-selftest=%s; NO UI, NO RADIO, NO STORAGE\n",
-                  ok ? "PASS" : "FAIL", airtimeOk ? "PASS" : "FAIL", replayOk ? "PASS" : "FAIL");
+    // The diagnostic has NO real verifier; the only implementation refuses
+    // everything. This demonstrates fail-closed wiring, not authentication.
+    struct DenyVerifier final : IHzNativePacketVerifier {
+        bool open(const uint8_t *, size_t, HzNativeOpenedPacket &) noexcept override { return false; }
+    } deny;
+    HzNativeIngress<2> ingress(2, deny);
+    HzNativeOpenedPacket opened;
+    const bool ingressOk = ingress.receive(synthetic, sizeof(synthetic), opened) ==
+                           HzNativeIngress<2>::Result::AuthenticationFailed;
+
+    Serial.printf("GERMES NATIVE DIAGNOSTIC relay-selftest=%s airtime-selftest=%s replay-selftest=%s ingress-deny-selftest=%s; NO UI, NO RADIO, NO STORAGE\n",
+                  ok ? "PASS" : "FAIL", airtimeOk ? "PASS" : "FAIL", replayOk ? "PASS" : "FAIL", ingressOk ? "PASS" : "FAIL");
 }
 
 void loop()

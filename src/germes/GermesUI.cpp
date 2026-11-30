@@ -290,13 +290,7 @@ void GermesUI::addNodeStorageNotices(lv_obj_t *parent)
         lv_obj_set_style_text_font(warning, GermesTheme::fontSmall(), LV_PART_MAIN);
         lv_obj_set_style_text_color(warning, gmColor(GermesTheme::current().danger), LV_PART_MAIN);
     }
-    // Другие пути потери узлов в радио всё ещё возможны.
-    lv_obj_t *radioHint = lv_label_create(parent);
-    lv_label_set_text(radioHint, "База радио может забывать узлы независимо от экрана.");
-    lv_label_set_long_mode(radioHint, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(radioHint, lv_pct(100));
-    lv_obj_set_style_text_font(radioHint, GermesTheme::fontSmall(), LV_PART_MAIN);
-    lv_obj_set_style_text_color(radioHint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
+
 }
 
 void GermesUI::maybeShowNodeCapacityNotice(void)
@@ -1335,7 +1329,11 @@ void GermesUI::buildMenu(void)
         lv_obj_set_style_text_font(l, m.compact ? GermesTheme::fontNormal() : GermesTheme::fontMedium(),
                                    LV_PART_MAIN);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_set_width(l, lv_pct(94));
+        // Полная ширина плитки без стандартного внутреннего отступа кнопки.
+        lv_obj_set_style_pad_hor(t, 4, LV_PART_MAIN);
+        lv_obj_set_width(l, lv_pct(100));
+        lv_obj_set_style_text_font(l, GermesTheme::fontNormal(), LV_PART_MAIN);
+        lv_obj_set_height(l, lv_font_get_line_height(GermesTheme::fontNormal()));
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_align(l, LV_ALIGN_CENTER, 0, m.compact ? (isPortrait() ? 18 : 14) : 26);
 
@@ -1436,7 +1434,7 @@ void GermesUI::cbBack(lv_event_t *e)
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     // Планшет, экран настроек: «<» в шапке идёт на уровень ВВЕРХ ПО РАЗДЕЛАМ
     // (детали канала -> каналы -> мастер -> главное меню), а не сразу в меню.
-    // Выход из настроек целиком - кнопка «< Назад» внизу левого столбца.
+    // Из корневого раздела эта же кнопка возвращает в главное меню.
     if (self->current == Screen::SETTINGS && self->setTwoPane()) {
         self->setNavPrev();
         return;

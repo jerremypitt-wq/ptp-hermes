@@ -197,8 +197,11 @@ void GermesConfig::load(void)
             orientation = (uint8_t)parseInt(val, 0, 0, 1);
         else if (!strcmp(key, "stcFamily"))
             stcFamily = (uint8_t)parseInt(val, 0, 0, 3);
-        else if (!strcmp(key, "theme"))
-            theme = (uint8_t)parseInt(val, 0, 0, (int)GermesStrings::kThemeCount - 1);
+        else if (!strcmp(key, "theme")) {
+            // Старые 4 (хаки) и 5 (зелёный терминал) -> полевая тема.
+            int savedTheme = parseInt(val, 0, 0, 5);
+            theme = (uint8_t)(savedTheme >= 4 ? 3 : savedTheme);
+        }
         // Бренд и язык: ключи brand/lang. Старые конфиги их не знают -
         // тогда остаются значения по умолчанию (ПТК «Гермес», русский).
         else if (!strcmp(key, "brand"))

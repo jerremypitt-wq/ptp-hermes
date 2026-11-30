@@ -50,11 +50,10 @@ class GermesTheme
 {
   public:
     enum Id : uint8_t {
-        NIGHT_DARK = 0, // тёмная (по умолчанию)
-        LIGHT = 1,        // светлая
-        DUTY = 2,         // Долг (красно-чёрная)
-        FREEDOM = 3,      // Свобода (жёлто-зелёная)
-        LONERS = 4,       // Одиночки
+        NIGHT_DARK = 0, // янтарный приборный
+        COMMAND = 1,    // холодный штабной
+        RED_NIGHT = 2,  // красный ночной
+        FIELD = 3,      // полевой оливковый
     };
 
     static const GermesPalette &palette(uint8_t id);

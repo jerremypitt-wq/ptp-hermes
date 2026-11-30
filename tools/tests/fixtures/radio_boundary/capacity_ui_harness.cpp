@@ -88,12 +88,11 @@ int main()
     assert(ui.toastCount == 0 && !ui.nodeCapacityNoticeShown);
     FakeObject parent;
     ui.addNodeStorageNotices(&parent);
-    assert(labelCount == 1 && labels[0].text == "База радио может забывать узлы независимо от экрана.");
+    assert(labelCount == 0);
     view.blocked = true; // переполнение во время заставки
     labelCount = 0;
     ui.addNodeStorageNotices(&parent);
-    assert(labelCount == 2 && labels[0].text == "Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
-    assert(labels[1].text == "База радио может забывать узлы независимо от экрана.");
+    assert(labelCount == 1 && labels[0].text == "Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
     ui.maybeShowNodeCapacityNotice();
     assert(ui.toastCount == 0 && !ui.nodeCapacityNoticeShown);
     ui.current = GermesUI::Screen::LOCK;
@@ -113,7 +112,7 @@ int main()
     GermesUI radioUi(&radioFull); radioUi.current = GermesUI::Screen::MENU;
     labelCount = 0;
     radioUi.addNodeStorageNotices(&parent);
-    assert(labelCount == 2 && labels[0].text == "Радио не добавило узел: база полна или мало памяти.");
+    assert(labelCount == 1 && labels[0].text == "Радио не добавило узел: база полна или мало памяти.");
     radioUi.maybeShowNodeCapacityNotice();
     assert(radioUi.toastCount == 1 && radioUi.radioCapacityNoticeShown && !radioUi.nodeCapacityNoticeShown);
     assert(radioFull.nodesDirty);

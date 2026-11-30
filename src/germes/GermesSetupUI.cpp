@@ -643,11 +643,8 @@ void GermesUI::setNavBuild(void)
     lv_obj_set_style_radius(setNav, 0, LV_PART_MAIN);
     lv_obj_set_style_border_side(setNav, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
 
-    // Высота пункта - от доступной высоты, а не константа: разделов шесть плюс
-    // «Назад», и при m.rowH=56 столбец не влезал в 800x480 (последние пункты
-    // уезжали под футер). Считаем так, чтобы все семь влезли без скролла,
-    // но не выше обычной строки.
-    const int16_t navRows = (int16_t)(kSetItemCount + 1);
+    // Только разделы: возврат уже есть в шапке.
+    const int16_t navRows = (int16_t)kSetItemCount;
     const int16_t gapRow = 2;
     int16_t rowH = (int16_t)((h - m.pad - navRows * gapRow) / navRows);
     if (rowH > m.rowH)
@@ -667,19 +664,6 @@ void GermesUI::setNavBuild(void)
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
         lv_obj_add_event_cb(b, cbSetNav, LV_EVENT_CLICKED, this);
     }
-
-    // Возврат в главное меню - отдельной строкой внизу левого столбца:
-    // на планшете шапка занята заголовком настроек, а «<» в ней должен
-    // вести на уровень выше по разделам (см. cbBack).
-    lv_obj_t *back = lv_btn_create(setNav);
-    GermesTheme::styleButton(back, false);
-    lv_obj_set_width(back, lv_pct(100));
-    lv_obj_set_height(back, rowH);
-    lv_obj_t *bl = lv_label_create(back);
-    lv_label_set_text(bl, "< Назад");
-    lv_obj_set_style_text_font(bl, tight ? GermesTheme::fontSmall() : GermesTheme::fontNormal(), LV_PART_MAIN);
-    lv_obj_align(bl, LV_ALIGN_LEFT_MID, 6, 0);
-    lv_obj_add_event_cb(back, cbSetExit, LV_EVENT_CLICKED, this);
 
     setPane = lv_obj_create(scr);
     lv_obj_set_pos(setPane, m.paneSplit, top);
@@ -769,19 +753,8 @@ lv_obj_t *GermesUI::setBody(void)
 // занята заголовком экрана), на 3.5" не нужна - там есть «<» в шапке.
 void GermesUI::addSetBackRow(void)
 {
-    if (!setTwoPane())
-        return;
-    const GermesBoard::Metrics &m = GermesBoard::ui();
-    lv_obj_t *row = lv_btn_create(setContent);
-    GermesTheme::styleButton(row, false);
-    lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, m.rowH);
-    lv_obj_t *l = lv_label_create(row);
-    lv_label_set_text(l, "< Назад");
-    lv_obj_set_style_text_font(l, GermesTheme::fontNormal(), LV_PART_MAIN);
-    lv_obj_align(l, LV_ALIGN_LEFT_MID, 6, 0);
-    lv_obj_add_event_cb(row, cbSetBack, LV_EVENT_CLICKED, this);
-    setBackRow = row;
+    // Возврат — только в шапке; не дублировать его внутри раздела.
+
 }
 
 void GermesUI::cbSetBack(lv_event_t *e)
@@ -1006,7 +979,7 @@ void GermesUI::buildSettings(void)
     // переключаются без пересоздания экрана.
     clearScreen(Screen::SETTINGS);
     addStatusBar(scr);
-    addNavHeader(scr, "Настройки", "Разделы слева");
+    addNavHeader(scr, "Настройки", "");
     setSel = SetSel::NONE;
     setNavBuild();
     settingsOpen(SetSel::DISPLAY_SETTINGS);
@@ -1352,6 +1325,8 @@ void GermesUI::buildSetSound(void)
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *t = lv_label_create(row);
     lv_label_set_text(t, "Бесшумный режим");
+    lv_obj_set_flex_grow(t, 1);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_obj_t *sw = lv_switch_create(row);
     if (cfg.silent)
         lv_obj_add_state(sw, LV_STATE_CHECKED);
@@ -1377,12 +1352,7 @@ void GermesUI::buildSetSound(void)
     lv_obj_center(tl);
     lv_obj_add_event_cb(test, cbSoundTest, LV_EVENT_CLICKED, this);
 
-    lv_obj_t *hint = lv_label_create(body);
-    lv_label_set_text(hint, "Бесшумный режим глушит бипы сообщений. Тосты на экране остаются.");
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(hint, lv_pct(100));
-    lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
-    lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
+
 }
 
 void GermesUI::cbSoundToggle(lv_event_t *e)
@@ -1405,7 +1375,7 @@ void GermesUI::cbSoundSet(lv_event_t *e)
     GermesConfig::instance().save();
     if (!GermesConfig::instance().silent)
         GermesSound::instance().play(GermesSound::MESSAGE); // сразу послушать
-    self->buildSetSound(); // перерисовать галочки
+    self->settingsOpen(SetSel::SOUND); // очистить старое тело перед сборкой
 }
 
 void GermesUI::cbSoundTest(lv_event_t *e)
@@ -1845,6 +1815,7 @@ void GermesUI::buildSetDisplay(void)
         lv_dropdown_set_options(setTheme, opts);
     }
     lv_dropdown_set_selected(setTheme, cfg.theme);
+    lv_obj_add_event_cb(setTheme, cbSetApplyDisplay, LV_EVENT_VALUE_CHANGED, this);
     lv_obj_set_width(setTheme, lv_pct(100));
     styleDropdownList(setTheme);
 
@@ -1957,17 +1928,18 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
                 // при следующей перезагрузке, несмотря на отказ.
                 GermesConfig::instance().orientation = oldOrient;
                 GermesConfig::instance().save();
-                self->buildSetDisplay();
+                self->settingsOpen(SetSel::DISPLAY_SETTINGS);
             });
         return;
     }
 #endif
     if (cfg.theme != oldTheme) {
-        self->toast("Тема применена");
-        // Планшет: тема применяется на месте - остаёмся в разделе, чтобы не
-        // терять контекст (и левое меню настроек не мигает).
+        // Все существующие объекты хранят собственные цвета: пересобрать
+        // также шапку и навигацию, сохранив открытый раздел.
+        self->showSettings();
         if (!setTwoPane())
-            self->showMenu();
+            self->settingsOpen(SetSel::DISPLAY_SETTINGS);
+        self->toast("Тема применена");
         return;
     }
     self->toast("Экран настроен");

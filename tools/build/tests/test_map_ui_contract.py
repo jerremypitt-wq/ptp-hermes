@@ -265,17 +265,12 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn('{"Батарея", vbsub, 6}', master)
         self.assertIn('case 6:\n        self->settingsOpen(SetSel::BATTERY);', setup)
         self.assertIn('case Screen::SET_BATTERY:\n        self->showMaster();', CORE)
-        # Тем шесть и все названы по назначению (милсим), без фракций.
+        # Four distinct dark themes; light and fictional-faction names removed.
         themes_src = (ROOT / "src/germes/GermesStrings.cpp").read_text(encoding="utf-8")
-        self.assertIn('"Зимняя"', themes_src)
-        self.assertIn('"Ночная (так)"', themes_src)
-        self.assertIn('kThemeCount = 6', strings)
-        cyber = theme.split('// CYBERPUNK', 1)[1].split('},', 1)[0]
-        for field in ('bg', 'panel', 'panel2', 'headerBg', 'tileEnd'):
-            self.assertIn(f'.{field} = 0x000000', cyber)
-        for field in ('accent', 'text', 'ok'):
-            self.assertIn(f'.{field} = 0x09B80F', cyber)
-        self.assertIn('.accentText = 0x000000', cyber)
+        for name in ('Янтарь', 'Штаб', 'Ночной красный', 'Полевой'):
+            self.assertIn('"' + name + '"', themes_src)
+        self.assertIn('kThemeCount = 4', strings)
+        self.assertNotIn('// LIGHT', theme)
         # MAJOR.MINOR.PATCH: 2.0.0 - переезд на планшет и милсим (см. шапку
         # GermesStrings.h: бампить каждым функциональным изменением).
         self.assertRegex(strings, r'kFirmwareVersion = "\d+\.\d+\.\d+"')

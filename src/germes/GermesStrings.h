@@ -21,7 +21,7 @@ namespace GermesStrings {
 // Версия прошивки: MAJOR.MINOR.PATCH. Бампить КАЖДЫМ функциональным
 // изменением (MINOR - фича/партия, PATCH - хотфикс), чтобы по экрану «О приборе»,
 // сплэшу и логу было видно, что зашито в устройство.
-constexpr const char *kFirmwareVersion = "2.5.2";
+constexpr const char *kFirmwareVersion = "2.6.0";
 
 // Звания (досье). Порядок = индекс в GermesConfig::rank.
 constexpr uint8_t kRankCount = 4;
@@ -42,7 +42,7 @@ constexpr uint8_t kPoiTypeCount = 5;
 extern const char *const kPoiTypes[kPoiTypeCount];
 
 // Цветовые темы оформления
-constexpr uint8_t kThemeCount = 6;
+constexpr uint8_t kThemeCount = 4;
 extern const char *const kThemes[kThemeCount];
 
 // Регионы LoRa (сокращённый список самых ходовых) + коды meshtastic

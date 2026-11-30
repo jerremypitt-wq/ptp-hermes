@@ -21,11 +21,13 @@ class ChatContrast(unittest.TestCase):
     def test_all_palettes(self):
         theme = (ROOT / "src/germes/GermesTheme.cpp").read_text(encoding="utf-8")
         blocks = re.findall(r"\{\.bg = (.*?)\},", theme, re.S)
-        self.assertEqual(len(blocks), 6)
+        self.assertEqual(len(blocks), 4)
         for index, block in enumerate(blocks):
             colors = {k: int(v, 16) for k, v in re.findall(r"\.(\w+) = 0x([0-9a-fA-F]+)", block)}
             for foreground, background in (("text", "incoming"), ("text", "outgoing"),
-                                           ("dangerText", "danger")):
+                                           ("dangerText", "danger"), ("text", "panel"),
+                                           ("textDim", "panel2"), ("textDim", "panel"),
+                                           ("accentText", "accent"), ("text", "tileEnd")):
                 with self.subTest(palette=index, foreground=foreground, background=background):
                     self.assertGreaterEqual(contrast(colors[foreground], colors[background]), 4.5)
         chat = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
@@ -36,6 +38,22 @@ class ChatContrast(unittest.TestCase):
         self.assertIn("lv_color_t mg = fg;", bubble)
         self.assertIn("lv_obj_set_style_text_color(meta, mg", bubble)
         self.assertIn("lv_obj_set_style_text_color(body, fg", bubble)
+
+    def test_tactical_settings_wiring_and_memory_budget(self):
+        setup = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
+        sound = setup.split("void GermesUI::cbSoundSet(", 1)[1].split("void GermesUI::cbSoundTest(", 1)[0]
+        self.assertIn("settingsOpen(SetSel::SOUND)", sound)
+        self.assertNotIn("buildSetSound()", sound)
+        self.assertIn("lv_obj_add_event_cb(setTheme, cbSetApplyDisplay, LV_EVENT_VALUE_CHANGED", setup)
+        apply = setup.split("if (cfg.theme != oldTheme)", 1)[1].split("return;", 1)[0]
+        self.assertIn("self->showSettings()", apply)
+        self.assertIn("SetSel::DISPLAY_SETTINGS", apply)
+        self.assertNotIn('lv_label_set_text(bl, "< Назад")', setup)
+        fw = (ROOT / "fw/germes_envs.ini").read_text(encoding="utf-8")
+        self.assertEqual(fw.count("-D RAM_SIZE=3072"), 2)
+        standalone = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+        self.assertIn("-D RAM_SIZE=3072", standalone)
+        self.assertNotIn("-D RAM_SIZE=6144", standalone)
 
 
 if __name__ == "__main__":

@@ -132,7 +132,7 @@ class ChatRetentionRuntime(unittest.TestCase):
         self.assertIn('"Ошибка базы или записи радио. Данные могут не сохраняться."', table)
         notices = function("GermesUI::addNodeStorageNotices", ui)
         self.assertIn('if (view->nodeAdmissionBlocked())', notices)
-        self.assertIn('lv_label_set_text(radioHint, "База радио может забывать узлы независимо от экрана.")', notices)
+        self.assertNotIn("radioHint", notices)
         self.assertIn('"В сети: %u !", "Online: %u !"', table)
         self.assertIn("сведения о ключах могут пропасть", table)
         # Извлекаем ветку после предупреждающего текста: её тост не должен

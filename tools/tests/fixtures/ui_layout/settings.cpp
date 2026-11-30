@@ -59,7 +59,8 @@ int main(){
         for(auto sel:{GermesUI::SetSel::DISPLAY_SETTINGS,GermesUI::SetSel::TIME,GermesUI::SetSel::LANG,GermesUI::SetSel::SOUND,GermesUI::SetSel::MASTER}){
             ui.settingsOpen(sel);lv_obj_update_layout(ui.scr);
             assert(lv_obj_is_valid(ui.setContent));
-            assert(lv_obj_get_parent(ui.setBackRow)==ui.setContent);
+            assert(ui.setBackRow==nullptr);
+            assert(lv_obj_get_child_count(ui.setContent)==1);
             assert(lv_obj_get_child_count(ui.setPane)==1);
             assert(objects(ui.scr)<45); // no accumulating orphan back rows/screens
             assert(lv_obj_get_x(ui.setPane)==240);

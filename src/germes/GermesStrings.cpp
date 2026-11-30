@@ -26,9 +26,8 @@ const char *const kGroupTags[kGroupCount] = {"ШТБ", "1Р", "2Р", "РЗВ", "
 const char *const kPoiTypes[kPoiTypeCount] = {"Точка интереса", "КП", "Огневая точка", "Мина/растяжка",
                                               "Техника"};
 
-// Темы названы по назначению, а не по фракциям: «Ночная», «Дневная» и т.д.
-// Цвета - в GermesTheme.cpp (порядок совпадает).
-const char *const kThemes[kThemeCount] = {"Ночная (так)", "Дневная", "Красная", "Зелёная", "Песочная", "Зимняя"};
+// Четыре тёмных приборных темы; порядок совпадает с GermesTheme.cpp.
+const char *const kThemes[kThemeCount] = {"Янтарь", "Штаб", "Ночной красный", "Полевой"};
 
 // Коды должны совпадать с meshtastic_Config_LoRaConfig_RegionCode
 // UNSET=0 US=1 EU_433=2 EU_868=3 CN=4 JP=5 ANZ=6 KR=7 TW=8 RU=9 IN=10 NZ_865=11 ...

@@ -215,7 +215,7 @@ void GermesUI::buildChatNav(int16_t top)
             lv_label_set_text_fmt(bd, "%u", (unsigned)unread);
             lv_obj_set_style_bg_color(bd, gmColor(p.danger), LV_PART_MAIN);
             lv_obj_set_style_bg_opa(bd, LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_set_style_text_color(bd, gmColor(p.accentText), LV_PART_MAIN);
+            lv_obj_set_style_text_color(bd, gmColor(p.dangerText), LV_PART_MAIN);
             lv_obj_set_style_text_font(bd, GermesTheme::fontSmall(), LV_PART_MAIN);
             lv_obj_set_style_radius(bd, 9, LV_PART_MAIN);
             lv_obj_set_style_pad_hor(bd, 5, LV_PART_MAIN);

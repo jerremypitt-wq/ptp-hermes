@@ -18,8 +18,10 @@ struct GermesTheme {
     static const lv_font_t *fontSmall(){return &lv_font_montserrat_14;}
     static const lv_font_t *fontNormal(){return &lv_font_montserrat_14;}
 };
-struct GermesConfig { uint8_t brand=0; static GermesConfig &instance(){static GermesConfig c;return c;} };
+struct GermesConfig { bool succeeds=true,silent=false; int saves=0; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static GermesConfig &instance(){static GermesConfig c;return c;} };
 struct GermesBrand { enum class Id { A }; static const char *title(Id){return "brand";} };
+constexpr uint8_t kThemeCount=4;
+struct GermesSound { enum {MESSAGE}; int plays=0; static GermesSound &instance(){static GermesSound s;return s;} void play(int){++plays;} };
 class GermesUI {
 public:
 // @ENUMS@
@@ -39,6 +41,20 @@ public:
     static void cbSetNav(lv_event_t *){} static void cbSetExit(lv_event_t *){} static void cbSetBack(lv_event_t *){}
     Screen screenFor(SetSel){return Screen::SETTINGS;}
     void openSetScreen(SetSel,const char *,const char *){}
+    int redraws=0,toasts=0;
+    void toast(const char *){++toasts;}
+    static void cbThemeChanged(lv_event_t *);
+    static void cbSoundSet(lv_event_t *);
+    static void cbSoundToggle(lv_event_t *);
+    void showSettings(){
+        ++redraws;lv_obj_clean(scr);
+        setNav=setPane=setContent=setTheme=setTimeout=setOrientation=nullptr;
+        displayDirty=false; // production theme save already persisted live brightness
+        setNavBuild();settingsOpen(SetSel::DISPLAY_SETTINGS);
+        auto *body=lv_obj_get_child(setContent,0);
+        setTimeout=lv_dropdown_create(body);lv_dropdown_set_options(setTimeout,"0\n30\n60\n120");
+        setOrientation=lv_dropdown_create(body);lv_dropdown_set_options(setOrientation,"landscape\nportrait");
+    }
     void askPin(const char *,std::function<void()> cb){cb();} void askBrand(){} void showMenu(){}
     void build(){ auto *b=setBody(); lv_label_set_text(lv_label_create(b),"settings body"); }
     void buildSetDisplay(){build();} void buildSetTime(){build();} void buildSetSound(){build();}
@@ -68,6 +84,56 @@ int main(){
             assert(lv_obj_get_height(ui.setContent)>0);
         }
     }
+    // Actual theme callback on real LVGL dropdowns. It must not redraw
+    // inside VALUE_CHANGED or apply pending timeout/orientation drafts.
+    ui.showSettings();
+    ui.setTheme=lv_dropdown_create(ui.setContent);
+    lv_dropdown_set_options(ui.setTheme,"sand\ngraphite\nred\nolive");
+    lv_obj_add_event_cb(ui.setTheme,GermesUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
+    auto &cfg=GermesConfig::instance();
+    auto drain=[](){lv_tick_inc(10);lv_timer_handler();};
+    lv_dropdown_set_selected(ui.setTimeout,3);lv_dropdown_set_selected(ui.setOrientation,1);
+    cfg.succeeds=false;
+    lv_dropdown_set_selected(ui.setTheme,1);
+    lv_obj_send_event(ui.setTheme,LV_EVENT_VALUE_CHANGED,nullptr);
+    assert(cfg.theme==0 && lv_dropdown_get_selected(ui.setTheme)==0);
+    int redraws=ui.redraws;drain();assert(ui.redraws==redraws);
+    cfg.succeeds=true;
+    lv_dropdown_set_selected(ui.setTheme,2);
+    lv_obj_send_event(ui.setTheme,LV_EVENT_VALUE_CHANGED,nullptr);
+    assert(cfg.theme==2 && ui.redraws==redraws);
+    assert(cfg.timeoutSec==60 && cfg.orientation==0);
+    drain();assert(ui.redraws==redraws+1);
+    assert(lv_dropdown_get_selected(ui.setTimeout)==3);
+    assert(lv_dropdown_get_selected(ui.setOrientation)==1);
+    // Leaving the section before the async call must not pull us back.
+    ui.setTheme=lv_dropdown_create(ui.setContent);
+    lv_dropdown_set_options(ui.setTheme,"sand\ngraphite\nred\nolive");
+    lv_obj_add_event_cb(ui.setTheme,GermesUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
+    lv_dropdown_set_selected(ui.setTheme,3);
+    lv_obj_send_event(ui.setTheme,LV_EVENT_VALUE_CHANGED,nullptr);
+    ui.settingsOpen(GermesUI::SetSel::SOUND);
+    redraws=ui.redraws;drain();assert(ui.redraws==redraws && ui.setSel==GermesUI::SetSel::SOUND);
+    // Sound save failure: keep RAM, switch state and audible output unchanged.
+    auto *sw=lv_switch_create(ui.setContent);
+    lv_obj_add_event_cb(sw,GermesUI::cbSoundToggle,LV_EVENT_VALUE_CHANGED,&ui);
+    cfg.succeeds=false;lv_obj_add_state(sw,LV_STATE_CHECKED);
+    lv_obj_send_event(sw,LV_EVENT_VALUE_CHANGED,nullptr);
+    assert(!cfg.silent && !lv_obj_has_state(sw,LV_STATE_CHECKED));
+    auto *button=lv_button_create(ui.setContent);lv_obj_set_user_data(button,(void *)(intptr_t)2);
+    lv_obj_add_event_cb(button,GermesUI::cbSoundSet,LV_EVENT_CLICKED,&ui);
+    lv_obj_send_event(button,LV_EVENT_CLICKED,nullptr);
+    assert(cfg.soundSet==0 && GermesSound::instance().plays==0);
+    cfg.succeeds=true;lv_obj_send_event(button,LV_EVENT_CLICKED,nullptr);
+    assert(cfg.soundSet==2 && GermesSound::instance().plays==1);
+    assert(lv_obj_get_child_count(ui.setContent)==1);
+    auto *oldContent=ui.setContent;
+    ui.displayDirty=true;GermesConfig::instance().succeeds=false;
+    ui.settingsOpen(GermesUI::SetSel::SOUND);
+    assert(ui.setContent==oldContent && ui.displayDirty);
+    GermesConfig::instance().succeeds=true;
+    ui.settingsOpen(GermesUI::SetSel::SOUND);
+    assert(!ui.displayDirty && ui.setSel==GermesUI::SetSel::SOUND);
     lv_obj_clean(ui.scr); ui.kbd=nullptr;
     for(auto size:{std::pair<int,int>{800,480},{480,320},{320,480}}){
         ui.width=size.first;ui.height=size.second;

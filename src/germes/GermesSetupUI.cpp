@@ -820,6 +820,14 @@ void GermesUI::openSetScreen(SetSel sel, const char *title, const char *sub)
 
 void GermesUI::settingsOpen(SetSel sel)
 {
+    if (displayDirty) {
+        if (!GermesConfig::instance().save()) {
+            toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+            return;
+        }
+        displayDirty = false;
+    }
+
     if (!setTwoPane()) {
         // 3.5": по-прежнему отдельные полноэкранные списки.
         switch (sel) {
@@ -1360,8 +1368,18 @@ void GermesUI::cbSoundToggle(lv_event_t *e)
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     lv_obj_t *sw = (lv_obj_t *)lv_event_get_current_target(e);
     bool on = lv_obj_has_state(sw, LV_STATE_CHECKED);
-    GermesConfig::instance().silent = on;
-    GermesConfig::instance().save();
+    GermesConfig &cfg = GermesConfig::instance();
+    const bool previous = cfg.silent;
+    cfg.silent = on;
+    if (!cfg.save()) {
+        cfg.silent = previous;
+        if (previous)
+            lv_obj_add_state(sw, LV_STATE_CHECKED);
+        else
+            lv_obj_remove_state(sw, LV_STATE_CHECKED);
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
     self->toast(on ? "Бесшумный режим включён" : "Звук включён");
 }
 
@@ -1371,9 +1389,15 @@ void GermesUI::cbSoundSet(lv_event_t *e)
     int id = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
     if (id < 0 || id > 2)
         return;
-    GermesConfig::instance().soundSet = (uint8_t)id;
-    GermesConfig::instance().save();
-    if (!GermesConfig::instance().silent)
+    GermesConfig &cfg = GermesConfig::instance();
+    const uint8_t previous = cfg.soundSet;
+    cfg.soundSet = (uint8_t)id;
+    if (!cfg.save()) {
+        cfg.soundSet = previous;
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
+    if (!cfg.silent)
         GermesSound::instance().play(GermesSound::MESSAGE); // сразу послушать
     self->settingsOpen(SetSel::SOUND); // очистить старое тело перед сборкой
 }
@@ -1490,7 +1514,7 @@ void GermesUI::buildSetChannelDetail(void)
         lv_obj_t *w = lv_label_create(body);
         lv_label_set_text(w, "Внимание: на канале свой длинный ключ, он будет заменён.");
         lv_obj_set_style_text_font(w, GermesTheme::fontSmall(), LV_PART_MAIN);
-        lv_obj_set_style_text_color(w, gmColor(GermesTheme::current().danger), LV_PART_MAIN);
+        lv_obj_set_style_text_color(w, gmColor(GermesTheme::current().dangerFg), LV_PART_MAIN);
     }
 
     // Компактно: кнопка по ширине содержимого у правого края панели, а не
@@ -1760,6 +1784,9 @@ void GermesUI::buildSetDisplay(void)
     displayDirty = false;
 
     lv_obj_t *body = setBody();
+    if (!setTwoPane())
+        lv_obj_set_height(body, H() - gStatusH() - gHeaderH() - 58); // место кнопке применения
+
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -1815,7 +1842,7 @@ void GermesUI::buildSetDisplay(void)
         lv_dropdown_set_options(setTheme, opts);
     }
     lv_dropdown_set_selected(setTheme, cfg.theme);
-    lv_obj_add_event_cb(setTheme, cbSetApplyDisplay, LV_EVENT_VALUE_CHANGED, this);
+    lv_obj_add_event_cb(setTheme, cbThemeChanged, LV_EVENT_VALUE_CHANGED, this);
     lv_obj_set_width(setTheme, lv_pct(100));
     styleDropdownList(setTheme);
 
@@ -1877,7 +1904,62 @@ void GermesUI::cbBrightness(lv_event_t *e)
 
 void GermesUI::cbThemeChanged(lv_event_t *e)
 {
-    (void)e;
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    lv_obj_t *dropdown = (lv_obj_t *)lv_event_get_current_target(e);
+    GermesConfig &cfg = GermesConfig::instance();
+    const uint8_t previous = cfg.theme;
+    const uint32_t selected = lv_dropdown_get_selected(dropdown);
+    if (selected >= kThemeCount || selected == previous)
+        return;
+    // Сохранить несохранённые поля только как черновик для нового экрана.
+    struct ThemeRefresh {
+        GermesUI *ui;
+        lv_obj_t *screen;
+        uint32_t timeout, orientation;
+        uint8_t theme;
+    };
+    ThemeRefresh *refresh = (ThemeRefresh *)lv_malloc(sizeof(ThemeRefresh));
+    if (!refresh) {
+        lv_dropdown_set_selected(dropdown, previous);
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
+    *refresh = {self, self->scr,
+                self->setTimeout ? lv_dropdown_get_selected(self->setTimeout) : 0,
+                self->setOrientation ? lv_dropdown_get_selected(self->setOrientation) : 0,
+                (uint8_t)selected};
+    // Не удалять dropdown и popup изнутри VALUE_CHANGED. Очередь создаём
+    // ДО записи: при отказе памяти конфигурация вообще не изменится.
+    if (lv_async_call([](void *data) {
+            ThemeRefresh pending = *(ThemeRefresh *)data;
+            lv_free(data);
+            GermesUI *ui = pending.ui;
+            if (ui->scr != pending.screen || GermesConfig::instance().theme != pending.theme)
+                return;
+            if (ui->current != Screen::SETTINGS && ui->current != Screen::SET_DISPLAY)
+                return;
+            if (setTwoPane() && ui->setSel != SetSel::DISPLAY_SETTINGS)
+                return;
+            ui->showSettings();
+            if (!setTwoPane())
+                ui->settingsOpen(SetSel::DISPLAY_SETTINGS);
+            if (ui->setTimeout)
+                lv_dropdown_set_selected(ui->setTimeout, pending.timeout);
+            if (ui->setOrientation)
+                lv_dropdown_set_selected(ui->setOrientation, pending.orientation);
+        }, refresh) != LV_RESULT_OK) {
+        lv_free(refresh);
+        lv_dropdown_set_selected(dropdown, previous);
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
+    // Выбор оформления не применяет таймаут/ориентацию и не просит reboot.
+    cfg.theme = (uint8_t)selected;
+    if (!cfg.save()) {
+        cfg.theme = previous;
+        lv_dropdown_set_selected(dropdown, previous);
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+    }
 }
 
 void GermesUI::cbSetApplyDisplay(lv_event_t *e)
@@ -2464,7 +2546,7 @@ void GermesUI::buildSetAbout(void)
         lv_label_set_long_mode(warning, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(warning, lv_pct(100));
         lv_obj_set_style_text_font(warning, GermesTheme::fontSmall(), LV_PART_MAIN);
-        lv_obj_set_style_text_color(warning, gmColor(p.danger), LV_PART_MAIN);
+        lv_obj_set_style_text_color(warning, gmColor(p.dangerFg), LV_PART_MAIN);
     }
 
     GermesConfig &cfg = GermesConfig::instance();
@@ -2558,7 +2640,7 @@ void GermesUI::buildSetAbout(void)
         if (i == 0)
             lv_obj_set_style_text_color(l, gmColor(p.accent), LV_PART_MAIN);
         else if (i == 5 && airBad)
-            lv_obj_set_style_text_color(l, gmColor(p.danger), LV_PART_MAIN);
+            lv_obj_set_style_text_color(l, gmColor(p.dangerFg), LV_PART_MAIN);
         else
             lv_obj_set_style_text_color(l, gmColor(p.textDim), LV_PART_MAIN);
         lv_obj_set_style_text_font(l, GermesTheme::fontSmall(), LV_PART_MAIN);

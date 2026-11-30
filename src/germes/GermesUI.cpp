@@ -253,22 +253,22 @@ void GermesUI::refreshStatus(void)
         lv_label_set_text(stBatt, "--%");
     // связь
     if (stLinkIcon && lv_obj_is_valid(stLinkIcon))
-        lv_obj_set_style_image_recolor(stLinkIcon, gmColor(view->radioConnected() ? p.ok : p.danger),
+        lv_obj_set_style_image_recolor(stLinkIcon, gmColor(view->radioConnected() ? p.ok : p.dangerFg),
                                        LV_PART_MAIN);
     if (view->radioSaveFailed()) {
         // Пока не перезагрузились, показываем проблему загрузки/записи
         // вместо текста связи. Значок связи остаётся независимым.
         lv_label_set_text(stLink, "FS!");
-        lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
+        lv_obj_set_style_text_color(stLink, gmColor(p.dangerFg), LV_PART_MAIN);
     } else if (view->getStore().messageSaveFailed() || GermesConfig::instance().saveFailed()) {
         lv_label_set_text(stLink, "FS!");
-        lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
+        lv_obj_set_style_text_color(stLink, gmColor(p.dangerFg), LV_PART_MAIN);
     } else if (view->radioConnected()) {
         lv_label_set_text(stLink, "MESH");
         lv_obj_set_style_text_color(stLink, gmColor(p.ok), LV_PART_MAIN);
     } else {
         lv_label_set_text(stLink, "OFFLINE");
-        lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
+        lv_obj_set_style_text_color(stLink, gmColor(p.dangerFg), LV_PART_MAIN);
     }
 }
 
@@ -280,7 +280,7 @@ void GermesUI::addNodeStorageNotices(lv_obj_t *parent)
         lv_label_set_long_mode(warning, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(warning, lv_pct(100));
         lv_obj_set_style_text_font(warning, GermesTheme::fontSmall(), LV_PART_MAIN);
-        lv_obj_set_style_text_color(warning, gmColor(GermesTheme::current().danger), LV_PART_MAIN);
+        lv_obj_set_style_text_color(warning, gmColor(GermesTheme::current().dangerFg), LV_PART_MAIN);
     }
     if (view->radioAdmissionBlocked()) {
         lv_obj_t *warning = lv_label_create(parent);
@@ -288,7 +288,7 @@ void GermesUI::addNodeStorageNotices(lv_obj_t *parent)
         lv_label_set_long_mode(warning, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(warning, lv_pct(100));
         lv_obj_set_style_text_font(warning, GermesTheme::fontSmall(), LV_PART_MAIN);
-        lv_obj_set_style_text_color(warning, gmColor(GermesTheme::current().danger), LV_PART_MAIN);
+        lv_obj_set_style_text_color(warning, gmColor(GermesTheme::current().dangerFg), LV_PART_MAIN);
     }
 
 }
@@ -1432,17 +1432,18 @@ void GermesUI::cbTile(lv_event_t *e)
 void GermesUI::cbBack(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
-    // Планшет, экран настроек: «<» в шапке идёт на уровень ВВЕРХ ПО РАЗДЕЛАМ
-    // (детали канала -> каналы -> мастер -> главное меню), а не сразу в меню.
-    // Из корневого раздела эта же кнопка возвращает в главное меню.
+    // Сначала сохранить живую яркость — в том числе перед ранним выходом
+    // из двухпанельных настроек. При ошибке не скрывать несохранённый экран.
+    if (self->displayDirty) {
+        if (!GermesConfig::instance().save()) {
+            self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+            return;
+        }
+        self->displayDirty = false;
+    }
     if (self->current == Screen::SETTINGS && self->setTwoPane()) {
         self->setNavPrev();
         return;
-    }
-    // Сохранить яркость/таймаут при выходе с экрана дисплея
-    if (self->displayDirty) {
-        GermesConfig::instance().save();
-        self->displayDirty = false;
     }
     switch (self->current) {
     case Screen::SET_CHANNEL_DETAIL:

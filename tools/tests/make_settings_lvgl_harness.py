@@ -19,7 +19,7 @@ source=source.replace('// @METRICS@',re.search(r'struct Metrics \{.*?\n\};', (RO
 board = (ROOT / 'src/germes/GermesBoard.cpp').read_text()
 metrics_fn = 'Metrics metricsFor(' + board.split('Metrics metricsFor(', 1)[1].split('\nMetrics cached', 1)[0]
 source = source.replace('// @METRICS_FN@', metrics_fn)
-source=source.replace('// @METHODS@',items+'\n'+'\n'.join(method(n) for n in ('setNavBuild','setNavSelect','setBody','addSetBackRow','settingsOpen')))
+source=source.replace('// @METHODS@',items+'\n'+'\n'.join(method(n) for n in ('setNavBuild','setNavSelect','setBody','addSetBackRow','settingsOpen','cbThemeChanged','cbSoundSet','cbSoundToggle')))
 source += '\n'.join(method(n,(ROOT/'src/germes/GermesUI.cpp').read_text()) for n in ('kbdShow','kbdHide'))
 source += method('chatPaneX',(ROOT/'src/germes/GermesChatUI.cpp').read_text())
 Path(sys.argv[1]).write_text(source)

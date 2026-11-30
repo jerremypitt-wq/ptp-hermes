@@ -7,7 +7,7 @@
 
 namespace {
 const GermesPalette kPalettes[] = {
-    // Янтарь — приборная панель
+    // Песок — приборная панель
     {.bg = 0x0D100F,
      .panel = 0x191F1B,
      .panel2 = 0x121713,
@@ -20,10 +20,11 @@ const GermesPalette kPalettes[] = {
      .outgoing = 0x383421,
      .danger = 0xAD3434,
      .dangerText = 0xFFFFFF,
+     .dangerFg = 0xFFAA9E,
      .ok = 0xB4D68A,
      .headerBg = 0x20291F,
      .tileEnd = 0x222C23},
-    // Штаб — холодный графит
+    // Графит — холодный графит
     {.bg = 0x0B121B,
      .panel = 0x152330,
      .panel2 = 0x101C28,
@@ -36,10 +37,11 @@ const GermesPalette kPalettes[] = {
      .outgoing = 0x243E54,
      .danger = 0xAD3434,
      .dangerText = 0xFFFFFF,
+     .dangerFg = 0xFFAA9E,
      .ok = 0x91D5BE,
      .headerBg = 0x182B3B,
      .tileEnd = 0x1B3041},
-    // Ночной красный — без светлых поверхностей
+    // Красный — без светлых поверхностей
     {.bg = 0x160C0D,
      .panel = 0x291719,
      .panel2 = 0x201113,
@@ -52,10 +54,11 @@ const GermesPalette kPalettes[] = {
      .outgoing = 0x49272B,
      .danger = 0xAD3434,
      .dangerText = 0xFFFFFF,
+     .dangerFg = 0xFFAA9E,
      .ok = 0xD4CB9D,
      .headerBg = 0x321B1F,
      .tileEnd = 0x361F22},
-    // Полевой — олива и песок
+    // Олива — олива и песок
     {.bg = 0x10160F,
      .panel = 0x202A1B,
      .panel2 = 0x182115,
@@ -68,6 +71,7 @@ const GermesPalette kPalettes[] = {
      .outgoing = 0x39482D,
      .danger = 0xAD3434,
      .dangerText = 0xFFFFFF,
+     .dangerFg = 0xFFAA9E,
      .ok = 0xBEDD99,
      .headerBg = 0x293622,
      .tileEnd = 0x2B3825},

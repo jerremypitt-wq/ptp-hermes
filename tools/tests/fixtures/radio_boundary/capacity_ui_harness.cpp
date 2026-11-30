@@ -21,7 +21,7 @@ static void lv_obj_set_style_text_color(FakeObject *, uint32_t, int) {}
 static int lv_pct(int value) { return value; }
 static uint32_t gmColor(uint32_t color) { return color; }
 constexpr int LV_LABEL_LONG_WRAP = 0, LV_PART_MAIN = 0, LV_OBJ_FLAG_HIDDEN = 1;
-struct GermesPalette { uint32_t danger = 1, textDim = 2; };
+struct GermesPalette { uint32_t danger = 1, dangerFg = 3, textDim = 2; };
 struct GermesTheme {
     static int fontSmall() { return 0; }
     static const GermesPalette &current() { static GermesPalette palette; return palette; }

@@ -106,11 +106,11 @@ class MapUiContracts(unittest.TestCase):
         На 3.5" режим выключен (twoPane=false) и всё остаётся однопанельным.
         """
         self.assertIn("m.twoPane = (w > h);", BOARD)
-        self.assertIn("m.paneSplit = (int16_t)(w * 34 / 100);", BOARD)
+        self.assertIn("m.paneSplit = (int16_t)(w * 30 / 100);", BOARD)
         self.assertIn("bool twoPane;", PANEL_H)
         # Чаты: навигация слева, переписка и строка ввода - справа от шва.
-        self.assertIn("if (m.twoPane)\n        buildChatNav(top);", CHAT)
-        self.assertIn("const int16_t cx = m.twoPane ? m.paneSplit : 0;", CHAT)
+        self.assertIn("if (chatPaneX() > 0)\n        buildChatNav(top);", CHAT)
+        self.assertIn("const int16_t cx = chatPaneX();", CHAT)
         self.assertIn("lv_obj_set_size(nav, m.paneSplit, H() - top - 2);", CHAT)
         # Контакты: список слева, карточка справа, обе в одном экране.
         self.assertIn("const int16_t listW = m.twoPane ? m.paneSplit : W();", CHAT)
@@ -314,8 +314,9 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("void setAutoFamily(uint8_t mode)", STC_H)
         self.assertIn('"stcFamily"', CONFIG)
         self.assertIn('f.printf("stcFamily=%u\\n", stcFamily)', CONFIG)
-        self.assertIn("V1.0 без STC", SETUP)
-        self.assertIn("setStcFamily, cfg.stcFamily", SETUP)
+        self.assertNotIn("Ревизия платы", SETUP)
+        self.assertNotIn("setStcFamily", SETUP)
+        self.assertNotIn("cfg.stcFamily =", SETUP)
         # 3 = без STC: зуммер обязан уйти на GPIO8, иначе тишина.
         self.assertIn("FAMILY_GPIO", SOUND)
         self.assertIn("tone(", SOUND)

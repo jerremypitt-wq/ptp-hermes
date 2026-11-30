@@ -587,8 +587,7 @@ struct SetItem {
 };
 const SetItem kSetItems[] = {
     {GermesUI::SetSel::DISPLAY_SETTINGS, "Экран и тема"},
-    {GermesUI::SetSel::BRAND, "Лого"},
-    {GermesUI::SetSel::LANG, "Язык устройства"},
+    {GermesUI::SetSel::LANG, "Язык"},
     {GermesUI::SetSel::TIME, "Время"},
     {GermesUI::SetSel::SOUND, "Звук"},
     {GermesUI::SetSel::ABOUT, "О приборе"},
@@ -634,6 +633,11 @@ void GermesUI::setNavBuild(void)
     lv_obj_set_flex_flow(setNav, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(setNav, 2, LV_PART_MAIN);
     lv_obj_set_style_pad_all(setNav, m.pad / 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(setNav, gmColor(GermesTheme::current().panel2), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(setNav, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(setNav, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(setNav, gmColor(GermesTheme::current().border), LV_PART_MAIN);
+    lv_obj_set_style_radius(setNav, 0, LV_PART_MAIN);
     lv_obj_set_style_border_side(setNav, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
 
     // Высота пункта - от доступной высоты, а не константа: разделов семь плюс
@@ -654,7 +658,7 @@ void GermesUI::setNavBuild(void)
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text(l, kSetItems[i].title);
         lv_obj_set_style_text_font(l, tight ? GermesTheme::fontSmall() : GermesTheme::fontNormal(), LV_PART_MAIN);
-        lv_obj_set_width(l, lv_pct(100) - 8);
+        lv_obj_set_width(l, m.paneSplit - 3 * m.pad);
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 6, 0);
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
@@ -703,7 +707,13 @@ void GermesUI::cbSetNav(lv_event_t *e)
     int idx = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
     if (idx < 0 || idx >= kSetItemCount)
         return;
-    self->settingsOpen(kSetItems[idx].sel);
+    const SetSel selected = kSetItems[idx].sel;
+    if (selected == SetSel::MASTER) {
+        self->askPin("Мастер-PIN:", [self]() { self->settingsOpen(SetSel::MASTER); });
+        return;
+    }
+    if (selected != self->setSel)
+        self->settingsOpen(selected);
 }
 
 // «Назад» в правой панели: сначала из вложенного раздела в его родителя,
@@ -738,8 +748,10 @@ lv_obj_t *GermesUI::setBody(void)
     lv_obj_t *body = lv_obj_create(host);
     const int16_t y0 = setTwoPane() ? 0 : (int16_t)(gStatusH() + gHeaderH() + 2);
     lv_obj_set_pos(body, 0, y0);
-    if (setTwoPane())
-        lv_obj_set_size(body, lv_pct(100), lv_pct(100));
+    if (setTwoPane()) {
+        lv_obj_set_size(body, lv_pct(100), 0);
+        lv_obj_set_flex_grow(body, 1);
+    }
     else
         lv_obj_set_size(body, lv_pct(100), H() - y0 - 2);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -789,6 +801,8 @@ void GermesUI::cbSetExit(lv_event_t *e)
 GermesUI::Screen GermesUI::screenFor(SetSel sel)
 {
     switch (sel) {
+    case SetSel::LANG:
+        return Screen::SET_LANGUAGE;
     case SetSel::DISPLAY_SETTINGS:
         return Screen::SET_DISPLAY;
     case SetSel::TIME:
@@ -858,7 +872,8 @@ void GermesUI::settingsOpen(SetSel sel)
             askBrand();
             return;
         case SetSel::LANG:
-            askLanguage();
+            openSetScreen(SetSel::LANG, "Язык", "Язык интерфейса и лого");
+            buildSetLanguage();
             return;
         case SetSel::LOCK:
             if (screenFor(SetSel::LOCK) != Screen::SETTINGS)
@@ -881,33 +896,27 @@ void GermesUI::settingsOpen(SetSel sel)
     if (!setNav || !lv_obj_is_valid(setNav) || !setPane || !lv_obj_is_valid(setPane))
         setNavBuild();
 
-    // «Лого» и «Язык устройства» - переключатели без собственного экрана:
-    // показываем диалог, правая панель остаётся на прежнем разделе. Если
-    // раздела ещё нет (вход сразу в пункт) - открываем «Экран и тема».
-    if (sel == SetSel::BRAND || sel == SetSel::LANG) {
-        setNavSelect(sel);
-        if (setSel == SetSel::NONE) {
-            setSel = sel;
-            settingsOpen(SetSel::DISPLAY_SETTINGS);
-        }
-        if (sel == SetSel::BRAND)
-            askBrand();
-        else
-            askLanguage();
-        return;
-    }
-
     setNavSelect(sel);
     setSel = sel;
 
     // Правая панель: строка возврата + прокручиваемое тело раздела.
-    lv_obj_clean(setPane); // кнопка «Применить» прошлого раздела умерла вместе с панелью
-    setApplyBtn = nullptr;
-    setBackRow = nullptr;
-    addSetBackRow();
+    // Drop borrowed widget pointers BEFORE deleting their owner. In particular
+    // addSetBackRow must never use the previous (deleted) setContent.
+    kbdHide();
+    if (kbd && lv_obj_is_valid(kbd)) lv_obj_delete(kbd);
+    kbd = kbdMatrix = kbdTarget = nullptr;
+    setContent = setApplyBtn = setBackRow = nullptr;
+    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = nullptr;
+    setDetailCh = setDetailName = setDetailKey = nullptr;
+    setRegion = setPreset = setHops = setRole = setTx = nullptr;
+    setVbatScale = setVbatInfo = nullptr;
+    timeHVal = timeMVal = timeDVal = timeMoVal = timeYVal = timeCur = nullptr;
+    pinOld = pinNew1 = pinNew2 = nullptr;
+    lv_obj_clean(setPane);
     setContent = lv_obj_create(setPane);
     lv_obj_set_width(setContent, lv_pct(100));
     const GermesBoard::Metrics &m = GermesBoard::ui();
+    lv_obj_set_height(setContent, 0);
     lv_obj_set_flex_grow(setContent, 1);
     lv_obj_set_style_bg_opa(setContent, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(setContent, 0, LV_PART_MAIN);
@@ -916,7 +925,14 @@ void GermesUI::settingsOpen(SetSel sel)
     lv_obj_set_style_pad_row(setContent, m.gap, LV_PART_MAIN);
     (void)m;
 
+    addSetBackRow(); // parent is the NEW content container, never a deleted one
     switch (sel) {
+    case SetSel::LANG:
+        buildSetLanguage();
+        break;
+    case SetSel::MASTER:
+        buildSetMaster();
+        break;
     case SetSel::DISPLAY_SETTINGS:
         buildSetDisplay();
         break;
@@ -973,8 +989,7 @@ void GermesUI::buildSettings(void)
         lv_obj_t *body = setBody();
         GermesConfig &cfg = GermesConfig::instance();
         rowButton(body, "Экран и тема", kThemes[cfg.theme], 0);
-        rowButton(body, "Лого", GermesBrand::title((GermesBrand::Id)cfg.brand), 6);
-        rowButton(body, "Язык устройства", GermesLang::kNames[cfg.lang < (uint8_t)GermesLang::Lang::COUNT ? cfg.lang : 0], 7);
+        rowButton(body, "Язык", "Язык интерфейса и лого", 7);
         char timesub[16];
         fmtTime(view->getActTime(), timesub, sizeof(timesub));
         rowButton(body, "Время", timesub, 1);
@@ -992,6 +1007,32 @@ void GermesUI::buildSettings(void)
     setSel = SetSel::NONE;
     setNavBuild();
     settingsOpen(SetSel::DISPLAY_SETTINGS);
+}
+
+void GermesUI::buildSetLanguage(void)
+{
+    lv_obj_t *body = setBody();
+    sectionLabel(body, "Язык интерфейса");
+    lv_obj_t *language = lv_btn_create(body);
+    GermesTheme::styleButton(language, false);
+    lv_obj_set_size(language, lv_pct(100), GermesBoard::ui().buttonH);
+    lv_obj_t *label = lv_label_create(language);
+    const uint8_t lang = GermesConfig::instance().lang;
+    lv_label_set_text(label, GermesLang::kNames[lang < (uint8_t)GermesLang::Lang::COUNT ? lang : 0]);
+    lv_obj_center(label);
+    lv_obj_add_event_cb(language, [](lv_event_t *e) {
+        static_cast<GermesUI *>(lv_event_get_user_data(e))->askLanguage();
+    }, LV_EVENT_CLICKED, this);
+    sectionLabel(body, "Лого");
+    lv_obj_t *brand = lv_btn_create(body);
+    GermesTheme::styleButton(brand, false);
+    lv_obj_set_size(brand, lv_pct(100), GermesBoard::ui().buttonH);
+    label = lv_label_create(brand);
+    lv_label_set_text(label, GermesBrand::title((GermesBrand::Id)GermesConfig::instance().brand));
+    lv_obj_center(label);
+    lv_obj_add_event_cb(brand, [](lv_event_t *e) {
+        static_cast<GermesUI *>(lv_event_get_user_data(e))->askBrand();
+    }, LV_EVENT_CLICKED, this);
 }
 
 // ---------------- настройки: лого и язык ----------------
@@ -1013,8 +1054,9 @@ void GermesUI::askBrand(void)
                    GermesConfig::instance().save();
                    toast("Лого: %s", GermesBrand::title((GermesBrand::Id)GermesConfig::instance().brand));
                    buildSettings();
+                   settingsOpen(SetSel::LANG);
                },
-               [this]() { buildSettings(); });
+               [this]() { buildSettings(); settingsOpen(SetSel::LANG); });
 }
 
 // «Язык устройства» - выбор языка интерфейса. Применяется сразу: все экраны
@@ -1038,8 +1080,9 @@ void GermesUI::askLanguage(void)
                    GermesLang::set((GermesLang::Lang)c.lang);
                    toast(toEn ? "Language: English" : "Язык: русский");
                    buildSettings();
+                   settingsOpen(SetSel::LANG);
                },
-               [this]() { buildSettings(); });
+               [this]() { buildSettings(); settingsOpen(SetSel::LANG); });
 }
 
 // ---------------- настройки: раздел мастера ----------------
@@ -1816,23 +1859,6 @@ void GermesUI::buildSetDisplay(void)
     styleDropdownList(setOrientation);
 #endif
 
-#if GERMES_PANEL_RGB
-    // Ревизия платы: на 5"/7" яркостью и зуммером владеет STC8H1K28, и
-    // разные ревизии понимают РАЗНЫЕ команды. Автоопределение по ACK
-    // невозможно (чип отвечает на любой байт), поэтому промах семейства
-    // выглядит как «экран не зажёгся». Если автоугадывание не сработало на
-    // конкретном приборе — семейство задаётся здесь (ключ stcFamily).
-    sectionLabel(body, "Ревизия платы (подсветка/зуммер)");
-    setStcFamily = lv_dropdown_create(body);
-    GermesTheme::styleField(setStcFamily);
-    lv_dropdown_set_options(setStcFamily, "Определять автоматически\nV1.1 (STC, 0x05…0x10)"
-                                         "\nV1.2+/V1.3+ (STC, 0…245)"
-                                         "\nV1.0 без STC (зуммер на IO8)");
-    lv_dropdown_set_selected(setStcFamily, cfg.stcFamily <= 3 ? cfg.stcFamily : 0);
-    lv_obj_set_width(setStcFamily, lv_pct(100));
-    styleDropdownList(setStcFamily);
-#endif
-
 #if !GERMES_PANEL_RGB
     lv_obj_t *hint = lv_label_create(body);
     lv_label_set_text(hint, "Ориентация применится после перезагрузки прибора.");
@@ -1899,19 +1925,7 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
 #endif
     if (self->setTheme)
         cfg.theme = (uint8_t)lv_dropdown_get_selected(self->setTheme);
-#if GERMES_PANEL_RGB
-    uint8_t oldStc = cfg.stcFamily;
-    if (self->setStcFamily)
-        cfg.stcFamily = (uint8_t)lv_dropdown_get_selected(self->setStcFamily);
-    // Семейство применяется на живом драйвере сразу: перезагрузка ради
-    // этого не нужна, а «чёрный экран» чинится без выключения прибора.
-    if (cfg.stcFamily != oldStc) {
-        GermesStc &stc = GermesStc::instance();
-        stc.setAutoFamily(cfg.stcFamily);
-        stc.begin();
-        germesPanelSetBrightness(cfg.brightness);
-    }
-#endif
+
     cfg.save();
     self->displayDirty = false;
 

@@ -87,22 +87,22 @@ Metrics metricsFor(int16_t w, int16_t h)
 
     if (big) {
         // Планшет: крупные строки и кнопки под палец в перчатке.
-        m.statusH = 30;
-        m.headerH = 56;
+        m.statusH = 26;
+        m.headerH = 48;
         m.footerH = 26;
-        m.inputH = 64;
-        m.rowH = 56;
-        m.buttonH = 48;
-        m.backW = 84;
-        m.pad = 12;
-        m.gap = 8;
+        m.inputH = 52;
+        m.rowH = 48;
+        m.buttonH = 42;
+        m.backW = 64;
+        m.pad = 10;
+        m.gap = 6;
         m.radius = 6;
         m.menuCols = 4;
         m.menuRows = 2;
-        m.keyH = 52;
-        m.kbdH = 240;
+        m.keyH = 42;
+        m.kbdH = 200;
         m.twoPane = (w > h);      // альбом: список слева, содержимое справа
-        m.paneSplit = (int16_t)(w * 34 / 100);
+        m.paneSplit = (int16_t)(w * 30 / 100);
         m.menuGlyph = true;
         m.compact = false;
     } else {

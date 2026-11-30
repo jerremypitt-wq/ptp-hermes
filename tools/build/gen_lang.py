@@ -495,6 +495,9 @@ PAIRS = [
     # --- бренд и язык (пункты настроек «Лого» и «Язык устройства») ---
     ("Лого", "Logo"),
     ("Язык устройства", "Device language"),
+    ("Язык", "Language"),
+    ("Язык интерфейса", "Interface language"),
+    ("Язык интерфейса и лого", "Interface language and logo"),
     ("Русский", "Russian"),
     ("Лого: %s", "Logo: %s"),
     ("Язык: русский", "Language: Russian"),

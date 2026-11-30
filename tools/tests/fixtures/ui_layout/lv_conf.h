@@ -1,0 +1,14 @@
+#ifndef LV_CONF_H
+#define LV_CONF_H
+#define LV_COLOR_DEPTH 16
+#define LV_USE_STDLIB_MALLOC 1
+#define LV_USE_STDLIB_STRING 1
+#define LV_USE_STDLIB_SPRINTF 1
+#define LV_USE_OS 0
+#define LV_USE_ASSERT_NULL 1
+#define LV_USE_ASSERT_MALLOC 1
+#define LV_USE_ASSERT_OBJ 1
+#define LV_USE_LOG 0
+#define LV_USE_SYSMON 0
+#define LV_USE_PERF_MONITOR 0
+#endif

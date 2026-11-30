@@ -102,6 +102,7 @@ void GermesUI::clearScreen(Screen s)
     setDetailCh = setDetailName = setDetailKey = nullptr;
     setRegion = setPreset = setHops = setRole = setTx = nullptr;
     setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = nullptr;
+    setVbatScale = setVbatInfo = nullptr;
     pinOld = pinNew1 = pinNew2 = nullptr;
     // Двухпанельные настройки: виджеты умерли вместе со старым экраном.
     setNav = setPane = setContent = setBackRow = setApplyBtn = nullptr;
@@ -356,7 +357,7 @@ lv_obj_t *GermesUI::addNavHeader(lv_obj_t *parent, const char *title, const char
     lv_label_set_text(t, title);
     lv_obj_set_style_text_font(t, GermesTheme::fontMedium(), LV_PART_MAIN);
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(t, lv_pct(100) - textX - m.pad);
+    lv_obj_set_width(t, W() - textX - 3 * m.pad);
     lv_obj_align(t, LV_ALIGN_LEFT_MID, textX, sub ? -(m.headerH / 5) : 0);
 
     if (sub) {
@@ -364,7 +365,7 @@ lv_obj_t *GermesUI::addNavHeader(lv_obj_t *parent, const char *title, const char
         lv_label_set_text(chatSub, sub);
         lv_obj_set_style_text_font(chatSub, GermesTheme::fontSmall(), LV_PART_MAIN);
         lv_obj_set_style_text_color(chatSub, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
-        lv_obj_set_width(chatSub, lv_pct(100) - textX - m.pad);
+        lv_obj_set_width(chatSub, W() - textX - 3 * m.pad);
         lv_label_set_long_mode(chatSub, LV_LABEL_LONG_DOT);
         lv_obj_align(chatSub, LV_ALIGN_LEFT_MID, textX, m.headerH / 5);
     } else {
@@ -833,7 +834,7 @@ void GermesUI::kbdShow(lv_obj_t *ta)
         // Тапы по клавиатуре не должны снимать фокус с поля ввода: иначе
         // DEFOCUSED закроет клавиатуру раньше, чем обработается нажатие.
         lv_obj_remove_flag(kbd, LV_OBJ_FLAG_CLICK_FOCUSABLE);
-        // Высота панели - из метрик: 240 px на планшете, 150 на 3.5".
+        // Высота панели - из метрик: 200 px на планшете, 150 на 3.5".
         // В книжной ориентации 3.5" клавиатура была выше - сохраняем это.
         const GermesBoard::Metrics &km = GermesBoard::ui();
         int16_t kh = km.kbdH;
@@ -843,22 +844,17 @@ void GermesUI::kbdShow(lv_obj_t *ta)
         // В чате - над строкой ввода, иначе - у нижнего края. В двухпанельном
         // режиме клавиатура идёт только под панелью переписки: список слева
         // остаётся виден и по нему можно переключать диалог.
-        const GermesBoard::Metrics &km2 = GermesBoard::ui();
-        const int16_t kx = km2.twoPane ? (W() - km2.paneSplit) / 2 + km2.paneSplit / 2 : 0;
-        if (km2.twoPane)
-            lv_obj_set_width(kbd, W() - km2.paneSplit);
-        if (current == Screen::CHAT)
-            lv_obj_align(kbd, LV_ALIGN_BOTTOM_MID, kx, -gInputH());
-        else
-            lv_obj_align(kbd, LV_ALIGN_BOTTOM_MID, 0, 0);
+        const int16_t paneX = current == Screen::CHAT ? chatPaneX() : 0;
+        lv_obj_set_width(kbd, W() - paneX);
+        lv_obj_align(kbd, LV_ALIGN_BOTTOM_LEFT, paneX, current == Screen::CHAT ? -gInputH() : 0);
         kbdSetLayout(kbdLayout);
     }
     // В чате сжать список сообщений
     if (current == Screen::CHAT && chatList && lv_obj_is_valid(chatList)) {
         int16_t kh = (int16_t)lv_obj_get_height(kbd);
         int16_t top = gStatusH() + gHeaderH() + 2;
-        lv_obj_set_pos(chatList, 0, top);
-        lv_obj_set_size(chatList, lv_pct(100), H() - top - gInputH() - kh - 4);
+        lv_obj_set_pos(chatList, chatPaneX(), top);
+        lv_obj_set_size(chatList, W() - chatPaneX(), H() - top - gInputH() - kh - 4);
     }
 }
 
@@ -870,8 +866,8 @@ void GermesUI::kbdHide(void)
     kbdCaps = false; // скрыли - CapsLock забыт
     if (current == Screen::CHAT && chatList && lv_obj_is_valid(chatList)) {
         int16_t top = gStatusH() + gHeaderH() + 2;
-        lv_obj_set_pos(chatList, 0, top);
-        lv_obj_set_size(chatList, lv_pct(100), H() - top - gInputH() - 4);
+        lv_obj_set_pos(chatList, chatPaneX(), top);
+        lv_obj_set_size(chatList, W() - chatPaneX(), H() - top - gInputH() - 4);
     }
 }
 
@@ -1468,6 +1464,7 @@ void GermesUI::cbBack(lv_event_t *e)
         break;
     case Screen::SET_MASTER:
     case Screen::SET_DISPLAY:
+    case Screen::SET_LANGUAGE:
     case Screen::SET_ABOUT:
     case Screen::SET_TIME:
     case Screen::SET_SOUND:

@@ -11,8 +11,8 @@
 #include "lvgl.h"
 #include <stdint.h>
 
-// Шрифты. На планшете (5"/7", 800x480) - свои крупные сгенерированные шрифты
-// Montserrat с кириллицей (src/germes/fonts, bin/gen_fonts.sh): 16/20/26/32/40.
+// Шрифты. На RGB-панелях (5"/7", 800x480) - Montserrat с кириллицей.
+// Рабочие ступени: 16/16/20/26/32; 40 оставлен в ресурсах для совместимости.
 // Шрифты ПТП (ui_font_montserrat_12/14/16/20 из device-ui) содержат
 // эмодзи только в 12/14 и рассчитаны на 480x320 - на 800x480 они читаются
 // как мелкий шрифт, поэтому на планшете берём крупные, а эмодзи-плитки
@@ -78,14 +78,14 @@ class GermesTheme
     // Значок владеет своей маской: буфер освобождается при удалении объекта.
     static lv_obj_t *icon(lv_obj_t *parent, GermesIcon::Id id, int16_t size, uint32_t color);
 
-    // Ступени типографики. На 5"/7" - крупные, на 3.5" - прежние шрифты
+    // Ступени типографики. На 5"/7" - компактные, на 3.5" - прежние шрифты
     // device-ui (единственные, где есть кириллица И эмодзи 12/14).
 #if GERMES_PANEL_RGB
     static const lv_font_t *fontSmall(void) { return &ui_font_gm_16; }   // подписи, дим-текст
-    static const lv_font_t *fontNormal(void) { return &ui_font_gm_20; }  // основной текст
-    static const lv_font_t *fontMedium(void) { return &ui_font_gm_26; }  // заголовки экранов
-    static const lv_font_t *fontBig(void) { return &ui_font_gm_32; }     // крупные цифры, кнопки
-    static const lv_font_t *fontHuge(void) { return &ui_font_gm_40; }    // заставка, счётчики
+    static const lv_font_t *fontNormal(void) { return &ui_font_gm_16; }  // основной текст
+    static const lv_font_t *fontMedium(void) { return &ui_font_gm_20; }  // заголовки экранов
+    static const lv_font_t *fontBig(void) { return &ui_font_gm_26; }     // крупные цифры, кнопки
+    static const lv_font_t *fontHuge(void) { return &ui_font_gm_32; }    // заставка, счётчики
 #else
     static const lv_font_t *fontSmall(void) { return &ui_font_montserrat_12; }
     static const lv_font_t *fontNormal(void) { return &ui_font_montserrat_14; }

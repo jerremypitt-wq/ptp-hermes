@@ -67,6 +67,12 @@ void GermesUI::showChatDm(uint32_t peer)
     buildChat();
 }
 
+int16_t GermesUI::chatPaneX(void) const
+{
+    // Каналы всегда занимают весь экран; навигация остаётся только в личке.
+    return GermesBoard::ui().twoPane && !chatIsChannel ? GermesBoard::ui().paneSplit : 0;
+}
+
 void GermesUI::buildChat(void)
 {
     clearScreen(Screen::CHAT);
@@ -98,14 +104,13 @@ void GermesUI::buildChat(void)
     if (!chatIsChannel && chatSub)
         lv_obj_set_style_text_color(chatSub, gmColor(GermesTheme::current().text), LV_PART_MAIN);
 
-    const GermesBoard::Metrics &m = GermesBoard::ui();
     int16_t top = gStatusH() + gHeaderH() + 2;
     // Двухпанельная раскладка (планшет, альбом): слева навигация по эфиру,
     // справа переписка. На 3.5" навигации нет - экран целиком под чат.
-    if (m.twoPane)
+    if (chatPaneX() > 0)
         buildChatNav(top);
 
-    const int16_t cx = m.twoPane ? m.paneSplit : 0;
+    const int16_t cx = chatPaneX();
     const int16_t cw = W() - cx;
     chatList = lv_obj_create(scr);
     GermesTheme::styleList(chatList);
@@ -118,7 +123,7 @@ void GermesUI::buildChat(void)
     lv_obj_t *bar = lv_obj_create(scr);
     GermesTheme::styleHeader(bar);
     lv_obj_set_size(bar, cw, gInputH());
-    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, m.twoPane ? cw / 2 : 0, 0);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, cx, 0);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
@@ -166,6 +171,11 @@ void GermesUI::buildChatNav(int16_t top)
     lv_obj_set_flex_flow(nav, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(nav, 2, LV_PART_MAIN);
     lv_obj_set_style_pad_all(nav, m.pad / 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(nav, gmColor(p.panel2), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(nav, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(nav, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(nav, gmColor(p.border), LV_PART_MAIN);
+    lv_obj_set_style_radius(nav, 0, LV_PART_MAIN);
     lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
 
     // Строка навигации. user_data: канал кодируется как ch, личка - как
@@ -186,7 +196,7 @@ void GermesUI::buildChatNav(int16_t top)
         lv_obj_t *t = lv_label_create(b);
         lv_label_set_text(t, title);
         lv_obj_set_style_text_font(t, GermesTheme::fontSmall(), LV_PART_MAIN);
-        lv_obj_set_width(t, lv_pct(100) - tx - m.gap);
+        lv_obj_set_width(t, m.paneSplit - tx - 3 * m.gap);
         lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
         lv_obj_align(t, LV_ALIGN_LEFT_MID, tx, sub && *sub ? -m.rowH / 6 : 0);
 
@@ -195,7 +205,7 @@ void GermesUI::buildChatNav(int16_t top)
             lv_label_set_text(s2, sub);
             lv_obj_set_style_text_font(s2, GermesTheme::fontSmall(), LV_PART_MAIN);
             lv_obj_set_style_text_color(s2, gmColor(sel ? p.accentText : p.textDim), LV_PART_MAIN);
-            lv_obj_set_width(s2, lv_pct(100) - tx - m.gap);
+            lv_obj_set_width(s2, m.paneSplit - tx - 3 * m.gap);
             lv_label_set_long_mode(s2, LV_LABEL_LONG_DOT);
             lv_obj_align(s2, LV_ALIGN_LEFT_MID, tx, m.rowH / 4);
         }
@@ -565,8 +575,13 @@ void GermesUI::buildContacts(void)
     lv_obj_set_size(contactsList, listW, H() - top - 2);
     lv_obj_set_flex_flow(contactsList, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(contactsList, 4, LV_PART_MAIN);
-    if (m.twoPane)
-        lv_obj_set_style_border_side(contactsList, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
+    if (m.twoPane) {
+        lv_obj_set_style_bg_color(contactsList, gmColor(GermesTheme::current().panel2), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(contactsList, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_width(contactsList, 1, LV_PART_MAIN);
+        lv_obj_set_style_border_color(contactsList, gmColor(GermesTheme::current().border), LV_PART_MAIN);
+        lv_obj_set_style_border_side(contactsList, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN);
+    }
 
     if (m.twoPane) {
         // Правая панель: контейнер под карточку. Создаём всегда, даже пустым -

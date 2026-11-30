@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Real LVGL 9.3.0 lifecycle regression. UI builders/platform are test doubles.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/lvgl"
+curl --fail --silent --show-error --location --retry 3 \
+  https://codeload.github.com/lvgl/lvgl/tar.gz/refs/tags/v9.3.0 | tar -xz -C "$work/lvgl" --strip-components=1
+python3 "$ROOT/tools/tests/make_settings_lvgl_harness.py" "$work/settings.cpp"
+cmake -S "$work/lvgl" -B "$work/cmake" \
+  -DLV_BUILD_CONF_PATH="$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h" \
+  -DCONFIG_LV_BUILD_DEMOS=OFF -DCONFIG_LV_BUILD_EXAMPLES=OFF \
+  -DCMAKE_C_FLAGS='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined' >/dev/null
+cmake --build "$work/cmake" --target lvgl -j 4 >/dev/null
+"${CXX:-g++}" -std=c++17 -O1 -g -fno-pie -no-pie -fsanitize=address,undefined \
+  -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" \
+  "$work/settings.cpp" "$work/cmake/lib/liblvgl.a" -lm -o "$work/test"
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/test"
+echo 'Real LVGL settings lifecycle: PASS (5000 transitions, ASan/UBSan); not device testing'

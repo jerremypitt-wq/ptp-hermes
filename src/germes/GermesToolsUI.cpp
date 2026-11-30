@@ -177,6 +177,11 @@ lv_obj_t *GermesUI::ensureToolNav(void)
         lv_obj_set_flex_flow(toolNav, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(toolNav, 2, LV_PART_MAIN);
         lv_obj_set_style_pad_all(toolNav, m.pad / 2, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(toolNav, gmColor(GermesTheme::current().panel2), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(toolNav, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_width(toolNav, 1, LV_PART_MAIN);
+        lv_obj_set_style_border_color(toolNav, gmColor(GermesTheme::current().border), LV_PART_MAIN);
+        lv_obj_set_style_radius(toolNav, 0, LV_PART_MAIN);
         lv_obj_set_style_border_side(toolNav, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
 
         static const char *const kNames[5] = {"Детектор", "Сканер", "Маршрут", "Статистика", "Лог"};

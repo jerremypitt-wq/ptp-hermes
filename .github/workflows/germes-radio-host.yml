@@ -17,6 +17,9 @@ on:
       - tools/tests/check_native_app_headers.sh
       - tools/tests/fixtures/native_app/**
       - boards/elecrow-adv-s3.json
+      - tools/tests/check_settings_lvgl.sh
+      - tools/tests/make_settings_lvgl_harness.py
+      - tools/tests/fixtures/ui_layout/**
       - tools/tests/check_radio_real_headers.sh
       - tools/tests/check_airtime_radiolib.py
       - tools/tests/test_radio_boundary_runtime.py
@@ -76,6 +79,9 @@ on:
       - tools/tests/check_native_app_headers.sh
       - tools/tests/fixtures/native_app/**
       - boards/elecrow-adv-s3.json
+      - tools/tests/check_settings_lvgl.sh
+      - tools/tests/make_settings_lvgl_harness.py
+      - tools/tests/fixtures/ui_layout/**
       - tools/tests/check_radio_real_headers.sh
       - tools/tests/check_airtime_radiolib.py
       - tools/tests/test_radio_boundary_runtime.py
@@ -199,5 +205,7 @@ jobs:
         run: bash tools/tests/check_native_app_headers.sh
       - name: Test RX adapter with pinned RadioLib and a simulated SPI chip
         run: GERMES_SX1262_SANITIZE=1 bash tools/tests/check_sx1262_radiolib.sh
+      - name: Test real LVGL settings lifecycle and keyboard geometry with ASAN and UBSAN
+        run: bash tools/tests/check_settings_lvgl.sh
       - name: State test scope
         run: echo 'Host tests and simulated LittleFS only. No native network, firmware build or hardware test.'

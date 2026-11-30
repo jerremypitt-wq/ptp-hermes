@@ -68,6 +68,7 @@ class GermesUI
         SET_CHANNEL_DETAIL,
         SET_DEVICE,
         SET_DISPLAY,
+        SET_LANGUAGE,
         SET_PIN,
         SET_LOCK,
         SET_RESET,
@@ -148,6 +149,7 @@ class GermesUI
     lv_obj_t *setApplyBtn = nullptr;   // кнопка «Применить» текущего раздела
     uint8_t setChannelKind = 0;        // раздел канала при CHANNEL_DETAIL
     static bool setTwoPane(void);      // двухпанельная раскладка (планшет, альбом)
+    void buildSetLanguage(void);
     void setNavBuild(void);            // построить левое меню (один раз на экран)
     static void cbSetNav(lv_event_t *e);
     static void cbSetBack(lv_event_t *e);
@@ -175,6 +177,7 @@ class GermesUI
     bool chatIsChannel = true;
     uint8_t chatCh = 0;
     uint32_t chatPeer = 0;
+    int16_t chatPaneX(void) const;
     void buildChat(void);
     void rebuildChatList(void);
     // Левая панель чата (только планшет): каналы и личные диалоги.
@@ -267,7 +270,6 @@ class GermesUI
     lv_obj_t *setBrightnessVal = nullptr;
     lv_obj_t *setTimeout = nullptr;
     lv_obj_t *setOrientation = nullptr;
-    lv_obj_t *setStcFamily = nullptr; // ревизия платы 5"/7" (STC8H1K28)
     lv_obj_t *setTheme = nullptr;
     lv_obj_t *setVbatScale = nullptr;
     lv_obj_t *setVbatInfo = nullptr;

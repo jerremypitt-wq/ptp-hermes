@@ -100,7 +100,7 @@ void GermesConfig::resetToDefaults(void)
     timeoutSec = 60;
     orientation = 0;
     stcFamily = 0;
-    theme = 0;
+    theme = GermesStrings::kDefaultTheme;
     brand = 0;
     lang = 0;
     silent = false;
@@ -198,9 +198,9 @@ void GermesConfig::load(void)
         else if (!strcmp(key, "stcFamily"))
             stcFamily = (uint8_t)parseInt(val, 0, 0, 3);
         else if (!strcmp(key, "theme")) {
-            // Старые 4 (хаки) и 5 (зелёный терминал) -> полевая тема.
-            int savedTheme = parseInt(val, 0, 0, 5);
-            theme = (uint8_t)(savedTheme >= 4 ? 3 : savedTheme);
+            // 0..3 сохранены; 4 — Matrix. Старый индекс 5 -> Олива.
+            int savedTheme = parseInt(val, GermesStrings::kDefaultTheme, 0, 5);
+            theme = (uint8_t)(savedTheme == 5 ? 3 : savedTheme);
         }
         // Бренд и язык: ключи brand/lang. Старые конфиги их не знают -
         // тогда остаются значения по умолчанию (ПТК «Гермес», русский).

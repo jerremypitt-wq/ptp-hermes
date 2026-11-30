@@ -17,6 +17,16 @@ HARNESS = r'''
 #include <cstring>
 fs::FS PortduinoFS;
 int main() {
+    GermesConfig fresh;
+    assert(fresh.theme == GermesStrings::kDefaultTheme && fresh.theme == 4);
+    fresh.resetToDefaults(); assert(fresh.theme == 4);
+    for(int saved=0; saved<=5; ++saved) {
+        PortduinoFS=fs::FS{};
+        PortduinoFS.seed("/germes.cfg", "theme=" + std::to_string(saved) + "\n");
+        GermesConfig loaded;loaded.load();
+        assert(loaded.theme == (saved == 5 ? 3 : saved));
+    }
+    PortduinoFS=fs::FS{};
     GermesConfig initial; initial.resetToDefaults(); initial.setPin("1234");
     initial.setUserPin("5678"); initial.lockEnabled=true;
     assert(initial.save());

@@ -13,6 +13,14 @@
 extern "C" {
 #endif
 
+// Matrix: DejaVu Sans Mono, license and source in assets/fonts.
+extern const lv_font_t ui_font_matrix_12;
+extern const lv_font_t ui_font_matrix_14;
+extern const lv_font_t ui_font_matrix_16;
+extern const lv_font_t ui_font_matrix_20;
+extern const lv_font_t ui_font_matrix_26;
+extern const lv_font_t ui_font_matrix_32;
+
 extern const lv_font_t ui_font_gm_16;
 extern const lv_font_t ui_font_gm_20;
 extern const lv_font_t ui_font_gm_26;

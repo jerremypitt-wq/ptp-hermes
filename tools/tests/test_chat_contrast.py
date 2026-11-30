@@ -21,7 +21,7 @@ class ChatContrast(unittest.TestCase):
     def test_all_palettes(self):
         theme = (ROOT / "src/germes/GermesTheme.cpp").read_text(encoding="utf-8")
         blocks = re.findall(r"\{(\.bg = .*?)\},", theme, re.S)
-        self.assertEqual(len(blocks), 4)
+        self.assertEqual(len(blocks), 5)
         for index, block in enumerate(blocks):
             colors = {k: int(v, 16) for k, v in re.findall(r"\.(\w+) = 0x([0-9a-fA-F]+)", block)}
             for foreground, background in (("text", "incoming"), ("text", "outgoing"),

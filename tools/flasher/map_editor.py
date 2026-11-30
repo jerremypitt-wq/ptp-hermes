@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Редактор набора карт и стартовых точек внутри GermesFlasher.exe."""
+"""Окно отдельного GermesMapEditor: набор карт и стартовых точек."""
 import io
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -89,7 +89,7 @@ class MapEditor(tk.Toplevel):
         frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        self.canvas = tk.Canvas(frame, bg="#252525", highlightthickness=0, cursor="crosshair")
+        self.canvas = tk.Canvas(frame, bg="#0d0d0d", highlightthickness=0, cursor="crosshair")
         self.canvas.grid(row=0, column=0, sticky="nsew")
         sx = ttk.Scrollbar(frame, orient=tk.HORIZONTAL, command=self.canvas.xview)
         sy = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=self.canvas.yview)
@@ -387,7 +387,7 @@ class MapEditor(tk.Toplevel):
             p = self.project.points[self.selected]
             self.canvas.create_text(p["x"] * self.scale, p["y"] * self.scale - 17,
                                     text=p["name"], anchor="s", fill="white",
-                                    font=("Arial", 11, "bold"), tags="points")
+                                    font=("Courier New", 11, "bold"), tags="points")
         if self.pending is not None:
             sx, sy = (n * self.scale for n in self.pending)
             self.canvas.create_line(sx-9, sy, sx+9, sy, fill="white", width=2, tags="points")

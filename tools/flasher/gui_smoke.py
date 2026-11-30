@@ -32,7 +32,6 @@ def run(app):
     messagebox.showerror = _dialog_error
     try:
         app.withdraw()
-        app.open_editor()
         editor = app.editor
         _require(editor is not None and editor.winfo_exists(), "editor did not open")
         editor.withdraw()

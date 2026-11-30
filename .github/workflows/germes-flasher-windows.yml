@@ -67,6 +67,7 @@ jobs:
             'tools/flasher/tests/test_firmware_safety.py',
             'tools/flasher/tests/test_zip_safety.py',
             'tools/flasher/tests/test_tk_smoke.py',
+            'tools/flasher/tests/test_desktop_split.py',
             'tools/flasher/tests/test_flasher.py',
             'tools/tests/test_overlay_storage.py',
             'tools/tests/test_map_editor_handlers.py',
@@ -104,14 +105,26 @@ jobs:
             Write-Output "::error::Frozen GUI self-test failed%0A$details"
             exit 1
           }
+          $editor = Start-Process -FilePath 'tools\flasher\dist\GermesMapEditor.exe' -ArgumentList '--self-test' -PassThru
+          if (-not $editor.WaitForExit(120000)) {
+            $editor.Kill()
+            Write-Output '::error::Frozen map editor self-test timed out'
+            exit 1
+          }
+          if ($editor.ExitCode -ne 0) {
+            Get-ChildItem -Path $env:TEMP -Filter 'hzmap-error-*.txt' -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content
+            Write-Output '::error::Frozen map editor self-test failed'
+            exit 1
+          }
           & tools\flasher\dist\GermesFlasher-CLI.exe --list-ports --no-pause
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: GermesFlasher-Windows-with-MapEditor
+          name: Germes-Desktop-Windows
           path: |
             tools/flasher/dist/GermesFlasher.exe
             tools/flasher/dist/GermesFlasher-CLI.exe
+            tools/flasher/dist/GermesMapEditor.exe
             tools/flasher/README-BUYER.txt
           if-no-files-found: error
           retention-days: 14

@@ -75,14 +75,36 @@ const GermesPalette kPalettes[] = {
      .ok = 0xBEDD99,
      .headerBg = 0x293622,
      .tileEnd = 0x2B3825},
+    // Matrix — моноширинный терминал, без градиентов и теней.
+    {.bg = 0x0D0D0D,
+     .panel = 0x111A13,
+     .panel2 = 0x080C09,
+     .border = 0x276937,
+     .accent = 0x00FF41,
+     .accentText = 0x080C09,
+     .text = 0x00FF41,
+     .textDim = 0x76B986,
+     .incoming = 0x102417,
+     .outgoing = 0x12331C,
+     .danger = 0xAD3434,
+     .dangerText = 0xFFFFFF,
+     .dangerFg = 0xFFAA9E,
+     .ok = 0x00FF41,
+     .headerBg = 0x0D0D0D,
+     .tileEnd = 0x111A13},
 };
 } // namespace
 
 const GermesPalette &GermesTheme::palette(uint8_t id)
 {
     if (id >= (uint8_t)(sizeof(kPalettes) / sizeof(kPalettes[0])))
-        id = 0;
+        id = MATRIX;
     return kPalettes[id];
+}
+
+bool GermesTheme::isMatrix(void)
+{
+    return GermesConfig::instance().theme == MATRIX;
 }
 
 const GermesPalette &GermesTheme::current(void)
@@ -109,7 +131,7 @@ void GermesTheme::stylePanel(lv_obj_t *obj)
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(obj, gmColor(p.border), LV_PART_MAIN);
     lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 4, LV_PART_MAIN);
     lv_obj_set_style_text_color(obj, gmColor(p.text), LV_PART_MAIN);
     lv_obj_set_style_text_font(obj, fontNormal(), LV_PART_MAIN);
 }
@@ -121,7 +143,7 @@ void GermesTheme::styleField(lv_obj_t *obj)
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(obj, gmColor(p.border), LV_PART_MAIN);
     lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 3, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 3, LV_PART_MAIN);
     // Однострочные поля и кнопки списков: скроллбару тут не место.
     lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_text_color(obj, gmColor(p.text), LV_PART_MAIN);
@@ -146,7 +168,7 @@ void GermesTheme::styleButton(lv_obj_t *obj, bool accent)
         lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
     }
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 4, LV_PART_MAIN);
     lv_obj_set_style_text_font(obj, fontNormal(), LV_PART_MAIN);
     // нажатое состояние - инверсия
     lv_style_selector_t pressed = (lv_style_selector_t)LV_PART_MAIN | LV_STATE_PRESSED; // GCC14: enum|enum разных типов
@@ -161,7 +183,7 @@ void GermesTheme::styleDangerButton(lv_obj_t *obj)
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_text_color(obj, gmColor(p.dangerText), LV_PART_MAIN);
     lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 4, LV_PART_MAIN);
     lv_obj_set_style_text_font(obj, fontNormal(), LV_PART_MAIN);
 }
 
@@ -175,7 +197,7 @@ void GermesTheme::styleTile(lv_obj_t *obj)
     lv_obj_set_style_border_color(obj, gmColor(p.border), LV_PART_MAIN);
     lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
     lv_obj_set_style_border_side(obj, (lv_border_side_t)(LV_BORDER_SIDE_FULL & ~LV_BORDER_SIDE_TOP), LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 6, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 6, LV_PART_MAIN);
     lv_obj_set_style_text_color(obj, gmColor(p.text), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(obj, 0, LV_PART_MAIN);
 }
@@ -230,7 +252,7 @@ void GermesTheme::styleKeyboard(lv_obj_t *obj)
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_ITEMS);
     lv_obj_set_style_border_color(obj, gmColor(p.border), LV_PART_ITEMS);
     lv_obj_set_style_border_width(obj, 1, LV_PART_ITEMS);
-    lv_obj_set_style_radius(obj, 3, LV_PART_ITEMS);
+    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 3, LV_PART_ITEMS);
     lv_obj_set_style_text_color(obj, gmColor(p.text), LV_PART_ITEMS);
     lv_obj_set_style_text_font(obj, fontNormal(), LV_PART_ITEMS);
 }

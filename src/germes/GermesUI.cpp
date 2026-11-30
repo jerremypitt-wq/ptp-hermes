@@ -1305,14 +1305,14 @@ void GermesUI::buildMenu(void)
         lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, col, 1, LV_GRID_ALIGN_STRETCH, row, 1);
         // акцентная верхняя кромка
         lv_obj_set_style_border_color(t, gmColor(p.accent), LV_PART_MAIN);
-        lv_obj_set_style_border_width(t, 3, LV_PART_MAIN);
+        lv_obj_set_style_border_width(t, GermesTheme::isMatrix() ? 1 : 3, LV_PART_MAIN);
         lv_obj_set_style_border_side(t, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
 
         // Значок: эмодзи (шрифты 12/14 Гермеса) или векторный (планшет).
         // Векторный рисуется линиями темы - он одинаково чёткий на любом
         // увеличении и не зависит от того, попал ли emoji в шрифт.
         const int16_t glyphDy = m.compact ? (isPortrait() ? -16 : -12) : -26;
-        if (m.menuGlyph && m.compact) {
+        if (m.menuGlyph && m.compact && !GermesTheme::isMatrix()) {
             lv_obj_t *g = lv_label_create(t);
             lv_label_set_text(g, tiles[i].glyph);
             lv_obj_set_style_text_font(g, GermesTheme::fontNormal(), LV_PART_MAIN);
@@ -1332,8 +1332,10 @@ void GermesUI::buildMenu(void)
         // Полная ширина плитки без стандартного внутреннего отступа кнопки.
         lv_obj_set_style_pad_hor(t, 4, LV_PART_MAIN);
         lv_obj_set_width(l, lv_pct(100));
-        lv_obj_set_style_text_font(l, GermesTheme::fontNormal(), LV_PART_MAIN);
-        lv_obj_set_height(l, lv_font_get_line_height(GermesTheme::fontNormal()));
+        const lv_font_t *tileFont = (m.compact && GermesTheme::isMatrix())
+                                        ? GermesTheme::fontSmall() : GermesTheme::fontNormal();
+        lv_obj_set_style_text_font(l, tileFont, LV_PART_MAIN);
+        lv_obj_set_height(l, lv_font_get_line_height(tileFont));
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_align(l, LV_ALIGN_CENTER, 0, m.compact ? (isPortrait() ? 18 : 14) : 26);
 

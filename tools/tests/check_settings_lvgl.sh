@@ -13,6 +13,11 @@ cmake -S "$work/lvgl" -B "$work/cmake" \
   -DCONFIG_LV_BUILD_DEMOS=OFF -DCONFIG_LV_BUILD_EXAMPLES=OFF \
   -DCMAKE_C_FLAGS='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined' >/dev/null
 cmake --build "$work/cmake" --target lvgl -j 4 >/dev/null
+# Generated Matrix fonts must match the real LVGL ABI, not a fake struct.
+for font in "$ROOT"/src/germes/fonts/ui_font_matrix_*.c; do
+  "${CC:-gcc}" -std=c99 -Werror -fsyntax-only \
+    -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" "$font"
+done
 "${CXX:-g++}" -std=c++17 -O1 -g -fno-pie -no-pie -fsanitize=address,undefined \
   -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" -I "$ROOT/src" \
   "$work/settings.cpp" "$work/cmake/lib/liblvgl.a" -lm -o "$work/test"

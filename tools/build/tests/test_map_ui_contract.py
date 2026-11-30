@@ -269,7 +269,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         themes_src = (ROOT / "src/germes/GermesStrings.cpp").read_text(encoding="utf-8")
         for name in ('Песок', 'Графит', 'Красный', 'Олива'):
             self.assertIn('"' + name + '"', themes_src)
-        self.assertIn('kThemeCount = 4', strings)
+        self.assertIn('kThemeCount = 5', strings)
         self.assertNotIn('// LIGHT', theme)
         # MAJOR.MINOR.PATCH: 2.0.0 - переезд на планшет и милсим (см. шапку
         # GermesStrings.h: бампить каждым функциональным изменением).

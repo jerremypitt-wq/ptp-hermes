@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "reference_commit": "c9ec08fd0f7b509c935fe12904a1a68a8e26418a",
+  "default_theme": "green",
+  "font": {
+    "family": "DejaVu Sans Mono",
+    "style": "Book",
+    "source": "assets/fonts/DejaVuSansMono.ttf",
+    "metrics": {
+      "12": {
+        "line_height_px": 16,
+        "baseline_from_bottom_px": 3,
+        "advance_px": 7.25
+      },
+      "14": {
+        "line_height_px": 18,
+        "baseline_from_bottom_px": 4,
+        "advance_px": 8.4375
+      },
+      "16": {
+        "line_height_px": 19,
+        "baseline_from_bottom_px": 4,
+        "advance_px": 9.625
+      },
+      "20": {
+        "line_height_px": 24,
+        "baseline_from_bottom_px": 5,
+        "advance_px": 12.0625
+      },
+      "26": {
+        "line_height_px": 32,
+        "baseline_from_bottom_px": 7,
+        "advance_px": 15.625
+      },
+      "32": {
+        "line_height_px": 39,
+        "baseline_from_bottom_px": 8,
+        "advance_px": 19.25
+      }
+    }
+  },
+  "geometry": {
+    "radius_px": 0,
+    "shadow_px": 0,
+    "normal_border_px": 1,
+    "attention_border_px": 3,
+    "danger_border_px": 3
+  },
+  "themes": [
+    {
+      "id": 0,
+      "key": "yellow",
+      "name_ru": "Жёлтый",
+      "name_en": "Yellow",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#808038",
+        "accent": "#FFFF00",
+        "accentText": "#080808",
+        "text": "#FFFF00",
+        "textDim": "#C6C67B",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#FFFF00",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    },
+    {
+      "id": 1,
+      "key": "white",
+      "name_ru": "Белый",
+      "name_en": "White",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#808080",
+        "accent": "#FFFFFF",
+        "accentText": "#080808",
+        "text": "#FFFFFF",
+        "textDim": "#BDBDBD",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#FFFFFF",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    },
+    {
+      "id": 2,
+      "key": "red",
+      "name_ru": "Красный",
+      "name_en": "Red",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#944646",
+        "accent": "#FF5959",
+        "accentText": "#080808",
+        "text": "#FF5959",
+        "textDim": "#ECA3A3",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#FF5959",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    },
+    {
+      "id": 3,
+      "key": "steel",
+      "name_ru": "Стальной",
+      "name_en": "Steel",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#347480",
+        "accent": "#00E5FF",
+        "accentText": "#080808",
+        "text": "#00E5FF",
+        "textDim": "#83BCC7",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#00E5FF",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    },
+    {
+      "id": 4,
+      "key": "green",
+      "name_ru": "Зелёный",
+      "name_en": "Green",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#276937",
+        "accent": "#00FF41",
+        "accentText": "#080808",
+        "text": "#00FF41",
+        "textDim": "#76B986",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#00FF41",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    }
+  ]
+}

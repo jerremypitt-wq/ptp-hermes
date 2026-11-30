@@ -550,11 +550,19 @@ void GermesUI::saveDossier(void)
         showDossier();
         return;
     }
+    char oldName[sizeof(cfg.charName)], oldCall[sizeof(cfg.callsign)];
+    memcpy(oldName, cfg.charName, sizeof(oldName));
+    memcpy(oldCall, cfg.callsign, sizeof(oldCall));
+    const uint8_t oldRank = cfg.rank, oldGroup = cfg.group;
     strcpy(cfg.charName, newName);
     strcpy(cfg.callsign, newCall);
     cfg.rank = newRank;
     cfg.group = newGroup;
     if (!cfg.save()) {
+        memcpy(cfg.charName, oldName, sizeof(oldName));
+        memcpy(cfg.callsign, oldCall, sizeof(oldCall));
+        cfg.rank = oldRank;
+        cfg.group = oldGroup;
         toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }
@@ -846,6 +854,34 @@ void GermesUI::settingsOpen(SetSel sel)
                 openSetScreen(SetSel::SOUND, "Звук", "Уведомления");
             buildSetSound();
             return;
+        case SetSel::CHANNELS:
+            openSetScreen(SetSel::CHANNELS, "Каналы чатов", "");
+            buildSetChannels();
+            return;
+        case SetSel::CHANNEL_DETAIL:
+            openSetScreen(SetSel::CHANNEL_DETAIL, "Каналы чатов", "");
+            buildSetChannelDetail();
+            return;
+        case SetSel::DEVICE:
+            openSetScreen(SetSel::DEVICE, "Устройство", "");
+            buildSetDevice();
+            return;
+        case SetSel::BATTERY:
+            openSetScreen(SetSel::BATTERY, "Батарея", "");
+            buildSetBattery();
+            return;
+        case SetSel::PIN:
+            openSetScreen(SetSel::PIN, "Мастер-PIN", "");
+            buildSetPin();
+            return;
+        case SetSel::RESET:
+            openSetScreen(SetSel::RESET, "Сброс", "");
+            buildSetReset();
+            return;
+        case SetSel::TOOLS:
+            openSetScreen(SetSel::TOOLS, "Инструменты", "");
+            buildSetTools();
+            return;
         case SetSel::ABOUT:
             if (screenFor(SetSel::ABOUT) != Screen::SETTINGS)
                 openSetScreen(SetSel::ABOUT, "О приборе",
@@ -1034,8 +1070,14 @@ void GermesUI::askBrand(void)
                            : "Светлая сторона: ПТК «Гермес» (полевой тактический комплекс).\nПереключить на CFT \"Hermes\"?";
     askConfirm(text, GermesBrand::kNames[(int)(cur == GermesBrand::Id::CFT ? GermesBrand::Id::PTK : GermesBrand::Id::CFT)],
                [this, cur]() {
-                   GermesConfig::instance().brand = (cur == GermesBrand::Id::CFT) ? 0 : 1;
-                   GermesConfig::instance().save();
+                   GermesConfig &c = GermesConfig::instance();
+                   const uint8_t previous = c.brand;
+                   c.brand = (cur == GermesBrand::Id::CFT) ? 0 : 1;
+                   if (!c.save()) {
+                       c.brand = previous;
+                       toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+                       return;
+                   }
                    toast("Лого: %s", GermesBrand::title((GermesBrand::Id)GermesConfig::instance().brand));
                    buildSettings();
                    settingsOpen(SetSel::LANG);
@@ -1059,8 +1101,13 @@ void GermesUI::askLanguage(void)
     askConfirm(text, okl,
                [this, toEn]() {
                    GermesConfig &c = GermesConfig::instance();
+                   const uint8_t previous = c.lang;
                    c.lang = toEn ? 1 : 0;
-                   c.save();
+                   if (!c.save()) {
+                       c.lang = previous;
+                       toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+                       return;
+                   }
                    GermesLang::set((GermesLang::Lang)c.lang);
                    toast(toEn ? "Language: English" : "Язык: русский");
                    buildSettings();
@@ -1555,13 +1602,20 @@ void GermesUI::cbSetApplyChannelDetail(lv_event_t *e)
         self->toast("Канал 0 - только для общего чата");
         return;
     }
+    const uint8_t oldGeneral = cfg.generalCh, oldGroup = cfg.groupCh, oldAnnounce = cfg.announceCh;
     if (kind == 0)
         cfg.generalCh = ch;
     else if (kind == 1)
         cfg.groupCh = ch;
     else
         cfg.announceCh = ch;
-    cfg.save();
+    if (!cfg.save()) {
+        cfg.generalCh = oldGeneral;
+        cfg.groupCh = oldGroup;
+        cfg.announceCh = oldAnnounce;
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
     self->view->refreshGroupContacts(); // смена локального слота сразу сбрасывает наблюдения
 
     const char *nm = self->setDetailName ? lv_textarea_get_text(self->setDetailName) : "";
@@ -1588,7 +1642,7 @@ void GermesUI::cbSetApplyChannelDetail(lv_event_t *e)
 #endif
     // Назад к списку разделов: остальные правки - без лишних вопросов,
     // перезагрузку спросим один раз на выходе (см. cbBack).
-    self->buildSetChannels();
+    self->settingsOpen(SetSel::CHANNELS);
 }
 
 // ---------------- настройки: устройство ----------------
@@ -1967,22 +2021,29 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     GermesConfig &cfg = GermesConfig::instance();
     uint8_t oldTheme = cfg.theme;
+    const uint8_t oldBrightness = cfg.brightness;
+    const uint16_t oldTimeout = cfg.timeoutSec;
 #if !GERMES_PANEL_RGB
-    uint8_t oldOrient = cfg.orientation;
+    const uint8_t oldOrient = cfg.orientation;
+    const uint8_t requestedOrient = self->setOrientation
+                                        ? (uint8_t)lv_dropdown_get_selected(self->setOrientation)
+                                        : oldOrient;
 #endif
     if (self->setBrightness)
         cfg.brightness = (uint8_t)lv_slider_get_value(self->setBrightness);
     if (self->setTimeout)
         cfg.timeoutSec = (uint16_t)kTimeouts[lv_dropdown_get_selected(self->setTimeout)].seconds;
-#if !GERMES_PANEL_RGB
-    // Поля на 5"/7" нет (см. buildSetDisplay) - там orientation всегда 0.
-    if (self->setOrientation)
-        cfg.orientation = (uint8_t)lv_dropdown_get_selected(self->setOrientation);
-#endif
+    // Ориентация записывается только после подтверждения перезагрузки.
     if (self->setTheme)
         cfg.theme = (uint8_t)lv_dropdown_get_selected(self->setTheme);
 
     if (!cfg.save()) {
+        cfg.brightness = oldBrightness;
+        cfg.timeoutSec = oldTimeout;
+        cfg.theme = oldTheme;
+#if !GERMES_PANEL_RGB
+        cfg.orientation = oldOrient;
+#endif
         self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }
@@ -1994,10 +2055,17 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
         dd->setScreenTimeout(cfg.timeoutSec);
     }
 #if !GERMES_PANEL_RGB
-    if (cfg.orientation != oldOrient) {
+    if (requestedOrient != oldOrient) {
         self->askConfirm(
             "Перезагрузить прибор для смены ориентации?", "Да",
-            [self]() {
+            [self, requestedOrient, oldOrient]() {
+                GermesConfig &c = GermesConfig::instance();
+                c.orientation = requestedOrient;
+                if (!c.save()) {
+                    c.orientation = oldOrient;
+                    self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+                    return;
+                }
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
                 delay(300);
                 ESP.restart();
@@ -2005,11 +2073,9 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
                 self->toast("Перезапусти приложение");
 #endif
             },
-            [self, oldOrient]() {
-                // Отмена: вернуть прежнюю ориентацию, иначе она применится
-                // при следующей перезагрузке, несмотря на отказ.
-                GermesConfig::instance().orientation = oldOrient;
-                GermesConfig::instance().save();
+            [self]() {
+                // Отмена не требует обратной записи и не может оставить
+                // новую ориентацию на диске при отказе сохранения.
                 self->settingsOpen(SetSel::DISPLAY_SETTINGS);
             });
         return;
@@ -2114,6 +2180,7 @@ void GermesUI::cbSetApplyBattery(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     GermesConfig &cfg = GermesConfig::instance();
+    const uint16_t previous = cfg.vbatScale;
     if (self->setVbatScale) {
         int v = lv_slider_get_value(self->setVbatScale);
         if (v < 800)
@@ -2123,6 +2190,7 @@ void GermesUI::cbSetApplyBattery(lv_event_t *e)
         cfg.vbatScale = (uint16_t)v;
     }
     if (!cfg.save()) {
+        cfg.vbatScale = previous;
         self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }
@@ -2355,7 +2423,10 @@ void GermesUI::cbLockToggle(lv_event_t *e)
     if (!cfg.save()) {
         cfg.lockEnabled = previous;
         self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
-        self->buildSetLock();
+        if (previous)
+            lv_obj_add_state(sw, LV_STATE_CHECKED);
+        else
+            lv_obj_remove_state(sw, LV_STATE_CHECKED);
         return;
     }
     self->lastTouchMs = nowMs();
@@ -2367,9 +2438,14 @@ void GermesUI::cbLockTimeout(lv_event_t *e)
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     int sec = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
     GermesConfig &cfg = GermesConfig::instance();
+    const uint16_t previous = cfg.lockTimeoutSec;
     cfg.lockTimeoutSec = GermesSecurity::normalizeLockTimeout(sec);
-    cfg.save();
-    self->buildSetLock();
+    if (!cfg.save()) {
+        cfg.lockTimeoutSec = previous;
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
+    self->settingsOpen(SetSel::LOCK);
 }
 
 void GermesUI::cbLockSetPin(lv_event_t *e)
@@ -2393,7 +2469,7 @@ void GermesUI::cbLockSetPin(lv_event_t *e)
             }
             self->lastTouchMs = nowMs();
             self->toast("PIN пользователя задан");
-            self->buildSetLock();
+            self->settingsOpen(SetSel::LOCK);
         });
     });
 }
@@ -2412,7 +2488,7 @@ void GermesUI::cbLockClearPin(lv_event_t *e)
             return;
         }
         self->toast("PIN пользователя убран");
-        self->buildSetLock();
+        self->settingsOpen(SetSel::LOCK);
     });
 }
 

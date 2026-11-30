@@ -343,7 +343,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertLess(len(tail) - last_if, 8, "guard слишком далеко от пункта")
         # Применение настроек не предлагает перезагрузку ради ориентации.
         apply_fn = SETUP.split("void GermesUI::cbSetApplyDisplay", 1)[1]
-        guard = apply_fn.split("if (cfg.orientation != oldOrient)")[0]
+        guard = apply_fn.split("if (requestedOrient != oldOrient)")[0]
         lines = [ln for ln in guard.rstrip().split("\n") if ln.strip()]
         opens = [i for i, ln in enumerate(lines)
                  if ln.lstrip().startswith("#if") and not ln.lstrip().startswith("#endif")]

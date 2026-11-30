@@ -14,7 +14,7 @@ cmake -S "$work/lvgl" -B "$work/cmake" \
   -DCMAKE_C_FLAGS='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined' >/dev/null
 cmake --build "$work/cmake" --target lvgl -j 4 >/dev/null
 "${CXX:-g++}" -std=c++17 -O1 -g -fno-pie -no-pie -fsanitize=address,undefined \
-  -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" \
+  -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" -I "$ROOT/src" \
   "$work/settings.cpp" "$work/cmake/lib/liblvgl.a" -lm -o "$work/test"
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/test"
 echo 'Real LVGL settings lifecycle: PASS (5000 transitions, ASan/UBSan); not device testing'

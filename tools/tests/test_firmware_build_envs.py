@@ -5,6 +5,7 @@ ESP32 firmware builds. No toolchain or network is needed.
 """
 import importlib.util
 import json
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -27,6 +28,9 @@ class FirmwareBuildEnvs(unittest.TestCase):
             original = path.read_bytes()
             build.ensure_firmware_envs(str(ROOT), str(fw))
             self.assertEqual(path.read_bytes(), original)
+            path.write_bytes(original + b"\n; previous managed revision\n")
+            build.ensure_firmware_envs(str(ROOT), str(fw))
+            self.assertEqual(path.read_bytes(), original)
             path.write_text("; unrelated configuration\n")
             with self.assertRaisesRegex(build.Fail, "чужой файл"):
                 build.ensure_firmware_envs(str(ROOT), str(fw))
@@ -41,14 +45,19 @@ class FirmwareBuildEnvs(unittest.TestCase):
             fw = Path(directory)
             (fw / "platformio.ini").write_text('''[platformio]
 extra_configs = variants/*/*.ini
+[arduino_base]
+build_unflags = -std=gnu++11
 [env:elecrow-adv-35-tft]
+extends = arduino_base
 platform = espressif32
 board = crowpanel
 build_flags = -D CROW_SELECT=1
 [env:elecrow-adv1-43-50-70-tft]
+extends = arduino_base
 platform = espressif32
 board = crowpanel
 build_flags = -D CROW_SELECT=2
+  -D RAM_SIZE=6144
 ''')
             build.ensure_firmware_envs(str(ROOT), str(fw))
             result = subprocess.run([sys.executable, "-m", "platformio", "project", "config", "-d", str(fw),
@@ -60,6 +69,41 @@ build_flags = -D CROW_SELECT=2
                 self.assertEqual(cfg["board"], "crowpanel")
                 self.assertIn("-D GERMES_PANEL_" + panel, cfg["build_flags"])
                 self.assertIn("-D CROW_SELECT=" + ("1" if panel == "35" else "2"), cfg["build_flags"])
+                if panel != "35":
+                    self.assertIn("-std=gnu++11", cfg["build_unflags"])
+                    self.assertIn("-DRAM_SIZE=6144", cfg["build_unflags"])
+                    self._check_effective_rgb_flags(cfg, panel)
+
+    def _check_effective_rgb_flags(self, cfg, panel):
+        # Use the actual PlatformIO/SCons transformations, not a handwritten
+        # tokenizer: separated -U RAM_SIZE was accepted by config parsing but
+        # emitted a bare -U and a bogus RAM_SIZE library at compile time.
+        try:
+            from SCons.Script import Environment
+            from platformio.builder.tools import piobuild
+        except ImportError:
+            self.skipTest("SCons not installed (effective compiler flags)")
+        broken = Environment()
+        piobuild.generate(broken)
+        broken.ProcessFlags("-D RAM_SIZE=6144 -U RAM_SIZE -D RAM_SIZE=3072")
+        self.assertIn("-U", shlex.split(broken.subst("$_CPPDEFFLAGS")))
+        self.assertTrue(any(str(lib).endswith("RAM_SIZE") for lib in broken.get("LIBS", [])))
+        env = Environment()
+        piobuild.generate(env)
+        env.ProcessFlags("-std=gnu++11 " + "\n".join(cfg["build_flags"]))
+        env.ProcessUnFlags(cfg["build_unflags"])
+        defines = env.get("CPPDEFINES", [])
+        self.assertEqual([d for d in defines if isinstance(d, (tuple, list)) and d[0] == "RAM_SIZE"],
+                         [("RAM_SIZE", 3072)])
+        self.assertIn("GERMES_PANEL_" + panel, defines)
+        self.assertFalse(env.get("LIBS"))
+        self.assertNotIn("-std=gnu++11", env.get("CXXFLAGS", []))
+        flags = shlex.split(env.subst("$_CPPDEFFLAGS"))
+        self.assertFalse(any(flag.startswith("-U") for flag in flags))
+        result = subprocess.run(["g++", "-std=c++17", "-Werror", *flags, "-x", "c++", "-fsyntax-only", "-"],
+                                input="static_assert(RAM_SIZE == 3072);\nstatic_assert(GERMES_PANEL_" + panel + " == 1);\n",
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_all_builds_get_panel_specific_fs_and_no_fs_skips_conversion(self):
         def execute(args):

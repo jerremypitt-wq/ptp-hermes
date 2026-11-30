@@ -45,6 +45,7 @@ on:
       - tools/tests/test_config_safe_write_runtime.py
       - tools/tests/test_ui_rtc_audit_runtime.py
       - tools/tests/test_settings_transactions_runtime.py
+      - tools/tests/test_firmware_build_envs.py
       - tools/tests/test_history_archive_runtime.py
       - tools/tests/test_history_safe_write_runtime.py
       - tools/tests/test_message_lengths_runtime.py
@@ -112,6 +113,7 @@ on:
       - tools/tests/test_config_safe_write_runtime.py
       - tools/tests/test_ui_rtc_audit_runtime.py
       - tools/tests/test_settings_transactions_runtime.py
+      - tools/tests/test_firmware_build_envs.py
       - tools/tests/test_history_archive_runtime.py
       - tools/tests/test_history_safe_write_runtime.py
       - tools/tests/test_message_lengths_runtime.py
@@ -167,6 +169,10 @@ jobs:
           python-version: '3.11'
       - name: Install host LittleFS test dependency
         run: python -m pip install 'littlefs-python>=0.16,<0.17'
+      - name: Test effective PlatformIO build flags
+        run: |
+          python -m pip install 'platformio==6.1.19' 'scons==4.8.1'
+          python tools/tests/test_firmware_build_envs.py
       - name: Test existing adapter and neutral interface
         run: |
           python tools/tests/test_radio_boundary_runtime.py

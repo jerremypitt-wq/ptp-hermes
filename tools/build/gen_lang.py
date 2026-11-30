@@ -14,8 +14,8 @@ import io
 PAIRS = [
     ("Жёлтый", "Yellow"),
     ("Белый", "White"),
-    ("Голубой", "Cyan"),
-    ("Matrix", "Matrix"),
+    ("Стальной", "Steel"),
+    ("Зелёный", "Green"),
     ("Мастер-PIN", "Master PIN"),
     ("Инструменты", "Tools"),
     ("Песок", "Sand"),

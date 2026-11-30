@@ -42,7 +42,10 @@ class DesktopSplit(unittest.TestCase):
             self.assertIn('U+0410', source)  # Cyrillic А
             self.assertIn('U+0451', source)  # ё
         strings = (ROOT / 'src/germes/GermesStrings.cpp').read_text()
-        self.assertIn('"Matrix"', strings)
+        self.assertIn('"Зелёный"', strings)
+        self.assertIn('"Стальной"', strings)
+        self.assertNotIn('"Matrix"', strings)
+        self.assertNotIn('"Голубой"', strings)
         config = (ROOT / 'src/germes/GermesConfig.cpp').read_text()
         self.assertIn('theme = GermesStrings::kDefaultTheme;', config)
 

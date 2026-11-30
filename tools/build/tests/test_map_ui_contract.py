@@ -267,7 +267,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn('case Screen::SET_BATTERY:\n        self->showMaster();', CORE)
         # Four distinct dark themes; light and fictional-faction names removed.
         themes_src = (ROOT / "src/germes/GermesStrings.cpp").read_text(encoding="utf-8")
-        for name in ('Жёлтый', 'Белый', 'Красный', 'Голубой'):
+        for name in ('Жёлтый', 'Белый', 'Красный', 'Стальной', 'Зелёный'):
             self.assertIn('"' + name + '"', themes_src)
         self.assertIn('kThemeCount = 5', strings)
         self.assertNotIn('// LIGHT', theme)

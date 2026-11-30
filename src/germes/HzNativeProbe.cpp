@@ -10,6 +10,7 @@
 #include "germes/HzMeshRelay.h"
 #include "germes/HzReplayWindow.h"
 #include "germes/HzNativeIngress.h"
+#include "germes/HzSequenceLease.h"
 #include "germes/HzTxAirtimeBudget.h"
 
 // These IDs/times/bytes exist only in this synthetic local self-test. They are
@@ -82,8 +83,19 @@ void setup()
     const bool ingressOk = ingress.receive(synthetic, sizeof(synthetic), opened) ==
                            HzNativeIngress<2>::Result::AuthenticationFailed;
 
-    Serial.printf("GERMES NATIVE DIAGNOSTIC relay-selftest=%s airtime-selftest=%s replay-selftest=%s ingress-deny-selftest=%s; NO UI, NO RADIO, NO STORAGE\n",
-                  ok ? "PASS" : "FAIL", airtimeOk ? "PASS" : "FAIL", replayOk ? "PASS" : "FAIL", ingressOk ? "PASS" : "FAIL");
+    // No persistent backend exists here: refuse initialization rather than
+    // inventing a reusable sequence/session after boot.
+    struct DenyLeaseStore final : IHzSequenceLeaseStore {
+        bool readHighWater(uint32_t, uint64_t, uint64_t &) noexcept override { return false; }
+        Advance advance(uint32_t, uint64_t, uint64_t, uint64_t) noexcept override { return Advance::Error; }
+    } denyStore;
+    HzSequenceLease sequence(denyStore);
+    uint64_t number = 123;
+    const bool sequenceOk = sequence.begin(1, 99, 8) == HzSequenceLease::Start::StoreError &&
+                            sequence.next(number) == HzSequenceLease::Next::Fault && number == 0;
+
+    Serial.printf("GERMES NATIVE DIAGNOSTIC relay-selftest=%s airtime-selftest=%s replay-selftest=%s ingress-deny-selftest=%s sequence-deny-selftest=%s; NO UI, NO RADIO, NO STORAGE\n",
+                  ok ? "PASS" : "FAIL", airtimeOk ? "PASS" : "FAIL", replayOk ? "PASS" : "FAIL", ingressOk ? "PASS" : "FAIL", sequenceOk ? "PASS" : "FAIL");
 }
 
 void loop()

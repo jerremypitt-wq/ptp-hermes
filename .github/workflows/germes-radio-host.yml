@@ -27,6 +27,8 @@ on:
       - tools/tests/test_peer_journal_littlefs.py
       - tools/tests/test_native_relay_runtime.py
       - tools/tests/test_replay_window_runtime.py
+      - tools/tests/test_sequence_lease_runtime.py
+      - tools/tests/fixtures/sequence/**
       - tools/tests/fixtures/replay/**
       - tools/tests/test_native_airtime_runtime.py
       - tools/tests/test_chat_retention_runtime.py
@@ -77,6 +79,8 @@ on:
       - tools/tests/test_peer_journal_littlefs.py
       - tools/tests/test_native_relay_runtime.py
       - tools/tests/test_replay_window_runtime.py
+      - tools/tests/test_sequence_lease_runtime.py
+      - tools/tests/fixtures/sequence/**
       - tools/tests/fixtures/replay/**
       - tools/tests/test_native_airtime_runtime.py
       - tools/tests/test_chat_retention_runtime.py
@@ -135,6 +139,7 @@ jobs:
           python tools/tests/test_peer_journal_littlefs.py
           python tools/tests/test_native_relay_runtime.py
           python tools/tests/test_replay_window_runtime.py
+          python tools/tests/test_sequence_lease_runtime.py
           python tools/tests/test_native_airtime_runtime.py
           python tools/tests/test_native_sx1262_rx_runtime.py
           python tools/tests/test_chat_retention_runtime.py
@@ -153,6 +158,7 @@ jobs:
           GERMES_PEER_SANITIZE=1 python tools/tests/test_peer_journal_runtime.py
           GERMES_RELAY_SANITIZE=1 python tools/tests/test_native_relay_runtime.py
           GERMES_REPLAY_SANITIZE=1 python tools/tests/test_replay_window_runtime.py
+          GERMES_SEQUENCE_SANITIZE=1 python tools/tests/test_sequence_lease_runtime.py
           GERMES_AIRTIME_SANITIZE=1 python tools/tests/test_native_airtime_runtime.py
           GERMES_SX1262_SANITIZE=1 python tools/tests/test_native_sx1262_rx_runtime.py
           GERMES_CHAT_SANITIZE=1 python tools/tests/test_chat_retention_runtime.py

@@ -6,6 +6,7 @@ on:
       - src/germes/HzMeshRelay.*
       - src/germes/HzReplayWindow.h
       - src/germes/HzNativeIngress.h
+      - src/germes/HzSequenceLease.h
       - src/germes/HzLoRaAirtime.*
       - src/germes/HzTxAirtimeBudget.*
       - src/germes/HzNativeProbe.cpp
@@ -22,6 +23,7 @@ on:
       - src/germes/HzMeshRelay.*
       - src/germes/HzReplayWindow.h
       - src/germes/HzNativeIngress.h
+      - src/germes/HzSequenceLease.h
       - src/germes/HzLoRaAirtime.*
       - src/germes/HzTxAirtimeBudget.*
       - src/germes/HzNativeProbe.cpp

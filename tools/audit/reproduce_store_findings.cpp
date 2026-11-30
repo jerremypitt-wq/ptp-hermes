@@ -10,8 +10,9 @@ int main() {
         GermesStore s; s.setMyNode(1);
         for (uint32_t n=2;n<130;++n)
             s.addMessage(n,1,0,n,"unread",true,0,0,false);
-        assert(s.dmList().size()==128);
-        std::puts("CONFIRMED: 128 unread DM conversations exceed limit 20");
+        assert(s.dmList().size()==GermesStore::kMaxDmConvos);
+        assert(s.dmUnreadIncomplete());
+        std::puts("FIXED: unread RAM conversations remain capped at 20");
     }
     PortduinoFS.files.clear();
     {
@@ -30,8 +31,8 @@ int main() {
         s.addMessage(1,2,0,10,"awaiting ACK",false,kHzSendPending,123);
         GermesStore reloaded; reloaded.setMyNode(1); reloaded.loadMessages();
         auto c=reloaded.findDmConvo(2);
-        assert(c && c->messages.size()==1 && c->messages[0].sendStatus==kHzSendOk);
-        std::puts("CONFIRMED: pending message becomes OK after restart without ACK");
+        assert(c && c->messages.size()==1 && c->messages[0].sendStatus==kHzSendUnknown);
+        std::puts("FIXED: pending message becomes UNKNOWN after restart without ACK");
     }
     PortduinoFS.files.clear();
     {

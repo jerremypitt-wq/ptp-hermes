@@ -28,8 +28,14 @@ struct GermesTheme {
 };
 using lv_obj_t = FakeObject;
 
+struct GermesConfig {
+    bool failed=false;
+    bool saveFailed() const {return failed;}
+    static GermesConfig &instance(){static GermesConfig c;return c;}
+};
 struct FakeView {
-    bool historyFailed = false;
+    bool historyFailed = false, incomplete=false;
+    bool dmUnreadIncomplete() const {return incomplete;}
     FakeView &getStore() { return *this; }
     bool messageSaveFailed() const { return historyFailed; }
     bool blocked = false, radioBlocked = false, radioFailed = false, nodesDirty = false, toolsDirty = false;
@@ -47,7 +53,7 @@ class GermesUI {
     FakeView *view;
     Screen current = Screen::BOOT;
     bool nodeCapacityNoticeShown = false, radioCapacityNoticeShown = false, radioSaveNoticeShown = false;
-    bool historySaveNoticeShown = false;
+    bool historySaveNoticeShown = false, configSaveNoticeShown=false, dmCacheNoticeShown=false;
     bool finger = false, detectorWarning = false;
     uint32_t now = 0, lastDetectorMs = 0;
     unsigned toastCount = 0, refreshCount = 0;
@@ -67,6 +73,8 @@ class GermesUI {
     void maybeShowNodeCapacityNotice();
     void maybeShowRadioSaveNotice();
     void maybeShowHistorySaveNotice();
+    void maybeShowConfigSaveNotice();
+    void maybeShowDmCacheNotice();
     void refreshTools();
 };
 
@@ -166,6 +174,20 @@ int main()
     assert(std::strcmp(h.toastText, "Ошибка истории. Новые сообщения могут не сохраниться.") == 0);
     h.toastBtn->hidden = true; h.maybeShowHistorySaveNotice();
     assert(h.toastCount == 2);
+
+    FakeView archive;archive.incomplete=true;
+    GermesUI a(&archive);
+    a.maybeShowDmCacheNotice();assert(!a.toastCount);
+    a.current=GermesUI::Screen::LOCK;a.maybeShowDmCacheNotice();assert(!a.toastCount);
+    a.current=GermesUI::Screen::MENU;asleep=true;
+    a.maybeShowDmCacheNotice();assert(!a.toastCount);asleep=false;
+    GermesConfig::instance().failed=true;
+    a.maybeShowConfigSaveNotice();assert(a.toastCount==1 && a.configSaveNoticeShown);
+    a.maybeShowDmCacheNotice();assert(a.toastCount==1 && !a.dmCacheNoticeShown);
+    a.toastBtn->hidden=true;a.maybeShowDmCacheNotice();
+    assert(a.toastCount==2 && a.dmCacheNoticeShown);
+    a.toastBtn->hidden=true;a.maybeShowConfigSaveNotice();a.maybeShowDmCacheNotice();
+    assert(a.toastCount==2);
 
     // Полное хранилище возникло в детекторе до окончания троттлинга.
     ui.current = GermesUI::Screen::TOOL_DETECTOR;

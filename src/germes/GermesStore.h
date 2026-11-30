@@ -14,6 +14,7 @@
 // Статус исходящего (GermesMessage::sendStatus).
 constexpr uint8_t kHzSendOk = 0;      // отправлено / входящее
 constexpr uint8_t kHzSendPending = 1; // личка ждёт ACK
+constexpr uint8_t kHzSendUnknown = 3; // restart/invalid legacy status: no delivery proof
 constexpr uint8_t kHzSendFailed = 2;  // не доставлено (красный пузырь)
 
 struct GermesMessage {
@@ -118,6 +119,7 @@ class GermesStore
     GermesChannelInfo channels[kMaxChannels];
 
     // Sticky for this boot; success later does not erase evidence of failure.
+    bool dmUnreadIncomplete() const { return dmUnreadIncomplete_; }
     bool messageSaveFailed() const { return messageSaveFailure; }
 
     uint32_t dmRev = 0; // счётчик изменений личек (гвард экрана открытых чатов)
@@ -131,6 +133,7 @@ class GermesStore
     enum class HistoryFilter { KeepAll, DropDm, DropChannel, DropAllDms };
     bool rewriteArchive(HistoryFilter filter, uint32_t key);
     bool loadHistory(bool onlyPeer, uint32_t peer);
+    bool dmUnreadIncomplete_ = false; // sticky: unread badge covers RAM window only
     bool messageSaveFailure = false;
     bool messageWritesBlocked = false; // unreadable source or partial append
     uint32_t myNode = 0;

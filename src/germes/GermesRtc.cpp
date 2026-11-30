@@ -26,8 +26,13 @@ uint8_t bin2bcd(uint8_t v)
 // зависимость от newlib-нюансов тут ни к чему).
 bool toEpoch(int year, int mon, int day, int hour, int min, int sec, uint32_t &out)
 {
-    if (mon < 1 || mon > 12 || day < 1 || day > 31 || hour > 23 || min > 59 || sec > 59)
+    if (year < 1970 || year > 2106 || mon < 1 || mon > 12 || day < 1 ||
+        hour < 0 || hour > 23 || min < 0 || min > 59 || sec < 0 || sec > 59)
         return false;
+    static const uint8_t monthDays[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    const int limit = monthDays[mon - 1] + (mon == 2 && leap ? 1 : 0);
+    if (day > limit) return false;
     // days from civil (Howard Hinnant), эпоха 1970-01-01.
     int y = year;
     unsigned m = (unsigned)mon;
@@ -132,6 +137,12 @@ uint32_t GermesRtc::getEpoch(void) const
         return 0;
     if (r[0] & kVL)
         return 0; // часы не шли - значение недостоверно
+    const uint8_t masks[7] = {0x7f,0x7f,0x3f,0x3f,0x07,0x1f,0xff};
+    for (unsigned i = 0; i < 7; ++i) {
+        if (i == 4) continue;
+        const uint8_t v = r[i] & masks[i];
+        if ((v & 0x0f) > 9 || (v >> 4) > 9) return 0;
+    }
     int sec = bcd2bin(r[0] & 0x7F);
     int min = bcd2bin(r[1] & 0x7F);
     int hour = bcd2bin(r[2] & 0x3F);

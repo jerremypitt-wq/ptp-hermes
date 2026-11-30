@@ -86,9 +86,10 @@ class GermesConfig
     GermesConfig() = default;
 
     void load(void);
-    void save(void) const;
+    bool save(void) const;
+    bool saveFailed() const { return saveFailure; } // sticky this boot
     void loadTime(void);  // прочитать /germes.time в savedEpoch/savedMs
-    void saveTime(uint32_t epoch, uint32_t ms) const; // записать /germes.time
+    bool saveTime(uint32_t epoch, uint32_t ms) const; // записать /germes.time
     void resetToDefaults(void);
 
     bool checkPin(const char *pin) const;      // мастер-PIN (досье, сброс)
@@ -104,6 +105,7 @@ class GermesConfig
     static GermesConfig &instance(void);
 
   private:
+    mutable bool saveFailure = false;
     GermesConfig(const GermesConfig &) = delete;
     GermesConfig &operator=(const GermesConfig &) = delete;
 };

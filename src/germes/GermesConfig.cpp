@@ -4,6 +4,7 @@
 
 #include "germes/GermesBrand.h"
 #include "germes/GermesConfig.h"
+#include "germes/GermesCheckedTextFile.h"
 #include "germes/GermesFileParsing.h"
 #include "germes/GermesLang.h"
 #include "germes/GermesSecurity.h"
@@ -247,13 +248,14 @@ void GermesConfig::load(void)
               orientation);
 }
 
-void GermesConfig::save(void) const
+bool GermesConfig::save(void) const
 {
-    File f = cfgFs.open(kPath, "w");
-    if (!f) {
-        ILOG_ERROR("Germes: cannot write config file");
-        return;
+    // Names are values in a line-based format, not new configuration lines.
+    if (strpbrk(charName, "\r\n") || strpbrk(callsign, "\r\n")) {
+        saveFailure = true;
+        return false;
     }
+    GermesCheckedTextFile::Builder f;
     f.printf("generalCh=%u\n", generalCh);
     f.printf("groupCh=%u\n", groupCh);
     f.printf("announceCh=%u\n", announceCh);
@@ -282,8 +284,13 @@ void GermesConfig::save(void) const
     for (size_t i = 0; i < favorites.size(); i++)
         f.printf(i ? ",%08x" : "%08x", (unsigned)favorites[i]);
     f.printf("\n");
-    f.close();
+    if (!f.ok() || !GermesCheckedTextFile::replace(cfgFs, kPath, "/germes.cfg.tmp", f.text())) {
+        saveFailure = true;
+        ILOG_ERROR("Germes: config save failed; original retained");
+        return false;
+    }
     ILOG_INFO("Germes: config saved");
+    return true;
 }
 
 void GermesConfig::loadTime(void)
@@ -317,17 +324,17 @@ void GermesConfig::loadTime(void)
     }
 }
 
-void GermesConfig::saveTime(uint32_t epoch, uint32_t ms) const
+bool GermesConfig::saveTime(uint32_t epoch, uint32_t ms) const
 {
-    if (epoch < 1000000)
-        return; // мусор не персистим
-    File f = cfgFs.open(kTimePath, "w");
-    if (!f) {
-        ILOG_ERROR("Germes: cannot write time file");
-        return;
-    }
+    if (epoch < 1000000) return false;
+    GermesCheckedTextFile::Builder f;
     f.printf("%lu %lu\n", (unsigned long)epoch, (unsigned long)ms);
-    f.close();
+    if (!f.ok() || !GermesCheckedTextFile::replace(cfgFs, kTimePath, "/germes.time.tmp", f.text())) {
+        saveFailure = true;
+        ILOG_ERROR("Germes: time save failed; original retained");
+        return false;
+    }
+    return true;
 }
 
 bool GermesConfig::checkPin(const char *pin) const

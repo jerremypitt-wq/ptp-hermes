@@ -554,7 +554,10 @@ void GermesUI::saveDossier(void)
     strcpy(cfg.callsign, newCall);
     cfg.rank = newRank;
     cfg.group = newGroup;
-    cfg.save();
+    if (!cfg.save()) {
+        toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
     view->applyOwnerFromDossier();
     view->announceDossier(); // разослать новый позывной/ранг сети
     // Смена владельца дёргает перезапуск узла (ядро, с задержкой) -
@@ -640,9 +643,9 @@ void GermesUI::setNavBuild(void)
     lv_obj_set_style_radius(setNav, 0, LV_PART_MAIN);
     lv_obj_set_style_border_side(setNav, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
 
-    // Высота пункта - от доступной высоты, а не константа: разделов семь плюс
+    // Высота пункта - от доступной высоты, а не константа: разделов шесть плюс
     // «Назад», и при m.rowH=56 столбец не влезал в 800x480 (последние пункты
-    // уезжали под футер). Считаем так, чтобы все восемь влезли без скролла,
+    // уезжали под футер). Считаем так, чтобы все семь влезли без скролла,
     // но не выше обычной строки.
     const int16_t navRows = (int16_t)(kSetItemCount + 1);
     const int16_t gapRow = 2;
@@ -1926,7 +1929,10 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
     if (self->setTheme)
         cfg.theme = (uint8_t)lv_dropdown_get_selected(self->setTheme);
 
-    cfg.save();
+    if (!cfg.save()) {
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
     self->displayDirty = false;
 
     DisplayDriver *dd = self->view->getDisplayDriver();
@@ -2062,7 +2068,10 @@ void GermesUI::cbSetApplyBattery(lv_event_t *e)
             v = 1200;
         cfg.vbatScale = (uint16_t)v;
     }
-    cfg.save();
+    if (!cfg.save()) {
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
     self->toast("Калибровка сохранена");
     self->showMaster();
 }
@@ -2178,8 +2187,14 @@ void GermesUI::cbSetApplyPin(lv_event_t *e)
         self->toast("PIN не совпадают");
         return;
     }
+    char oldPin[sizeof(cfg.masterPin)];
+    memcpy(oldPin, cfg.masterPin, sizeof(oldPin));
     cfg.setPin(n1);
-    cfg.save();
+    if (!cfg.save()) {
+        memcpy(cfg.masterPin, oldPin, sizeof(oldPin));
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
     self->toast("PIN изменён");
     self->showMaster();
 }
@@ -2281,8 +2296,14 @@ void GermesUI::cbLockToggle(lv_event_t *e)
     bool on = lv_obj_has_state(sw, LV_STATE_CHECKED);
     // Включать запор без PIN пользователя можно - тогда запирает мастер-PIN.
     // Предупреждаем, но не запрещаем: мастер-PIN есть всегда.
+    const bool previous = cfg.lockEnabled;
     cfg.lockEnabled = on;
-    cfg.save();
+    if (!cfg.save()) {
+        cfg.lockEnabled = previous;
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        self->buildSetLock();
+        return;
+    }
     self->lastTouchMs = nowMs();
     self->toast(on ? "Запор включён" : "Запор выключен");
 }
@@ -2305,9 +2326,17 @@ void GermesUI::cbLockSetPin(lv_event_t *e)
     self->askPin("Мастер-PIN:", [self]() {
         self->askPinEntry("Новый PIN пользователя (4 цифры):", [self](std::string value) {
             GermesConfig &cfg = GermesConfig::instance();
+            char previous[sizeof(cfg.userPin)];
+            memcpy(previous, cfg.userPin, sizeof(previous));
+            const bool wasEnabled = cfg.lockEnabled;
             cfg.setUserPin(value.c_str());
             cfg.lockEnabled = true; // задал PIN - значит, хочет запирать
-            cfg.save();
+            if (!cfg.save()) {
+                memcpy(cfg.userPin, previous, sizeof(previous));
+                cfg.lockEnabled = wasEnabled;
+                self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+                return;
+            }
             self->lastTouchMs = nowMs();
             self->toast("PIN пользователя задан");
             self->buildSetLock();
@@ -2320,8 +2349,14 @@ void GermesUI::cbLockClearPin(lv_event_t *e)
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     self->askPin("Мастер-PIN:", [self]() {
         GermesConfig &cfg = GermesConfig::instance();
+        char previous[sizeof(cfg.userPin)];
+        memcpy(previous, cfg.userPin, sizeof(previous));
         cfg.userPin[0] = '\0';
-        cfg.save();
+        if (!cfg.save()) {
+            memcpy(cfg.userPin, previous, sizeof(previous));
+            self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+            return;
+        }
         self->toast("PIN пользователя убран");
         self->buildSetLock();
     });

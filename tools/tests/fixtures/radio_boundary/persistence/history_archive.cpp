@@ -22,6 +22,18 @@ int main() {
     assert(old->messages.front().text=="peer=2 msg=20");
     assert(old->messages.back().text=="peer=2 msg=79");
     assert(restarted.rewriteMessages() && *PortduinoFS.files.at(path)==original);
+    // Sustained unread peers cannot grow RAM; every successfully appended
+    // record remains available on disk and can be reopened from contacts.
+    for (uint32_t peer=100;peer<500;++peer) {
+        restarted.addMessage(peer,1,0,peer,"unread",true);
+        assert(restarted.dmList().size()<=GermesStore::kMaxDmConvos);
+    }
+    assert(restarted.dmUnreadIncomplete());
+    assert(restarted.rewriteMessages());
+    assert(restarted.loadDmHistory(100));
+    assert(restarted.findDmConvo(100)->messages[0].text=="unread");
+    assert(restarted.loadDmHistory(2));
+    original=*PortduinoFS.files.at(path);
     // Failure of explicit deletion does not clear RAM or unrelated archive.
     PortduinoFS.failRenames.insert(temp);
     assert(!restarted.clearConvo(restarted.dmConvo(2)));
@@ -42,12 +54,12 @@ int main() {
     assert(afterDelete.rewriteMessages());
     GermesStore ack;ack.setMyNode(1);ack.loadMessages();
     auto c=ack.findDmConvo(99);assert(c && c->messages.size()==2);
-    assert(c->messages[0].sendStatus==kHzSendOk && c->messages[1].sendStatus==kHzSendFailed);
+    assert(c->messages[0].sendStatus==kHzSendUnknown && c->messages[1].sendStatus==kHzSendFailed);
     // Repeat rewrite, then reopen: identical text/time records remain distinct.
     assert(ack.rewriteMessages());
     GermesStore again;again.setMyNode(1);again.loadMessages();
     c=again.findDmConvo(99);assert(c && c->messages.size()==2);
-    assert(c->messages[0].sendStatus==kHzSendOk && c->messages[1].sendStatus==kHzSendFailed);
+    assert(c->messages[0].sendStatus==kHzSendUnknown && c->messages[1].sendStatus==kHzSendFailed);
     // Clearing DMs must preserve the full channel archive, not only 60 in RAM.
     for(unsigned i=0;i<100;++i) again.addMessage(2,0xffffffffu,0,100+i,"channel",false);
     assert(again.clearAllDms() && again.dmList().empty());

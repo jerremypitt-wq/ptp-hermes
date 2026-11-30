@@ -235,7 +235,9 @@ void GermesUI::refreshStatus(void)
     lv_obj_set_style_text_color(stOnline, gmColor(nodeIncomplete ? p.danger : p.text), LV_PART_MAIN);
     // непрочитанные (только привязанные чаты + лички)
     uint32_t u = visibleUnread();
-    if (u > 0 && GermesBoard::ui().compact)
+    if (view->getStore().dmUnreadIncomplete())
+        lv_label_set_text_fmt(stUnread, "ПОЧТА %u+", (unsigned)u);
+    else if (u > 0 && GermesBoard::ui().compact)
         lv_label_set_text_fmt(stUnread, "%s %u", kGlyphMail, (unsigned)u);
     else if (u > 0)
         lv_label_set_text_fmt(stUnread, "ПОЧТА %u", (unsigned)u);
@@ -258,7 +260,7 @@ void GermesUI::refreshStatus(void)
         // вместо текста связи. Значок связи остаётся независимым.
         lv_label_set_text(stLink, "FS!");
         lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
-    } else if (view->getStore().messageSaveFailed()) {
+    } else if (view->getStore().messageSaveFailed() || GermesConfig::instance().saveFailed()) {
         lv_label_set_text(stLink, "FS!");
         lv_obj_set_style_text_color(stLink, gmColor(p.danger), LV_PART_MAIN);
     } else if (view->radioConnected()) {
@@ -319,6 +321,24 @@ void GermesUI::maybeShowNodeCapacityNotice(void)
         nodeCapacityNoticeShown = true;
         toast("Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
     }
+}
+
+void GermesUI::maybeShowConfigSaveNotice(void)
+{
+    if (configSaveNoticeShown || !GermesConfig::instance().saveFailed() ||
+        current == Screen::BOOT || current == Screen::LOCK || germesPanelAsleep()) return;
+    if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN)) return;
+    configSaveNoticeShown = true;
+    toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+}
+
+void GermesUI::maybeShowDmCacheNotice(void)
+{
+    if (dmCacheNoticeShown || !view->getStore().dmUnreadIncomplete() ||
+        current == Screen::BOOT || current == Screen::LOCK || germesPanelAsleep()) return;
+    if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN)) return;
+    dmCacheNoticeShown = true;
+    toast("Часть непрочитанных диалогов в архиве. Счётчик неполный; откройте контакт.");
 }
 
 void GermesUI::maybeShowHistorySaveNotice(void)
@@ -1676,9 +1696,11 @@ void GermesUI::tick(void)
 
     // Ошибка сохранения важнее заполнения экранного списка. Второй тост
     // появится после первого, а не затрёт его в том же тике.
+    maybeShowConfigSaveNotice();
     maybeShowHistorySaveNotice();
     maybeShowRadioSaveNotice();
     maybeShowNodeCapacityNotice();
+    maybeShowDmCacheNotice();
 
     // медленные обновления раз в секунду
     if (now - lastSlowMs >= 1000) {

@@ -42,6 +42,8 @@ on:
       - tools/tests/fixtures/replay/**
       - tools/tests/test_native_airtime_runtime.py
       - tools/tests/test_chat_retention_runtime.py
+      - tools/tests/test_config_safe_write_runtime.py
+      - tools/tests/test_ui_rtc_audit_runtime.py
       - tools/tests/test_history_archive_runtime.py
       - tools/tests/test_history_safe_write_runtime.py
       - tools/tests/test_message_lengths_runtime.py
@@ -106,6 +108,8 @@ on:
       - tools/tests/fixtures/replay/**
       - tools/tests/test_native_airtime_runtime.py
       - tools/tests/test_chat_retention_runtime.py
+      - tools/tests/test_config_safe_write_runtime.py
+      - tools/tests/test_ui_rtc_audit_runtime.py
       - tools/tests/test_history_archive_runtime.py
       - tools/tests/test_history_safe_write_runtime.py
       - tools/tests/test_message_lengths_runtime.py
@@ -199,6 +203,8 @@ jobs:
           GERMES_AIRTIME_SANITIZE=1 python tools/tests/test_native_airtime_runtime.py
           GERMES_SX1262_SANITIZE=1 python tools/tests/test_native_sx1262_rx_runtime.py
           GERMES_CHAT_SANITIZE=1 python tools/tests/test_chat_retention_runtime.py
+          GERMES_CHAT_SANITIZE=1 python tools/tests/test_config_safe_write_runtime.py
+          GERMES_CHAT_SANITIZE=1 python tools/tests/test_ui_rtc_audit_runtime.py
           GERMES_CHAT_SANITIZE=1 python tools/tests/test_history_archive_runtime.py
           GERMES_CHAT_SANITIZE=1 python tools/tests/test_history_safe_write_runtime.py
           GERMES_CHAT_SANITIZE=1 python tools/tests/test_message_lengths_runtime.py

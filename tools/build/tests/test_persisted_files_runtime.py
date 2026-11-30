@@ -21,10 +21,11 @@ FS_STUB = r'''#pragma once
 class File {
     std::shared_ptr<std::string> data;
     bool failRead = false;
+    size_t writeLimit = (size_t)-1;
     size_t pos = 0;
 public:
     File() = default;
-    explicit File(std::shared_ptr<std::string> s, bool fail = false) : data(s), failRead(fail) {}
+    explicit File(std::shared_ptr<std::string> s, bool fail = false, size_t limit = (size_t)-1) : data(s), failRead(fail), writeLimit(limit) {}
     explicit operator bool() const { return bool(data); }
     int available() const { return data && !failRead && pos < data->size(); }
     int read() { return available() ? static_cast<unsigned char>((*data)[pos++]) : -1; }
@@ -52,8 +53,11 @@ public:
         va_start(ap, format);
         int n = vsnprintf(buf, sizeof(buf), format, ap);
         va_end(ap);
-        if (data && n > 0 && n < static_cast<int>(sizeof(buf))) data->append(buf, n);
-        return n > 0 ? static_cast<size_t>(n) : 0;
+        if (!data || n < 0 || n >= static_cast<int>(sizeof(buf))) return 0;
+        size_t count = static_cast<size_t>(n) < writeLimit ? static_cast<size_t>(n) : writeLimit;
+        data->append(buf, count);
+        writeLimit -= count;
+        return count;
     }
     void close() {}
 };
@@ -61,16 +65,22 @@ namespace fs {
 class FS {
 public:
     std::map<std::string, std::shared_ptr<std::string>> files;
-    std::set<std::string> failReads;
+    std::set<std::string> failReads, failWriteOpen, failRename;
+    std::map<std::string, size_t> writeLimits;
     std::map<std::string, int> opens, failFromOpen;
     bool mkdir(const char *) { return true; }
     File open(const char *path, const char *mode) {
+        if (mode[0] == 'w' && failWriteOpen.count(path)) return {};
         if (mode[0] == 'w') files[path] = std::make_shared<std::string>();
         auto it = files.find(path);
         int count = ++opens[path];
         auto failure = failFromOpen.find(path);
         bool fail = failReads.count(path) != 0 || (failure != failFromOpen.end() && count >= failure->second);
-        return it == files.end() ? File() : File(it->second, fail);
+        return it == files.end() ? File() : File(it->second, fail, writeLimits.count(path) ? writeLimits[path] : (size_t)-1);
+    }
+    bool rename(const char *from, const char *to) {
+        if (failRename.count(from) || !files.count(from)) return false;
+        files[to] = files.at(from); files.erase(from); return true;
     }
     void seed(const char *path, const std::string &data) {
         files[path] = std::make_shared<std::string>(data);

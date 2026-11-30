@@ -180,9 +180,9 @@ void GermesUI::buildChatNav(int16_t top)
     lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
 
     // Строка навигации. user_data: канал кодируется как ch, личка - как
-    // (peer | 0x80000000) в старшем бите, чтобы обработчик их различал.
+    // полный 32-битный peer; тип события задаётся callback, не битом node ID.
     auto entry = [&](const char *title, const char *sub, bool sel, GermesIcon::Id ic, uint32_t key,
-                     uint32_t unread) {
+                     uint32_t unread, bool direct = false) {
         lv_obj_t *b = lv_btn_create(nav);
         GermesTheme::styleButton(b, sel);
         lv_obj_set_width(b, lv_pct(100));
@@ -222,7 +222,7 @@ void GermesUI::buildChatNav(int16_t top)
             lv_obj_align(bd, LV_ALIGN_RIGHT_MID, -2, 0);
         }
         lv_obj_set_user_data(b, (void *)(intptr_t)key);
-        lv_obj_add_event_cb(b, cbChatNav, LV_EVENT_CLICKED, this);
+        lv_obj_add_event_cb(b, direct ? cbChatNavDm : cbChatNav, LV_EVENT_CLICKED, this);
     };
 
     // Каналы: привязанные к экранам, без дублей (два раздела могут смотреть
@@ -256,18 +256,22 @@ void GermesUI::buildChatNav(int16_t top)
         if (!c)
             continue;
         entry(nm, convoLastText(*c), !chatIsChannel && chatPeer == c->peer, GermesIcon::Chats,
-              c->peer | 0x80000000u, c->unread);
+              c->peer, c->unread, true);
     }
 }
 
 void GermesUI::cbChatNav(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
-    uint32_t key = (uint32_t)(intptr_t)lv_obj_get_user_data(lv_event_get_target_obj(e));
-    if (key & 0x80000000u)
-        self->showChatDm(key & 0x7FFFFFFFu);
-    else
-        self->showChatChannel((uint8_t)key);
+    uint32_t key = (uint32_t)(uintptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    self->showChatChannel((uint8_t)key);
+}
+
+void GermesUI::cbChatNavDm(lv_event_t *e)
+{
+    GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
+    uint32_t peer = (uint32_t)(uintptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    self->showChatDm(peer); // preserve bit 31 of valid Meshtastic IDs
 }
 
 void GermesUI::rebuildChatList(void)
@@ -286,7 +290,7 @@ void GermesUI::rebuildChatList(void)
     } else {
         for (auto &m : c.messages)
             appendChatBubble(m.from, m.text.c_str(), m.time, m.outgoing, m.sendStatus == kHzSendFailed,
-                             true); // раскладка один раз в конце, а не O(n^2)
+                             true, m.sendStatus == kHzSendUnknown); // раскладка один раз в конце, а не O(n^2)
         // в конец
         uint32_t n = lv_obj_get_child_count(chatList);
         if (n > 0) {
@@ -301,7 +305,7 @@ void GermesUI::rebuildChatList(void)
 }
 
 void GermesUI::appendChatBubble(uint32_t from, const char *text, uint32_t time, bool outgoing, bool failed,
-                                bool deferLayout)
+                                bool deferLayout, bool unknown)
 {
     if (current != Screen::CHAT || !chatList || !lv_obj_is_valid(chatList))
         return;
@@ -352,6 +356,8 @@ void GermesUI::appendChatBubble(uint32_t from, const char *text, uint32_t time, 
     if (outgoing) {
         if (failed)
             lv_label_set_text_fmt(meta, "Вы · %s · не доставлено", tm);
+        else if (unknown)
+            lv_label_set_text_fmt(meta, "Вы · %s · доставка неизвестна", tm);
         else
             lv_label_set_text_fmt(meta, "Вы · %s", tm);
     } else if (chatIsChannel) {
@@ -361,6 +367,8 @@ void GermesUI::appendChatBubble(uint32_t from, const char *text, uint32_t time, 
     } else {
         lv_label_set_text_fmt(meta, "%s", tm);
     }
+    lv_obj_set_width(meta, lv_pct(100));
+    lv_label_set_long_mode(meta, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(meta, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(meta, mg, LV_PART_MAIN);
 

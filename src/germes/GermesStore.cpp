@@ -60,7 +60,7 @@ size_t encodeRecord(uint8_t *hdr, const GermesMessage &m)
     hdr[11] = m.ch;
     putU32(hdr + 12, m.time);
     // pending в файл не пишем: после перезагрузки его не резолвнуть.
-    hdr[16] = (m.sendStatus == kHzSendPending) ? kHzSendOk : m.sendStatus;
+    hdr[16] = (m.sendStatus == kHzSendPending) ? kHzSendUnknown : m.sendStatus;
     if (tn)
         memcpy(hdr + 17, m.text.data(), tn);
     return 17 + tn;
@@ -154,28 +154,19 @@ GermesConvo &GermesStore::dmConvo(uint32_t peer)
         if (!c.isChannel && c.peer == peer)
             return c;
     }
+    if (dms.size() >= kMaxDmConvos) {
+        size_t victim = 0;
+        for (size_t i = 1; i < dms.size(); ++i) {
+            const bool read = dms[i].unread == 0, victimRead = dms[victim].unread == 0;
+            if ((read && !victimRead) || (read == victimRead && dms[i].lastActivity < dms[victim].lastActivity))
+                victim = i;
+        }
+        if (dms[victim].unread) dmUnreadIncomplete_ = true;
+        dms.erase(dms.begin() + victim); // disk archive is independent of this cache
+    }
     GermesConvo c;
-    c.isChannel = false;
     c.peer = peer;
     dms.push_back(c);
-    // Чистим старые прочитанные лички, чтобы не раздувать ОЗУ
-    while (dms.size() > kMaxDmConvos) {
-        size_t victim = dms.size();
-        uint32_t oldest = 0xFFFFFFFFu;
-        for (size_t i = 0; i < dms.size(); i++) {
-            if (dms[i].peer != peer && dms[i].unread == 0 && dms[i].lastActivity < oldest) {
-                oldest = dms[i].lastActivity;
-                victim = i;
-            }
-        }
-        if (victim >= dms.size())
-            break; // все непрочитаны - оставляем
-        dms.erase(dms.begin() + victim);
-    }
-    for (auto &cc : dms) {
-        if (!cc.isChannel && cc.peer == peer)
-            return cc;
-    }
     return dms.back();
 }
 
@@ -373,8 +364,8 @@ bool GermesStore::loadHistory(bool onlyPeer, uint32_t peer)
         if (onlyPeer && (to == 0xffffffffu || (from == myNode ? to : from) != peer))
             continue;
         uint8_t status = record[16];
-        if (status > kHzSendFailed || status == kHzSendPending)
-            status = kHzSendOk;
+        if (status > kHzSendUnknown || status == kHzSendPending)
+            status = kHzSendUnknown;
         char text[kMsgTextMax + 1];
         const size_t length = size - 17;
         memcpy(text, record + 17, length);
@@ -448,7 +439,7 @@ bool GermesStore::rewriteArchive(HistoryFilter filter, uint32_t key)
             if (entry != cached.end() && entry->message->archiveOffset == position) {
                 // Offset distinguishes identical messages sent in one second.
                 const auto status = entry->message->sendStatus;
-                record[16] = status == kHzSendPending ? kHzSendOk : status;
+                record[16] = status == kHzSendPending ? kHzSendUnknown : status;
                 entry->newOffset = outputOffset;
             }
             if (!emit(record, size)) { source.close(); return false; }
@@ -604,6 +595,7 @@ bool GermesStore::clearAllDms(void)
 {
     if (!rewriteArchive(HistoryFilter::DropAllDms, 0)) return false;
     dms.clear();
+    dmUnreadIncomplete_ = false;
     dmRev++;
     return true;
 }
@@ -621,6 +613,7 @@ uint32_t GermesStore::maxDmTime(void) const
 void GermesStore::clearAll(void)
 {
     dms.clear();
+    dmUnreadIncomplete_ = false;
     dmRev++;
     for (uint8_t i = 0; i < kMaxChannels; i++) {
         chanConvos[i].messages.clear();

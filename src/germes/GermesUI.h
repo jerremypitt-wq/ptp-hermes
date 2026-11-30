@@ -108,6 +108,8 @@ class GermesUI
     void maybeShowNodeCapacityNotice(void);
     void maybeShowRadioSaveNotice(void);
     void maybeShowHistorySaveNotice(void);
+    void maybeShowConfigSaveNotice(void);
+    void maybeShowDmCacheNotice(void);
 
     lv_obj_t *stTime = nullptr;
     lv_obj_t *stOnline = nullptr;
@@ -184,8 +186,9 @@ class GermesUI
     // Левая панель чата (только планшет): каналы и личные диалоги.
     void buildChatNav(int16_t top);
     static void cbChatNav(lv_event_t *e);
+    static void cbChatNavDm(lv_event_t *e);
     void appendChatBubble(uint32_t from, const char *text, uint32_t time, bool outgoing, bool failed = false,
-                          bool deferLayout = false);
+                          bool deferLayout = false, bool unknown = false);
     void sendChatInput(void);
     lv_obj_t *chatList = nullptr;
     lv_obj_t *chatInput = nullptr;
@@ -409,6 +412,8 @@ class GermesUI
     bool nodeCapacityNoticeShown = false;  // переполнение кэша экрана
     bool radioCapacityNoticeShown = false; // отдельный отказ приёма новых узлов радио
     bool historySaveNoticeShown = false;
+    bool configSaveNoticeShown = false;
+    bool dmCacheNoticeShown = false;
     bool radioSaveNoticeShown = false;     // ошибки базы/записи радио за текущую загрузку
     uint32_t lastContactsMs = 0;
     uint32_t lastDetectorMs = 0;

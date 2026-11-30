@@ -8,6 +8,7 @@
 #include <Arduino.h>
 #include "germes/HzLoRaAirtime.h"
 #include "germes/HzMeshRelay.h"
+#include "germes/HzReplayWindow.h"
 #include "germes/HzTxAirtimeBudget.h"
 
 // These IDs/times/bytes exist only in this synthetic local self-test. They are
@@ -59,8 +60,19 @@ void setup()
     airtimeOk = (budget.request(1247808, 300000, ticket) == HzTxAirtimeBudgetCore::Request::BudgetExceeded) &&
                 airtimeOk;
 
-    Serial.printf("GERMES NATIVE DIAGNOSTIC relay-selftest=%s airtime-selftest=%s; NO UI, NO RADIO, NO STORAGE\n",
-                  ok ? "PASS" : "FAIL", airtimeOk ? "PASS" : "FAIL");
+    // Synthetic session provisioning is ONLY a local policy test. There is
+    // no authenticated packet or authorized production session in this probe.
+    HzReplayWindow<2> replay;
+    using Replay = HzReplayWindow<2>;
+    bool replayOk = replay.provision(1, 99) == Replay::Provision::Added;
+    replayOk = (replay.acceptVerified(1, 99, 65) == Replay::Result::Accepted) && replayOk;
+    replayOk = (replay.acceptVerified(1, 99, 65) == Replay::Result::Duplicate) && replayOk;
+    replayOk = (replay.acceptVerified(1, 99, 2) == Replay::Result::Accepted) && replayOk;
+    replayOk = (replay.acceptVerified(1, 99, 1) == Replay::Result::TooOld) && replayOk;
+    replayOk = (replay.acceptVerified(1, 100, 66) == Replay::Result::WrongSession) && replayOk;
+
+    Serial.printf("GERMES NATIVE DIAGNOSTIC relay-selftest=%s airtime-selftest=%s replay-selftest=%s; NO UI, NO RADIO, NO STORAGE\n",
+                  ok ? "PASS" : "FAIL", airtimeOk ? "PASS" : "FAIL", replayOk ? "PASS" : "FAIL");
 }
 
 void loop()

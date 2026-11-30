@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - src/germes/HzMeshRelay.*
+      - src/germes/HzReplayWindow.h
       - src/germes/HzLoRaAirtime.*
       - src/germes/HzTxAirtimeBudget.*
       - src/germes/HzNativeProbe.cpp
@@ -18,6 +19,7 @@ on:
     branches: [main]
     paths:
       - src/germes/HzMeshRelay.*
+      - src/germes/HzReplayWindow.h
       - src/germes/HzLoRaAirtime.*
       - src/germes/HzTxAirtimeBudget.*
       - src/germes/HzNativeProbe.cpp

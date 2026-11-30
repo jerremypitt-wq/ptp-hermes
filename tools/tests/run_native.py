@@ -9,6 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITES = (
+    ('test_native_app_runtime.py', 'GERMES_APP_SANITIZE'),
     ('test_native_integration_runtime.py', 'GERMES_INTEGRATION_SANITIZE'),
     ('test_sequence_lease_runtime.py', 'GERMES_SEQUENCE_SANITIZE'),
     ('test_replay_window_runtime.py', 'GERMES_REPLAY_SANITIZE'),

@@ -12,6 +12,10 @@ on:
       - lib/mesh/**
       - platformio.ini
       - native/platformio.ini
+      - native-app/**
+      - tools/tests/test_native_app_runtime.py
+      - tools/tests/check_native_app_headers.sh
+      - tools/tests/fixtures/native_app/**
       - boards/elecrow-adv-s3.json
       - tools/tests/check_radio_real_headers.sh
       - tools/tests/check_airtime_radiolib.py
@@ -67,6 +71,10 @@ on:
       - lib/mesh/**
       - platformio.ini
       - native/platformio.ini
+      - native-app/**
+      - tools/tests/test_native_app_runtime.py
+      - tools/tests/check_native_app_headers.sh
+      - tools/tests/fixtures/native_app/**
       - boards/elecrow-adv-s3.json
       - tools/tests/check_radio_real_headers.sh
       - tools/tests/check_airtime_radiolib.py
@@ -187,6 +195,8 @@ jobs:
           GERMES_PKI_SANITIZE=1 python tools/tests/test_meshtastic_pki_path.py
       - name: Check pinned headers and NodeStores with ASAN and UBSAN
         run: GERMES_RADIO_SANITIZE=1 bash tools/tests/check_radio_real_headers.sh
+      - name: Check independent app calls against actual pinned RadioLib headers
+        run: bash tools/tests/check_native_app_headers.sh
       - name: Test RX adapter with pinned RadioLib and a simulated SPI chip
         run: GERMES_SX1262_SANITIZE=1 bash tools/tests/check_sx1262_radiolib.sh
       - name: State test scope

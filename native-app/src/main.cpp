@@ -77,7 +77,7 @@ void sendTest() {
     armed = false; // consume authorization BEFORE any radio call
     // A fixed 12-byte nonsecret laboratory frame. Not a future protocol header.
     uint8_t bytes[kFrameBytes] = {'H','Z','T','1'};
-    const uint32_t id = uint32_t(ESP.getEfuseMac());
+    const uint32_t id = 70; // public board-test marker, never broadcast hardware MAC
     ++sequence;
     for (unsigned i=0; i<4; ++i) {
         bytes[4+i] = uint8_t(id >> (8*i)); bytes[8+i] = uint8_t(sequence >> (8*i));
@@ -104,9 +104,10 @@ void sendTest() {
 }
 void processCommand() {
     if (!strcmp(command, "status")) {
+        const uint64_t now = nowUs();
         Serial.printf("state=%s ready=%u armed=%u RX=%lu TX=%lu errors=%lu wait_ms=%llu\n",
                       state, ready, armed, (unsigned long)rxCount, (unsigned long)txCount,
-                      (unsigned long)errors, (unsigned long long)(nowUs()<nextTxUs ? (nextTxUs-nowUs())/1000 : 0));
+                      (unsigned long)errors, (unsigned long long)(now<nextTxUs ? (nextTxUs-now)/1000 : 0));
     } else if (!strcmp(command, "arm-test")) {
         armed = ready; armDeadline = nowUs()+kQuietUs;
         Serial.println("Fixed unencrypted test ONLY; check local RF rules/antenna. Arming expires in 60s.");

@@ -203,6 +203,15 @@ void buildShape(GermesIcon::Id id, Shape &s)
         s.line(0.50f, 0.50f, 0.50f, 0.26f, 0.07f);
         s.line(0.50f, 0.50f, 0.68f, 0.58f, 0.07f);
         break;
+    case GermesIcon::Edit: // карандаш с остриём и линией ввода
+        s.line(0.23f, 0.66f, 0.68f, 0.21f, 0.10f);
+        s.line(0.36f, 0.79f, 0.81f, 0.34f, 0.10f);
+        s.line(0.68f, 0.21f, 0.81f, 0.34f, 0.09f);
+        s.line(0.23f, 0.66f, 0.18f, 0.84f, 0.07f);
+        s.line(0.18f, 0.84f, 0.36f, 0.79f, 0.07f);
+        s.line(0.61f, 0.28f, 0.74f, 0.41f, 0.06f);
+        s.line(0.48f, 0.85f, 0.86f, 0.85f, 0.06f);
+        break;
     default:
         s.rect(0.2f, 0.2f, 0.6f, 0.6f);
         break;

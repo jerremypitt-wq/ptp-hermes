@@ -90,7 +90,7 @@ void GermesUI::buildChat(void)
         else if (chatCh == cfg.announceCh)
             kind = "Объявления";
         gsnprintf(title, sizeof(title), "%s", kind);
-        const char *lock = view->channelIsLocked(chatCh) ? kGlyphLock : kGlyphUnlock;
+        const char *lock = view->channelIsLocked(chatCh) ? "PSK" : "---";
         gsnprintf(sub, sizeof(sub), "%s · %s", view->channelLabel(chatCh), lock);
     } else {
         formatSender(chatPeer, title, sizeof(title));
@@ -742,7 +742,7 @@ void GermesUI::rebuildContactsList(void)
         const GermesConvo *dm = view->getStore().findDmConvo(r.id);
         if (dm && dm->unread > 0) {
             lv_obj_t *ub = lv_label_create(b);
-            lv_label_set_text_fmt(ub, "%s%u", kGlyphMail, (unsigned)dm->unread);
+            lv_label_set_text_fmt(ub, "%u", (unsigned)dm->unread);
             lv_obj_set_style_bg_color(ub, gmColor(p.accent), LV_PART_MAIN);
             lv_obj_set_style_bg_opa(ub, LV_OPA_COVER, LV_PART_MAIN);
             lv_obj_set_style_text_color(ub, gmColor(p.accentText), LV_PART_MAIN);
@@ -1125,7 +1125,7 @@ void GermesUI::buildOpenChats(void)
         lv_obj_t *pv = lv_label_create(b);
         lv_label_set_long_mode(pv, LV_LABEL_LONG_DOT);
         if (c->unread > 0)
-            lv_label_set_text_fmt(pv, "%s%u  %s%s", kGlyphMail, (unsigned)c->unread, last.outgoing ? "Вы: " : "", prev);
+            lv_label_set_text_fmt(pv, "%s%u  %s%s", ">", (unsigned)c->unread, last.outgoing ? "Вы: " : "", prev);
         else
             lv_label_set_text_fmt(pv, "%s%s", last.outgoing ? "Вы: " : "", prev);
         lv_obj_set_style_text_font(pv, GermesTheme::fontSmall(), LV_PART_MAIN);
@@ -1142,9 +1142,7 @@ void GermesUI::buildOpenChats(void)
     GermesTheme::styleDangerButton(clr);
     lv_obj_set_size(clr, 52, 40);
     lv_obj_align(clr, LV_ALIGN_BOTTOM_LEFT, 8, -8);
-    lv_obj_t *cl = lv_label_create(clr);
-    lv_label_set_text(cl, kGlyphTrash);
-    lv_obj_set_style_text_font(cl, GermesTheme::fontNormal(), LV_PART_MAIN); // эмодзи только в 12/14
+    lv_obj_t *cl = GermesTheme::icon(clr, GermesIcon::Trash, 24, p.dangerFg);
     lv_obj_center(cl);
     lv_obj_add_event_cb(clr, cbClearChats, LV_EVENT_CLICKED, this);
 }

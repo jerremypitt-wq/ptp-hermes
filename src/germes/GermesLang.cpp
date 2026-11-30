@@ -37,6 +37,9 @@ void set(Lang l)
 }
 
 const Pair kTable[] = {
+    {"Жёлтый", "Yellow"},
+    {"Белый", "White"},
+    {"Голубой", "Cyan"},
     {"Matrix", "Matrix"},
     {"Мастер-PIN", "Master PIN"},
     {"Инструменты", "Tools"},

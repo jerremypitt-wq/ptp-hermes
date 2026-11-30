@@ -23,3 +23,23 @@ done
   "$work/settings.cpp" "$work/cmake/lib/liblvgl.a" -lm -o "$work/test"
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/test"
 echo 'Real LVGL settings lifecycle: PASS (5000 transitions, ASan/UBSan); not device testing'
+# Exercise actual production styles and icon masks, not builder doubles.
+font_objects=()
+for font in "$ROOT"/src/germes/fonts/ui_font_matrix_*.c; do
+  object="$work/$(basename "$font").o"
+  "${CC:-gcc}" -std=c99 -O1 -g -fno-pie -fsanitize=address,undefined -c \
+    -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" "$font" -o "$object"
+  font_objects+=("$object")
+done
+"${CXX:-g++}" -std=c++17 -O1 -g -fno-pie -no-pie -fsanitize=address,undefined \
+  -DGERMES_PANEL_50 -DGERMES_ICON_HOST_TOOL \
+  -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" -I "$ROOT/src" \
+  "$ROOT/tools/tests/fixtures/ui_layout/theme_icons.cpp" "$ROOT/src/germes/GermesTheme.cpp" \
+  "$ROOT/src/germes/GermesIcon.cpp" "${font_objects[@]}" "$work/cmake/lib/liblvgl.a" -lm -o "$work/theme-icons"
+args=()
+if [ -n "${GERMES_ICON_DUMP_DIR:-}" ]; then
+  mkdir -p "$GERMES_ICON_DUMP_DIR"
+  args+=("$GERMES_ICON_DUMP_DIR")
+fi
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/theme-icons" "${args[@]}"
+echo 'Real LVGL theme/button/icon checks: PASS (5 themes, 16 icons, 3 sizes, ASan/UBSan)'

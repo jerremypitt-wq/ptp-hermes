@@ -58,6 +58,20 @@ class ChatContrast(unittest.TestCase):
         self.assertIn("-D RAM_SIZE=3072", standalone)
         self.assertNotIn("-D RAM_SIZE=6144", standalone)
 
+    def test_vector_buttons_and_terminal_variants(self):
+        theme = (ROOT / "src/germes/GermesTheme.cpp").read_text()
+        header = (ROOT / "src/germes/GermesTheme.h").read_text()
+        self.assertNotIn("return isMatrix() ?", header)
+        self.assertNotIn("isMatrix() ? 0 :", theme)
+        setup = (ROOT / "src/germes/GermesSetupUI.cpp").read_text()
+        self.assertIn("GermesTheme::icon(edit, GermesIcon::Edit, 24, p.accentText)", setup)
+        self.assertNotIn("lv_label_set_text(el, kGlyphSettings)", setup)
+        chat = (ROOT / "src/germes/GermesChatUI.cpp").read_text()
+        self.assertIn("GermesTheme::icon(clr, GermesIcon::Trash, 24, p.dangerFg)", chat)
+        ui = (ROOT / "src/germes/GermesUI.cpp").read_text()
+        confirm = ui.split("void GermesUI::askConfirm", 1)[1].split("void GermesUI::cbConfirmOk", 1)[0]
+        self.assertIn("GermesTheme::styleAttentionButton(ok)", confirm)
+
 
 if __name__ == "__main__":
     unittest.main()

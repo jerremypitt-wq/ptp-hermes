@@ -21,7 +21,7 @@ namespace GermesStrings {
 // Версия прошивки: MAJOR.MINOR.PATCH. Бампить КАЖДЫМ функциональным
 // изменением (MINOR - фича/партия, PATCH - хотфикс), чтобы по экрану «О приборе»,
 // сплэшу и логу было видно, что зашито в устройство.
-constexpr const char *kFirmwareVersion = "2.7.0";
+constexpr const char *kFirmwareVersion = "2.7.1";
 
 // Звания (досье). Порядок = индекс в GermesConfig::rank.
 constexpr uint8_t kRankCount = 4;
@@ -145,6 +145,7 @@ enum Id : uint8_t {
     Lock,            // замок
     Trash,           // корзина
     Clock,           // часы
+    Edit,            // карандаш; не зависит от наличия emoji в шрифте
     Count
 };
 } // namespace GermesIcon

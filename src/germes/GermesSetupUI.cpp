@@ -411,9 +411,7 @@ void GermesUI::buildDossier(void)
     GermesTheme::styleButton(edit, true);
     lv_obj_set_size(edit, 64, 40);
     lv_obj_align(edit, LV_ALIGN_BOTTOM_LEFT, 8, -8);
-    lv_obj_t *el = lv_label_create(edit);
-    lv_label_set_text(el, kGlyphSettings); // ключ: правка досье под мастер-PIN
-    lv_obj_set_style_text_font(el, GermesTheme::fontNormal(), LV_PART_MAIN);
+    lv_obj_t *el = GermesTheme::icon(edit, GermesIcon::Edit, 24, p.accentText);
     lv_obj_center(el);
     lv_obj_add_event_cb(edit, cbDossierEdit, LV_EVENT_CLICKED, this);
 }
@@ -1488,7 +1486,7 @@ void GermesUI::buildSetChannels(void)
     for (int i = 0; i < 3; i++) {
         char sub[64];
         gsnprintf(sub, sizeof(sub), "%s · %s", view->channelLabel(rows[i].ch),
-                 view->channelIsLocked(rows[i].ch) ? kGlyphLock : kGlyphUnlock);
+                 view->channelIsLocked(rows[i].ch) ? "PSK" : "---");
         lv_obj_t *b = rowButton(body, rows[i].title, sub, i);
         // rowButton вешает cbRow (работает только на экране SETTINGS) -
         // переназначить на выбор канала.
@@ -1535,7 +1533,7 @@ void GermesUI::buildSetChannelDetail(void)
     setDetailCh = channelDropdown(body, cur);
     char info[96];
     gsnprintf(info, sizeof(info), "Сейчас: %s %s", view->channelLabel(cur),
-             view->channelIsLocked(cur) ? kGlyphLock : kGlyphUnlock);
+             view->channelIsLocked(cur) ? "PSK" : "---");
     lv_obj_t *ci = lv_label_create(body);
     lv_label_set_text(ci, info);
     lv_obj_set_style_text_font(ci, GermesTheme::fontSmall(), LV_PART_MAIN);

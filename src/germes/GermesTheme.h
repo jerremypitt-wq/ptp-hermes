@@ -52,11 +52,11 @@ class GermesTheme
 {
   public:
     enum Id : uint8_t {
-        NIGHT_DARK = 0, // янтарный приборный
-        COMMAND = 1,    // холодный штабной
+        NIGHT_DARK = 0, // неоново-жёлтый
+        COMMAND = 1,    // чисто белый
         RED_NIGHT = 2,  // красный ночной
         MATRIX = 4,     // основная тема, моноширинный терминал
-        FIELD = 3,      // полевой оливковый
+        FIELD = 3,      // голубой
     };
 
     static const GermesPalette &palette(uint8_t id);
@@ -68,6 +68,7 @@ class GermesTheme
     static void stylePanel(lv_obj_t *obj);
     static void styleField(lv_obj_t *obj);
     static void styleButton(lv_obj_t *obj, bool accent);
+    static void styleAttentionButton(lv_obj_t *obj);
     static void styleDangerButton(lv_obj_t *obj);
     static void styleTile(lv_obj_t *obj);
     static void styleHeader(lv_obj_t *obj);
@@ -82,19 +83,19 @@ class GermesTheme
     static lv_obj_t *icon(lv_obj_t *parent, GermesIcon::Id id, int16_t size, uint32_t color);
 
     // Matrix — DejaVu Sans Mono с кириллицей на всех панелях.
-    // Остальные темы сохраняют прежние размеры и шрифты device-ui.
+    // Все цветовые варианты используют одинаковую моноширинную типографику.
 #if GERMES_PANEL_RGB
-    static const lv_font_t *fontSmall(void) { return isMatrix() ? &ui_font_matrix_16 : &ui_font_gm_16; }   // подписи, дим-текст
-    static const lv_font_t *fontNormal(void) { return isMatrix() ? &ui_font_matrix_16 : &ui_font_gm_16; }  // основной текст
-    static const lv_font_t *fontMedium(void) { return isMatrix() ? &ui_font_matrix_20 : &ui_font_gm_20; }  // заголовки экранов
-    static const lv_font_t *fontBig(void) { return isMatrix() ? &ui_font_matrix_26 : &ui_font_gm_26; }     // крупные цифры, кнопки
-    static const lv_font_t *fontHuge(void) { return isMatrix() ? &ui_font_matrix_32 : &ui_font_gm_32; }    // заставка, счётчики
+    static const lv_font_t *fontSmall(void) { return &ui_font_matrix_16; }   // подписи, дим-текст
+    static const lv_font_t *fontNormal(void) { return &ui_font_matrix_16; }  // основной текст
+    static const lv_font_t *fontMedium(void) { return &ui_font_matrix_20; }  // заголовки экранов
+    static const lv_font_t *fontBig(void) { return &ui_font_matrix_26; }     // крупные цифры, кнопки
+    static const lv_font_t *fontHuge(void) { return &ui_font_matrix_32; }    // заставка, счётчики
 #else
-    static const lv_font_t *fontSmall(void) { return isMatrix() ? &ui_font_matrix_12 : &ui_font_montserrat_12; }
-    static const lv_font_t *fontNormal(void) { return isMatrix() ? &ui_font_matrix_14 : &ui_font_montserrat_14; }
-    static const lv_font_t *fontMedium(void) { return isMatrix() ? &ui_font_matrix_16 : &ui_font_montserrat_16; }
-    static const lv_font_t *fontBig(void) { return isMatrix() ? &ui_font_matrix_20 : &ui_font_montserrat_20; }
-    static const lv_font_t *fontHuge(void) { return isMatrix() ? &ui_font_matrix_20 : &ui_font_montserrat_20; }
+    static const lv_font_t *fontSmall(void) { return &ui_font_matrix_12; }
+    static const lv_font_t *fontNormal(void) { return &ui_font_matrix_14; }
+    static const lv_font_t *fontMedium(void) { return &ui_font_matrix_16; }
+    static const lv_font_t *fontBig(void) { return &ui_font_matrix_20; }
+    static const lv_font_t *fontHuge(void) { return &ui_font_matrix_20; }
 #endif
 };
 

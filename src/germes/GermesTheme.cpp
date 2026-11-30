@@ -7,91 +7,91 @@
 
 namespace {
 const GermesPalette kPalettes[] = {
-    // Песок — приборная панель
-    {.bg = 0x0D100F,
-     .panel = 0x191F1B,
-     .panel2 = 0x121713,
-     .border = 0x65755E,
-     .accent = 0xF1C568,
-     .accentText = 0x11150E,
-     .text = 0xF4EFDC,
-     .textDim = 0xC5C6AE,
-     .incoming = 0x253127,
-     .outgoing = 0x383421,
-     .danger = 0xAD3434,
-     .dangerText = 0xFFFFFF,
-     .dangerFg = 0xFFAA9E,
-     .ok = 0xB4D68A,
-     .headerBg = 0x20291F,
-     .tileEnd = 0x222C23},
-    // Графит — холодный графит
-    {.bg = 0x0B121B,
-     .panel = 0x152330,
-     .panel2 = 0x101C28,
-     .border = 0x597A91,
-     .accent = 0x88CBEA,
-     .accentText = 0x08141D,
-     .text = 0xE5F2FA,
-     .textDim = 0xB0C7D7,
-     .incoming = 0x1B3041,
-     .outgoing = 0x243E54,
-     .danger = 0xAD3434,
-     .dangerText = 0xFFFFFF,
-     .dangerFg = 0xFFAA9E,
-     .ok = 0x91D5BE,
-     .headerBg = 0x182B3B,
-     .tileEnd = 0x1B3041},
-    // Красный — без светлых поверхностей
-    {.bg = 0x160C0D,
-     .panel = 0x291719,
-     .panel2 = 0x201113,
-     .border = 0x95636A,
-     .accent = 0xF3A2A5,
-     .accentText = 0x210D10,
-     .text = 0xF9DEDA,
-     .textDim = 0xD7B0AD,
-     .incoming = 0x361F22,
-     .outgoing = 0x49272B,
-     .danger = 0xAD3434,
-     .dangerText = 0xFFFFFF,
-     .dangerFg = 0xFFAA9E,
-     .ok = 0xD4CB9D,
-     .headerBg = 0x321B1F,
-     .tileEnd = 0x361F22},
-    // Олива — олива и песок
-    {.bg = 0x10160F,
-     .panel = 0x202A1B,
-     .panel2 = 0x182115,
-     .border = 0x738262,
-     .accent = 0xC9D994,
-     .accentText = 0x151C0E,
-     .text = 0xEBF0D8,
-     .textDim = 0xBAC6A5,
-     .incoming = 0x2B3825,
-     .outgoing = 0x39482D,
-     .danger = 0xAD3434,
-     .dangerText = 0xFFFFFF,
-     .dangerFg = 0xFFAA9E,
-     .ok = 0xBEDD99,
-     .headerBg = 0x293622,
-     .tileEnd = 0x2B3825},
-    // Matrix — моноширинный терминал, без градиентов и теней.
+    // Жёлтый — единый моноширинный терминал.
     {.bg = 0x0D0D0D,
-     .panel = 0x111A13,
-     .panel2 = 0x080C09,
+     .panel = 0x141414,
+     .panel2 = 0x080808,
+     .border = 0x808038,
+     .accent = 0xFFFF00,
+     .accentText = 0x080808,
+     .text = 0xFFFF00,
+     .textDim = 0xC6C67B,
+     .incoming = 0x181818,
+     .outgoing = 0x202020,
+     .danger = 0xAD3434,
+     .dangerText = 0xFFFFFF,
+     .dangerFg = 0xFFAAAA,
+     .ok = 0xFFFF00,
+     .headerBg = 0x0D0D0D,
+     .tileEnd = 0x141414},
+    // Белый — единый моноширинный терминал.
+    {.bg = 0x0D0D0D,
+     .panel = 0x141414,
+     .panel2 = 0x080808,
+     .border = 0x808080,
+     .accent = 0xFFFFFF,
+     .accentText = 0x080808,
+     .text = 0xFFFFFF,
+     .textDim = 0xBDBDBD,
+     .incoming = 0x181818,
+     .outgoing = 0x202020,
+     .danger = 0xAD3434,
+     .dangerText = 0xFFFFFF,
+     .dangerFg = 0xFFAAAA,
+     .ok = 0xFFFFFF,
+     .headerBg = 0x0D0D0D,
+     .tileEnd = 0x141414},
+    // Красный — единый моноширинный терминал.
+    {.bg = 0x0D0D0D,
+     .panel = 0x141414,
+     .panel2 = 0x080808,
+     .border = 0x944646,
+     .accent = 0xFF5959,
+     .accentText = 0x080808,
+     .text = 0xFF5959,
+     .textDim = 0xECA3A3,
+     .incoming = 0x181818,
+     .outgoing = 0x202020,
+     .danger = 0xAD3434,
+     .dangerText = 0xFFFFFF,
+     .dangerFg = 0xFFAAAA,
+     .ok = 0xFF5959,
+     .headerBg = 0x0D0D0D,
+     .tileEnd = 0x141414},
+    // Голубой — единый моноширинный терминал.
+    {.bg = 0x0D0D0D,
+     .panel = 0x141414,
+     .panel2 = 0x080808,
+     .border = 0x347480,
+     .accent = 0x00E5FF,
+     .accentText = 0x080808,
+     .text = 0x00E5FF,
+     .textDim = 0x83BCC7,
+     .incoming = 0x181818,
+     .outgoing = 0x202020,
+     .danger = 0xAD3434,
+     .dangerText = 0xFFFFFF,
+     .dangerFg = 0xFFAAAA,
+     .ok = 0x00E5FF,
+     .headerBg = 0x0D0D0D,
+     .tileEnd = 0x141414},
+    // Matrix — единый моноширинный терминал.
+    {.bg = 0x0D0D0D,
+     .panel = 0x141414,
+     .panel2 = 0x080808,
      .border = 0x276937,
      .accent = 0x00FF41,
-     .accentText = 0x080C09,
+     .accentText = 0x080808,
      .text = 0x00FF41,
      .textDim = 0x76B986,
-     .incoming = 0x102417,
-     .outgoing = 0x12331C,
+     .incoming = 0x181818,
+     .outgoing = 0x202020,
      .danger = 0xAD3434,
      .dangerText = 0xFFFFFF,
-     .dangerFg = 0xFFAA9E,
+     .dangerFg = 0xFFAAAA,
      .ok = 0x00FF41,
      .headerBg = 0x0D0D0D,
-     .tileEnd = 0x111A13},
+     .tileEnd = 0x141414},
 };
 } // namespace
 
@@ -131,7 +131,7 @@ void GermesTheme::stylePanel(lv_obj_t *obj)
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(obj, gmColor(p.border), LV_PART_MAIN);
     lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, 0, LV_PART_MAIN);
     lv_obj_set_style_text_color(obj, gmColor(p.text), LV_PART_MAIN);
     lv_obj_set_style_text_font(obj, fontNormal(), LV_PART_MAIN);
 }
@@ -143,7 +143,7 @@ void GermesTheme::styleField(lv_obj_t *obj)
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(obj, gmColor(p.border), LV_PART_MAIN);
     lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 3, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, 0, LV_PART_MAIN);
     // Однострочные поля и кнопки списков: скроллбару тут не место.
     lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_text_color(obj, gmColor(p.text), LV_PART_MAIN);
@@ -168,23 +168,43 @@ void GermesTheme::styleButton(lv_obj_t *obj, bool accent)
         lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
     }
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(obj, 0, LV_PART_MAIN);
     lv_obj_set_style_text_font(obj, fontNormal(), LV_PART_MAIN);
     // нажатое состояние - инверсия
     lv_style_selector_t pressed = (lv_style_selector_t)LV_PART_MAIN | LV_STATE_PRESSED; // GCC14: enum|enum разных типов
-    lv_obj_set_style_bg_color(obj, gmColor(accent ? p.text : p.accent), pressed);
-    lv_obj_set_style_text_color(obj, gmColor(accent ? p.panel : p.accentText), pressed);
+    lv_obj_set_style_bg_color(obj, gmColor(accent ? p.panel : p.accent), pressed);
+    lv_obj_set_style_text_color(obj, gmColor(accent ? p.accent : p.accentText), pressed);
+    lv_obj_set_style_border_color(obj, gmColor(p.accent), pressed);
+    lv_obj_set_style_border_width(obj, accent ? 2 : 1, pressed);
+}
+
+void GermesTheme::styleAttentionButton(lv_obj_t *obj)
+{
+    styleButton(obj, false);
+    lv_obj_set_style_border_color(obj, gmColor(current().accent), LV_PART_MAIN);
+    lv_obj_set_style_border_width(obj, 3, LV_PART_MAIN);
+    lv_obj_set_style_border_width(obj, 3, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_border_side(obj, LV_BORDER_SIDE_FULL, LV_PART_MAIN);
 }
 
 void GermesTheme::styleDangerButton(lv_obj_t *obj)
 {
     const GermesPalette &p = current();
-    lv_obj_set_style_bg_color(obj, gmColor(p.danger), LV_PART_MAIN);
+    // Не полагаться только на цвет: толстая рамка различима и в красной теме.
+    lv_obj_set_style_bg_color(obj, gmColor(p.panel), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(obj, gmColor(p.dangerText), LV_PART_MAIN);
-    lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 4, LV_PART_MAIN);
+    lv_obj_set_style_text_color(obj, gmColor(p.dangerFg), LV_PART_MAIN);
+    lv_obj_set_style_border_color(obj, gmColor(p.dangerFg), LV_PART_MAIN);
+    lv_obj_set_style_border_width(obj, 3, LV_PART_MAIN);
+    lv_obj_set_style_border_width(obj, 3, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_border_side(obj, LV_BORDER_SIDE_FULL, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(obj, 0, LV_PART_MAIN);
     lv_obj_set_style_text_font(obj, fontNormal(), LV_PART_MAIN);
+    const lv_style_selector_t pressed = (lv_style_selector_t)LV_PART_MAIN | LV_STATE_PRESSED;
+    lv_obj_set_style_bg_color(obj, gmColor(p.danger), pressed);
+    lv_obj_set_style_text_color(obj, gmColor(p.dangerText), pressed);
 }
 
 void GermesTheme::styleTile(lv_obj_t *obj)
@@ -197,7 +217,7 @@ void GermesTheme::styleTile(lv_obj_t *obj)
     lv_obj_set_style_border_color(obj, gmColor(p.border), LV_PART_MAIN);
     lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
     lv_obj_set_style_border_side(obj, (lv_border_side_t)(LV_BORDER_SIDE_FULL & ~LV_BORDER_SIDE_TOP), LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 6, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, 0, LV_PART_MAIN);
     lv_obj_set_style_text_color(obj, gmColor(p.text), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(obj, 0, LV_PART_MAIN);
 }
@@ -252,7 +272,7 @@ void GermesTheme::styleKeyboard(lv_obj_t *obj)
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_ITEMS);
     lv_obj_set_style_border_color(obj, gmColor(p.border), LV_PART_ITEMS);
     lv_obj_set_style_border_width(obj, 1, LV_PART_ITEMS);
-    lv_obj_set_style_radius(obj, isMatrix() ? 0 : 3, LV_PART_ITEMS);
+    lv_obj_set_style_radius(obj, 0, LV_PART_ITEMS);
     lv_obj_set_style_text_color(obj, gmColor(p.text), LV_PART_ITEMS);
     lv_obj_set_style_text_font(obj, fontNormal(), LV_PART_ITEMS);
 }

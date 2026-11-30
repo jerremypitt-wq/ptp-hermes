@@ -225,20 +225,15 @@ void GermesUI::refreshStatus(void)
     // Тильда: время восстановлено из файла и ещё не уточнено по сети.
     // На планшете вместо эмодзи-часов - текстовое время (пиктограмма часов
     // стоит слева отдельным значком, эмодзи-шрифта там нет).
-    if (GermesBoard::ui().compact)
-        lv_label_set_text_fmt(stTime, view->timeUncertain() ? "%s ~%s" : "%s %s", kGlyphClock, buf);
-    else
-        lv_label_set_text_fmt(stTime, view->timeUncertain() ? "~%s" : "%s", buf);
+    lv_label_set_text_fmt(stTime, view->timeUncertain() ? "~%s" : "%s", buf);
     // «!» остаётся до перезагрузки: пропущенные nodeinfo могли не повториться.
     const bool nodeIncomplete = view->nodeAdmissionBlocked() || view->radioAdmissionBlocked();
     lv_label_set_text_fmt(stOnline, nodeIncomplete ? "В сети: %u !" : "В сети: %u", (unsigned)view->onlineCount());
-    lv_obj_set_style_text_color(stOnline, gmColor(nodeIncomplete ? p.danger : p.text), LV_PART_MAIN);
+    lv_obj_set_style_text_color(stOnline, gmColor(nodeIncomplete ? p.dangerFg : p.text), LV_PART_MAIN);
     // непрочитанные (только привязанные чаты + лички)
     uint32_t u = visibleUnread();
     if (view->getStore().dmUnreadIncomplete())
         lv_label_set_text_fmt(stUnread, "ПОЧТА %u+", (unsigned)u);
-    else if (u > 0 && GermesBoard::ui().compact)
-        lv_label_set_text_fmt(stUnread, "%s %u", kGlyphMail, (unsigned)u);
     else if (u > 0)
         lv_label_set_text_fmt(stUnread, "ПОЧТА %u", (unsigned)u);
     else
@@ -246,7 +241,7 @@ void GermesUI::refreshStatus(void)
     // батарея
     int b = view->myBattery();
     if (stBattIcon && lv_obj_is_valid(stBattIcon))
-        lv_obj_set_style_image_recolor(stBattIcon, gmColor(b >= 0 && b <= 20 ? p.danger : p.ok), LV_PART_MAIN);
+        lv_obj_set_style_image_recolor(stBattIcon, gmColor(b >= 0 && b <= 20 ? p.dangerFg : p.ok), LV_PART_MAIN);
     if (b >= 0)
         lv_label_set_text_fmt(stBatt, "%d%%", b);
     else
@@ -751,7 +746,7 @@ void GermesUI::askConfirm(const char *text, const char *okLabel, std::function<v
     lv_obj_add_event_cb(cancel, cbConfirmCancel, LV_EVENT_CLICKED, this);
 
     lv_obj_t *ok = lv_btn_create(row);
-    GermesTheme::styleButton(ok, true);
+    GermesTheme::styleAttentionButton(ok);
     lv_obj_set_size(ok, 110, 40);
     lv_obj_t *ol = lv_label_create(ok);
     lv_label_set_text(ol, okLabel);
@@ -1305,24 +1300,14 @@ void GermesUI::buildMenu(void)
         lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, col, 1, LV_GRID_ALIGN_STRETCH, row, 1);
         // акцентная верхняя кромка
         lv_obj_set_style_border_color(t, gmColor(p.accent), LV_PART_MAIN);
-        lv_obj_set_style_border_width(t, GermesTheme::isMatrix() ? 1 : 3, LV_PART_MAIN);
+        lv_obj_set_style_border_width(t, 1, LV_PART_MAIN);
         lv_obj_set_style_border_side(t, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
 
-        // Значок: эмодзи (шрифты 12/14 Гермеса) или векторный (планшет).
-        // Векторный рисуется линиями темы - он одинаково чёткий на любом
-        // увеличении и не зависит от того, попал ли emoji в шрифт.
+        // Все темы: векторные значки не зависят от набора глифов.
         const int16_t glyphDy = m.compact ? (isPortrait() ? -16 : -12) : -26;
-        if (m.menuGlyph && m.compact && !GermesTheme::isMatrix()) {
-            lv_obj_t *g = lv_label_create(t);
-            lv_label_set_text(g, tiles[i].glyph);
-            lv_obj_set_style_text_font(g, GermesTheme::fontNormal(), LV_PART_MAIN);
-            lv_obj_set_style_text_color(g, gmColor(p.accent), LV_PART_MAIN);
-            lv_obj_align(g, LV_ALIGN_CENTER, 0, glyphDy);
-        } else {
-            lv_obj_t *g = GermesTheme::icon(t, (GermesIcon::Id)(GermesIcon::GeneralChat + i),
-                                           m.compact ? 22 : 34, p.accent);
-            lv_obj_align(g, LV_ALIGN_CENTER, 0, glyphDy);
-        }
+        lv_obj_t *g = GermesTheme::icon(t, (GermesIcon::Id)(GermesIcon::GeneralChat + i),
+                                      m.compact ? 22 : 34, p.accent);
+        lv_obj_align(g, LV_ALIGN_CENTER, 0, glyphDy);
 
         lv_obj_t *l = lv_label_create(t);
         lv_label_set_text(l, tiles[i].label);
@@ -1332,7 +1317,7 @@ void GermesUI::buildMenu(void)
         // Полная ширина плитки без стандартного внутреннего отступа кнопки.
         lv_obj_set_style_pad_hor(t, 4, LV_PART_MAIN);
         lv_obj_set_width(l, lv_pct(100));
-        const lv_font_t *tileFont = (m.compact && GermesTheme::isMatrix())
+        const lv_font_t *tileFont = m.compact
                                         ? GermesTheme::fontSmall() : GermesTheme::fontNormal();
         lv_obj_set_style_text_font(l, tileFont, LV_PART_MAIN);
         lv_obj_set_height(l, lv_font_get_line_height(tileFont));
@@ -1601,9 +1586,9 @@ void GermesUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *tex
     }
     const char *who = view->displayName(from);
     if (isBroadcast)
-        toast("%s %s [%s]: %s", kGlyphMail, who, view->channelLabel(ch), preview);
+        toast("%s %s [%s]: %s", ">", who, view->channelLabel(ch), preview);
     else
-        toast("%s %s (лично): %s", kGlyphMail, who, preview);
+        toast("%s %s (лично): %s", ">", who, preview);
     toastHasTarget = true;
     if (toastBtn && lv_obj_is_valid(toastBtn))
         lv_obj_add_flag(toastBtn, LV_OBJ_FLAG_CLICKABLE); // тост-навигация: ловить tap

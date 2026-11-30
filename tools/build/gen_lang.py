@@ -12,6 +12,9 @@ import io
 # коде символ-в-символ: иначе gmTr вернёт исходную строку и на английском
 # останется русский текст (ловится tools/build/tests/test_lang.py).
 PAIRS = [
+    ("Жёлтый", "Yellow"),
+    ("Белый", "White"),
+    ("Голубой", "Cyan"),
     ("Matrix", "Matrix"),
     ("Мастер-PIN", "Master PIN"),
     ("Инструменты", "Tools"),

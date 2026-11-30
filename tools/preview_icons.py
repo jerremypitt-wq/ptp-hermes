@@ -25,7 +25,7 @@ DEPS = os.path.join(ROOT, ".checkdeps")
 NAMES = [
     "GeneralChat", "SquadChat", "Announce", "Contacts", "Chats", "Dossier",
     "Settings", "Maps", "Battery", "Radio", "Beacons", "Warning", "Lock",
-    "Trash", "Clock",
+    "Trash", "Clock", "Edit",
 ]
 
 MAIN = r"""

@@ -198,7 +198,7 @@ void GermesConfig::load(void)
         else if (!strcmp(key, "stcFamily"))
             stcFamily = (uint8_t)parseInt(val, 0, 0, 3);
         else if (!strcmp(key, "theme")) {
-            // 0..3 сохранены; 4 — Matrix. Старый индекс 5 -> Олива.
+            // 0..3 сохранены; 4 — Matrix. Старый индекс 5 -> цветовой вариант 3.
             int savedTheme = parseInt(val, GermesStrings::kDefaultTheme, 0, 5);
             theme = (uint8_t)(savedTheme == 5 ? 3 : savedTheme);
         }

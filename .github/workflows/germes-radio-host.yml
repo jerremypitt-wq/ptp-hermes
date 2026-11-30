@@ -28,6 +28,9 @@ on:
       - tools/tests/test_native_relay_runtime.py
       - tools/tests/test_replay_window_runtime.py
       - tools/tests/test_sequence_lease_runtime.py
+      - tools/tests/test_native_integration_runtime.py
+      - tools/tests/run_native.py
+      - tools/tests/fixtures/native_integration/**
       - tools/tests/fixtures/sequence/**
       - tools/tests/fixtures/replay/**
       - tools/tests/test_native_airtime_runtime.py
@@ -80,6 +83,9 @@ on:
       - tools/tests/test_native_relay_runtime.py
       - tools/tests/test_replay_window_runtime.py
       - tools/tests/test_sequence_lease_runtime.py
+      - tools/tests/test_native_integration_runtime.py
+      - tools/tests/run_native.py
+      - tools/tests/fixtures/native_integration/**
       - tools/tests/fixtures/sequence/**
       - tools/tests/fixtures/replay/**
       - tools/tests/test_native_airtime_runtime.py
@@ -114,6 +120,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  native-critical-path:
+    name: Native critical path (host, fake transport)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Native integration and policy with ASAN and UBSAN
+        run: python tools/tests/run_native.py --sanitize
+
   radio-host:
     name: Radio adapter and map (simulated)
     runs-on: ubuntu-latest
@@ -140,6 +158,7 @@ jobs:
           python tools/tests/test_native_relay_runtime.py
           python tools/tests/test_replay_window_runtime.py
           python tools/tests/test_sequence_lease_runtime.py
+          python tools/tests/test_native_integration_runtime.py
           python tools/tests/test_native_airtime_runtime.py
           python tools/tests/test_native_sx1262_rx_runtime.py
           python tools/tests/test_chat_retention_runtime.py

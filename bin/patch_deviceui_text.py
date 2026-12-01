@@ -15,10 +15,15 @@ dependencies = deviceui_text.installed(env.subst(os.path.join("$PROJECT_LIBDEPS_
 if not dependencies:
     raise RuntimeError("Germes: device-ui missing; install pinned dependencies before building")
 items = [item for dep in dependencies for item in deviceui_text.prepare(dep, manager)]
+rgb_items = []
 if env.subst("$PIOENV") in ("elecrow-adv-50-germes", "elecrow-adv-70-germes"):
     rgb_roots = rgb_cache.installed(env.subst(os.path.join("$PROJECT_LIBDEPS_DIR", "$PIOENV")))
     if not rgb_roots:
-        raise RuntimeError("Germes: pinned LovyanGFX missing for RGB cache-off fix")
-    items += [item for dep in rgb_roots for item in rgb_cache.prepare(dep, manager)]
+        raise RuntimeError("Germes: LovyanGFX missing; cannot verify removal of retired 2.8.2 RGB patch")
+    rgb_items = [item for dep in rgb_roots for item in rgb_cache.prepare(dep, manager, revert=True)]
 for item in items:
     manager.apply_managed(item, False)
+
+# 2.8.2 changed installed libdeps: updating project sources alone is not enough.
+for item in rgb_items:
+    manager.revert_managed(item, False)

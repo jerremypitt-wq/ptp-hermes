@@ -1240,17 +1240,17 @@ def main():
     ui_roots = deviceui_text.installed(os.path.join(fw, ".pio", "libdeps", ENV))
     ui_items = [item for root in ui_roots
                 for item in deviceui_text.prepare(root, ui_manager, revert=args.revert)]
-    # Both pinned build flavors use LovyanGFX 1.2.28. Preflight alongside
-    # device-ui so unknown sources cannot be patched by partial matching.
+    # Retire the 2.8.2 RGB patch in existing libdeps, not just clean installs.
+    rgb_items = []
     if panel in ("50", "70"):
         rgb_spec = importlib.util.spec_from_file_location("germes_rgb_cache", os.path.join(REPO, "fw", "rgb_cache.py"))
         rgb_cache = importlib.util.module_from_spec(rgb_spec)
         rgb_spec.loader.exec_module(rgb_cache)
         rgb_roots = rgb_cache.installed(os.path.join(fw, ".pio", "libdeps", ENV))
-        ui_items += [item for root in rgb_roots
-                     for item in rgb_cache.prepare(root, ui_manager, revert=args.revert)]
+        rgb_items = [item for root in rgb_roots
+                     for item in rgb_cache.prepare(root, ui_manager, revert=True)]
         if not rgb_roots:
-            print("WARNING: LovyanGFX not installed; RGB cache-off fix NOT applied; rerun after pkg install")
+            print("WARNING: LovyanGFX not installed; retired RGB patch removal not verified; rerun after pkg install")
     if not ui_roots:
         print("WARNING: device-ui not installed; text safety patch NOT applied; rerun after pkg install")
 
@@ -1264,7 +1264,7 @@ def main():
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
         text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
-        for item in ui_items:
+        for item in ui_items + rgb_items:
             revert_managed(item, args.dry_run)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
@@ -1317,6 +1317,8 @@ def main():
         if hashlib.sha256(text).hexdigest() != digest:
             raise ValueError(f"{dependency}: изменена зависимость безопасной записи")
 
+    for item in rgb_items:
+        revert_managed(item, args.dry_run)
     for item in ui_items:
         apply_managed(item, args.dry_run)
 

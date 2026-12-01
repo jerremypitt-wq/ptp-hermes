@@ -102,6 +102,27 @@ DRAW_PATCHES = (patch('#elif defined(BOARD_HAS_PSRAM)\n    assert(ESP.getFreePsr
 #elif defined(BOARD_HAS_PSRAM)
     assert(ESP.getFreePsram());'''),)
 
+# The historical boot patch edited this header before draw-buffer management
+# existed, without a backup. Accept only the exact black-fill variant as a
+# second stock input. It becomes its own verified rollback baseline.
+DRAW_BLACK_HASH = '0ada484a29d23e3ee4665c3b5cc41f0ed317f57331d31bc7b5f92c2fce7cf2f9'
+DRAW_BOOT_PATCHES = (patch('color565(0x3D, 0xDA, 0x83)',
+                           'color565(0x00, 0x00, 0x00)'),)
+
+
+def prepare_draw(path, manager, revert=False):
+    errors = []
+    for digest, patches, previous in (
+        (DRAW_HASH, DRAW_PATCHES + DRAW_BOOT_PATCHES, (DRAW_PATCHES,)),
+        (DRAW_BLACK_HASH, DRAW_PATCHES, ()),
+    ):
+        try:
+            return manager.prepare_managed(str(path), digest, patches,
+                                           revert=revert, previous=previous)
+        except ValueError as exc:
+            errors.append(str(exc))
+    raise ValueError('; '.join(errors))
+
 
 def prepare(root, manager, revert=False):
     """Preflight both files before changing either; unknown sources fail closed."""
@@ -122,7 +143,7 @@ def prepare(root, manager, revert=False):
     draw = root / 'include/graphics/driver/LGFXDriver.h'
     # Minimal historical fixtures may omit the graphics driver entirely.
     if draw.exists() or Path(str(draw) + '.stock-germes').exists():
-        items.append(manager.prepare_managed(str(draw), DRAW_HASH, DRAW_PATCHES, revert=revert))
+        items.append(prepare_draw(draw, manager, revert=revert))
     return items
 
 

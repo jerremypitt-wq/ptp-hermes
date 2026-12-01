@@ -77,4 +77,65 @@ int main(int argc,char**) {
             for item in patch.prepare(root, manager,revert=True): manager.revert_managed(item,False)
             self.assertEqual(header.read_bytes(),source)
 
+class RGBUpgrade(unittest.TestCase):
+    def test_boot_and_sram_history_matrix(self):
+        original = gzip.decompress((ROOT/'tools/tests/fixtures/rgb/LGFXDriver.h.gz').read_bytes())
+        black = manager.replace_checked(original, patch.DRAW_BOOT_PATCHES)
+        self.assertEqual(hashlib.sha256(black).hexdigest(), patch.DRAW_BLACK_HASH)
+        sram = manager.replace_checked(original, patch.DRAW_PATCHES)
+        desired = manager.replace_checked(sram, patch.DRAW_BOOT_PATCHES)
+        # (current file, rollback baseline). None: legacy boot patch had no backup.
+        cases = [(original,None), (black,None), (sram,original),
+                 (desired,original), (desired,black)]
+        for newline in (b'\n', b'\r\n'):
+            for current, saved in cases:
+                with self.subTest(crlf=newline==b'\r\n', current=current==black, saved=saved is not None):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        header=Path(tmp)/'LGFXDriver.h'; backup=Path(str(header)+'.stock-germes')
+                        encode=lambda data:data.replace(b'\n',newline)
+                        header.write_bytes(encode(current))
+                        if saved is not None: backup.write_bytes(encode(saved))
+                        for _ in range(3):
+                            manager.apply_managed(patch.prepare_draw(header,manager),False)
+                            # The later historical boot stage must now be a no-op.
+                            self.assertNotIn(b'color565(0x3D, 0xDA, 0x83)',header.read_bytes())
+                            self.assertEqual(header.read_bytes(),encode(desired))
+                        manager.revert_managed(patch.prepare_draw(header,manager,revert=True),False)
+                        self.assertEqual(header.read_bytes(),encode(saved if saved is not None else current))
+
+    def test_overlay_cli_rebuilds_legacy_black_dependency(self):
+        from test_overlay_storage import make_fw
+        import sys
+        def run_overlay(fw,*flags):
+            return subprocess.run([sys.executable,str(ROOT/'fw/overlay.py'),'--fw',str(fw),*flags],capture_output=True,text=True)
+        original=gzip.decompress((ROOT/'tools/tests/fixtures/rgb/LGFXDriver.h.gz').read_bytes())
+        black=manager.replace_checked(original,patch.DRAW_BOOT_PATCHES)
+        with tempfile.TemporaryDirectory() as tmp:
+            fw=make_fw(Path(tmp)/'firmware')
+            ui=fw/'.pio/libdeps/elecrow-adv-50-germes/meshtastic-device-ui'
+            fixtures.TextPatch().populate(ui,'upstream')
+            header=ui/'include/graphics/driver/LGFXDriver.h'
+            header.parent.mkdir(parents=True);header.write_bytes(black)
+            for _ in range(2):
+                result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-germes')
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                self.assertIn(b'RGB draw buffer SRAM=',header.read_bytes())
+                self.assertNotIn(b'color565(0x3D, 0xDA, 0x83)',header.read_bytes())
+            result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-germes','--revert')
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertEqual(header.read_bytes(),black)
+
+    def test_unknown_edits_and_corrupt_backups_still_refused(self):
+        original=gzip.decompress((ROOT/'tools/tests/fixtures/rgb/LGFXDriver.h.gz').read_bytes())
+        black=manager.replace_checked(original,patch.DRAW_BOOT_PATCHES)
+        with tempfile.TemporaryDirectory() as tmp:
+            header=Path(tmp)/'LGFXDriver.h'
+            header.write_bytes(black+b'// unknown edit\n')
+            with self.assertRaises(ValueError): patch.prepare_draw(header,manager)
+            self.assertFalse(Path(str(header)+'.stock-germes').exists())
+            header.write_bytes(black)
+            Path(str(header)+'.stock-germes').write_bytes(b'corrupt backup')
+            with self.assertRaises(ValueError): patch.prepare_draw(header,manager)
+            self.assertEqual(header.read_bytes(),black)
+
 if __name__=='__main__': unittest.main()

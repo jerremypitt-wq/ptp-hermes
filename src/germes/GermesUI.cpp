@@ -101,7 +101,7 @@ void GermesUI::clearScreen(Screen s)
     editName = editCall = editRank = editGroup = nullptr;
     setDetailCh = setDetailName = setDetailKey = nullptr;
     setRegion = setPreset = setHops = setRole = setTx = nullptr;
-    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = nullptr;
+    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = setThemeFamily = nullptr;
     setVbatScale = setVbatInfo = nullptr;
     pinOld = pinNew1 = pinNew2 = nullptr;
     // Двухпанельные настройки: виджеты умерли вместе со старым экраном.

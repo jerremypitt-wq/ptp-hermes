@@ -960,7 +960,7 @@ void GermesUI::settingsOpen(SetSel sel)
     if (kbd && lv_obj_is_valid(kbd)) lv_obj_delete(kbd);
     kbd = kbdMatrix = kbdTarget = nullptr;
     setContent = setApplyBtn = setBackRow = nullptr;
-    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = nullptr;
+    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = setThemeFamily = nullptr;
     setDetailCh = setDetailName = setDetailKey = nullptr;
     setRegion = setPreset = setHops = setRole = setTx = nullptr;
     setVbatScale = setVbatInfo = nullptr;
@@ -1924,7 +1924,15 @@ void GermesUI::buildSetDisplay(void)
     lv_obj_set_width(setTimeout, lv_pct(100));
     styleDropdownList(setTimeout);
 
-    sectionLabel(body, "Цветовая тема");
+    sectionLabel(body, "Тема");
+    setThemeFamily = lv_dropdown_create(body);
+    GermesTheme::styleField(setThemeFamily);
+    lv_dropdown_set_options(setThemeFamily, "Hermes\nMatrix");
+    lv_dropdown_set_selected(setThemeFamily, cfg.theme < 5 ? 1 : 0);
+    lv_obj_add_event_cb(setThemeFamily, cbThemeChanged, LV_EVENT_VALUE_CHANGED, this);
+    lv_obj_set_width(setThemeFamily, lv_pct(100));
+    styleDropdownList(setThemeFamily);
+    sectionLabel(body, "Цвет");
     setTheme = lv_dropdown_create(body);
     GermesTheme::styleField(setTheme);
     {
@@ -1936,7 +1944,7 @@ void GermesUI::buildSetDisplay(void)
         }
         lv_dropdown_set_options(setTheme, opts);
     }
-    lv_dropdown_set_selected(setTheme, cfg.theme);
+    lv_dropdown_set_selected(setTheme, cfg.theme % 5);
     lv_obj_add_event_cb(setTheme, cbThemeChanged, LV_EVENT_VALUE_CHANGED, this);
     lv_obj_set_width(setTheme, lv_pct(100));
     styleDropdownList(setTheme);
@@ -2003,16 +2011,24 @@ void GermesUI::cbThemeChanged(lv_event_t *e)
     lv_obj_t *dropdown = (lv_obj_t *)lv_event_get_current_target(e);
     GermesConfig &cfg = GermesConfig::instance();
     const uint8_t previous = cfg.theme;
+    const uint8_t oldColors[2] = {cfg.themeColors[0], cfg.themeColors[1]};
+    const bool familyEvent = dropdown == self->setThemeFamily;
+    const uint8_t oldFamily = previous < 5 ? 1 : 0;
     const uint32_t selected = lv_dropdown_get_selected(dropdown);
-    if (selected >= kThemeCount || selected == previous)
-        return;
-    cfg.theme = (uint8_t)selected;
+    if (selected >= (familyEvent ? 2u : kThemeCount)) return;
+    cfg.themeColors[oldFamily] = previous % 5;
+    const uint8_t family = familyEvent ? (uint8_t)selected : oldFamily;
+    const uint8_t color = familyEvent ? cfg.themeColors[family] : (uint8_t)selected;
+    cfg.theme = color + (family == 0 ? 5 : 0);
+    cfg.themeColors[family] = color;
     if (!cfg.save()) {
         cfg.theme = previous;
-        lv_dropdown_set_selected(dropdown, previous);
+        cfg.themeColors[0] = oldColors[0]; cfg.themeColors[1] = oldColors[1];
+        lv_dropdown_set_selected(dropdown, familyEvent ? oldFamily : previous % 5);
         self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }
+    if (self->setTheme) lv_dropdown_set_selected(self->setTheme, color);
     self->displayDirty = false; // save also persisted live brightness
     GermesTheme::recolorTree(self->scr, previous);
     // Popup belongs to the dropdown, not necessarily to the screen tree.
@@ -2039,7 +2055,7 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
         cfg.timeoutSec = (uint16_t)kTimeouts[lv_dropdown_get_selected(self->setTimeout)].seconds;
     // Ориентация записывается только после подтверждения перезагрузки.
     if (self->setTheme)
-        cfg.theme = (uint8_t)lv_dropdown_get_selected(self->setTheme);
+        cfg.theme = (cfg.theme < 5 ? 0 : 5) + (uint8_t)lv_dropdown_get_selected(self->setTheme);
 
     if (!cfg.save()) {
         cfg.brightness = oldBrightness;

@@ -101,6 +101,7 @@ void GermesConfig::resetToDefaults(void)
     orientation = 0;
     stcFamily = 0;
     theme = GermesStrings::kDefaultTheme;
+    themeColors[0] = 3; themeColors[1] = 4;
     brand = 0;
     lang = 0;
     silent = false;
@@ -202,6 +203,12 @@ void GermesConfig::load(void)
             int savedTheme = parseInt(val, GermesStrings::kDefaultTheme, 0, 5);
             theme = (uint8_t)(savedTheme == 5 ? 3 : savedTheme);
         }
+        else if (!strcmp(key, "appearance"))
+            theme = (uint8_t)parseInt(val, GermesStrings::kDefaultTheme, 0, 9);
+        else if (!strcmp(key, "hermesColor"))
+            themeColors[0] = (uint8_t)parseInt(val, 3, 0, 4);
+        else if (!strcmp(key, "matrixColor"))
+            themeColors[1] = (uint8_t)parseInt(val, 4, 0, 4);
         // Бренд и язык: ключи brand/lang. Старые конфиги их не знают -
         // тогда остаются значения по умолчанию (ПТК «Гермес», русский).
         else if (!strcmp(key, "brand"))
@@ -247,6 +254,7 @@ void GermesConfig::load(void)
         }
     }
     f.close();
+    themeColors[theme < 5 ? 1 : 0] = theme % 5;
     ILOG_INFO("Germes: config loaded (ch %u/%u/%u, theme %u, orient %u)", generalCh, groupCh, announceCh, theme,
               orientation);
 }
@@ -269,7 +277,10 @@ bool GermesConfig::save(void) const
     f.printf("brightness=%u\n", brightness);
     f.printf("timeoutSec=%u\n", timeoutSec);
     f.printf("orientation=%u\n", orientation);
-    f.printf("theme=%u\n", theme);
+    f.printf("theme=%u\n", theme % 5); // compatibility with older firmware
+    f.printf("appearance=%u\n", theme);
+    f.printf("hermesColor=%u\n", themeColors[0]);
+    f.printf("matrixColor=%u\n", themeColors[1]);
     f.printf("brand=%u\n", brand);
     f.printf("lang=%u\n", lang);
     f.printf("stcFamily=%u\n", stcFamily);

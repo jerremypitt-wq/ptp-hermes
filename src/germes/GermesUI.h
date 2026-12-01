@@ -276,6 +276,7 @@ class GermesUI
     lv_obj_t *setTimeout = nullptr;
     lv_obj_t *setOrientation = nullptr;
     lv_obj_t *setTheme = nullptr;
+    lv_obj_t *setThemeFamily = nullptr;
     lv_obj_t *setVbatScale = nullptr;
     lv_obj_t *setVbatInfo = nullptr;
     // Детали канала: 0=общий, 1=групповой, 2=объявления

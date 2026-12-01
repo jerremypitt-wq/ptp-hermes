@@ -14,7 +14,7 @@ cmake -S "$work/lvgl" -B "$work/cmake" \
   -DCMAKE_C_FLAGS='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined' >/dev/null
 cmake --build "$work/cmake" --target lvgl -j 4 >/dev/null
 # Generated Matrix fonts must match the real LVGL ABI, not a fake struct.
-for font in "$ROOT"/src/germes/fonts/ui_font_matrix_*.c; do
+for font in "$ROOT"/src/germes/fonts/ui_font_matrix_*.c "$ROOT"/src/germes/fonts/ui_font_gm_*.c; do
   "${CC:-gcc}" -std=c99 -Werror -fsyntax-only \
     -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" "$font"
 done
@@ -25,7 +25,7 @@ ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work
 echo 'Real LVGL settings lifecycle: PASS (5000 transitions, ASan/UBSan); not device testing'
 # Exercise actual production styles and icon masks, not builder doubles.
 font_objects=()
-for font in "$ROOT"/src/germes/fonts/ui_font_matrix_*.c; do
+for font in "$ROOT"/src/germes/fonts/ui_font_matrix_*.c "$ROOT"/src/germes/fonts/ui_font_gm_*.c; do
   object="$work/$(basename "$font").o"
   "${CC:-gcc}" -std=c99 -O1 -g -fno-pie -fsanitize=address,undefined -c \
     -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" "$font" -o "$object"
@@ -42,4 +42,4 @@ if [ -n "${GERMES_ICON_DUMP_DIR:-}" ]; then
   args+=("$GERMES_ICON_DUMP_DIR")
 fi
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/theme-icons" "${args[@]}"
-echo 'Real LVGL theme/button/icon checks: PASS (5 themes, 16 icons, 3 sizes, ASan/UBSan)'
+echo 'Real LVGL theme/button/icon checks: PASS (2 families x 5 colors, 100 palette pairs, 16 icons, 3 sizes, ASan/UBSan)'

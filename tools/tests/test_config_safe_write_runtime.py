@@ -26,6 +26,16 @@ int main() {
         GermesConfig loaded;loaded.load();
         assert(loaded.theme == (saved == 5 ? 3 : saved));
     }
+    for(int appearance=0;appearance<10;++appearance) {
+        PortduinoFS=fs::FS{};
+        GermesConfig saved;saved.resetToDefaults();
+        saved.theme=appearance;saved.themeColors[0]=1;saved.themeColors[1]=2;
+        saved.themeColors[appearance<5 ? 1 : 0]=appearance%5;
+        assert(saved.save());
+        GermesConfig loaded;loaded.load();assert(loaded.theme==appearance);
+        assert(loaded.themeColors[0]==saved.themeColors[0]);
+        assert(loaded.themeColors[1]==saved.themeColors[1]);
+    }
     PortduinoFS=fs::FS{};
     GermesConfig initial; initial.resetToDefaults(); initial.setPin("1234");
     initial.setUserPin("5678"); initial.lockEnabled=true;

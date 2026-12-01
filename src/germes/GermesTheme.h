@@ -61,7 +61,9 @@ class GermesTheme
 
     static const GermesPalette &palette(uint8_t id);
     static const GermesPalette &current(void);
+    static uint8_t currentAppearance();
     static bool isMatrix(void);
+    static const lv_font_t *fontFor(uint8_t appearance, unsigned size);
     static void recolorTree(lv_obj_t *root, uint8_t previousTheme);
 
     // Применить базовый стиль к экрану/панели/кнопке/полю
@@ -84,19 +86,19 @@ class GermesTheme
     static lv_obj_t *icon(lv_obj_t *parent, GermesIcon::Id id, int16_t size, uint32_t color);
 
     // Matrix — DejaVu Sans Mono с кириллицей на всех панелях.
-    // Все цветовые варианты используют одинаковую моноширинную типографику.
+    // Hermes — обычный шрифт тех же номинальных размеров.
 #if GERMES_PANEL_RGB
-    static const lv_font_t *fontSmall(void) { return &ui_font_matrix_16; }   // подписи, дим-текст
-    static const lv_font_t *fontNormal(void) { return &ui_font_matrix_16; }  // основной текст
-    static const lv_font_t *fontMedium(void) { return &ui_font_matrix_20; }  // заголовки экранов
-    static const lv_font_t *fontBig(void) { return &ui_font_matrix_26; }     // крупные цифры, кнопки
-    static const lv_font_t *fontHuge(void) { return &ui_font_matrix_32; }    // заставка, счётчики
+    static const lv_font_t *fontSmall(void) { return fontFor(currentAppearance(), 16); }   // подписи, дим-текст
+    static const lv_font_t *fontNormal(void) { return fontFor(currentAppearance(), 16); }  // основной текст
+    static const lv_font_t *fontMedium(void) { return fontFor(currentAppearance(), 20); }  // заголовки экранов
+    static const lv_font_t *fontBig(void) { return fontFor(currentAppearance(), 26); }     // крупные цифры, кнопки
+    static const lv_font_t *fontHuge(void) { return fontFor(currentAppearance(), 32); }    // заставка, счётчики
 #else
-    static const lv_font_t *fontSmall(void) { return &ui_font_matrix_12; }
-    static const lv_font_t *fontNormal(void) { return &ui_font_matrix_14; }
-    static const lv_font_t *fontMedium(void) { return &ui_font_matrix_16; }
-    static const lv_font_t *fontBig(void) { return &ui_font_matrix_20; }
-    static const lv_font_t *fontHuge(void) { return &ui_font_matrix_20; }
+    static const lv_font_t *fontSmall(void) { return fontFor(currentAppearance(), 12); }
+    static const lv_font_t *fontNormal(void) { return fontFor(currentAppearance(), 14); }
+    static const lv_font_t *fontMedium(void) { return fontFor(currentAppearance(), 16); }
+    static const lv_font_t *fontBig(void) { return fontFor(currentAppearance(), 20); }
+    static const lv_font_t *fontHuge(void) { return fontFor(currentAppearance(), 20); }
 #endif
 };
 

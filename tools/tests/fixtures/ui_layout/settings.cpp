@@ -23,7 +23,7 @@ struct GermesTheme {
     static const lv_font_t *fontNormal(){return &lv_font_montserrat_14;}
 };
 struct ToolView { bool scan=false,trace=false; void stopScan(){scan=false;} void stopTrace(){trace=false;} };
-struct GermesConfig { bool succeeds=true,silent=false,lockEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static GermesConfig &instance(){static GermesConfig c;return c;} };
+struct GermesConfig { bool succeeds=true,silent=false,lockEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t themeColors[2]={3,4}; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static GermesConfig &instance(){static GermesConfig c;return c;} };
 struct GermesBrand { enum class Id { A }; static const char *title(Id){return "brand";} };
 constexpr uint8_t kThemeCount=4;
 struct GermesSound { enum {MESSAGE}; int plays=0; static GermesSound &instance(){static GermesSound s;return s;} void play(int){++plays;} };
@@ -131,6 +131,23 @@ int main(){
     drain();assert(ui.redraws==redraws);
     assert(lv_dropdown_get_selected(ui.setTimeout)==3);
     assert(lv_dropdown_get_selected(ui.setOrientation)==1);
+    ui.setThemeFamily=lv_dropdown_create(ui.setContent);
+    lv_dropdown_set_options(ui.setThemeFamily,"Hermes\nMatrix");
+    lv_dropdown_set_selected(ui.setThemeFamily,1);
+    lv_obj_add_event_cb(ui.setThemeFamily,GermesUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
+    auto *sameContent=ui.setContent;
+    lv_dropdown_set_selected(ui.setThemeFamily,0);
+    lv_obj_send_event(ui.setThemeFamily,LV_EVENT_VALUE_CHANGED,nullptr);
+    assert(cfg.theme==8 && lv_dropdown_get_selected(ui.setTheme)==3);
+    lv_dropdown_set_selected(ui.setTheme,1);
+    lv_obj_send_event(ui.setTheme,LV_EVENT_VALUE_CHANGED,nullptr);
+    assert(cfg.theme==6 && cfg.themeColors[0]==1);
+    cfg.succeeds=false;lv_dropdown_set_selected(ui.setThemeFamily,1);
+    lv_obj_send_event(ui.setThemeFamily,LV_EVENT_VALUE_CHANGED,nullptr);
+    assert(cfg.theme==6 && lv_dropdown_get_selected(ui.setThemeFamily)==0);
+    cfg.succeeds=true;lv_dropdown_set_selected(ui.setThemeFamily,1);
+    lv_obj_send_event(ui.setThemeFamily,LV_EVENT_VALUE_CHANGED,nullptr);
+    assert(cfg.theme==2 && cfg.themeColors[1]==2 && ui.setContent==sameContent);
     // Leaving the section before the async call must not pull us back.
     ui.setTheme=lv_dropdown_create(ui.setContent);
     lv_dropdown_set_options(ui.setTheme,"sand\ngraphite\nred\nolive");

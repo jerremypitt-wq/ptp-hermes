@@ -35,7 +35,8 @@ class GermesConfig
     uint8_t brightness = 180; // 20..255
     uint16_t timeoutSec = 60; // 0 - никогда
     uint8_t orientation = 0;  // 0 - альбомная, 1 - книжная (применяется после перезагрузки)
-    uint8_t theme = GermesStrings::kDefaultTheme; // 0..4, см. GermesStrings::kThemes
+    uint8_t theme = GermesStrings::kDefaultTheme; // 0..4 Matrix, 5..9 Hermes; цвет = theme % 5
+    uint8_t themeColors[2] = {3, 4}; // Hermes / Matrix: последний цвет
     // Бренд прибора (пункт «Лого»): 0 - ПТК «Гермес» (светлая сторона, блок
     // СНГ), 1 - CFT "Hermes" (тёмная сторона, блок НАТО). Меняет только
     // представление (титульный экран, название, подпись в меню) - протокол

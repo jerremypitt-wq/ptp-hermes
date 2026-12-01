@@ -4,6 +4,7 @@
 
 #include "germes/GermesTheme.h"
 #include "germes/GermesConfig.h"
+#include <initializer_list>
 
 namespace {
 const GermesPalette kPalettes[] = {
@@ -93,18 +94,55 @@ const GermesPalette kPalettes[] = {
      .headerBg = 0x0D0D0D,
      .tileEnd = 0x141414},
 };
+const GermesPalette kHermesPalettes[] = {
+    {0x10151B, 0x1B242E, 0x111A23, 0x455463, 0xFFFF00, 0x080808, 0xE7EDF3, 0xAAB7C4, 0x202C37, 0x293B48, 0xAD3434, 0xFFFFFF, 0xFFAAAA, 0x86D99B, 0x151F29, 0x1B242E},
+    {0x10151B, 0x1B242E, 0x111A23, 0x455463, 0xFFFFFF, 0x080808, 0xE7EDF3, 0xAAB7C4, 0x202C37, 0x293B48, 0xAD3434, 0xFFFFFF, 0xFFAAAA, 0x86D99B, 0x151F29, 0x1B242E},
+    {0x10151B, 0x1B242E, 0x111A23, 0x455463, 0xFF5959, 0x080808, 0xE7EDF3, 0xAAB7C4, 0x202C37, 0x293B48, 0xAD3434, 0xFFFFFF, 0xFFAAAA, 0x86D99B, 0x151F29, 0x1B242E},
+    {0x10151B, 0x1B242E, 0x111A23, 0x455463, 0x00E5FF, 0x080808, 0xE7EDF3, 0xAAB7C4, 0x202C37, 0x293B48, 0xAD3434, 0xFFFFFF, 0xFFAAAA, 0x86D99B, 0x151F29, 0x1B242E},
+    {0x10151B, 0x1B242E, 0x111A23, 0x455463, 0x00FF41, 0x080808, 0xE7EDF3, 0xAAB7C4, 0x202C37, 0x293B48, 0xAD3434, 0xFFFFFF, 0xFFAAAA, 0x86D99B, 0x151F29, 0x1B242E},
+};
 } // namespace
 
 const GermesPalette &GermesTheme::palette(uint8_t id)
 {
-    if (id >= (uint8_t)(sizeof(kPalettes) / sizeof(kPalettes[0])))
-        id = MATRIX;
-    return kPalettes[id];
+    if (id >= 10) id = MATRIX;
+    return id < 5 ? kPalettes[id] : kHermesPalettes[id - 5];
 }
 
 bool GermesTheme::isMatrix(void)
 {
-    return GermesConfig::instance().theme == MATRIX;
+    return currentAppearance() < 5;
+}
+
+uint8_t GermesTheme::currentAppearance() { return GermesConfig::instance().theme; }
+
+const lv_font_t *GermesTheme::fontFor(uint8_t appearance, unsigned size)
+{
+    if (appearance >= 5) {
+#if GERMES_PANEL_RGB
+        switch (size) {
+        case 20: return &ui_font_gm_20;
+        case 26: return &ui_font_gm_26;
+        case 32: return &ui_font_gm_32;
+        default: return &ui_font_gm_16;
+        }
+#else
+        switch (size) {
+        case 12: return &ui_font_montserrat_12;
+        case 14: return &ui_font_montserrat_14;
+        case 20: return &ui_font_montserrat_20;
+        default: return &ui_font_montserrat_16;
+        }
+#endif
+    }
+    switch (size) {
+    case 12: return &ui_font_matrix_12;
+    case 14: return &ui_font_matrix_14;
+    case 20: return &ui_font_matrix_20;
+    case 26: return &ui_font_matrix_26;
+    case 32: return &ui_font_matrix_32;
+    default: return &ui_font_matrix_16;
+    }
 }
 
 const GermesPalette &GermesTheme::current(void)
@@ -114,8 +152,8 @@ const GermesPalette &GermesTheme::current(void)
 
 void GermesTheme::recolorTree(lv_obj_t *root, uint8_t previousTheme)
 {
-    // Геометрия/шрифты всех тем одинаковы. Менять только цвета, не удаляя
-    // экран, dropdown, прокрутку и фокус из-за выбора новой палитры.
+    // Геометрия общая; цвета и локальные шрифты меняются без удаления
+    // экрана, dropdown, прокрутки и фокуса.
     const GermesPalette &old = palette(previousTheme), &next = current();
     const uint32_t from[] = {old.bg, old.panel, old.panel2, old.border, old.accent,
         old.accentText, old.text, old.textDim, old.incoming, old.outgoing,
@@ -141,10 +179,39 @@ void GermesTheme::recolorTree(lv_obj_t *root, uint8_t previousTheme)
                 if (prop == LV_STYLE_TEXT_COLOR && lv_color_eq(value.color, gmColor(old.dangerText)) &&
                     lv_color_eq(lv_obj_get_style_bg_color(root, part), gmColor(old.danger)))
                     continue;
+                if (prop == LV_STYLE_TEXT_COLOR) {
+                    const uint32_t textFrom[] = {old.accentText, old.text, old.textDim, old.dangerFg, old.accent, old.ok};
+                    const uint32_t textTo[] = {next.accentText, next.text, next.textDim, next.dangerFg, next.accent, next.ok};
+                    for (unsigned i=0; i<6; ++i) {
+                        if (lv_color_eq(value.color, gmColor(textFrom[i]))) {
+                            value.color=gmColor(textTo[i]);
+                            lv_obj_set_local_style_prop(root, prop, value, selector);
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 for (unsigned i = 0; i < sizeof(from)/sizeof(from[0]); ++i) {
                     if (lv_color_eq(value.color, gmColor(from[i]))) {
                         value.color = gmColor(to[i]);
                         lv_obj_set_local_style_prop(root, prop, value, selector);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if ((previousTheme < 5) != isMatrix()) {
+        for (lv_part_t part : parts) {
+            lv_style_value_t value;
+            if (lv_obj_get_local_style_prop(root, LV_STYLE_TEXT_FONT, &value, part) == LV_STYLE_RES_FOUND) {
+                #if GERMES_PANEL_RGB
+                for (unsigned size : {16u, 20u, 26u, 32u}) {
+#else
+                for (unsigned size : {12u, 14u, 16u, 20u}) {
+#endif
+                    if (value.ptr == fontFor(previousTheme, size)) {
+                        lv_obj_set_style_text_font(root, fontFor(currentAppearance(), size), part);
                         break;
                     }
                 }

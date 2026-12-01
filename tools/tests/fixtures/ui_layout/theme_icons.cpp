@@ -10,11 +10,11 @@ int main(int argc,char **argv){
     lv_init();
     auto *display=lv_display_create(800,480);
     auto *screen=lv_screen_active();
-    for(uint8_t theme=0;theme<GermesStrings::kThemeCount;++theme){
+    for(uint8_t theme=0;theme<10;++theme){
         GermesConfig::instance().theme=theme;
         GermesTheme::styleScreen(screen);
-        assert(GermesTheme::fontNormal()==&ui_font_matrix_16);
-        assert(lv_obj_get_style_bg_color(screen,0).red==13);
+        assert(GermesTheme::fontNormal()==(theme<5 ? &ui_font_matrix_16 : &ui_font_gm_16));
+        assert(lv_obj_get_style_bg_color(screen,0).red==(theme<5 ? 13 : 16));
         auto *button=lv_button_create(screen);
         GermesTheme::styleDangerButton(button);
         assert(lv_obj_get_style_border_width(button,0)==3);
@@ -48,7 +48,7 @@ int main(int argc,char **argv){
         }
     }
     // Every palette pair is applied without replacing objects or geometry.
-    for(uint8_t old=0;old<5;++old)for(uint8_t next=0;next<5;++next){
+    for(uint8_t old=0;old<10;++old)for(uint8_t next=0;next<10;++next){
         GermesConfig::instance().theme=old;
         auto *button=lv_button_create(screen);
         GermesTheme::styleButton(button,true);
@@ -57,6 +57,8 @@ int main(int argc,char **argv){
         GermesConfig::instance().theme=next;
         GermesTheme::recolorTree(button,old);
         lv_obj_update_layout(screen);
+        assert(lv_obj_get_style_text_font(button,0)==GermesTheme::fontNormal());
+        assert(lv_color_eq(lv_obj_get_style_text_color(button,0),gmColor(GermesTheme::current().accentText)));
         assert(lv_obj_is_valid(label) && lv_obj_get_width(button)==300);
         assert(lv_color_eq(lv_obj_get_style_bg_color(button,0),gmColor(GermesTheme::current().accent)));
         lv_obj_delete(button);

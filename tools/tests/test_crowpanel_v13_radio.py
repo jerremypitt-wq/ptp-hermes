@@ -21,6 +21,8 @@ class RadioPins(unittest.TestCase):
     code='#include "variant.h"\n'
     for name,value in [('LORA_CS',cs),('SX126X_CS',cs),('LORA_DIO2',busy),('SX126X_BUSY',busy),('LORA_SCK',10 if crow==1 else 5),('LORA_RESET',2 if crow==1 else 19),('LORA_DIO1',1 if crow==1 else 20)]:
      code+=f'static_assert({name}=={value},"{name}");\n'
+    code+='static_assert(HAS_GPS=='+('0' if panel=='50' else '1')+',"GPS slot ownership");\n'
+    if panel=='50': code+='#ifdef PIN_BUZZER\n#error GPIO8 cannot be both buzzer and radio CS\n#endif\n'
     cpp=p/'pins.cpp';cpp.write_text(code)
     cmd=['g++','-std=c++17','-Werror','-fsyntax-only',f'-DCROW_SELECT={crow}',f'-DGERMES_PANEL_{panel}',str(cpp)]
     if legacy:cmd.append('-DGERMES_RADIO_LEGACY_PINOUT')
@@ -44,7 +46,7 @@ class RadioPins(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    header=Path(d)/'variant.h';header.write_bytes(original)
    overlay.apply_managed(overlay.prepare_managed(str(header),overlay.RADIO_VARIANT_SHA256,overlay.PREVIOUS_RADIO_VARIANT_PATCHES),False)
-   overlay.apply_managed(overlay.prepare_managed(str(header),overlay.RADIO_VARIANT_SHA256,overlay.RADIO_VARIANT_PATCHES,previous=(overlay.PREVIOUS_RADIO_VARIANT_PATCHES,)),False)
+   overlay.apply_managed(overlay.prepare_managed(str(header),overlay.RADIO_VARIANT_SHA256,overlay.RADIO_VARIANT_PATCHES,previous=(overlay.PREVIOUS_RADIO_VARIANT_PATCHES,overlay.RADIO_FACTORY_V1_PATCHES)),False)
    self.assertIn(b'#define LORA_CS 8',header.read_bytes())
    self.assertNotIn(b'#define LORA_DIO2 8',header.read_bytes())
    overlay.revert_managed(overlay.prepare_managed(str(header),overlay.RADIO_VARIANT_SHA256,overlay.RADIO_VARIANT_PATCHES,revert=True),False)

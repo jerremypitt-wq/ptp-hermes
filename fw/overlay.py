@@ -108,12 +108,33 @@ PREVIOUS_RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPane
 #define SX126X_CS LORA_CS''', 1),)
 # Exact factory_sourcecode/V1.2/HMI-bigInch5: NSS8, BUSY2.
 # The schematic's wireless-net labels describe the generic/nRF slot, not SX1262.
-RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.2/V1.3 factory SX1262 test: NSS8, BUSY2.
+RADIO_FACTORY_V1_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.2/V1.3 factory SX1262 test: NSS8, BUSY2.
 #if defined(GERMES_PANEL_50) && !defined(GERMES_RADIO_LEGACY_PINOUT)
 #undef LORA_CS
 #define LORA_CS 8
 #endif
 #define SX126X_CS LORA_CS''', 1),)
+RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.2/V1.3 factory SX1262 test: NSS8, BUSY2.
+#if defined(GERMES_PANEL_50)
+// STC owns the buzzer. GPIO8 is radio NSS; GPS UART19/20 overlaps RST/DIO1.
+#undef PIN_BUZZER
+#undef HAS_GPS
+#define HAS_GPS 0
+#if !defined(GERMES_RADIO_LEGACY_PINOUT)
+#undef LORA_CS
+#define LORA_CS 8
+#endif
+#endif
+#define SX126X_CS LORA_CS''', 1),)
+BUZZ_SHA256 = "526319206250448de2fff5508bc90ce6858c2f4bb6fd2a0632e6d698a72b40be"
+BUZZ_PATCHES = ((b'void playTones(const ToneDuration *tone_durations, int size)\n{', b'''void playTones(const ToneDuration *tone_durations, int size)
+{
+#if defined(GERMES_PANEL_50)
+    // Hermes uses the STC buzzer; saved buzzer_gpio must never take radio/RGB pins.
+    (void)tone_durations;
+    (void)size;
+    return;
+#endif''', 1),)
 MOTION_SHA256 = "be5a357fe039b79f80fbc58b7c4f7446cd7ad282888fd31a086027c131665ff4"
 MOTION_PATCHES = ((b'#include "MotionSensor.h"',
                    b'#include "MotionSensor.h"\n#include "mesh/NodeDB.h" // config must not depend on optional telemetry includes', 1),)
@@ -1264,8 +1285,12 @@ def main():
     text_module_cpp = os.path.join(fw, "src", "modules", "TextMessageModule.cpp")
 
     radio_variant = os.path.join(fw, "variants", "esp32s3", "elecrow_panel", "variant.h")
-    radio_items = ([prepare_managed(radio_variant, RADIO_VARIANT_SHA256, RADIO_VARIANT_PATCHES, revert=args.revert, previous=(PREVIOUS_RADIO_VARIANT_PATCHES,))]
+    radio_items = ([prepare_managed(radio_variant, RADIO_VARIANT_SHA256, RADIO_VARIANT_PATCHES, revert=args.revert, previous=(PREVIOUS_RADIO_VARIANT_PATCHES, RADIO_FACTORY_V1_PATCHES))]
                    if os.path.exists(radio_variant) else [])
+
+    buzz_cpp = os.path.join(fw, "src", "buzz", "buzz.cpp")
+    buzz_items = ([prepare_managed(buzz_cpp, BUZZ_SHA256, BUZZ_PATCHES, revert=args.revert)]
+                  if os.path.exists(buzz_cpp) else [])
 
     # Explicit dependency revealed by removing environmental telemetry on35.
     # Older test/minimal trees may have no motion subsystem at all.
@@ -1309,7 +1334,7 @@ def main():
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
         text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
-        for item in ui_items + rgb_items + motion_items + radio_items:
+        for item in ui_items + rgb_items + motion_items + radio_items + buzz_items:
             revert_managed(item, args.dry_run)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
@@ -1364,7 +1389,7 @@ def main():
 
     for item in rgb_items:
         revert_managed(item, args.dry_run)
-    for item in ui_items + motion_items + radio_items:
+    for item in ui_items + motion_items + radio_items + buzz_items:
         apply_managed(item, args.dry_run)
 
     total = 0

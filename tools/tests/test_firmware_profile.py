@@ -37,6 +37,18 @@ class FirmwareProfile(unittest.TestCase):
         self.assertIn('PacketAPI::create', glue)
         self.assertIn('xTaskCreatePinnedToCore', glue)
 
+    def test_versioned_images_and_stale_pairs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            for suffix in ('.elf','.bin'):
+                (root/('firmware-elecrow-2.9.0'+suffix)).write_bytes(b'test')
+            elf,binary=audit.resolve_images(root)
+            self.assertEqual(elf.stem,binary.stem)
+            (root/'firmware-old.elf').write_bytes(b'stale elf only')
+            self.assertEqual(audit.resolve_images(root)[0],elf)
+            (root/'firmware-old.bin').write_bytes(b'ambiguous pair')
+            with self.assertRaises(RuntimeError): audit.resolve_images(root)
+
     def test_audit_uses_linked_symbols_not_cpp_filenames(self):
         if not shutil.which('g++') or not shutil.which('nm'):
             self.skipTest('native compiler/binutils unavailable')

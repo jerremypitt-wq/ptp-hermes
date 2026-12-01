@@ -96,6 +96,9 @@ FS_SHA256 = "cdbe60c178bb075127ed2c2c0f77a5350591fe2c34119fd1711136a856b6a042"
 NODEDB_SHA256 = "82c1491c1542fb96e28a653b1e8e381f44996ff67d5c2256d3564bf990f9534c"
 LEGACY_SHA256 = "193d3865f7d95488bd61e2ec154d02051ebd0b870f0ce1478a204a4135d45ec9"
 WARM_SHA256 = "7254a96955a7af0510f4a675276b31ca26aebe7cc751db32ff22460f5b099d47"
+MOTION_SHA256 = "be5a357fe039b79f80fbc58b7c4f7446cd7ad282888fd31a086027c131665ff4"
+MOTION_PATCHES = ((b'#include "MotionSensor.h"',
+                   b'#include "MotionSensor.h"\n#include "mesh/NodeDB.h" // config must not depend on optional telemetry includes', 1),)
 CRYPTO_SHA256 = "4a4b8385eceef33c647c7cf868a8518218fe20873d01260473271be4d5c4056d"
 TEXT_MODULE_SHA256 = "3660600a038958c059ac1069cf172742259b4660bcc1de26daac7399057d9719"
 
@@ -1242,6 +1245,12 @@ def main():
     crypto_cpp = os.path.join(fw, "src", "mesh", "CryptoEngine.cpp")
     text_module_cpp = os.path.join(fw, "src", "modules", "TextMessageModule.cpp")
 
+    # Explicit dependency revealed by removing environmental telemetry on35.
+    # Older test/minimal trees may have no motion subsystem at all.
+    motion_cpp = os.path.join(fw, "src", "motion", "MotionSensor.cpp")
+    motion_items = ([prepare_managed(motion_cpp, MOTION_SHA256, MOTION_PATCHES, revert=args.revert)]
+                    if os.path.exists(motion_cpp) else [])
+
     # Preflight installed device-ui before any firmware modifications.
     # No dependencies yet: overlay may prepare a source tree, but must be rerun
     # after pio pkg install (the build helper already enforces that order).
@@ -1278,7 +1287,7 @@ def main():
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
         text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
-        for item in ui_items + rgb_items:
+        for item in ui_items + rgb_items + motion_items:
             revert_managed(item, args.dry_run)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
@@ -1333,7 +1342,7 @@ def main():
 
     for item in rgb_items:
         revert_managed(item, args.dry_run)
-    for item in ui_items:
+    for item in ui_items + motion_items:
         apply_managed(item, args.dry_run)
 
     total = 0

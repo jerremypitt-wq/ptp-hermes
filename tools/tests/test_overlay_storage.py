@@ -194,6 +194,21 @@ class OverlayStorage(unittest.TestCase):
             overlay.apply_managed(item, False)
             self.assertEqual(path.read_bytes(), patched)
 
+    def test_explicit_motion_config_dependency(self):
+        original=gzip.decompress((FIXTURES/'MotionSensor.cpp.gz').read_bytes())
+        self.assertEqual(hashlib.sha256(original).hexdigest(),overlay.MOTION_SHA256)
+        with tempfile.TemporaryDirectory() as d:
+            fw=make_fw(Path(d)/'fw')
+            motion=fw/'src/motion/MotionSensor.cpp'
+            motion.parent.mkdir(parents=True)
+            motion.write_bytes(original)
+            result=run_overlay(fw)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertIn(b'#include "mesh/NodeDB.h"',motion.read_bytes())
+            result=run_overlay(fw,'--revert')
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertEqual(motion.read_bytes(),original)
+
     def test_compile_guards_reject_unsupported_firmware_modes(self):
         cxx = shutil.which("g++")
         if not cxx:

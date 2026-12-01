@@ -10,11 +10,6 @@
 #include "germes/GermesI2cBus.h"
 #include "util/ILog.h"
 
-#if defined(ARCH_PORTDUINO)
-// На хосте I2C нет - все функции ниже возвращают «датчика нет».
-#else
-#include <LovyanGFX.hpp>
-#endif
 
 namespace {
 constexpr uint8_t kAddr = 0x36;
@@ -28,15 +23,8 @@ constexpr uint8_t kRegCrate = 0x16;   // 16 бит, 0.208 %/час на един
 // если пины порта переопределил кто-то другой - молча выходим, шину не трогаем.
 bool readReg(uint8_t reg, uint16_t &out)
 {
-    auto sda = lgfx::i2c::getPinSDA(GermesI2cBus::kPort);
-    auto scl = lgfx::i2c::getPinSCL(GermesI2cBus::kPort);
-    if (!sda.has_value() || !scl.has_value() || sda.value() != GermesI2cBus::kSda ||
-        scl.value() != GermesI2cBus::kScl)
-        return false;
     uint8_t bytes[2] = {};
-    if (!lgfx::i2c::transactionWriteRead(GermesI2cBus::kPort, kAddr, &reg, 1, bytes, sizeof(bytes),
-                                         GermesI2cBus::kFuelFreq)
-             .has_value())
+    if (!GermesI2cBus::readRegister(kAddr, reg, bytes, sizeof(bytes)))
         return false;
     out = (uint16_t)((bytes[0] << 8) | bytes[1]);
     return true;

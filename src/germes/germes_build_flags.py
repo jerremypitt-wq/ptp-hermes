@@ -1,0 +1,24 @@
+"""Normalize RGB arena flags before the hybrid IDF/Arduino framework clones them.
+
+BUILD_UNFLAGS alone is not enough: the hybrid pass clears it before building
+IDF components. Keep the resolved project option and BUILD_FLAGS consistent.
+"""
+import re
+
+
+def configure(env):
+    if env["PIOENV"] not in ("elecrow-adv-50-germes", "elecrow-adv-70-germes"):
+        return
+    raw = env.GetProjectOption("build_flags")
+    flags = "\n".join(raw) if isinstance(raw, (list, tuple)) else raw
+    flags = re.sub(r"(?<!\S)-D\s*RAM_SIZE=6144(?=\s|$)", "", flags)
+    values = re.findall(r"(?<!\S)-D\s*RAM_SIZE(?:=|\s+)(\S+)", flags)
+    if values != ["3072"]:
+        raise RuntimeError("Germes: expected exactly one RAM_SIZE=3072, got " + repr(values))
+    env.Replace(BUILD_FLAGS=flags)
+    env.GetProjectConfig().set("env:" + env["PIOENV"], "build_flags", flags)
+
+
+if "Import" in globals():
+    Import("env")
+    configure(env)

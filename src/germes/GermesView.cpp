@@ -183,20 +183,25 @@ void GermesView::init(IClientBase *client)
     // --- периферия платы (5"/7": STC8H1K28, BM8563, MAX17048) ---
     // Шину поднимаем до первого обращения к подсветке: после сброса STC
     // держит её выключенной, и без этой строки экран останется чёрным.
-    if (GermesBoard::beginI2C()) {
-        GermesStc::instance().begin(); // подсветка/зуммер/усилитель (0x30)
-        GermesRtc::instance().begin();  // часы (0x51) - переживают выключение
-        GermesFuel::instance().begin(); // топливомер на J13 (0x36), если навешен
+    const bool boardI2cReady = GermesBoard::beginI2C();
+    if (boardI2cReady) {
+        // The display startup already discovered STC. Do not send another
+        // maximum-brightness/touch-enable cycle during view initialization.
+        if (!GermesStc::instance().present())
+            GermesStc::instance().begin();
     } else if (GERMES_PANEL_RGB) {
-        // Для 3.5" false - штатный ответ (там эта шина не используется),
-        // поэтому ругаемся только на планшете, где без неё не будет подсветки.
-        ILOG_ERROR("Germes: I2C не поднялась - подсветка/часы/топливомер недоступны");
+        ILOG_ERROR("Germes: shared I2C unavailable; board peripherals not initialized");
     }
-    // STC должен быть обнаружен ДО команд выключения звука/усилителя.
+    // Put the board in its requested quiet state BEFORE optional probes.
+    // An absent fuel gauge must not precede the safety-related OFF commands.
 #if GERMES_PANEL_RGB
     GermesStc::instance().amp(false);
 #endif
     GermesSound::instance().init();
+    if (boardI2cReady) {
+        GermesRtc::instance().begin();
+        GermesFuel::instance().begin();
+    }
     // Время: восстановить сохранённое (перезагрузка без сети не должна
     // ронять часы в нули). Mesh-синхронизация позже уточнит через updateTime.
     // Наблюдения за батареей живут в LittleFS между загрузками: без этого

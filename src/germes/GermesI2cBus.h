@@ -22,6 +22,7 @@ bool readRegister(uint8_t address, uint8_t reg, uint8_t *data, size_t size);
 constexpr int kPort = 0; // lgfx-порт: тот же, что у GT911 (Wire на 15/16)
 constexpr int kSda = 15;
 constexpr int kScl = 16;
-constexpr uint32_t kTouchFreq = 400000; // тач/STC/RTC
+constexpr uint32_t kTouchFreq = 400000; // GT911 (драйвер тача)
+constexpr uint32_t kPeripheralFreq = 100000; // STC/RTC/MAX: как Wire в примерах Elecrow
 constexpr uint32_t kFuelFreq = 100000;  // MAX17048 спокойнее на 100 кГц
 } // namespace GermesI2cBus

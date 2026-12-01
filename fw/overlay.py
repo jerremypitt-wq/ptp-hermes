@@ -760,6 +760,20 @@ NODEDB_PATCHES = NODEDB_LOAD_GUARD_PATCHES + (
     (NODEDB_SELF_KEY_SAFE, NODEDB_SELF_KEY_GUARDED, 1),
 )
 
+# Prior storage-protection patch remains accepted for verified upgrades.
+NODEDB_PREVIOUS_BOOT_PATCHES = NODEDB_PATCHES
+NODEDB_EARLY_CLAMP = b'''    // Coerce LoRa config fields derived from presets while bootstrapping.
+    // Some clients/UI components display bandwidth/spread_factor directly from config even in preset mode.
+    if (config.has_lora && config.lora.use_preset) {
+        RadioInterface::clampConfigLora(config.lora);
+    }
+'''
+NODEDB_PATCHES = NODEDB_PATCHES + (
+    (NODEDB_EARLY_CLAMP, b"    // Germes: clamp after channels are loaded and indexed in resetRadioConfig().\n", 1),
+    (b"    channels.onConfigChanged();\n\n    // Update the global myRegion",
+     b"    channels.onConfigChanged();\n\n" + NODEDB_EARLY_CLAMP + b"\n    // Update the global myRegion", 1),
+)
+
 LEGACY_CALLBACK_OLD = b'''        if (istream->bytes_left && pb_decode(istream, meshtastic_NodeInfoLite_Legacy_fields, &node))
             vec->push_back(node);'''
 LEGACY_CALLBACK_SAFE = b'''        if (istream->bytes_left) {
@@ -1259,7 +1273,7 @@ def main():
         # исходник был изменён: чужую работу нельзя молча перезаписать.
         fs_item = prepare_managed(fs_header, FS_SHA256, FS_PATCHES, revert=True)
         nodedb_item = prepare_managed(nodedb_cpp, NODEDB_SHA256, NODEDB_PATCHES, revert=True,
-                                      previous=(NODEDB_LOAD_GUARD_PATCHES, NODEDB_PREVIOUS_PATCHES))
+                                      previous=(NODEDB_PREVIOUS_BOOT_PATCHES, NODEDB_LOAD_GUARD_PATCHES, NODEDB_PREVIOUS_PATCHES))
         legacy_item = prepare_managed(legacy_cpp, LEGACY_SHA256, LEGACY_PATCHES, revert=True)
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
@@ -1306,7 +1320,7 @@ def main():
     # неполный патч. Старый оверлей с FSCom.begin(false) и его бекапом допустим.
     fs_item = prepare_managed(fs_header, FS_SHA256, FS_PATCHES)
     nodedb_item = prepare_managed(nodedb_cpp, NODEDB_SHA256, NODEDB_PATCHES,
-                                  previous=(NODEDB_LOAD_GUARD_PATCHES, NODEDB_PREVIOUS_PATCHES))
+                                  previous=(NODEDB_PREVIOUS_BOOT_PATCHES, NODEDB_LOAD_GUARD_PATCHES, NODEDB_PREVIOUS_PATCHES))
     legacy_item = prepare_managed(legacy_cpp, LEGACY_SHA256, LEGACY_PATCHES)
     warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES)
     crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES)

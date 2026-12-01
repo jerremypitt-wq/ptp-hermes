@@ -36,6 +36,37 @@ class FirmwareBuildEnvs(unittest.TestCase):
                 build.ensure_firmware_envs(str(ROOT), str(fw))
             self.assertEqual(path.read_text(), "; unrelated configuration\n")
 
+    def test_hybrid_flags_are_normalized_before_idf_clears_unflags(self):
+        import runpy
+        configure = runpy.run_path(str(ROOT / 'src/germes/germes_build_flags.py'))['configure']
+        class Env(dict):
+            def GetProjectOption(self, key):
+                return self[key]
+            def Replace(self, **kw):
+                self.update(kw)
+            def GetProjectConfig(self):
+                return self
+            def set(self, section, option, value):
+                self[section + '.' + option] = value
+        for panel in ('50', '70'):
+            env = Env(PIOENV='elecrow-adv-' + panel + '-germes',
+                      build_flags=['-D CROW_SELECT=2', '-D RAM_SIZE=6144', '-D RAM_SIZE=3072',
+                                   '-D GERMES_PANEL_' + panel, '-D LOG_DEBUG_INC=\"DebugConfiguration.h\"'])
+            configure(env)
+            flags = env['BUILD_FLAGS']
+            self.assertNotIn('6144', flags)
+            self.assertEqual(flags.count('RAM_SIZE=3072'), 1)
+            self.assertIn('LOG_DEBUG_INC=', flags)
+            self.assertEqual(flags, env['env:' + env['PIOENV'] + '.build_flags'])
+            env['build_flags'] = flags
+            configure(env)  # safe when the hybrid build re-enters
+            env['build_flags'] = flags + '\n-D RAM_SIZE=4096'
+            with self.assertRaises(RuntimeError):
+                configure(env)
+        env = Env(PIOENV='elecrow-adv-35-germes')
+        configure(env)
+        self.assertNotIn('BUILD_FLAGS', env)
+
     def test_platformio_resolves_derived_environment_settings(self):
         try:
             import platformio  # noqa: F401
@@ -46,6 +77,7 @@ class FirmwareBuildEnvs(unittest.TestCase):
             (fw / "platformio.ini").write_text('''[platformio]
 extra_configs = variants/*/*.ini
 [arduino_base]
+extra_scripts = pre:stock.py
 build_unflags = -std=gnu++11
 [env:elecrow-adv-35-tft]
 extends = arduino_base

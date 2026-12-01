@@ -178,7 +178,7 @@ bool beginI2C(void)
         return false;
     }
     if (GermesI2cBus::begin()) {
-        ILOG_INFO("Germes: I2C поднята (SDA15/SCL16, 400 кГц)");
+        ILOG_INFO("Germes: I2C ready (SDA15/SCL16; peripherals 100 kHz, touch 400 kHz)");
         return true;
     }
     ILOG_ERROR("Germes: I2C не поднялась (SDA15/SCL16)");

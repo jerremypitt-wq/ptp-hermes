@@ -177,6 +177,23 @@ class OverlayStorage(unittest.TestCase):
         self.assertEqual(snapshot(self.fw), before)
         self.apply()  # a clean revert can be applied again
 
+    def test_boot_clamp_runs_after_channel_index_is_ready(self):
+        patched = overlay.replace_checked(STOCK_NODEDB, overlay.NODEDB_PATCHES)
+        load = function(patched.decode(), 'void NodeDB::loadFromDisk()')
+        reset = function(patched.decode(), 'void NodeDB::resetRadioConfig(')
+        self.assertNotIn('RadioInterface::clampConfigLora', load)
+        self.assertEqual(reset.count('RadioInterface::clampConfigLora'), 1)
+        self.assertLess(reset.index('channels.onConfigChanged()'), reset.index('RadioInterface::clampConfigLora'))
+        # Upgrade an installed 2.8.5 overlay with a verified original backup.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'NodeDB.cpp'
+            path.write_bytes(overlay.replace_checked(STOCK_NODEDB, overlay.NODEDB_PREVIOUS_BOOT_PATCHES))
+            Path(str(path) + '.stock-germes').write_bytes(STOCK_NODEDB)
+            item = overlay.prepare_managed(str(path), overlay.NODEDB_SHA256, overlay.NODEDB_PATCHES,
+                                           previous=(overlay.NODEDB_PREVIOUS_BOOT_PATCHES,))
+            overlay.apply_managed(item, False)
+            self.assertEqual(path.read_bytes(), patched)
+
     def test_compile_guards_reject_unsupported_firmware_modes(self):
         cxx = shutil.which("g++")
         if not cxx:

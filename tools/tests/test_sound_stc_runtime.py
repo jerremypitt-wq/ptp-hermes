@@ -27,7 +27,28 @@ struct WireStub {
 };
 inline WireStub Wire;
 '''
-LGFX='#pragma once\n#include <cstddef>\n#include <cstdint>\n#include <Wire.h>\nnamespace lgfx { namespace i2c {\nstruct Result { bool ok=true; int number=0;bool has_value()const{return ok;}int value()const{return number;} };\ninline int pinSda=15,pinScl=16,initCalls=0,writes=0,reads=0;inline bool failWrites=false;\ninline Result init(int,int sda,int scl){++initCalls;pinSda=sda;pinScl=scl;return {!Wire.fail,0};}\ninline Result getPinSDA(int){return {true,pinSda};}\ninline Result getPinSCL(int){return {true,pinScl};}\ninline Result transactionWrite(int,int,const uint8_t *data,uint8_t len,uint32_t){++writes;for(int i=0;i<len;++i)Wire.commands.push_back(data[i]);return {!Wire.fail && !failWrites,0};}\ninline Result transactionWriteRead(int,int,const uint8_t *,uint8_t,uint8_t *out,size_t len,uint32_t){++reads;for(size_t i=0;i<len;++i)out[i]=0;return {!Wire.fail,0};}\n}}\n'
+LGFX=r'''#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <Wire.h>
+namespace lgfx { namespace i2c {
+struct Result { bool ok=true; int number=0; bool has_value()const{return ok;} int value()const{return number;} int error()const{return 7;} };
+inline int pinSda=15,pinScl=16,initCalls=0,writes=0,reads=0;
+inline bool failWrites=false, fuelAbsent=true;
+inline uint32_t lastFrequency=0;
+inline Result init(int,int sda,int scl){++initCalls;pinSda=sda;pinScl=scl;return {!Wire.fail,0};}
+inline Result getPinSDA(int){return {true,pinSda};}
+inline Result getPinSCL(int){return {true,pinScl};}
+inline Result transactionWrite(int,int,const uint8_t *data,uint8_t len,uint32_t freq){
+ ++writes;lastFrequency=freq;for(int i=0;i<len;++i)Wire.commands.push_back(data[i]);
+ return {!Wire.fail && !failWrites,0};
+}
+inline Result transactionWriteRead(int,int address,const uint8_t *,uint8_t,uint8_t *out,size_t len,uint32_t freq){
+ ++reads;lastFrequency=freq;for(size_t i=0;i<len;++i)out[i]=0;
+ return {!Wire.fail && !(address==0x36 && fuelAbsent),0};
+}
+}}
+'''
 MAIN=r'''
 #include <Arduino.h>
 #include <Wire.h>
@@ -35,6 +56,7 @@ MAIN=r'''
 #include "germes/GermesSound.h"
 #include "germes/GermesStc.h"
 #include "germes/GermesRtc.h"
+#include "germes/GermesFuel.h"
 #include "germes/GermesI2cBus.h"
 #include <LovyanGFX.hpp>
 #include <cassert>
@@ -43,7 +65,7 @@ int main(){
  auto &stc=GermesStc::instance();auto &sound=GermesSound::instance();
 #if GERMES_PANEL_RGB
  assert(GermesI2cBus::begin());assert(GermesI2cBus::begin());assert(lgfx::i2c::initCalls==1);
- assert(stc.begin());
+ assert(stc.begin());assert(lgfx::i2c::lastFrequency==100000);
  auto &rtc=GermesRtc::instance();
  lgfx::i2c::failWrites=true;assert(!rtc.begin());
  lgfx::i2c::failWrites=false;assert(rtc.begin());
@@ -56,6 +78,14 @@ int main(){
  lgfx::i2c::pinSda=15;
  assert(!GermesI2cBus::write(0x30,&byte,256));
  Wire.fail=true;assert(!rtc.setEpoch(1700000000));Wire.fail=false;
+ // Actual optional-gauge driver NACK followed by real STC commands. No
+ // reinitialization/takeover is allowed between these transactions.
+ int inits=lgfx::i2c::initCalls;
+ assert(!GermesFuel::instance().begin());
+ stc.amp(false);assert(Wire.commands.back()==249);
+ stc.buzzer(false);assert(Wire.commands.back()==247);
+ assert(lgfx::i2c::lastFrequency==100000 && lgfx::i2c::initCalls==inits);
+ assert(rtc.begin());
 #else
  assert(!stc.begin());
 #endif
@@ -96,6 +126,6 @@ class SoundStc(unittest.TestCase):
    (p/'main.cpp').write_text(MAIN)
    for panel in ('35','50','70'):
     binary=p/('sound'+panel)
-    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DGERMES_PANEL_'+panel,'-I',str(p),'-I',str(ROOT/'src'),str(ROOT/'src/germes/GermesSound.cpp'),str(ROOT/'src/germes/GermesStc.cpp'),str(ROOT/'src/germes/GermesI2cBus.cpp'),str(ROOT/'src/germes/GermesRtc.cpp'),str(p/'main.cpp'),'-o',str(binary)],check=True)
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DGERMES_PANEL_'+panel,'-I',str(p),'-I',str(ROOT/'src'),str(ROOT/'src/germes/GermesSound.cpp'),str(ROOT/'src/germes/GermesStc.cpp'),str(ROOT/'src/germes/GermesI2cBus.cpp'),str(ROOT/'src/germes/GermesRtc.cpp'),str(ROOT/'src/germes/GermesFuel.cpp'),str(p/'main.cpp'),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
 if __name__=='__main__':unittest.main()

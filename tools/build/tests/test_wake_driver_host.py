@@ -110,6 +110,14 @@ void *read_user_data = nullptr;
 uint32_t tick_now = 0, inactive_ms = 0;
 int activity_count = 0, physical_level = -1, timer_period = 0;
 FakeWire Wire;
+namespace GermesI2cBus {
+bool begin(){return true;}
+bool probe(uint8_t){return true;}
+bool write(uint8_t,const uint8_t *data,size_t size){
+    for(size_t i=0;i<size;++i)Wire.commands.push_back(data[i]);
+    return true;
+}
+}
 bool germesIsPortrait() { return false; }
 GermesConfig &GermesConfig::instance() { static GermesConfig cfg; return cfg; }
 

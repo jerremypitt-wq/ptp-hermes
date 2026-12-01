@@ -8,7 +8,7 @@
 #if defined(ARDUINO_ARCH_ESP32) || defined(ARCH_ESP32)
 #include <Arduino.h>
 #endif
-#include <Wire.h>
+#include "germes/GermesI2cBus.h"
 
 namespace {
 constexpr uint8_t kAddr = 0x30;
@@ -33,8 +33,7 @@ constexpr uint8_t kTouchResetPin = 1;
 
 bool i2cAck(uint8_t addr)
 {
-    Wire.beginTransmission(addr);
-    return Wire.endTransmission() == 0;
+    return GermesI2cBus::probe(addr);
 }
 } // namespace
 
@@ -48,9 +47,9 @@ bool GermesStc::send(uint8_t cmd)
 {
     if (!found)
         return false;
-    Wire.beginTransmission(kAddr);
-    Wire.write(cmd);
-    return Wire.endTransmission() == 0;
+    if (GermesI2cBus::write(kAddr, &cmd, 1)) return true;
+    ILOG_ERROR("Germes: STC command 0x%02X failed", cmd);
+    return false;
 }
 
 void GermesStc::setAutoFamily(uint8_t mode)
@@ -61,7 +60,7 @@ void GermesStc::setAutoFamily(uint8_t mode)
 
 bool GermesStc::begin(void)
 {
-    // Шину уже поднял GermesBoard (Wire.begin(15,16)), тач/RTC живут там же.
+    // Шину уже поднял общий lgfx-backend, тач/RTC живут там же.
     found = i2cAck(kAddr);
     if (!found) {
         // V1.0 панелей (5" и 7"): сопроцессора нет, подсветкой владеет
@@ -122,10 +121,8 @@ bool GermesStc::touchResetCycle(uint8_t tries)
         delay(120);
         pinMode(kTouchResetPin, INPUT);
         delay(100);
-        // Шину перезапускаем: GT911 поднимается «с нуля», старые
-        // настройки контроллера могут держать её в нерабочем состоянии.
-        Wire.end();
-        Wire.begin(15, 16, 400000);
+        // Сброшен только GT911; шина остаётся у общего backend.
+        // Контроллер принадлежит lgfx::i2c: не менять его через Wire.
         if (i2cAck(0x5D)) {
             ILOG_INFO("Germes: GT911 поднялся после ресет-цикла (попытка %u)", (unsigned)(i + 1));
             return true;

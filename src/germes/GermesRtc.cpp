@@ -4,7 +4,7 @@
 
 #include "germes/GermesRtc.h"
 #include "util/ILog.h"
-#include <Wire.h>
+#include "germes/GermesI2cBus.h"
 
 namespace {
 constexpr uint8_t kAddr = 0x51;
@@ -80,28 +80,16 @@ GermesRtc &GermesRtc::instance(void)
 
 bool GermesRtc::readRegs(uint8_t reg, uint8_t *buf, uint8_t len) const
 {
-    Wire.beginTransmission(kAddr);
-    Wire.write(reg);
-    if (Wire.endTransmission(false) != 0)
-        return false;
-    if (Wire.requestFrom((int)kAddr, (int)len) != (int)len)
-        return false;
-    for (uint8_t i = 0; i < len; i++) {
-        int v = Wire.read();
-        if (v < 0)
-            return false;
-        buf[i] = (uint8_t)v;
-    }
-    return true;
+    return GermesI2cBus::readRegister(kAddr, reg, buf, len);
 }
 
 bool GermesRtc::writeRegs(uint8_t reg, const uint8_t *buf, uint8_t len)
 {
-    Wire.beginTransmission(kAddr);
-    Wire.write(reg);
-    for (uint8_t i = 0; i < len; i++)
-        Wire.write(buf[i]);
-    return Wire.endTransmission() == 0;
+    if (!buf || !len || len > 16) return false;
+    uint8_t bytes[17];
+    bytes[0] = reg;
+    for (uint8_t i=0;i<len;++i) bytes[i+1]=buf[i];
+    return GermesI2cBus::write(kAddr, bytes, (size_t)len+1);
 }
 
 bool GermesRtc::begin(void)

@@ -36,6 +36,7 @@
 #include "germes/GermesDisplay.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesStc.h"
+#include "germes/GermesI2cBus.h"
 #include "germes/GermesWakeGate.h"
 #include "graphics/driver/LGFXDriver.h"
 #include "util/ILog.h"
@@ -228,7 +229,8 @@ DisplayDriver *germesCreateDisplayDriver(uint16_t width, uint16_t height)
     // 4.3/5.0/7.0 (PlatformIO → LVGL_Light_Control, setup()).
     // Шину здесь поднимаем сами: это первое обращение к I2C, до
     // GermesBoard::beginI2C() в GermesView::init().
-    Wire.begin(15, 16, 400000);
+    if (!GermesI2cBus::begin())
+        ILOG_ERROR("Germes: shared I2C backend init failed");
     GermesStc &stc = GermesStc::instance();
     // Ревизию платы можно задать в настройках (stcFamily): автоугадывание
     // по ACK невозможно, а промах семейства читается как «экран не зажёгся».

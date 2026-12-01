@@ -24,6 +24,7 @@ HARNESS = r'''
 #include "Wire.h"
 #define ILOG_INFO(...) ((void)0)
 TwoWire Wire, Wire1;
+namespace GermesI2cBus { bool begin(){return true;} }
 namespace GermesPanelCtrl {
 int16_t width() { return GermesBoard::nativeWidth(); }
 int16_t height() { return GermesBoard::nativeHeight(); }

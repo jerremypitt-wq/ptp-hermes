@@ -300,8 +300,9 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("constexpr uint8_t kTouchResetPin = 1", STC)
         self.assertIn("delay(120)", STC)
         self.assertIn("delay(100)", STC)
-        # Перезапуск шины внутри цикла: GT911 поднимается «с нуля».
-        self.assertIn("Wire.end()", STC)
+        # Сбросить чип, но не отбирать шину у общего backend.
+        self.assertNotIn("Wire.end()", STC)
+        self.assertIn("GermesI2cBus::probe", STC)
         self.assertIn("i2cAck(0x5D)", STC)
 
     def test_stc_family_is_overridable(self):

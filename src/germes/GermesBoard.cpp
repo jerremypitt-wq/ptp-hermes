@@ -6,6 +6,7 @@
 #include "germes/GermesPanelCtrl.h"
 #include "util/ILog.h"
 #include <Wire.h>
+#include "germes/GermesI2cBus.h"
 
 // Адрес тача для платы 3.5". GT911 выбирает адрес по уровню INT в момент
 // сброса, и у разных партий панели он получается разным: 0x14 (наш прежний
@@ -176,7 +177,7 @@ bool beginI2C(void)
         ILOG_INFO("Germes: I2C периферии планшета не нужна (плата 3.5\")");
         return false;
     }
-    if (Wire.begin(15, 16, 400000)) {
+    if (GermesI2cBus::begin()) {
         ILOG_INFO("Germes: I2C поднята (SDA15/SCL16, 400 кГц)");
         return true;
     }

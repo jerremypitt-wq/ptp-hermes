@@ -10,9 +10,10 @@
 // ПИНЫ И ТАЙМИНГИ - из официального LovyanGFX_Driver.h Elecrow для серии
 // Advance 5.0/7.0 и из стокового варианта Meshtastic elecrow_panel; схема
 // V1.5 подтверждает разводку J9/J11 на IO4/5/6/19/20 через ключи CH486F.
-// Радио (слот J9+J8/J11, DIP S0/S1 = 01): SCK 5, MISO 4, MOSI 6, CS 0,
-// NRESET 19, DIO1 20, BUSY 2 — как у 7.0" и как в upstream Meshtastic
-// (variants/esp32s3/elecrow_panel, CROW_SELECT == 2). CS - это IO0, не IO8.
+// Радио V1.3 (схема Elecrow, J9/J11): SCK5/MISO4/MOSI6,
+// CS2, RESET19, DIO1=20, BUSY8. IO0 у V1.3 только BOOT!
+// fw/overlay.py исправляет upstream variant.h только для GERMES_PANEL_50;
+// GERMES_RADIO_LEGACY_PINOUT сохраняет старую раскладку ранних плат.
 //
 // ПРОВЕРИТЬ ПО ПРИБОРУ: частота пиксель-клока. В коде 14 МГц (как в стоковом
 // MUI), у вендора в уроках 18 МГц, в старом примере 21 МГц — при мерцании

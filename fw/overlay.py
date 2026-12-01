@@ -96,6 +96,16 @@ FS_SHA256 = "cdbe60c178bb075127ed2c2c0f77a5350591fe2c34119fd1711136a856b6a042"
 NODEDB_SHA256 = "82c1491c1542fb96e28a653b1e8e381f44996ff67d5c2256d3564bf990f9534c"
 LEGACY_SHA256 = "193d3865f7d95488bd61e2ec154d02051ebd0b870f0ce1478a204a4135d45ec9"
 WARM_SHA256 = "7254a96955a7af0510f4a675276b31ca26aebe7cc751db32ff22460f5b099d47"
+RADIO_VARIANT_SHA256 = "9c9b2ff52da4418cdaad569c4800785f9b7980aed31cd41eb83b1eba4581e0f5"
+RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.3 schematic: J11.5=IO2 CS, J11.6=IO8 BUSY.
+// IO0 is BOOT, not connected to this revision's wireless slot.
+#if defined(GERMES_PANEL_50) && !defined(GERMES_RADIO_LEGACY_PINOUT)
+#undef LORA_CS
+#define LORA_CS 2
+#undef LORA_DIO2
+#define LORA_DIO2 8
+#endif
+#define SX126X_CS LORA_CS''', 1),)
 MOTION_SHA256 = "be5a357fe039b79f80fbc58b7c4f7446cd7ad282888fd31a086027c131665ff4"
 MOTION_PATCHES = ((b'#include "MotionSensor.h"',
                    b'#include "MotionSensor.h"\n#include "mesh/NodeDB.h" // config must not depend on optional telemetry includes', 1),)
@@ -1245,6 +1255,10 @@ def main():
     crypto_cpp = os.path.join(fw, "src", "mesh", "CryptoEngine.cpp")
     text_module_cpp = os.path.join(fw, "src", "modules", "TextMessageModule.cpp")
 
+    radio_variant = os.path.join(fw, "variants", "esp32s3", "elecrow_panel", "variant.h")
+    radio_items = ([prepare_managed(radio_variant, RADIO_VARIANT_SHA256, RADIO_VARIANT_PATCHES, revert=args.revert)]
+                   if os.path.exists(radio_variant) else [])
+
     # Explicit dependency revealed by removing environmental telemetry on35.
     # Older test/minimal trees may have no motion subsystem at all.
     motion_cpp = os.path.join(fw, "src", "motion", "MotionSensor.cpp")
@@ -1287,7 +1301,7 @@ def main():
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
         text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
-        for item in ui_items + rgb_items + motion_items:
+        for item in ui_items + rgb_items + motion_items + radio_items:
             revert_managed(item, args.dry_run)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
@@ -1342,7 +1356,7 @@ def main():
 
     for item in rgb_items:
         revert_managed(item, args.dry_run)
-    for item in ui_items + motion_items:
+    for item in ui_items + motion_items + radio_items:
         apply_managed(item, args.dry_run)
 
     total = 0

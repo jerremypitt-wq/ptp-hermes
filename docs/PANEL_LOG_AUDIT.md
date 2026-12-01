@@ -1,5 +1,16 @@
 # Проверка лога CrowPanel Advance 5″ V1.3
 
+## Уточнение2.9.1: радио V1.3
+
+Eagle-схема5″ V1.3: J11.5=IO2_W_CS, J11.6=IO8_W_BUSY;
+IO0_BOOT не выведен в слот. Предыдущая ссылка на upstream0/2 не доказывала
+правильность для V1.3. Патч firmware variant.h задаёт2/8 только для50.
+Идентификация SX1262 после патча ещё не проверена на устройстве;
+распиновка адаптера модуля не подтверждена отдельной схемой.
+Источник: Elecrow commit `a4aed2fcdb55cde8bd1eea12e613b32b6265ef0a`,
+`Eagle_SCH&PCB/Version 1.3/ESP32 Display 5.0 inch V1.3.sch`,
+SHA256 `5388ccf14df0e2c862d4f58b9e6257c94bf1d229f1741f36497e8b65c730a7b3`.
+
 ## Источники
 
 - https://www.elecrow.com/pub/wiki/CrowPanel_Advance_5.0-HMI_ESP32_AI_Display.html

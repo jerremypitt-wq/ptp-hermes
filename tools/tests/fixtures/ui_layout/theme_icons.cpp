@@ -47,6 +47,20 @@ int main(int argc,char **argv){
             }
         }
     }
+    // Every palette pair is applied without replacing objects or geometry.
+    for(uint8_t old=0;old<5;++old)for(uint8_t next=0;next<5;++next){
+        GermesConfig::instance().theme=old;
+        auto *button=lv_button_create(screen);
+        GermesTheme::styleButton(button,true);
+        lv_obj_set_size(button,300,42);lv_obj_set_pos(button,40,80);
+        auto *label=lv_label_create(button);lv_label_set_text(label,"theme");
+        GermesConfig::instance().theme=next;
+        GermesTheme::recolorTree(button,old);
+        lv_obj_update_layout(screen);
+        assert(lv_obj_is_valid(label) && lv_obj_get_width(button)==300);
+        assert(lv_color_eq(lv_obj_get_style_bg_color(button,0),gmColor(GermesTheme::current().accent)));
+        lv_obj_delete(button);
+    }
     lv_display_delete(display);
     lv_deinit();
 }

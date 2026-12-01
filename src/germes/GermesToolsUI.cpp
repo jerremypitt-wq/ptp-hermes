@@ -135,6 +135,27 @@ int signalPercent(int32_t rssi, float snr)
 }
 } // namespace
 
+void GermesUI::beginToolScreen(Screen screen, const char *title, const char *subtitle)
+{
+    // Все инструменты имеют одного владельца панелей. Останавливать
+    // измерения до удаления их виджетов, в том числе при выборе другого слева.
+    if (screen != Screen::TOOL_SCAN) view->stopScan();
+    if (screen != Screen::TOOL_ROUTE) view->stopTrace();
+    if (GermesBoard::ui().twoPane && toolNav && toolPane &&
+        lv_obj_is_valid(toolNav) && lv_obj_is_valid(toolPane)) {
+        detList = detSub = nullptr;
+        scanBig = scanPct = scanProg = nullptr;
+        routeStatus = routeBox = nullptr;
+        statsList = statsSub = logList = nullptr;
+        current = screen;
+        return; // общий экран и шапка остаются живы
+    }
+    clearScreen(screen);
+    addStatusBar(scr);
+    addNavHeader(scr, GermesBoard::ui().twoPane ? "Инструменты Mesh" : title,
+                 GermesBoard::ui().twoPane ? "" : subtitle);
+}
+
 lv_obj_t *GermesUI::toolBody(void)
 {
     // На планшете содержимое инструмента живёт в правой панели (toolPane),
@@ -222,9 +243,7 @@ lv_obj_t *GermesUI::ensureToolNav(void)
 
 void GermesUI::buildSetTools(void)
 {
-    clearScreen(Screen::SET_TOOLS);
-    addStatusBar(scr);
-    addNavHeader(scr, "Инструменты Mesh", "Эфир и диагностика");
+    beginToolScreen(Screen::SET_TOOLS, "Инструменты Mesh", "Эфир и диагностика");
 
     if (GermesBoard::ui().twoPane) {
         // Планшет: меню слева, подсказка справа. Выбор пункта откроет
@@ -339,9 +358,7 @@ void GermesUI::refreshTools(void)
 
 void GermesUI::buildToolDetector(void)
 {
-    clearScreen(Screen::TOOL_DETECTOR);
-    addStatusBar(scr);
-    addNavHeader(scr, "Детектор Mesh", "кто сейчас в эфире");
+    beginToolScreen(Screen::TOOL_DETECTOR, "Детектор Mesh", "кто сейчас в эфире");
 
     lv_obj_t *body = toolBody();
     detSub = lv_label_create(body);
@@ -464,9 +481,7 @@ void GermesUI::refreshDetector(void)
 
 void GermesUI::buildToolPick(void)
 {
-    clearScreen(Screen::TOOL_PICK);
-    addStatusBar(scr);
-    addNavHeader(scr, toolPickMode == 0 ? "Сканер: узел" : "Маршрут: узел", "выбери цель");
+    beginToolScreen(Screen::TOOL_PICK, toolPickMode == 0 ? "Сканер: узел" : "Маршрут: узел", "выбери цель");
 
     lv_obj_t *body = toolBody();
     const GermesPalette &p = GermesTheme::current();
@@ -598,9 +613,7 @@ void GermesUI::cbToolPickGo(lv_event_t *e)
 
 void GermesUI::buildToolScan(void)
 {
-    clearScreen(Screen::TOOL_SCAN);
-    addStatusBar(scr);
-    addNavHeader(scr, "Сканер сигналов", view->nodeShortName(view->scanNode));
+    beginToolScreen(Screen::TOOL_SCAN, "Сканер сигналов", view->nodeShortName(view->scanNode));
 
     lv_obj_t *body = toolBody();
     const GermesPalette &p = GermesTheme::current();
@@ -677,9 +690,7 @@ void GermesUI::cbScanStop(lv_event_t *e)
 
 void GermesUI::buildToolRoute(void)
 {
-    clearScreen(Screen::TOOL_ROUTE);
-    addStatusBar(scr);
-    addNavHeader(scr, "Маршрут", view->nodeShortName(view->traceNode));
+    beginToolScreen(Screen::TOOL_ROUTE, "Маршрут", view->nodeShortName(view->traceNode));
 
     lv_obj_t *body = toolBody();
 
@@ -781,9 +792,7 @@ void GermesUI::cbTraceStop(lv_event_t *e)
 
 void GermesUI::buildToolStats(void)
 {
-    clearScreen(Screen::TOOL_STATS);
-    addStatusBar(scr);
-    addNavHeader(scr, "Статистика", "пакеты по узлам");
+    beginToolScreen(Screen::TOOL_STATS, "Статистика", "пакеты по узлам");
 
     lv_obj_t *body = toolBody();
     statsSub = lv_label_create(body);
@@ -869,9 +878,7 @@ void GermesUI::cbStatsClear(lv_event_t *e)
 
 void GermesUI::buildToolLog(void)
 {
-    clearScreen(Screen::TOOL_LOG);
-    addStatusBar(scr);
-    addNavHeader(scr, "Лог пакетов", "последние 30");
+    beginToolScreen(Screen::TOOL_LOG, "Лог пакетов", "последние 30");
 
     lv_obj_t *body = toolBody();
 

@@ -118,7 +118,7 @@ class ChatRetentionRuntime(unittest.TestCase):
         self.assertIn("maybeShowNodeCapacityNotice();", ui)
         self.assertIn("maybeShowRadioSaveNotice();", ui)
         self.assertLess(ui.index("    maybeShowRadioSaveNotice();"), ui.index("    maybeShowNodeCapacityNotice();"))
-        self.assertIn('lv_label_set_text(stLink, "FS!")', ui)
+        self.assertIn('setStatusText(stLink, "%s", "FS!")', ui)
         self.assertIn('if (view->radioSaveFailed())', function("GermesUI::buildSetAbout", setup))
         self.assertIn("addNodeStorageNotices(contactsList)", contacts)
         detector = function("GermesUI::refreshDetector", tools)

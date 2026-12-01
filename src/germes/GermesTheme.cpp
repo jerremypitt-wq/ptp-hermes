@@ -112,6 +112,49 @@ const GermesPalette &GermesTheme::current(void)
     return palette(GermesConfig::instance().theme);
 }
 
+void GermesTheme::recolorTree(lv_obj_t *root, uint8_t previousTheme)
+{
+    // Геометрия/шрифты всех тем одинаковы. Менять только цвета, не удаляя
+    // экран, dropdown, прокрутку и фокус из-за выбора новой палитры.
+    const GermesPalette &old = palette(previousTheme), &next = current();
+    const uint32_t from[] = {old.bg, old.panel, old.panel2, old.border, old.accent,
+        old.accentText, old.text, old.textDim, old.incoming, old.outgoing,
+        old.danger, old.dangerText, old.dangerFg, old.ok, old.headerBg, old.tileEnd};
+    const uint32_t to[] = {next.bg, next.panel, next.panel2, next.border, next.accent,
+        next.accentText, next.text, next.textDim, next.incoming, next.outgoing,
+        next.danger, next.dangerText, next.dangerFg, next.ok, next.headerBg, next.tileEnd};
+    const lv_style_prop_t props[] = {LV_STYLE_BG_COLOR, LV_STYLE_TEXT_COLOR,
+        LV_STYLE_BORDER_COLOR, LV_STYLE_IMAGE_RECOLOR};
+    const lv_part_t parts[] = {LV_PART_MAIN, LV_PART_ITEMS, LV_PART_INDICATOR,
+        LV_PART_KNOB, LV_PART_CURSOR, LV_PART_SELECTED};
+    for (lv_part_t part : parts) {
+        for (lv_style_prop_t prop : props) {
+            // Only replace explicit styles. Inherited/default styles must stay
+            // inherited; copying computed values would freeze pressed states.
+            const lv_state_t states[] = {LV_STATE_DEFAULT, LV_STATE_PRESSED, LV_STATE_CHECKED};
+            for (lv_state_t state : states) {
+                const lv_style_selector_t selector = (lv_style_selector_t)part | state;
+                lv_style_value_t value;
+                if (lv_obj_get_local_style_prop(root, prop, &value, selector) != LV_STYLE_RES_FOUND)
+                    continue;
+                // White error text stays white even when leaving White theme.
+                if (prop == LV_STYLE_TEXT_COLOR && lv_color_eq(value.color, gmColor(old.dangerText)) &&
+                    lv_color_eq(lv_obj_get_style_bg_color(root, part), gmColor(old.danger)))
+                    continue;
+                for (unsigned i = 0; i < sizeof(from)/sizeof(from[0]); ++i) {
+                    if (lv_color_eq(value.color, gmColor(from[i]))) {
+                        value.color = gmColor(to[i]);
+                        lv_obj_set_local_style_prop(root, prop, value, selector);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
+        recolorTree(lv_obj_get_child(root, i), previousTheme);
+}
+
 void GermesTheme::styleScreen(lv_obj_t *obj)
 {
     const GermesPalette &p = current();

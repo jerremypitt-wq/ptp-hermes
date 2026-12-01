@@ -52,7 +52,7 @@ using lv_obj_t=Object;
 struct lv_event_t {void *self;Object *target;};
 static void *lv_event_get_user_data(lv_event_t *e){return e->self;}
 static Object *lv_event_get_current_target(lv_event_t *e){return e->target;}
-static void *lv_obj_get_user_data(Object *o){return o->data;}
+static void lv_dropdown_set_selected(Object *o,int value){o->value=value;}
 static int lv_dropdown_get_selected(Object *o){return o->value;}
 static int lv_slider_get_value(Object *o){return o->value;}
 static const char *lv_textarea_get_text(Object *o){return o->text.c_str();}
@@ -112,9 +112,9 @@ int main(){
     Object scale;scale.value=1100;ui.setVbatScale=&scale;saveOk=false;
     int screens=ui.screens;GermesUI::cbSetApplyBattery(&event);assert(cfg.vbatScale==1000 && ui.screens==screens);
     saveOk=true;GermesUI::cbSetApplyBattery(&event);assert(cfg.vbatScale==1100 && ui.screens==screens+1);
-    target.data=(void *)(intptr_t)600;saveOk=false;int opens=ui.opens;
+    target.value=3;saveOk=false;int opens=ui.opens;
     GermesUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==300 && ui.opens==opens);
-    saveOk=true;GermesUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==600 && ui.opens==opens+1);
+    target.value=3;saveOk=true;GermesUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==600 && ui.opens==opens);
     target.checked=true;saveOk=false;opens=ui.opens;
     GermesUI::cbLockToggle(&event);assert(!cfg.lockEnabled && !target.checked && ui.opens==opens);
     target.checked=true;saveOk=true;GermesUI::cbLockToggle(&event);assert(cfg.lockEnabled && ui.lastTouchMs==100);

@@ -62,6 +62,7 @@ class GermesTheme
     static const GermesPalette &palette(uint8_t id);
     static const GermesPalette &current(void);
     static bool isMatrix(void);
+    static void recolorTree(lv_obj_t *root, uint8_t previousTheme);
 
     // Применить базовый стиль к экрану/панели/кнопке/полю
     static void styleScreen(lv_obj_t *obj);

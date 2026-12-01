@@ -214,6 +214,29 @@ lv_obj_t *GermesUI::addStatusBar(lv_obj_t *parent)
     return bar;
 }
 
+namespace {
+void setStatusText(lv_obj_t *label, const char *format, ...)
+{
+    char text[128];
+    va_list args;
+    va_start(args, format);
+    gvsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    if (strcmp(lv_label_get_text(label), text))
+        (lv_label_set_text)(label, text);
+}
+void setStatusColor(lv_obj_t *object, lv_color_t color)
+{
+    if (!lv_color_eq(lv_obj_get_style_text_color(object, LV_PART_MAIN), color))
+        lv_obj_set_style_text_color(object, color, LV_PART_MAIN);
+}
+void setStatusIconColor(lv_obj_t *object, lv_color_t color)
+{
+    if (!lv_color_eq(lv_obj_get_style_image_recolor(object, LV_PART_MAIN), color))
+        lv_obj_set_style_image_recolor(object, color, LV_PART_MAIN);
+}
+} // namespace
+
 void GermesUI::refreshStatus(void)
 {
     if (!stTime)
@@ -225,45 +248,44 @@ void GermesUI::refreshStatus(void)
     // Тильда: время восстановлено из файла и ещё не уточнено по сети.
     // На планшете вместо эмодзи-часов - текстовое время (пиктограмма часов
     // стоит слева отдельным значком, эмодзи-шрифта там нет).
-    lv_label_set_text_fmt(stTime, view->timeUncertain() ? "~%s" : "%s", buf);
+    setStatusText(stTime, view->timeUncertain() ? "~%s" : "%s", buf);
     // «!» остаётся до перезагрузки: пропущенные nodeinfo могли не повториться.
     const bool nodeIncomplete = view->nodeAdmissionBlocked() || view->radioAdmissionBlocked();
-    lv_label_set_text_fmt(stOnline, nodeIncomplete ? "В сети: %u !" : "В сети: %u", (unsigned)view->onlineCount());
-    lv_obj_set_style_text_color(stOnline, gmColor(nodeIncomplete ? p.dangerFg : p.text), LV_PART_MAIN);
+    setStatusText(stOnline, nodeIncomplete ? "В сети: %u !" : "В сети: %u", (unsigned)view->onlineCount());
+    setStatusColor(stOnline, gmColor(nodeIncomplete ? p.dangerFg : p.text));
     // непрочитанные (только привязанные чаты + лички)
     uint32_t u = visibleUnread();
     if (view->getStore().dmUnreadIncomplete())
-        lv_label_set_text_fmt(stUnread, "ПОЧТА %u+", (unsigned)u);
+        setStatusText(stUnread, "ПОЧТА %u+", (unsigned)u);
     else if (u > 0)
-        lv_label_set_text_fmt(stUnread, "ПОЧТА %u", (unsigned)u);
+        setStatusText(stUnread, "ПОЧТА %u", (unsigned)u);
     else
-        lv_label_set_text(stUnread, "");
+        setStatusText(stUnread, "%s", "");
     // батарея
     int b = view->myBattery();
     if (stBattIcon && lv_obj_is_valid(stBattIcon))
-        lv_obj_set_style_image_recolor(stBattIcon, gmColor(b >= 0 && b <= 20 ? p.dangerFg : p.ok), LV_PART_MAIN);
+        setStatusIconColor(stBattIcon, gmColor(b >= 0 && b <= 20 ? p.dangerFg : p.ok));
     if (b >= 0)
-        lv_label_set_text_fmt(stBatt, "%d%%", b);
+        setStatusText(stBatt, "%d%%", b);
     else
-        lv_label_set_text(stBatt, "--%");
+        setStatusText(stBatt, "%s", "--%");
     // связь
     if (stLinkIcon && lv_obj_is_valid(stLinkIcon))
-        lv_obj_set_style_image_recolor(stLinkIcon, gmColor(view->radioConnected() ? p.ok : p.dangerFg),
-                                       LV_PART_MAIN);
+        setStatusIconColor(stLinkIcon, gmColor(view->radioConnected() ? p.ok : p.dangerFg));
     if (view->radioSaveFailed()) {
         // Пока не перезагрузились, показываем проблему загрузки/записи
         // вместо текста связи. Значок связи остаётся независимым.
-        lv_label_set_text(stLink, "FS!");
-        lv_obj_set_style_text_color(stLink, gmColor(p.dangerFg), LV_PART_MAIN);
+        setStatusText(stLink, "%s", "FS!");
+        setStatusColor(stLink, gmColor(p.dangerFg));
     } else if (view->getStore().messageSaveFailed() || GermesConfig::instance().saveFailed()) {
-        lv_label_set_text(stLink, "FS!");
-        lv_obj_set_style_text_color(stLink, gmColor(p.dangerFg), LV_PART_MAIN);
+        setStatusText(stLink, "%s", "FS!");
+        setStatusColor(stLink, gmColor(p.dangerFg));
     } else if (view->radioConnected()) {
-        lv_label_set_text(stLink, "MESH");
-        lv_obj_set_style_text_color(stLink, gmColor(p.ok), LV_PART_MAIN);
+        setStatusText(stLink, "%s", "MESH");
+        setStatusColor(stLink, gmColor(p.ok));
     } else {
-        lv_label_set_text(stLink, "OFFLINE");
-        lv_obj_set_style_text_color(stLink, gmColor(p.dangerFg), LV_PART_MAIN);
+        setStatusText(stLink, "%s", "OFFLINE");
+        setStatusColor(stLink, gmColor(p.dangerFg));
     }
 }
 
@@ -1430,6 +1452,14 @@ void GermesUI::cbBack(lv_event_t *e)
     }
     if (self->current == Screen::SETTINGS && self->setTwoPane()) {
         self->setNavPrev();
+        return;
+    }
+    // В двухпанельных инструментах «Назад» всегда выходит к Мастеру,
+    // без промежуточного пустого экрана инструментов.
+    if (self->setTwoPane() && self->toolNav && self->toolPane) {
+        self->view->stopScan();
+        self->view->stopTrace();
+        self->showMaster();
         return;
     }
     switch (self->current) {

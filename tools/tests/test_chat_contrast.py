@@ -45,7 +45,7 @@ class ChatContrast(unittest.TestCase):
     def test_tactical_settings_wiring_and_memory_budget(self):
         setup = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
         sound = setup.split("void GermesUI::cbSoundSet(", 1)[1].split("void GermesUI::cbSoundTest(", 1)[0]
-        self.assertIn("settingsOpen(SetSel::SOUND)", sound)
+        self.assertNotIn("settingsOpen(SetSel::SOUND)", sound)
         self.assertNotIn("buildSetSound()", sound)
         self.assertIn("lv_obj_add_event_cb(setTheme, cbThemeChanged, LV_EVENT_VALUE_CHANGED", setup)
         apply = setup.split("if (cfg.theme != oldTheme)", 1)[1].split("return;", 1)[0]

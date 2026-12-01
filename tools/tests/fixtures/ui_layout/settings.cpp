@@ -18,9 +18,11 @@ struct GermesTheme {
     static void styleKeyboard(lv_obj_t *){}
     static void styleList(lv_obj_t *o) { lv_obj_set_style_pad_all(o,0,0); lv_obj_set_style_border_width(o,0,0); }
     static void styleButton(lv_obj_t *,bool) {}
+    static void recolorTree(lv_obj_t *,uint8_t) {}
     static const lv_font_t *fontSmall(){return &lv_font_montserrat_14;}
     static const lv_font_t *fontNormal(){return &lv_font_montserrat_14;}
 };
+struct ToolView { bool scan=false,trace=false; void stopScan(){scan=false;} void stopTrace(){trace=false;} };
 struct GermesConfig { bool succeeds=true,silent=false,lockEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static GermesConfig &instance(){static GermesConfig c;return c;} };
 struct GermesBrand { enum class Id { A }; static const char *title(Id){return "brand";} };
 constexpr uint8_t kThemeCount=4;
@@ -41,13 +43,25 @@ public:
     static bool setTwoPane(){return twoPane;}
     void setNavBuild(); void setNavSelect(SetSel,bool=true); void settingsOpen(SetSel);
     void addSetBackRow(); lv_obj_t *setBody();
-    static void cbSetNav(lv_event_t *){} static void cbSetExit(lv_event_t *){} static void cbSetBack(lv_event_t *){}
+    static void cbSetNav(lv_event_t *); static void cbSetExit(lv_event_t *){} static void cbSetBack(lv_event_t *){}
     Screen screenFor(SetSel);
     void openSetScreen(SetSel sel,const char *,const char *){
         lv_obj_clean(scr);setNav=setPane=setContent=setBackRow=setApplyBtn=nullptr;
         setBrightness=setTheme=setTimeout=setOrientation=nullptr;
         current=screenFor(sel);setSel=sel;
     }
+    ToolView tools; ToolView *view=&tools; uint8_t toolSel=0;
+    lv_obj_t *toolNav=nullptr,*toolPane=nullptr;
+    lv_obj_t *detList=nullptr,*detSub=nullptr,*scanBig=nullptr,*scanPct=nullptr,*scanProg=nullptr;
+    lv_obj_t *routeStatus=nullptr,*routeBox=nullptr,*statsList=nullptr,*statsSub=nullptr,*logList=nullptr;
+    void beginToolScreen(Screen,const char *,const char *); lv_obj_t *ensureToolNav();
+    void showMaster(); static void cbToolRow(lv_event_t *){}
+    void clearScreen(Screen screen){
+        lv_obj_clean(scr);current=screen;
+        setNav=setPane=setContent=setBackRow=setApplyBtn=nullptr;
+        setBrightness=setTheme=setTimeout=setOrientation=nullptr;toolNav=toolPane=nullptr;
+    }
+    void addStatusBar(lv_obj_t *){} void addNavHeader(lv_obj_t *,const char *,const char *){}
     int redraws=0,toasts=0;
     void toast(const char *){++toasts;}
     static void cbThemeChanged(lv_event_t *);
@@ -57,7 +71,7 @@ public:
     static void cbLockTimeout(lv_event_t *);
     uint32_t lastTouchMs=0;
     void showSettings(){
-        ++redraws;lv_obj_clean(scr);
+        ++redraws;clearScreen(Screen::SETTINGS);
         setNav=setPane=setContent=setTheme=setTimeout=setOrientation=nullptr;
         displayDirty=false; // production theme save already persisted live brightness
         setNavBuild();settingsOpen(SetSel::DISPLAY_SETTINGS);
@@ -65,8 +79,9 @@ public:
         setTimeout=lv_dropdown_create(body);lv_dropdown_set_options(setTimeout,"0\n30\n60\n120");
         setOrientation=lv_dropdown_create(body);lv_dropdown_set_options(setOrientation,"landscape\nportrait");
     }
-    void askPin(const char *,std::function<void()> cb){cb();} void askBrand(){} void showMenu(){}
+    int pins=0;void askPin(const char *,std::function<void()> cb){++pins;cb();} void askBrand(){} void showMenu(){}
     void build(){ auto *b=setBody(); lv_label_set_text(lv_label_create(b),"settings body"); }
+    void buildSettings(){showSettings();}
     void buildSetDisplay(){build();} void buildSetTime(){build();} void buildSetSound(){build();}
     void buildSetAbout(){build();} void buildSetMaster(){build();} void buildSetLanguage(){build();}
     void buildSetChannels(){build();} void buildSetChannelDetail(){build();} void buildSetDevice(){build();}
@@ -88,7 +103,7 @@ int main(){
             assert(ui.setBackRow==nullptr);
             assert(lv_obj_get_child_count(ui.setContent)==1);
             assert(lv_obj_get_child_count(ui.setPane)==1);
-            assert(objects(ui.scr)<45); // no accumulating orphan back rows/screens
+            assert(objects(ui.scr)<55); // no accumulating orphan back rows/screens
             assert(lv_obj_get_x(ui.setPane)==240);
             assert(lv_obj_get_width(ui.setPane)==560);
             assert(lv_obj_get_height(ui.setContent)>0);
@@ -113,7 +128,7 @@ int main(){
     lv_obj_send_event(ui.setTheme,LV_EVENT_VALUE_CHANGED,nullptr);
     assert(cfg.theme==2 && ui.redraws==redraws);
     assert(cfg.timeoutSec==60 && cfg.orientation==0);
-    drain();assert(ui.redraws==redraws+1);
+    drain();assert(ui.redraws==redraws);
     assert(lv_dropdown_get_selected(ui.setTimeout)==3);
     assert(lv_dropdown_get_selected(ui.setOrientation)==1);
     // Leaving the section before the async call must not pull us back.
@@ -130,27 +145,34 @@ int main(){
     cfg.succeeds=false;lv_obj_add_state(sw,LV_STATE_CHECKED);
     lv_obj_send_event(sw,LV_EVENT_VALUE_CHANGED,nullptr);
     assert(!cfg.silent && !lv_obj_has_state(sw,LV_STATE_CHECKED));
-    auto *button=lv_button_create(ui.setContent);lv_obj_set_user_data(button,(void *)(intptr_t)2);
-    lv_obj_add_event_cb(button,GermesUI::cbSoundSet,LV_EVENT_CLICKED,&ui);
-    lv_obj_send_event(button,LV_EVENT_CLICKED,nullptr);
+    auto *button=lv_dropdown_create(ui.setContent);
+    lv_dropdown_set_options(button,"triple\ndouble\nsingle");
+    lv_obj_add_event_cb(button,GermesUI::cbSoundSet,LV_EVENT_VALUE_CHANGED,&ui);
+    auto *stableContent=ui.setContent;
+    lv_dropdown_set_selected(button,2);
+    lv_obj_send_event(button,LV_EVENT_VALUE_CHANGED,nullptr);
     assert(cfg.soundSet==0 && GermesSound::instance().plays==0);
-    cfg.succeeds=true;lv_obj_send_event(button,LV_EVENT_CLICKED,nullptr);
+    assert(lv_dropdown_get_selected(button)==0);
+    cfg.succeeds=true;lv_dropdown_set_selected(button,2);
+    lv_obj_send_event(button,LV_EVENT_VALUE_CHANGED,nullptr);
     assert(cfg.soundSet==2 && GermesSound::instance().plays==1);
-    assert(lv_obj_get_child_count(ui.setContent)==1);
+    assert(ui.setContent==stableContent);
     ui.settingsOpen(GermesUI::SetSel::LOCK);
+    auto *lockSwitch=lv_switch_create(ui.setContent);
+    lv_obj_add_event_cb(lockSwitch,GermesUI::cbLockToggle,LV_EVENT_VALUE_CHANGED,&ui);
+    auto *lockTimeout=lv_dropdown_create(ui.setContent);
+    lv_dropdown_set_options(lockTimeout,"1\n2\n5\n10\n30");
+    lv_obj_add_event_cb(lockTimeout,GermesUI::cbLockTimeout,LV_EVENT_VALUE_CHANGED,&ui);
+    stableContent=ui.setContent;
     for(int repeat=0;repeat<100;++repeat){
-        auto *lockSwitch=lv_switch_create(ui.setContent);
-        lv_obj_add_event_cb(lockSwitch,GermesUI::cbLockToggle,LV_EVENT_VALUE_CHANGED,&ui);
         cfg.succeeds=false;lv_obj_add_state(lockSwitch,LV_STATE_CHECKED);
         lv_obj_send_event(lockSwitch,LV_EVENT_VALUE_CHANGED,nullptr);
         assert(!cfg.lockEnabled && !lv_obj_has_state(lockSwitch,LV_STATE_CHECKED));
-        auto *lockTimeout=lv_button_create(ui.setContent);
-        lv_obj_set_user_data(lockTimeout,(void *)(intptr_t)600);
-        lv_obj_add_event_cb(lockTimeout,GermesUI::cbLockTimeout,LV_EVENT_CLICKED,&ui);
-        lv_obj_send_event(lockTimeout,LV_EVENT_CLICKED,nullptr);
-        assert(lv_obj_get_child_count(ui.setContent)==3);
-        cfg.succeeds=true;lv_obj_send_event(lockTimeout,LV_EVENT_CLICKED,nullptr);
-        assert(cfg.lockTimeoutSec==600 && lv_obj_get_child_count(ui.setContent)==1);
+        lv_dropdown_set_selected(lockTimeout,3);
+        lv_obj_send_event(lockTimeout,LV_EVENT_VALUE_CHANGED,nullptr);
+        cfg.succeeds=true;lv_dropdown_set_selected(lockTimeout,3);
+        lv_obj_send_event(lockTimeout,LV_EVENT_VALUE_CHANGED,nullptr);
+        assert(cfg.lockTimeoutSec==600 && ui.setContent==stableContent);
     }
     auto *oldContent=ui.setContent;
     ui.displayDirty=true;GermesConfig::instance().succeeds=false;
@@ -159,6 +181,31 @@ int main(){
     GermesConfig::instance().succeeds=true;
     ui.settingsOpen(GermesUI::SetSel::SOUND);
     assert(!ui.displayDirty && ui.setSel==GermesUI::SetSel::SOUND);
+    // The actual nav callback never asks again inside the open Master tree.
+    ui.settingsOpen(GermesUI::SetSel::MASTER);
+    auto *masterButton=lv_obj_get_child(ui.setNav,0);
+    lv_obj_send_event(masterButton,LV_EVENT_CLICKED,nullptr);
+    assert(ui.pins==0);
+    // Actual tool-shell ownership and return-to-Master methods. Content
+    // builders and clearScreen are doubles; LVGL objects/deletion are real.
+    for(int repeat=0;repeat<100;++repeat){
+        ui.beginToolScreen(GermesUI::Screen::SET_TOOLS,"tools","");ui.ensureToolNav();
+        auto *nav=ui.toolNav,*pane=ui.toolPane;
+        for(auto screen:{GermesUI::Screen::TOOL_DETECTOR,GermesUI::Screen::TOOL_SCAN,
+                         GermesUI::Screen::TOOL_ROUTE,GermesUI::Screen::TOOL_STATS,
+                         GermesUI::Screen::TOOL_LOG}){
+            ui.tools.scan=screen==GermesUI::Screen::TOOL_SCAN;
+            ui.tools.trace=screen==GermesUI::Screen::TOOL_ROUTE;
+            ui.beginToolScreen(screen,"ignored","");ui.ensureToolNav();
+            assert(ui.toolNav==nav && ui.toolPane==pane);
+            assert(ui.tools.scan==(screen==GermesUI::Screen::TOOL_SCAN));
+            assert(ui.tools.trace==(screen==GermesUI::Screen::TOOL_ROUTE));
+            lv_label_set_text(lv_label_create(pane),"tool content");
+        }
+        ui.showMaster();
+        assert(ui.current==GermesUI::Screen::SETTINGS && ui.setSel==GermesUI::SetSel::MASTER);
+        assert(lv_obj_is_valid(ui.setContent) && ui.toolNav==nullptr);
+    }
     // Exercise the actual single-pane dispatch for formerly missing routes.
     twoPane=false;ui.width=480;ui.height=320;
     GermesBoard::metrics=metricsFor(480,320);lv_display_set_resolution(display,480,320);

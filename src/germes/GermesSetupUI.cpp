@@ -602,6 +602,16 @@ const SetItem kSetItems[] = {
     {GermesUI::SetSel::ABOUT, "О приборе"},
     {GermesUI::SetSel::MASTER, "Мастер"},
 };
+const SetItem kMasterItems[] = {
+    {GermesUI::SetSel::MASTER, "Мастер"},
+    {GermesUI::SetSel::CHANNELS, "Каналы чатов"},
+    {GermesUI::SetSel::DEVICE, "Устройство"},
+    {GermesUI::SetSel::BATTERY, "Батарея"},
+    {GermesUI::SetSel::PIN, "Мастер-PIN"},
+    {GermesUI::SetSel::LOCK, "Блокировка экрана"},
+    {GermesUI::SetSel::TOOLS, "Инструменты Mesh"},
+    {GermesUI::SetSel::RESET, "Сброс"},
+};
 const int kSetItemCount = (int)(sizeof(kSetItems) / sizeof(kSetItems[0]));
 
 int setItemIndex(GermesUI::SetSel sel)
@@ -667,7 +677,7 @@ void GermesUI::setNavBuild(void)
         lv_obj_set_width(l, m.paneSplit - 3 * m.pad);
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 6, 0);
-        lv_obj_set_user_data(b, (void *)(intptr_t)i);
+        lv_obj_set_user_data(b, (void *)(intptr_t)kSetItems[i].sel);
         lv_obj_add_event_cb(b, cbSetNav, LV_EVENT_CLICKED, this);
     }
 
@@ -686,22 +696,45 @@ void GermesUI::setNavSelect(SetSel sel, bool restyle)
     setSel = sel;
     if (!setNav || !lv_obj_is_valid(setNav) || !restyle)
         return;
-    const int active = setItemIndex(sel);
-    for (uint32_t i = 0; i < lv_obj_get_child_count(setNav); i++) {
-        lv_obj_t *b = lv_obj_get_child(setNav, (int32_t)i);
-        if (b)
-            GermesTheme::styleButton(b, active >= 0 && (int)i == active);
+    const bool master = setItemIndex(sel) == setItemIndex(SetSel::MASTER);
+    const bool wasMaster = lv_obj_get_user_data(setNav) != nullptr;
+    if (master != wasMaster) {
+        lv_obj_clean(setNav);
+        lv_obj_set_user_data(setNav, master ? (void *)1 : nullptr);
+        const SetItem *items = master ? kMasterItems : kSetItems;
+        const unsigned count = master ? sizeof(kMasterItems)/sizeof(kMasterItems[0]) : kSetItemCount;
+        for (unsigned i = 0; i < count; ++i) {
+            lv_obj_t *button = lv_btn_create(setNav);
+            GermesTheme::styleButton(button, false);
+            lv_obj_set_width(button, lv_pct(100));
+            lv_obj_set_height(button, master ? 38 : GermesBoard::ui().rowH);
+            lv_obj_set_user_data(button, (void *)(intptr_t)items[i].sel);
+            lv_obj_t *label = lv_label_create(button);
+            lv_label_set_text(label, items[i].title);
+            lv_obj_set_width(label, GermesBoard::ui().paneSplit - 3 * GermesBoard::ui().pad);
+            lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+            lv_obj_set_style_text_font(label, GermesTheme::fontSmall(), LV_PART_MAIN);
+            lv_obj_align(label, LV_ALIGN_LEFT_MID, 0, 0);
+            lv_obj_add_event_cb(button, cbSetNav, LV_EVENT_CLICKED, this);
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(setNav); ++i) {
+        lv_obj_t *button = lv_obj_get_child(setNav, i);
+        GermesTheme::styleButton(button, (SetSel)(intptr_t)lv_obj_get_user_data(button) == sel);
     }
 }
 
 void GermesUI::cbSetNav(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
-    int idx = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
-    if (idx < 0 || idx >= kSetItemCount)
+    const SetSel selected = (SetSel)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    bool valid = false;
+    for (const auto &item : kSetItems) if (item.sel == selected) valid = true;
+    for (const auto &item : kMasterItems) if (item.sel == selected) valid = true;
+    if (!valid) return;
+    if (selected == self->setSel)
         return;
-    const SetSel selected = kSetItems[idx].sel;
-    if (selected == SetSel::MASTER) {
+    if (selected == SetSel::MASTER && setItemIndex(self->setSel) != setItemIndex(SetSel::MASTER)) {
         self->askPin("Мастер-PIN:", [self]() { self->settingsOpen(SetSel::MASTER); });
         return;
     }
@@ -715,6 +748,9 @@ void GermesUI::cbSetNav(lv_event_t *e)
 void GermesUI::setNavPrev(void)
 {
     switch (setSel) {
+    case SetSel::MASTER:
+        buildSettings();
+        return;
     case SetSel::CHANNEL_DETAIL:
         settingsOpen(SetSel::CHANNELS);
         return;
@@ -895,7 +931,7 @@ void GermesUI::settingsOpen(SetSel sel)
             return;
         case SetSel::LOCK:
             if (screenFor(SetSel::LOCK) != Screen::SETTINGS)
-                openSetScreen(SetSel::LOCK, "Запор", "PIN и таймаут блокировки");
+                openSetScreen(SetSel::LOCK, "Блокировка", "PIN и таймаут блокировки");
             buildSetLock();
             return;
         case SetSel::MASTER:
@@ -1124,7 +1160,13 @@ void GermesUI::showMaster(void)
         settingsOpen(SetSel::MASTER);
         return;
     }
-    buildSetMaster();
+    if (setTwoPane()) {
+        buildSettings(); // прежние setPane/setContent могли погибнуть на экране инструментов
+        settingsOpen(SetSel::MASTER);
+    } else {
+        openSetScreen(SetSel::MASTER, "Мастер", "Каналы, радио, сброс");
+        buildSetMaster();
+    }
 }
 
 void GermesUI::cbMasterRow(lv_event_t *e)
@@ -1204,7 +1246,7 @@ void GermesUI::buildSetMaster(void)
         {"Батарея", vbsub, 6},
         {"Инструменты Mesh", "Детектор, сканер, маршрут", 2},
         {"Мастер-пароль", "Смена PIN", 3},
-        {"Запор экрана", cfg.lockEnabled ? "Включён" : "Выключен", 7},
+        {"Блокировка экрана", cfg.lockEnabled ? "Включён" : "Выключен", 7},
         {"Синхронизация времени", "Разослать дату/время всем", 4},
         {"Сброс", "Прибор, NodeDB, заводской", 5},
     };
@@ -1386,14 +1428,13 @@ void GermesUI::buildSetSound(void)
     lv_obj_add_event_cb(sw, cbSoundToggle, LV_EVENT_VALUE_CHANGED, this);
 
     sectionLabel(body, "Набор звуков");
-    const char *sndNames[3] = {"Тройной", "Двойной", "Одиночный"};
-    for (int i = 0; i < 3; i++) {
-        char title[48];
-        gsnprintf(title, sizeof(title), "%s %s", cfg.soundSet == i ? "[x]" : "[ ]", sndNames[i]);
-        lv_obj_t *b = rowButton(body, title, nullptr, i);
-        lv_obj_remove_event_cb(b, cbRow);
-        lv_obj_add_event_cb(b, cbSoundSet, LV_EVENT_CLICKED, this);
-    }
+    lv_obj_t *sounds = lv_dropdown_create(body);
+    GermesTheme::styleField(sounds);
+    lv_obj_set_width(sounds, lv_pct(100));
+    lv_dropdown_set_options(sounds, "Тройной\nДвойной\nОдиночный");
+    lv_dropdown_set_selected(sounds, cfg.soundSet);
+    styleDropdownList(sounds);
+    lv_obj_add_event_cb(sounds, cbSoundSet, LV_EVENT_VALUE_CHANGED, this);
 
     sectionLabel(body, "Проверка");
     lv_obj_t *test = lv_btn_create(body);
@@ -1431,7 +1472,8 @@ void GermesUI::cbSoundToggle(lv_event_t *e)
 void GermesUI::cbSoundSet(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
-    int id = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    lv_obj_t *dropdown = (lv_obj_t *)lv_event_get_current_target(e);
+    int id = (int)lv_dropdown_get_selected(dropdown);
     if (id < 0 || id > 2)
         return;
     GermesConfig &cfg = GermesConfig::instance();
@@ -1439,12 +1481,13 @@ void GermesUI::cbSoundSet(lv_event_t *e)
     cfg.soundSet = (uint8_t)id;
     if (!cfg.save()) {
         cfg.soundSet = previous;
+        lv_dropdown_set_selected(dropdown, previous);
         self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }
     if (!cfg.silent)
         GermesSound::instance().play(GermesSound::MESSAGE); // сразу послушать
-    self->settingsOpen(SetSel::SOUND); // очистить старое тело перед сборкой
+    // Список уже отражает выбор: не пересобирать экран из его события.
 }
 
 void GermesUI::cbSoundTest(lv_event_t *e)
@@ -1963,55 +2006,18 @@ void GermesUI::cbThemeChanged(lv_event_t *e)
     const uint32_t selected = lv_dropdown_get_selected(dropdown);
     if (selected >= kThemeCount || selected == previous)
         return;
-    // Сохранить несохранённые поля только как черновик для нового экрана.
-    struct ThemeRefresh {
-        GermesUI *ui;
-        lv_obj_t *screen;
-        uint32_t timeout, orientation;
-        uint8_t theme;
-    };
-    ThemeRefresh *refresh = (ThemeRefresh *)lv_malloc(sizeof(ThemeRefresh));
-    if (!refresh) {
-        lv_dropdown_set_selected(dropdown, previous);
-        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
-        return;
-    }
-    *refresh = {self, self->scr,
-                self->setTimeout ? lv_dropdown_get_selected(self->setTimeout) : 0,
-                self->setOrientation ? lv_dropdown_get_selected(self->setOrientation) : 0,
-                (uint8_t)selected};
-    // Не удалять dropdown и popup изнутри VALUE_CHANGED. Очередь создаём
-    // ДО записи: при отказе памяти конфигурация вообще не изменится.
-    if (lv_async_call([](void *data) {
-            ThemeRefresh pending = *(ThemeRefresh *)data;
-            lv_free(data);
-            GermesUI *ui = pending.ui;
-            if (ui->scr != pending.screen || GermesConfig::instance().theme != pending.theme)
-                return;
-            if (ui->current != Screen::SETTINGS && ui->current != Screen::SET_DISPLAY)
-                return;
-            if (setTwoPane() && ui->setSel != SetSel::DISPLAY_SETTINGS)
-                return;
-            ui->showSettings();
-            if (!setTwoPane())
-                ui->settingsOpen(SetSel::DISPLAY_SETTINGS);
-            if (ui->setTimeout)
-                lv_dropdown_set_selected(ui->setTimeout, pending.timeout);
-            if (ui->setOrientation)
-                lv_dropdown_set_selected(ui->setOrientation, pending.orientation);
-        }, refresh) != LV_RESULT_OK) {
-        lv_free(refresh);
-        lv_dropdown_set_selected(dropdown, previous);
-        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
-        return;
-    }
-    // Выбор оформления не применяет таймаут/ориентацию и не просит reboot.
     cfg.theme = (uint8_t)selected;
     if (!cfg.save()) {
         cfg.theme = previous;
         lv_dropdown_set_selected(dropdown, previous);
         self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
     }
+    self->displayDirty = false; // save also persisted live brightness
+    GermesTheme::recolorTree(self->scr, previous);
+    // Popup belongs to the dropdown, not necessarily to the screen tree.
+    lv_obj_t *list = lv_dropdown_get_list(dropdown);
+    if (list) GermesTheme::recolorTree(list, previous);
 }
 
 void GermesUI::cbSetApplyDisplay(lv_event_t *e)
@@ -2257,7 +2263,7 @@ void GermesUI::buildSetPin(void)
     // досье и сбросы. Отдельный запор экрана - в разделе «Запор экрана».
     lv_obj_t *hint = lv_label_create(body);
     lv_label_set_text(hint, "Заводской PIN: 0000.\nНовый PIN - ровно 4 цифры.\n"
-                            "Запор экрана по простою - в разделе «Запор экрана».");
+                            "Блокировка при простое — в разделе «Блокировка экрана».");
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
     lv_obj_t *apply = lv_btn_create(setTwoPane() ? setContent : scr);
@@ -2324,7 +2330,7 @@ void GermesUI::buildSetLock(void)
     // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
     // уже собран каркасом настроек, и этот блок не выполняется.
     if (!setTwoPane() && current != screenFor(SetSel::LOCK))
-        openSetScreen(SetSel::LOCK, "Запор", "PIN и таймаут блокировки");
+        openSetScreen(SetSel::LOCK, "Блокировка", "PIN и таймаут блокировки");
     lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
@@ -2343,7 +2349,7 @@ void GermesUI::buildSetLock(void)
     lv_obj_set_style_pad_all(row, 8, LV_PART_MAIN);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *tl = lv_label_create(row);
-    lv_label_set_text(tl, "Запирать по простою");
+    lv_label_set_text(tl, "Блокировать при простое");
     lv_obj_t *sw = lv_switch_create(row);
     if (cfg.lockEnabled)
         lv_obj_add_state(sw, LV_STATE_CHECKED);
@@ -2351,16 +2357,16 @@ void GermesUI::buildSetLock(void)
 
     // Таймаут запора - отдельно от таймаута подсветки: экран гаснет сам,
     // а запирать его раньше, чем он погас, неудобно в поле.
-    sectionLabel(body, "Через сколько запирать");
+    sectionLabel(body, "Задержка блокировки");
     static const uint16_t kSteps[] = {60, 120, 300, 600, 1800};
-    static const char *kStepsText[] = {"1 мин", "2 мин", "5 мин", "10 мин", "30 мин"};
-    for (int i = 0; i < 5; i++) {
-        char title[32];
-        gsnprintf(title, sizeof(title), "%s %s", cfg.lockTimeoutSec == kSteps[i] ? "[x]" : "[ ]", gmTr(kStepsText[i]));
-        lv_obj_t *b = rowButton(body, title, nullptr, (int)kSteps[i]);
-        lv_obj_remove_event_cb(b, cbRow);
-        lv_obj_add_event_cb(b, cbLockTimeout, LV_EVENT_CLICKED, this);
-    }
+    lv_obj_t *timeout = lv_dropdown_create(body);
+    GermesTheme::styleField(timeout);
+    lv_obj_set_width(timeout, lv_pct(100));
+    lv_dropdown_set_options(timeout, "1 мин\n2 мин\n5 мин\n10 мин\n30 мин");
+    for (uint8_t i = 0; i < 5; ++i)
+        if (cfg.lockTimeoutSec == kSteps[i]) lv_dropdown_set_selected(timeout, i);
+    styleDropdownList(timeout);
+    lv_obj_add_event_cb(timeout, cbLockTimeout, LV_EVENT_VALUE_CHANGED, this);
 
     sectionLabel(body, "PIN пользователя");
     // PIN пользователя короче мастер-PIN: его вводят по десять раз в день,
@@ -2401,7 +2407,7 @@ void GermesUI::buildSetLock(void)
     lv_obj_t *hint = lv_label_create(body);
     lv_label_set_text(hint,
                       "PIN закрывает интерфейс, но не шифрует файлы на приборе.\n"
-                      "Мастер-PIN открывает запор всегда. Пять промахов подряд - пауза 30 с.");
+                      "Мастер-PIN снимает блокировку. Пять промахов подряд - пауза 30 с.");
     lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(hint, lv_pct(100));
     lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
@@ -2428,22 +2434,28 @@ void GermesUI::cbLockToggle(lv_event_t *e)
         return;
     }
     self->lastTouchMs = nowMs();
-    self->toast(on ? "Запор включён" : "Запор выключен");
+    self->toast(on ? "Блокировка включена" : "Блокировка выключена");
 }
 
 void GermesUI::cbLockTimeout(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
-    int sec = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    lv_obj_t *dropdown = (lv_obj_t *)lv_event_get_current_target(e);
+    static const uint16_t steps[] = {60, 120, 300, 600, 1800};
+    const uint32_t index = lv_dropdown_get_selected(dropdown);
+    if (index >= 5) return;
+    const int sec = steps[index];
     GermesConfig &cfg = GermesConfig::instance();
     const uint16_t previous = cfg.lockTimeoutSec;
     cfg.lockTimeoutSec = GermesSecurity::normalizeLockTimeout(sec);
     if (!cfg.save()) {
         cfg.lockTimeoutSec = previous;
+        for (uint8_t i = 0; i < 5; ++i)
+            if (steps[i] == previous) lv_dropdown_set_selected(dropdown, i);
         self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }
-    self->settingsOpen(SetSel::LOCK);
+    // Не пересоздавать панель при выборе таймаута.
 }
 
 void GermesUI::cbLockSetPin(lv_event_t *e)

@@ -252,6 +252,7 @@ class GermesUI
     void refreshTools(void); // тик-обновление открытого инструмента
     static bool fingerDown(void); // палец сейчас на экране (опрос indev напрямую, не get_act)
     static uint32_t nowMs(void); // lv_tick_get (единые часы UI)
+    void beginToolScreen(Screen screen, const char *title, const char *subtitle);
     lv_obj_t *toolBody(void); // тело экрана инструмента (под шапкой)
     void refreshDetector(void);
     void refreshScan(void);

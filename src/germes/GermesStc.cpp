@@ -204,13 +204,13 @@ void GermesStc::backlight(bool on)
 
 void GermesStc::buzzer(bool on)
 {
-    if (!found || fam == FAMILY_GPIO || buzzOn == on)
+    if (!found || fam == FAMILY_GPIO)
         return; // V1.0: зуммером владеет GPIO8, см. GermesSound
-    buzzOn = on;
-    if (fam == FAMILY_13)
-        send(on ? k13BuzzOn : k13BuzzOff);
-    else
-        send(on ? k11BuzzOn : k11BuzzOff);
+    // OFF не подавляется кэшем: после загрузки реальное состояние STC
+    // неизвестно, а неудавшуюся I2C-команду нужно разрешить повторить.
+    const bool sent = send(fam == FAMILY_13 ? (on ? k13BuzzOn : k13BuzzOff)
+                                           : (on ? k11BuzzOn : k11BuzzOff));
+    if (sent) buzzOn = on;
 }
 
 void GermesStc::beep(uint16_t ms)

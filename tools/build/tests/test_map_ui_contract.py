@@ -343,7 +343,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertLess(len(tail) - last_if, 8, "guard слишком далеко от пункта")
         # Применение настроек не предлагает перезагрузку ради ориентации.
         apply_fn = SETUP.split("void GermesUI::cbSetApplyDisplay", 1)[1]
-        guard = apply_fn.split("if (requestedOrient != oldOrient)")[0]
+        guard = apply_fn.split("if (target == self->setOrientation)")[0]
         lines = [ln for ln in guard.rstrip().split("\n") if ln.strip()]
         opens = [i for i, ln in enumerate(lines)
                  if ln.lstrip().startswith("#if") and not ln.lstrip().startswith("#endif")]
@@ -359,8 +359,12 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("m.menuCols = (w > h) ? 4 : 2;", board)
         self.assertIn("m.menuRows = (w > h) ? 2 : 4;", board)
 
-        # Кнопка «Применить» остаётся на всех платах, иначе настройки не сохранить.
-        for builder in ("buildSetDisplay", "buildSetBattery"):
+        # Батарея сохраняется кнопкой, экран — событиями контролов.
+        display = SETUP.split("void GermesUI::buildSetDisplay", 1)[1].split("\nvoid GermesUI::", 1)[0]
+        self.assertNotIn('lv_label_set_text(al, "Применить");', display)
+        self.assertIn("cbSetApplyDisplay, LV_EVENT_RELEASED", display)
+        self.assertIn("setTimeout, cbSetApplyDisplay, LV_EVENT_VALUE_CHANGED", display)
+        for builder in ("buildSetBattery",):
             body = SETUP.split(f"void GermesUI::{builder}", 1)[1]
             body = body.split("\nvoid GermesUI::", 1)[0]
             self.assertIn('lv_label_set_text(al, "Применить");', body)

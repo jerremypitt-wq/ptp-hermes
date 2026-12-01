@@ -179,7 +179,6 @@ void GermesView::init(IClientBase *client)
         displaydriver->setBrightness(GermesConfig::instance().brightness);
         displaydriver->setScreenTimeout(GermesConfig::instance().timeoutSec);
     }
-    GermesSound::instance().init();
 
     // --- периферия платы (5"/7": STC8H1K28, BM8563, MAX17048) ---
     // Шину поднимаем до первого обращения к подсветке: после сброса STC
@@ -193,6 +192,11 @@ void GermesView::init(IClientBase *client)
         // поэтому ругаемся только на планшете, где без неё не будет подсветки.
         ILOG_ERROR("Germes: I2C не поднялась - подсветка/часы/топливомер недоступны");
     }
+    // STC должен быть обнаружен ДО команд выключения звука/усилителя.
+#if GERMES_PANEL_RGB
+    GermesStc::instance().amp(false);
+#endif
+    GermesSound::instance().init();
     // Время: восстановить сохранённое (перезагрузка без сети не должна
     // ронять часы в нули). Mesh-синхронизация позже уточнит через updateTime.
     // Наблюдения за батареей живут в LittleFS между загрузками: без этого

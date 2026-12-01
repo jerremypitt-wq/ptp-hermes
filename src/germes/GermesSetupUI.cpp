@@ -1454,6 +1454,7 @@ void GermesUI::cbSoundToggle(lv_event_t *e)
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     lv_obj_t *sw = (lv_obj_t *)lv_event_get_current_target(e);
     bool on = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    GermesSound::instance().stop();
     GermesConfig &cfg = GermesConfig::instance();
     const bool previous = cfg.silent;
     cfg.silent = on;
@@ -1476,6 +1477,7 @@ void GermesUI::cbSoundSet(lv_event_t *e)
     int id = (int)lv_dropdown_get_selected(dropdown);
     if (id < 0 || id > 2)
         return;
+    GermesSound::instance().stop();
     GermesConfig &cfg = GermesConfig::instance();
     const uint8_t previous = cfg.soundSet;
     cfg.soundSet = (uint8_t)id;
@@ -1879,8 +1881,6 @@ void GermesUI::buildSetDisplay(void)
     displayDirty = false;
 
     lv_obj_t *body = setBody();
-    if (!setTwoPane())
-        lv_obj_set_height(body, H() - gStatusH() - gHeaderH() - 58); // место кнопке применения
 
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
@@ -1895,6 +1895,8 @@ void GermesUI::buildSetDisplay(void)
     lv_obj_set_style_bg_color(setBrightness, gmColor(GermesTheme::current().accent), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(setBrightness, gmColor(GermesTheme::current().accent), LV_PART_KNOB);
     lv_obj_add_event_cb(setBrightness, cbBrightness, LV_EVENT_VALUE_CHANGED, this);
+    lv_obj_add_event_cb(setBrightness, cbSetApplyDisplay, LV_EVENT_RELEASED, this);
+    lv_obj_add_event_cb(setBrightness, cbSetApplyDisplay, LV_EVENT_PRESS_LOST, this);
     setBrightnessVal = lv_label_create(body);
     lv_label_set_text_fmt(setBrightnessVal, "%u%%", (unsigned)(cfg.brightness * 100 / 255));
     lv_obj_set_style_text_font(setBrightnessVal, GermesTheme::fontSmall(), LV_PART_MAIN);
@@ -1923,6 +1925,7 @@ void GermesUI::buildSetDisplay(void)
     }
     lv_obj_set_width(setTimeout, lv_pct(100));
     styleDropdownList(setTimeout);
+    lv_obj_add_event_cb(setTimeout, cbSetApplyDisplay, LV_EVENT_VALUE_CHANGED, this);
 
     sectionLabel(body, "Тема");
     setThemeFamily = lv_dropdown_create(body);
@@ -1961,6 +1964,7 @@ void GermesUI::buildSetDisplay(void)
     lv_dropdown_set_selected(setOrientation, cfg.orientation);
     lv_obj_set_width(setOrientation, lv_pct(100));
     styleDropdownList(setOrientation);
+    lv_obj_add_event_cb(setOrientation, cbSetApplyDisplay, LV_EVENT_VALUE_CHANGED, this);
 #endif
 
 #if !GERMES_PANEL_RGB
@@ -1972,24 +1976,8 @@ void GermesUI::buildSetDisplay(void)
     lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
 #endif
 
-    // Кнопка «Применить» - на всех платах (яркость/таймаут/тема есть везде).
-    lv_obj_t *apply = lv_btn_create(setTwoPane() ? setContent : scr);
-    GermesTheme::styleButton(apply, true);
-    setApplyBtn = apply;
-    if (setTwoPane()) {
-        // Планшет: узкая кнопка у правого края панели, а не плашка на всю
-        // ширину - при 800x480 это было самой громоздкой частью раздела.
-        lv_obj_set_size(apply, LV_SIZE_CONTENT, GermesBoard::ui().rowH);
-        lv_obj_set_style_pad_hor(apply, 4 * GermesBoard::ui().pad, LV_PART_MAIN);
-        lv_obj_align(apply, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    } else {
-        lv_obj_set_size(apply, lv_pct(70), 40);
-        lv_obj_align(apply, LV_ALIGN_BOTTOM_MID, 0, -8);
-    }
-    lv_obj_t *al = lv_label_create(apply);
-    lv_label_set_text(al, "Применить");
-    lv_obj_center(al);
-    lv_obj_add_event_cb(apply, cbSetApplyDisplay, LV_EVENT_CLICKED, this);
+    // Изменения применяются на месте; отдельной кнопки применения нет.
+
 }
 
 void GermesUI::cbBrightness(lv_event_t *e)
@@ -2016,6 +2004,7 @@ void GermesUI::cbThemeChanged(lv_event_t *e)
     const uint8_t oldFamily = previous < 5 ? 1 : 0;
     const uint32_t selected = lv_dropdown_get_selected(dropdown);
     if (selected >= (familyEvent ? 2u : kThemeCount)) return;
+    if ((familyEvent && selected == oldFamily) || (!familyEvent && selected == previous % 5)) return;
     cfg.themeColors[oldFamily] = previous % 5;
     const uint8_t family = familyEvent ? (uint8_t)selected : oldFamily;
     const uint8_t color = familyEvent ? cfg.themeColors[family] : (uint8_t)selected;
@@ -2040,80 +2029,53 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
     GermesConfig &cfg = GermesConfig::instance();
-    uint8_t oldTheme = cfg.theme;
-    const uint8_t oldBrightness = cfg.brightness;
-    const uint16_t oldTimeout = cfg.timeoutSec;
+    lv_obj_t *target = (lv_obj_t *)lv_event_get_current_target(e);
 #if !GERMES_PANEL_RGB
-    const uint8_t oldOrient = cfg.orientation;
-    const uint8_t requestedOrient = self->setOrientation
-                                        ? (uint8_t)lv_dropdown_get_selected(self->setOrientation)
-                                        : oldOrient;
+    if (target == self->setOrientation) {
+        const uint8_t oldOrient = cfg.orientation;
+        const uint8_t requested = (uint8_t)lv_dropdown_get_selected(target);
+        if (requested == oldOrient) return;
+        // Вернуть dropdown сразу: окно подтверждения может пережить форму.
+        lv_dropdown_set_selected(target, oldOrient);
+        self->askConfirm("Перезагрузить прибор для смены ориентации?", "Да", [self, requested, oldOrient]() {
+            GermesConfig &c = GermesConfig::instance();
+            c.orientation = requested;
+            if (!c.save()) {
+                c.orientation = oldOrient;
+                self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+                return;
+            }
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+            delay(300);
+            ESP.restart();
+#else
+            self->toast("Перезапусти приложение");
 #endif
-    if (self->setBrightness)
-        cfg.brightness = (uint8_t)lv_slider_get_value(self->setBrightness);
-    if (self->setTimeout)
-        cfg.timeoutSec = (uint16_t)kTimeouts[lv_dropdown_get_selected(self->setTimeout)].seconds;
-    // Ориентация записывается только после подтверждения перезагрузки.
-    if (self->setTheme)
-        cfg.theme = (cfg.theme < 5 ? 0 : 5) + (uint8_t)lv_dropdown_get_selected(self->setTheme);
-
+        });
+        return;
+    }
+#endif
+    const uint16_t previous = cfg.timeoutSec;
+    if (target == self->setTimeout) {
+        const uint32_t selected = lv_dropdown_get_selected(target);
+        if (selected >= kTimeoutCount) return;
+        cfg.timeoutSec = (uint16_t)kTimeouts[selected].seconds;
+    } else if (target != self->setBrightness) {
+        return;
+    }
+    if (!self->displayDirty && cfg.timeoutSec == previous) return;
     if (!cfg.save()) {
-        cfg.brightness = oldBrightness;
-        cfg.timeoutSec = oldTimeout;
-        cfg.theme = oldTheme;
-#if !GERMES_PANEL_RGB
-        cfg.orientation = oldOrient;
-#endif
+        cfg.timeoutSec = previous;
+        if (target == self->setTimeout) {
+            for (uint8_t i=0; i<kTimeoutCount; ++i)
+                if (kTimeouts[i].seconds == previous) lv_dropdown_set_selected(target, i);
+        }
         self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }
     self->displayDirty = false;
-
-    DisplayDriver *dd = self->view->getDisplayDriver();
-    if (dd) {
-        dd->setBrightness(cfg.brightness);
-        dd->setScreenTimeout(cfg.timeoutSec);
-    }
-#if !GERMES_PANEL_RGB
-    if (requestedOrient != oldOrient) {
-        self->askConfirm(
-            "Перезагрузить прибор для смены ориентации?", "Да",
-            [self, requestedOrient, oldOrient]() {
-                GermesConfig &c = GermesConfig::instance();
-                c.orientation = requestedOrient;
-                if (!c.save()) {
-                    c.orientation = oldOrient;
-                    self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
-                    return;
-                }
-#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
-                delay(300);
-                ESP.restart();
-#else
-                self->toast("Перезапусти приложение");
-#endif
-            },
-            [self]() {
-                // Отмена не требует обратной записи и не может оставить
-                // новую ориентацию на диске при отказе сохранения.
-                self->settingsOpen(SetSel::DISPLAY_SETTINGS);
-            });
-        return;
-    }
-#endif
-    if (cfg.theme != oldTheme) {
-        // Все существующие объекты хранят собственные цвета: пересобрать
-        // также шапку и навигацию, сохранив открытый раздел.
-        self->showSettings();
-        if (!setTwoPane())
-            self->settingsOpen(SetSel::DISPLAY_SETTINGS);
-        self->toast("Тема применена");
-        return;
-    }
-    self->toast("Экран настроен");
-    // На планшете раздел уже открыт - перерисовывать нечего.
-    if (!setTwoPane())
-        self->showSettings();
+    // Яркость уже применена cbBrightness. Наш сон читает cfg.timeoutSec.
+    // Не трогать повторно драйвер, не пересоздавать экран и не играть звук.
 }
 
 // ---------------- настройки: батарея ----------------

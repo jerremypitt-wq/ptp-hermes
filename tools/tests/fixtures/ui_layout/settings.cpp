@@ -26,7 +26,7 @@ struct ToolView { bool scan=false,trace=false; void stopScan(){scan=false;} void
 struct GermesConfig { bool succeeds=true,silent=false,lockEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t themeColors[2]={3,4}; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static GermesConfig &instance(){static GermesConfig c;return c;} };
 struct GermesBrand { enum class Id { A }; static const char *title(Id){return "brand";} };
 constexpr uint8_t kThemeCount=4;
-struct GermesSound { enum {MESSAGE}; int plays=0; static GermesSound &instance(){static GermesSound s;return s;} void play(int){++plays;} };
+struct GermesSound { enum {MESSAGE}; int plays=0; static GermesSound &instance(){static GermesSound s;return s;} void stop(){} void play(int){++plays;} };
 class GermesUI {
 public:
 // @ENUMS@

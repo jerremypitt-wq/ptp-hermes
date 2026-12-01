@@ -29,6 +29,7 @@ class GermesSound
 
     void init(void);      // настроить пин (вызывать один раз при старте)
     void play(Pattern p); // запустить мелодию набора (одиночное проигрывание)
+    void stop(void);      // принудительно выключить, включая смену настроек
     void tick(void);      // двигать проигрывание (вызывать из task_handler)
     bool busy(void) const { return steps != nullptr; }
 

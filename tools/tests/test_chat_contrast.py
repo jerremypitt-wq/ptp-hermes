@@ -48,9 +48,12 @@ class ChatContrast(unittest.TestCase):
         self.assertNotIn("settingsOpen(SetSel::SOUND)", sound)
         self.assertNotIn("buildSetSound()", sound)
         self.assertIn("lv_obj_add_event_cb(setTheme, cbThemeChanged, LV_EVENT_VALUE_CHANGED", setup)
-        apply = setup.split("if (cfg.theme != oldTheme)", 1)[1].split("return;", 1)[0]
-        self.assertIn("self->showSettings()", apply)
-        self.assertIn("SetSel::DISPLAY_SETTINGS", apply)
+        display = setup.split("void GermesUI::buildSetDisplay(",1)[1].split("void GermesUI::cbBrightness(",1)[0]
+        self.assertNotIn('"Применить"', display)
+        self.assertIn('cbSetApplyDisplay, LV_EVENT_RELEASED', display)
+        apply = setup.split("void GermesUI::cbSetApplyDisplay(",1)[1].split("// ---------------- настройки: батарея",1)[0]
+        self.assertNotIn('showSettings()', apply)
+        self.assertNotIn('setBrightness(', apply)
         self.assertNotIn('lv_label_set_text(bl, "< Назад")', setup)
         fw = (ROOT / "fw/germes_envs.ini").read_text(encoding="utf-8")
         self.assertEqual(fw.count("-D RAM_SIZE=3072"), 2)

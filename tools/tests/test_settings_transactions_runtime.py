@@ -37,6 +37,7 @@ GermesConfig &GermesConfig::instance(){static GermesConfig c;return c;}
 bool GermesConfig::save() const {return saveOk;}
 namespace GermesStrings {
 const TimeoutEntry kTimeouts[]={{"0",0},{"60",60},{"120",120}};
+const uint8_t kTimeoutCount=3;
 void copyUtf8(char *dst,size_t cap,const char *src){strncpy(dst,src,cap-1);dst[cap-1]=0;}
 }
 namespace GermesBrand {
@@ -123,13 +124,15 @@ int main(){
     assert(cfg.groupCh==1 && !view.refreshes && !view.channels && !ui.channelsDirty);
     saveOk=true;GermesUI::cbSetApplyChannelDetail(&event);assert(cfg.groupCh==3 && view.refreshes==1 && view.channels==1);
     Object timeout,orientation;timeout.value=2;orientation.value=1;ui.setTimeout=&timeout;ui.setOrientation=&orientation;
+    event.target=&timeout;
     saveOk=false;int changes=view.driver.changes;GermesUI::cbSetApplyDisplay(&event);
     assert(cfg.timeoutSec==60 && cfg.orientation==0 && ui.displayDirty && view.driver.changes==changes);
-    saveOk=true;GermesUI::cbSetApplyDisplay(&event);assert(cfg.timeoutSec==120 && !ui.displayDirty && view.driver.changes==changes+2);
+    timeout.value=2;saveOk=true;GermesUI::cbSetApplyDisplay(&event);
+    assert(cfg.timeoutSec==120 && !ui.displayDirty && view.driver.changes==changes);
 #if !GERMES_PANEL_RGB
-    assert(cfg.orientation==0 && ui.confirmed && ui.cancelled);
-    saveOk=false;ui.cancelled();assert(cfg.orientation==0);
+    event.target=&orientation;
     saveOk=true;GermesUI::cbSetApplyDisplay(&event);
+    assert(cfg.orientation==0 && ui.confirmed && orientation.value==0);
     saveOk=false;ui.confirmed();assert(cfg.orientation==0);
     saveOk=true;ui.confirmed();assert(cfg.orientation==1);
 #endif

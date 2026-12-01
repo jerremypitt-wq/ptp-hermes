@@ -110,11 +110,20 @@ void GermesSound::init(void)
     GermesStc::instance().buzzer(false);
 #endif
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
-    pinMode(kBeepPin, OUTPUT);
-    digitalWrite(kBeepPin, LOW);
+    if (gmUseGpioBuzzer()) {
+        pinMode(kBeepPin, OUTPUT);
+        digitalWrite(kBeepPin, LOW);
+    }
 #endif
     steps = nullptr;
     pos = 0;
+}
+
+void GermesSound::stop(void)
+{
+    steps = nullptr;
+    pos = 0;
+    gmToneOff();
 }
 
 void GermesSound::play(Pattern p)
@@ -132,6 +141,10 @@ void GermesSound::play(Pattern p)
 
 void GermesSound::tick(void)
 {
+    if (GermesConfig::instance().silent) {
+        if (steps) stop();
+        return;
+    }
     if (!steps)
         return;
     uint32_t now = millis();

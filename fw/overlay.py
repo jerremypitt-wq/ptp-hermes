@@ -1218,17 +1218,38 @@ def revert_managed(item, dry):
     print(f"  {'[dry] ' if dry else ''}revert {item['path']} из .stock-germes")
 
 
-def copy_tree(src, dst, dry):
+def copy_if_changed(src, dst, dry=False):
+    """Preserve destination mtime when contents match (incremental builds)."""
+    with open(src, "rb") as f:
+        data = f.read()
+    return write_if_changed(dst, data, dry)
+
+
+def write_if_changed(dst, data, dry=False):
+    try:
+        with open(dst, "rb") as f:
+            if f.read() == data:
+                return False
+    except FileNotFoundError:
+        pass
+    if not dry:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "wb") as f:
+            f.write(data)
+    return True
+
+
+def copy_tree(src, dst, dry, exclude=()):
     n = 0
     for root, _, files in os.walk(src):
         for fn in files:
             s = os.path.join(root, fn)
             rel = os.path.relpath(s, src)
             d = os.path.join(dst, rel)
-            if not dry:
-                os.makedirs(os.path.dirname(d), exist_ok=True)
-                shutil.copy2(s, d)
-            print(("  [dry] " if dry else "  copy ") + rel)
+            if rel in exclude or "__pycache__" in rel.split(os.sep) or fn.endswith((".pyc", ".pyo")):
+                continue
+            changed = copy_if_changed(s, d, dry)
+            print(("  [dry] " if dry else "  ") + ("copy " if changed else "same ") + rel)
             n += 1
     return n
 
@@ -1394,13 +1415,13 @@ def main():
 
     total = 0
     print("1) src/germes -> src/germes:")
-    total += copy_tree(os.path.join(REPO, "src", "germes"), germes_dst, args.dry_run)
+    total += copy_tree(os.path.join(REPO, "src", "germes"), germes_dst, args.dry_run,
+                       exclude=("germes_target.h",))
     print("2) fw/vendor -> src/germes (NodeStore):")
     total += copy_tree(os.path.join(REPO, "fw", "vendor"), germes_dst, args.dry_run)
     print(f"3) config.h (класс панели из {variant}):")
-    if not args.dry_run:
-        shutil.copy2(os.path.join(REPO, "variants", variant, "config.h"),
-                     os.path.join(germes_dst, "config.h"))
+    copy_if_changed(os.path.join(REPO, "variants", variant, "config.h"),
+                    os.path.join(germes_dst, "config.h"), args.dry_run)
     print("  copy config.h")
     total += 1
     print("4) вкус прошивки и профиль панели:")
@@ -1416,9 +1437,8 @@ def main():
                f"defined(GERMES_PANEL_70)) && !defined(GERMES_PANEL_{panel})\n"
                f"#error \"Гермес: панель оверлея {panel} не совпадает с флагом сборки\"\n"
                f"#endif\n#ifndef GERMES_PANEL_{panel}\n#define GERMES_PANEL_{panel}\n#endif")
-    if not args.dry_run:
-        with open(os.path.join(germes_dst, "germes_target.h"), "w", encoding="utf-8", newline="\n") as f:
-            f.write(target.replace(marker, profile))
+    write_if_changed(os.path.join(germes_dst, "germes_target.h"),
+                     target.replace(marker, profile).encode("utf-8"), args.dry_run)
     print(f"  write germes_target.h (firmware, панель {panel})")
     total += 1
     print("5) клей tftSetup:")
@@ -1436,8 +1456,7 @@ def main():
             print("  клей уже на месте, бекап не нужен")
     elif os.path.isfile(tft_stock):
         print("  бекап .stock уже есть")
-    if not args.dry_run:
-        shutil.copy2(glue, tft_dst)
+    copy_if_changed(glue, tft_dst, args.dry_run)
     print("  copy tftSetup.cpp (glue)")
     total += 1
 

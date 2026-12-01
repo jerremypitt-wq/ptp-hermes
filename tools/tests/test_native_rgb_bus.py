@@ -1,5 +1,7 @@
 """Compile production bus wrapper with captured IDF APIs; not a board/ISR test."""
 from pathlib import Path
+import gzip
+import hashlib
 import subprocess
 import tempfile
 import unittest
@@ -84,4 +86,25 @@ class NativeBus(unittest.TestCase):
    self.assertNotEqual(result.returncode,0);self.assertIn('requires the hybrid IDF build',result.stderr)
   code=(ROOT/'src/germes/GermesRgbBus.h').read_text()
   for unsafe in ('GDMA.channel','LCD_CAM.','ESP_INTR_FLAG_IRAM','esp_intr_alloc'):self.assertNotIn(unsafe,code)
+ def test_actual_idf_551_public_headers(self):
+  # Actual Espressif API layouts/signatures, only low-level HAL types are stubs.
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d);h=p/'lgfx/v1/platforms/esp32s3/Bus_RGB.hpp';h.parent.mkdir(parents=True);h.write_text(BUS)
+   hashes={
+    'esp_lcd_panel_rgb':'7fb8382ad2fab5fd532461430311e306a82481a31807b901c1a4077cdc212849',
+    'esp_lcd_panel_ops':'2cc727af0440b4e8797092b9cdcae05fc6ef17ca1c6a8d5cb54486b8d7a219cc'}
+   for name,digest in hashes.items():
+    data=gzip.decompress((ROOT/('tools/tests/fixtures/rgb/'+name+'-v5.5.1.h.gz')).read_bytes())
+    self.assertEqual(hashlib.sha256(data).hexdigest(),digest)
+    (p/(name+'.h')).write_bytes(data)
+   (p/'hal').mkdir();(p/'soc').mkdir()
+   (p/'soc/soc_caps.h').write_text('#define SOC_LCD_RGB_SUPPORTED 1\n#define SOC_LCDCAM_RGB_DATA_WIDTH 16\n')
+   (p/'hal/lcd_types.h').write_text('#pragma once\nusing lcd_clock_source_t=int; constexpr int LCD_CLK_SRC_DEFAULT=0; using lcd_color_space_t=int; using lcd_color_range_t=int; using lcd_yuv_sample_t=int; using lcd_yuv_conv_std_t=int;\n')
+   (p/'esp_lcd_types.h').write_text('#pragma once\n#include <cstddef>\nstruct esp_lcd_panel_t; using esp_lcd_panel_handle_t=esp_lcd_panel_t*;\n')
+   (p/'esp_err.h').write_text('#pragma once\nusing esp_err_t=int; constexpr int ESP_OK=0,ESP_ERR_NO_MEM=1; inline const char* esp_err_to_name(int){return "error";}\n')
+   (p/'esp_idf_version.h').write_text('#define ESP_IDF_VERSION_MAJOR 5\n')
+   (p/'sdkconfig.h').write_text('#define CONFIG_LCD_RGB_ISR_IRAM_SAFE 1\n#define CONFIG_SPIRAM_FETCH_INSTRUCTIONS 1\n#define CONFIG_SPIRAM_RODATA 1\n')
+   (p/'esp_log.h').write_text('#define ESP_LOGE(...) ((void)0)\n#define ESP_LOGI(...) ((void)0)\n')
+   cpp=p/'real.cpp';cpp.write_text('#include "germes/GermesRgbBus.h"\nGermesRgbBus bus;\n')
+   subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DGERMES_PACKET_LINK','-I',str(p),'-I',str(ROOT/'src'),'-fsyntax-only',str(cpp)],check=True)
 if __name__=='__main__':unittest.main()

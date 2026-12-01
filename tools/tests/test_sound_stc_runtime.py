@@ -115,6 +115,12 @@ int main(){
  stc.backlight(true);assert(stc.brightness()==100);
 #if defined(GERMES_PANEL_50) && !defined(GERMES_STC_PWM_DIMMING)
  assert(Wire.commands.back()==0);
+ auto beforeBrightnessWrites=Wire.commands.size();
+ for(int level=1;level<256;++level)stc.setBrightness(level);
+ assert(Wire.commands.size()==beforeBrightnessWrites); // RGB dimming never rewrites PWM.
+ Wire.fail=true;stc.backlight(false);Wire.fail=false;
+ stc.backlight(false);assert(Wire.commands.back()==245); // failed writes may retry.
+ stc.backlight(true);assert(Wire.commands.back()==0);
 #endif
 #endif
  auto &cfg=GermesConfig::instance();

@@ -53,6 +53,16 @@ bool GermesStc::send(uint8_t cmd)
     return false;
 }
 
+bool GermesStc::sendBrightness(uint8_t cmd)
+{
+    // Software dimming must not repeatedly rewrite the STC timer on slider events.
+    // Only cache confirmed writes; sleep, family changes and begin invalidate it.
+    if (germesQuietBacklight() && lastBriCommand == cmd) return true;
+    const bool ok = send(cmd);
+    if (ok) lastBriCommand = cmd;
+    return ok;
+}
+
 void GermesStc::setAutoFamily(uint8_t mode)
 {
     // 0 - авто, 1 - V1.1, 2 - V1.2+/V1.3+, 3 - без STC (V1.0)
@@ -62,6 +72,7 @@ void GermesStc::setAutoFamily(uint8_t mode)
 bool GermesStc::begin(void)
 {
     // Шину уже поднял общий lgfx-backend, тач/RTC живут там же.
+    lastBriCommand = 255;
     found = i2cAck(kAddr);
     if (!found) {
         // No ACK cannot identify the board revision. Never switch a V1.3
@@ -81,9 +92,9 @@ bool GermesStc::begin(void)
         }
         ILOG_INFO("Germes: семейство STC задано вручную (stcFamily=%u)", (unsigned)autoFam);
         if (fam == FAMILY_13)
-            send(k13Max);
+            sendBrightness(k13Max);
         else
-            send(k11Max);
+            sendBrightness(k11Max);
         lastBri = 255;
         return true;
     }
@@ -93,10 +104,10 @@ bool GermesStc::begin(void)
               fam == FAMILY_13 ? "2+/3+" : "1");
     // Максимум яркости - первым делом: иначе панель остаётся тёмной.
     if (fam == FAMILY_13) {
-        send(k13Max);
+        sendBrightness(k13Max);
         send(k13Touch); // разрешить тач (на некоторых ревизиях глушится)
     } else {
-        send(k11Max);
+        sendBrightness(k11Max);
     }
     lastBri = 255;
     return true;
@@ -135,14 +146,15 @@ bool GermesStc::touchResetCycle(uint8_t tries)
 
 void GermesStc::setFamily(Family f)
 {
+    lastBriCommand = 255;
     fam = f;
     if (found && fam != FAMILY_GPIO) {
         // Пере-инициализация после смены семейства: поднять подсветку.
         if (fam == FAMILY_13) {
-            send(k13Max);
+            sendBrightness(k13Max);
             send(k13Touch);
         } else {
-            send(k11Max);
+            sendBrightness(k11Max);
         }
         applyBrightness(lastBri);
     }
@@ -168,7 +180,7 @@ void GermesStc::applyBrightness(uint8_t value255)
         }
         // Quiet5: leave STC PWM at constant maximum; UI dims RGB pixels.
         if (germesQuietBacklight() && value255 != 0) cmd = k13Max;
-        send(cmd);
+        sendBrightness(cmd);
     } else {
         // V1.1: 6 уровней 0x10 (макс) .. 0x06, 0x05 - выкл.
         uint8_t cmd;
@@ -179,7 +191,7 @@ void GermesStc::applyBrightness(uint8_t value255)
             cmd = (uint8_t)(k11Max - (step > 9 ? 9 : step));
         }
         if (germesQuietBacklight() && value255 != 0) cmd = k11Max;
-        send(cmd);
+        sendBrightness(cmd);
     }
     lastBri = value255;
 }

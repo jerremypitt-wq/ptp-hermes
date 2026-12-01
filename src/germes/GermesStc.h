@@ -89,6 +89,7 @@ class GermesStc
   private:
     GermesStc() = default;
     bool send(uint8_t cmd);
+    bool sendBrightness(uint8_t cmd);
     void applyBrightness(uint8_t value255);
 
     bool found = false;
@@ -97,6 +98,7 @@ class GermesStc
     static constexpr uint8_t AUTO = 0;
     uint8_t autoFam = AUTO;
     uint8_t lastBri = 255;
+    uint8_t lastBriCommand = 255; // unknown, not a valid brightness command
     uint32_t beepUntil = 0;
     bool buzzOn = false;
 

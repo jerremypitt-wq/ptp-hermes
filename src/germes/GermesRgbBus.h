@@ -57,7 +57,9 @@ class GermesRgbBus : public lgfx::Bus_RGB
         // Cache invalidation here can discard concurrent CPU writes. Leave it disabled.
         native.flags.bb_invalidate_cache = 0;
         esp_err_t error = esp_lcd_new_rgb_panel(&native, &handle);
-        if (error == ESP_OK) error = esp_lcd_rgb_panel_get_frame_buffer(handle, 1, reinterpret_cast<void **>(&frame));
+        void *nativeFrame = nullptr;
+        if (error == ESP_OK) error = esp_lcd_rgb_panel_get_frame_buffer(handle, 1, &nativeFrame);
+        if (error == ESP_OK) frame = static_cast<uint8_t *>(nativeFrame);
         if (error == ESP_OK && !frame) error = ESP_ERR_NO_MEM;
         if (error == ESP_OK) {
             std::memset(frame, 0, 800 * 480 * 2); // no uninitialized frame during start

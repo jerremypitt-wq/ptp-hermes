@@ -105,12 +105,21 @@ bool GermesRtc::begin(void)
     // Нормальный режим: STOP=0, TEST=0, без прерываний.
     ctrl[0] = 0x00;
     ctrl[1] = 0x00;
-    writeRegs(kRegCtrl1, ctrl, 2);
+    if (!writeRegs(kRegCtrl1, ctrl, 2)) {
+        ILOG_WARN("Germes: RTC control write failed; initialization incomplete");
+        found = false;
+        return false;
+    }
     uint8_t sec = 0;
-    if (readRegs(kRegSec, &sec, 1)) {
+    if (!readRegs(kRegSec, &sec, 1)) {
+        ILOG_WARN("Germes: RTC voltage status read failed");
+        found = false;
+        return false;
+    }
+    {
         vl = ((sec & kVL) != 0);
         if (vl)
-            ILOG_WARN("Germes: RTC сообщает VL=1 (часы сбиты/батарейка села)");
+            ILOG_WARN("Germes: RTC сообщает VL=1 (время недостоверно после низкого напряжения)");
     }
     ILOG_INFO("Germes: RTC BM8563 найден (VL=%d)", (int)vl);
     return true;

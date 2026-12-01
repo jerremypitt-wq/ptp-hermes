@@ -58,6 +58,49 @@ class TextPatch(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         patch.prepare(root, manager, revert=True)
 
+    def test_upgrade_from_284_and_known_api_diagnostics(self):
+        for flavor in ('upstream', 'fork'):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.populate(root, flavor)
+                view = root / 'source/graphics/common/ViewController.cpp'
+                original = view.read_bytes()
+                old = manager.prepare_managed(str(view), patch.VIEW_HASHES[0 if flavor == 'upstream' else 1],
+                                              patch.PREVIOUS_VIEW_PATCHES)
+                manager.apply_managed(old, False)
+                for item in patch.prepare(root, manager):
+                    manager.apply_managed(item, False)
+                text = view.read_text()
+                for tag in ('statusmessage', 'traffic_management', 'tak', 'mesh_beacon'):
+                    self.assertIn('case meshtastic_ModuleConfig_' + tag + '_tag:', text)
+                self.assertIn('case meshtastic_FromRadio_region_presets_tag:', text)
+                self.assertIn('q.mesh_packet_id', text)
+                # Compile and execute the actual inserted switch branches,
+                # including fallthrough guards and queue-status field names.
+                module = text[text.index('                case meshtastic_ModuleConfig_statusmessage_tag:'):text.index('                default:', text.index('                case meshtastic_ModuleConfig_statusmessage_tag:'))]
+                region = text[text.index('            case meshtastic_FromRadio_region_presets_tag:'):text.index('            default:', text.index('            case meshtastic_FromRadio_region_presets_tag:'))]
+                harness = r'''#include <cassert>
+#define ILOG_DEBUG(...) ++hits
+int main(){
+ int hits=0;
+ enum {meshtastic_ModuleConfig_statusmessage_tag=14,meshtastic_ModuleConfig_traffic_management_tag=15,
+ meshtastic_ModuleConfig_tak_tag=16,meshtastic_ModuleConfig_mesh_beacon_tag=17,
+ meshtastic_FromRadio_region_presets_tag=19};
+ for(int tag=14;tag<=17;++tag){switch(tag){MODULE default: assert(false);}}
+ switch(19){REGION default: assert(false);}
+ assert(hits==5);
+}
+'''.replace('MODULE', module).replace('REGION', region)
+                cpp = root / 'api.cpp'
+                cpp.write_text(harness)
+                subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(root/'api')], check=True)
+                subprocess.run([str(root/'api')], check=True)
+                self.assertNotIn('meshqueue full!?', text)
+                self.assertIn('unsupported module config variant', text)  # unknown stays visible
+                for item in patch.prepare(root, manager, revert=True):
+                    manager.revert_managed(item, False)
+                self.assertEqual(view.read_bytes(), original)
+
     def test_build_entry_points(self):
         import runpy
         sys.path.insert(0, str(ROOT / 'tools/tests'))

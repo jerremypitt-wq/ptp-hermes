@@ -27,7 +27,7 @@ struct WireStub {
 };
 inline WireStub Wire;
 '''
-LGFX='#pragma once\n#include <cstddef>\n#include <cstdint>\n#include <Wire.h>\nnamespace lgfx { namespace i2c {\nstruct Result { bool ok=true; int number=0;bool has_value()const{return ok;}int value()const{return number;} };\ninline int pinSda=15,pinScl=16,initCalls=0,writes=0,reads=0;\ninline Result init(int,int sda,int scl){++initCalls;pinSda=sda;pinScl=scl;return {!Wire.fail,0};}\ninline Result getPinSDA(int){return {true,pinSda};}\ninline Result getPinSCL(int){return {true,pinScl};}\ninline Result transactionWrite(int,int,const uint8_t *data,uint8_t len,uint32_t){++writes;for(int i=0;i<len;++i)Wire.commands.push_back(data[i]);return {!Wire.fail,0};}\ninline Result transactionWriteRead(int,int,const uint8_t *,uint8_t,uint8_t *out,size_t len,uint32_t){++reads;for(size_t i=0;i<len;++i)out[i]=0;return {!Wire.fail,0};}\n}}\n'
+LGFX='#pragma once\n#include <cstddef>\n#include <cstdint>\n#include <Wire.h>\nnamespace lgfx { namespace i2c {\nstruct Result { bool ok=true; int number=0;bool has_value()const{return ok;}int value()const{return number;} };\ninline int pinSda=15,pinScl=16,initCalls=0,writes=0,reads=0;inline bool failWrites=false;\ninline Result init(int,int sda,int scl){++initCalls;pinSda=sda;pinScl=scl;return {!Wire.fail,0};}\ninline Result getPinSDA(int){return {true,pinSda};}\ninline Result getPinSCL(int){return {true,pinScl};}\ninline Result transactionWrite(int,int,const uint8_t *data,uint8_t len,uint32_t){++writes;for(int i=0;i<len;++i)Wire.commands.push_back(data[i]);return {!Wire.fail && !failWrites,0};}\ninline Result transactionWriteRead(int,int,const uint8_t *,uint8_t,uint8_t *out,size_t len,uint32_t){++reads;for(size_t i=0;i<len;++i)out[i]=0;return {!Wire.fail,0};}\n}}\n'
 MAIN=r'''
 #include <Arduino.h>
 #include <Wire.h>
@@ -44,7 +44,9 @@ int main(){
 #if GERMES_PANEL_RGB
  assert(GermesI2cBus::begin());assert(GermesI2cBus::begin());assert(lgfx::i2c::initCalls==1);
  assert(stc.begin());
- auto &rtc=GermesRtc::instance();assert(rtc.begin());
+ auto &rtc=GermesRtc::instance();
+ lgfx::i2c::failWrites=true;assert(!rtc.begin());
+ lgfx::i2c::failWrites=false;assert(rtc.begin());
  assert(rtc.setEpoch(1700000000));assert(lgfx::i2c::reads>0);
  uint8_t byte=1;
  int writes=lgfx::i2c::writes;

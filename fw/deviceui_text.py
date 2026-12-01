@@ -37,11 +37,40 @@ VIEW_PATCHES = (
     patch('view->newMessage(p.from, p.to, p.channel, (const char *)p.decoded.payload.bytes, time);',
           'view->newMessage(p.from, p.to, p.channel, text, time);'),
 )
+# Keep the exact 2.8.4 transformation accepted for in-place upgrades.
+PREVIOUS_VIEW_PATCHES = VIEW_PATCHES
+VIEW_PATCHES = VIEW_PATCHES + (
+    patch('''                default:
+                    ILOG_ERROR("unsupported module config variant: %u", module.which_payload_variant);''',
+          '''                case meshtastic_ModuleConfig_statusmessage_tag:
+                case meshtastic_ModuleConfig_traffic_management_tag:
+                case meshtastic_ModuleConfig_tak_tag:
+                case meshtastic_ModuleConfig_mesh_beacon_tag:
+                    // Known firmware settings without a Hermes editor. Do not
+                    // overwrite them or fail the rest of configuration sync.
+                    ILOG_DEBUG("module config has no local editor: %u", module.which_payload_variant);
+                    break;
+                default:
+                    ILOG_WARN("unsupported module config variant: %u", module.which_payload_variant);'''),
+    patch('ILOG_CRIT("meshqueue full!?");',
+          'ILOG_WARN("radio TX queue unavailable/full: free=%u max=%u result=%d packet=%u", (unsigned)q.free, (unsigned)q.maxlen, (int)q.res, (unsigned)q.mesh_packet_id);'),
+    patch('''            default: {
+                ILOG_ERROR("unhandled fromRadio packet variant: %u", from.which_payload_variant);''',
+          '''            case meshtastic_FromRadio_region_presets_tag:
+                // Firmware catalog, not an error and not user configuration.
+                ILOG_DEBUG("region preset catalog received (no local editor)");
+                break;
+            default: {
+                ILOG_WARN("unhandled fromRadio packet variant: %u", from.which_payload_variant);'''),
+)
+
 LOG_PATCHES = (
     patch('uint8_t bytes[messagePayloadSize];', 'uint8_t bytes[messagePayloadSize + 1]; // RAM terminator, not serialized'),
     patch('assert(_len < messagePayloadSize);', 'assert(_len <= messagePayloadSize);'),
     patch('        memcpy(bytes, msg, _len);',
-          '        if (_len)\n            memcpy(bytes, msg, _len);\n        bytes[_len] = 0;'),
+          '''        if (_len)
+            memcpy(bytes, msg, _len);
+        bytes[_len] = 0;'''),
     patch('if (len && _size < messagePayloadSize)', 'if (len && _size <= messagePayloadSize)'),
 )
 
@@ -53,7 +82,8 @@ def prepare(root, manager, revert=False):
     errors = []
     for digest in VIEW_HASHES:
         try:
-            item = manager.prepare_managed(view, digest, VIEW_PATCHES, revert=revert)
+            item = manager.prepare_managed(view, digest, VIEW_PATCHES, revert=revert,
+                                           previous=(PREVIOUS_VIEW_PATCHES,))
             break
         except ValueError as exc:
             errors.append(str(exc))

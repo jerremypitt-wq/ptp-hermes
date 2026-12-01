@@ -195,7 +195,7 @@ class WakeDriverHost(unittest.TestCase):
             (tmp / "main.cpp").write_text(HARNESS, encoding="utf-8")
             (tmp / "util").mkdir()
             (tmp / "util/ILog.h").write_text(
-                "#pragma once\n#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n",
+                "#pragma once\n#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n#define ILOG_WARN(...) ((void)0)\n",
                 encoding="utf-8",
             )
             for panel in ("35", "50", "70"):

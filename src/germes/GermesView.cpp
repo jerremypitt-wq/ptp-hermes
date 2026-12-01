@@ -739,7 +739,7 @@ void GermesView::notifyConnected(const char *info)
 {
     (void)info;
     connected = true;
-    ILOG_INFO("Germes: radio connected");
+    ILOG_INFO("Germes: local PacketAPI connected (RF status independent)");
     announceDossier(); // представиться сети (с rate-limit внутри)
 }
 
@@ -1080,8 +1080,8 @@ void GermesView::handleDossierBeacon(uint32_t from, const char *msg, bool canRep
         persistTime();
         ILOG_INFO("Germes: time adopted from beacon %08x: %u", (unsigned)from, (unsigned)epoch);
     }
-    ILOG_INFO("Germes: dossier %08x '%s' rank=%u group=%u", (unsigned)from, callsign, (unsigned)rank,
-              (unsigned)group);
+    ILOG_DEBUG("Germes: dossier %08x rank=%u group=%u restored=%u", (unsigned)from, (unsigned)rank,
+              (unsigned)group, (unsigned)!canReply);
     if (canReply) {
         // Ответить: новому - представиться; тому, у кого нет времени, -
         // поделиться своим (только доверенным). Петли нет: получивший время

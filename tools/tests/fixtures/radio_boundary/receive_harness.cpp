@@ -13,6 +13,7 @@
 #include <vector>
 
 #define ILOG_INFO(...) ((void)0)
+#define ILOG_DEBUG(...) ((void)0)
 constexpr size_t messagePayloadSize = 233;
 constexpr int c_max_channels = 8;
 constexpr uint8_t kHzSendOk = 0;

@@ -11,6 +11,9 @@ def configure(env):
         return
     raw = env.GetProjectOption("build_flags")
     flags = "\n".join(raw) if isinstance(raw, (list, tuple)) else raw
+    # WM and SD share the RGB slot's SPI wiring. This is a radio profile,
+    # not an SD/audio auto-detection profile. STC, not GPIO8, owns its sound.
+    flags = re.sub(r"(?<!\S)-D\s*(?:HAS_SDCARD|USE_PIN_BUZZER|PIN_BUZZER)(?:=\S+)?(?=\s|$)", "", flags)
     flags = re.sub(r"(?<!\S)-D\s*RAM_SIZE=6144(?=\s|$)", "", flags)
     values = re.findall(r"(?<!\S)-D\s*RAM_SIZE(?:=|\s+)(\S+)", flags)
     if values != ["3072"]:

@@ -64,6 +64,14 @@ VIEW_PATCHES = VIEW_PATCHES + (
                 ILOG_WARN("unhandled fromRadio packet variant: %u", from.which_payload_variant);'''),
 )
 
+PREVIOUS_DIAGNOSTIC_PATCHES = VIEW_PATCHES
+VIEW_PATCHES = VIEW_PATCHES + (
+    patch('    requestRingtone(myNodeNum);',
+          '''#if !MESHTASTIC_EXCLUDE_EXTERNALNOTIFICATION
+    requestRingtone(myNodeNum);
+#endif'''),
+)
+
 LOG_PATCHES = (
     patch('uint8_t bytes[messagePayloadSize];', 'uint8_t bytes[messagePayloadSize + 1]; // RAM terminator, not serialized'),
     patch('assert(_len < messagePayloadSize);', 'assert(_len <= messagePayloadSize);'),
@@ -83,7 +91,7 @@ def prepare(root, manager, revert=False):
     for digest in VIEW_HASHES:
         try:
             item = manager.prepare_managed(view, digest, VIEW_PATCHES, revert=revert,
-                                           previous=(PREVIOUS_VIEW_PATCHES,))
+                                           previous=(PREVIOUS_DIAGNOSTIC_PATCHES, PREVIOUS_VIEW_PATCHES))
             break
         except ValueError as exc:
             errors.append(str(exc))

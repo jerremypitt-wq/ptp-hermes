@@ -63,10 +63,10 @@ bool GermesStc::begin(void)
     // Шину уже поднял общий lgfx-backend, тач/RTC живут там же.
     found = i2cAck(kAddr);
     if (!found) {
-        // V1.0 панелей (5" и 7"): сопроцессора нет, подсветкой владеет
-        // PCA9557 (0x18) или прямой пин, зуммер - GPIO8. Это не ошибка
-        // конфигурации: см. вики Elecrow, «Version 1.0».
-        fam = FAMILY_GPIO;
+        // No ACK cannot identify the board revision. Never switch a V1.3
+        // panel to GPIO8 audio just because its shared bus failed. Legacy
+        // V1.0 GPIO mode requires an explicit stcFamily=3 configuration.
+        fam = (autoFam == 3) ? FAMILY_GPIO : FAMILY_13;
         ILOG_WARN("Germes: STC no ACK at 0x%02X; bus failure or board without STC (revision unknown)", kAddr);
         return false;
     }

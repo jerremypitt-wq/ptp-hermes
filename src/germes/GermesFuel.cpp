@@ -7,6 +7,7 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesFuel.h"
+#include "germes/GermesHardware.h"
 #include "germes/GermesI2cBus.h"
 #include "util/ILog.h"
 
@@ -18,7 +19,7 @@ constexpr uint8_t kRegSoc = 0x04;     // 16 бит, 1/256 %
 constexpr uint8_t kRegVersion = 0x08; // 16 бит, 0/0xFFFF = чипа нет
 constexpr uint8_t kRegCrate = 0x16;   // 16 бит, 0.208 %/час на единицу, знаковый
 
-#if !defined(ARCH_PORTDUINO)
+#if GERMES_HAS_EXTERNAL_FUEL && !defined(ARCH_PORTDUINO)
 // Чтение двух байт (MSB первым) с проверкой, что порт всё ещё наш:
 // если пины порта переопределил кто-то другой - молча выходим, шину не трогаем.
 bool readReg(uint8_t reg, uint16_t &out)
@@ -40,7 +41,7 @@ GermesFuel &GermesFuel::instance(void)
 
 bool GermesFuel::read(uint8_t reg, uint16_t &out) const
 {
-#if defined(ARCH_PORTDUINO)
+#if !GERMES_HAS_EXTERNAL_FUEL || defined(ARCH_PORTDUINO)
     (void)reg;
     (void)out;
     return false;
@@ -56,6 +57,9 @@ bool GermesFuel::begin(void)
     mv = -1;
     rate = 0.0f;
     rateOk = false;
+#if !GERMES_HAS_EXTERNAL_FUEL
+    return false; // No bus probe and no missing-device warning on stock boards.
+#endif
     uint16_t version = 0;
     // VERSION отвечает 0x0011/0x0012 у настоящего чипа; 0 и 0xFFFF - пустая шина.
     if (read(kRegVersion, version) && version != 0 && version != 0xFFFF) {

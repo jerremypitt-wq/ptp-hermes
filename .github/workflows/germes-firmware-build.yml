@@ -109,6 +109,8 @@ jobs:
           PY
           fi
           exit "$result"
+      - name: Audit linked firmware composition
+        run: python tools/build/audit_firmware.py --build-dir firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes
       - name: Mark artifacts as not hardware tested
         shell: bash
         run: |
@@ -120,5 +122,6 @@ jobs:
           path: |
             germes-*-${{ matrix.panel }}in.zip
             CI-FIRMWARE-UNTESTED.txt
+            firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes/germes-audit.json
           if-no-files-found: error
           retention-days: 14

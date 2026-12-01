@@ -51,10 +51,12 @@ class FirmwareBuildEnvs(unittest.TestCase):
         for panel in ('50', '70'):
             env = Env(PIOENV='elecrow-adv-' + panel + '-germes',
                       build_flags=['-D CROW_SELECT=2', '-D RAM_SIZE=6144', '-D RAM_SIZE=3072',
-                                   '-D GERMES_PANEL_' + panel, '-D LOG_DEBUG_INC=\"DebugConfiguration.h\"'])
+                                   '-D HAS_SDCARD', '-D USE_PIN_BUZZER', '-D GERMES_PANEL_' + panel, '-D LOG_DEBUG_INC=\"DebugConfiguration.h\"'])
             configure(env)
             flags = env['BUILD_FLAGS']
             self.assertNotIn('6144', flags)
+            self.assertNotIn('HAS_SDCARD', flags)
+            self.assertNotIn('USE_PIN_BUZZER', flags)
             self.assertEqual(flags.count('RAM_SIZE=3072'), 1)
             self.assertIn('LOG_DEBUG_INC=', flags)
             self.assertEqual(flags, env['env:' + env['PIOENV'] + '.build_flags'])

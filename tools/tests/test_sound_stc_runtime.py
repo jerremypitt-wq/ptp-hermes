@@ -57,6 +57,7 @@ MAIN=r'''
 #include "germes/GermesStc.h"
 #include "germes/GermesRtc.h"
 #include "germes/GermesFuel.h"
+#include "germes/GermesHardware.h"
 #include "germes/GermesI2cBus.h"
 #include <LovyanGFX.hpp>
 #include <cassert>
@@ -81,7 +82,13 @@ int main(){
  // Actual optional-gauge driver NACK followed by real STC commands. No
  // reinitialization/takeover is allowed between these transactions.
  int inits=lgfx::i2c::initCalls;
+ int readsBefore=lgfx::i2c::reads;
  assert(!GermesFuel::instance().begin());
+#if GERMES_HAS_EXTERNAL_FUEL
+ assert(lgfx::i2c::reads==readsBefore+1);
+#else
+ assert(lgfx::i2c::reads==readsBefore); // Stock board does not probe imaginary fuel hardware.
+#endif
  stc.amp(false);assert(Wire.commands.back()==249);
  stc.buzzer(false);assert(Wire.commands.back()==247);
  assert(lgfx::i2c::lastFrequency==100000 && lgfx::i2c::initCalls==inits);
@@ -112,6 +119,9 @@ int main(){
  sound.stop();assert(!sound.busy());
 #if GERMES_PANEL_RGB
  assert(Wire.commands.back()==247 && !tones);
+ stc.setAutoFamily(0);Wire.fail=true;assert(!stc.begin());Wire.fail=false;
+ sound.init();assert(!gpioCalls && !tones); // A bus failure is NOT V1.0.
+
 #else
  assert(tones && offCalls);
 #endif
@@ -124,8 +134,8 @@ class SoundStc(unittest.TestCase):
    (p/'Arduino.h').write_text(ARDUINO);(p/'Wire.h').write_text(WIRE);(p/'LovyanGFX.hpp').write_text(LGFX)
    (p/'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n#define ILOG_WARN(...) ((void)0)\n')
    (p/'main.cpp').write_text(MAIN)
-   for panel in ('35','50','70'):
+   for panel,external in (('35',0),('50',0),('70',0),('50',1),('70',1)):
     binary=p/('sound'+panel)
-    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DGERMES_PANEL_'+panel,'-I',str(p),'-I',str(ROOT/'src'),str(ROOT/'src/germes/GermesSound.cpp'),str(ROOT/'src/germes/GermesStc.cpp'),str(ROOT/'src/germes/GermesI2cBus.cpp'),str(ROOT/'src/germes/GermesRtc.cpp'),str(ROOT/'src/germes/GermesFuel.cpp'),str(p/'main.cpp'),'-o',str(binary)],check=True)
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DGERMES_EXTERNAL_MAX17048='+str(external),'-DGERMES_PANEL_'+panel,'-I',str(p),'-I',str(ROOT/'src'),str(ROOT/'src/germes/GermesSound.cpp'),str(ROOT/'src/germes/GermesStc.cpp'),str(ROOT/'src/germes/GermesI2cBus.cpp'),str(ROOT/'src/germes/GermesRtc.cpp'),str(ROOT/'src/germes/GermesFuel.cpp'),str(p/'main.cpp'),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
 if __name__=='__main__':unittest.main()

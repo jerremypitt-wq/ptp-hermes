@@ -17,7 +17,7 @@ class RadioPins(unittest.TestCase):
    p=Path(d);header=p/'variant.h';header.write_bytes(original)
    for _ in range(2):
     overlay.apply_managed(overlay.prepare_managed(str(header),overlay.RADIO_VARIANT_SHA256,overlay.RADIO_VARIANT_PATCHES),False)
-   for panel,crow,legacy,cs,busy in [('50',2,False,2,8),('50',2,True,0,2),('70',2,False,0,2),('35',1,False,0,46)]:
+   for panel,crow,legacy,cs,busy in [('50',2,False,8,2),('50',2,True,0,2),('70',2,False,0,2),('35',1,False,0,46)]:
     code='#include "variant.h"\n'
     for name,value in [('LORA_CS',cs),('SX126X_CS',cs),('LORA_DIO2',busy),('SX126X_BUSY',busy),('LORA_SCK',10 if crow==1 else 5),('LORA_RESET',2 if crow==1 else 19),('LORA_DIO1',1 if crow==1 else 20)]:
      code+=f'static_assert({name}=={value},"{name}");\n'
@@ -35,9 +35,19 @@ class RadioPins(unittest.TestCase):
    original=(ROOT/'tools/tests/fixtures/overlay/elecrow_variant.h').read_bytes();header.write_bytes(original)
    result=run_overlay(fw)
    self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-   self.assertIn(b'#define LORA_CS 2',header.read_bytes())
+   self.assertIn(b'#define LORA_CS 8',header.read_bytes())
    result=run_overlay(fw,'--revert')
    self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+   self.assertEqual(header.read_bytes(),original)
+ def test_upgrade_previous_wrong_pin_patch(self):
+  original=(ROOT/'tools/tests/fixtures/overlay/elecrow_variant.h').read_bytes()
+  with tempfile.TemporaryDirectory() as d:
+   header=Path(d)/'variant.h';header.write_bytes(original)
+   overlay.apply_managed(overlay.prepare_managed(str(header),overlay.RADIO_VARIANT_SHA256,overlay.PREVIOUS_RADIO_VARIANT_PATCHES),False)
+   overlay.apply_managed(overlay.prepare_managed(str(header),overlay.RADIO_VARIANT_SHA256,overlay.RADIO_VARIANT_PATCHES,previous=(overlay.PREVIOUS_RADIO_VARIANT_PATCHES,)),False)
+   self.assertIn(b'#define LORA_CS 8',header.read_bytes())
+   self.assertNotIn(b'#define LORA_DIO2 8',header.read_bytes())
+   overlay.revert_managed(overlay.prepare_managed(str(header),overlay.RADIO_VARIANT_SHA256,overlay.RADIO_VARIANT_PATCHES,revert=True),False)
    self.assertEqual(header.read_bytes(),original)
  def test_unknown_variant_refused(self):
   with tempfile.TemporaryDirectory() as d:

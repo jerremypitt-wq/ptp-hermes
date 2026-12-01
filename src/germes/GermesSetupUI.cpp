@@ -1887,6 +1887,13 @@ void GermesUI::buildSetDisplay(void)
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
 
     sectionLabel(body, "Яркость экрана");
+#if defined(GERMES_PANEL_50) && !defined(GERMES_STC_PWM_DIMMING)
+    lv_obj_t *quietHint = lv_label_create(body);
+    lv_label_set_text(quietHint, "Тихое затемнение изображения. Подсветка работает на полной мощности.");
+    lv_obj_set_width(quietHint, lv_pct(100));
+    lv_label_set_long_mode(quietHint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(quietHint, GermesTheme::fontSmall(), LV_PART_MAIN);
+#endif
     setBrightness = lv_slider_create(body);
     lv_slider_set_range(setBrightness, 20, 255);
     lv_slider_set_value(setBrightness, cfg.brightness, LV_ANIM_OFF);

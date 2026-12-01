@@ -3,6 +3,7 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesStc.h"
+#include "germes/GermesBacklight.h"
 #include "util/ILog.h"
 
 #if defined(ARDUINO_ARCH_ESP32) || defined(ARCH_ESP32)
@@ -165,6 +166,8 @@ void GermesStc::applyBrightness(uint8_t value255)
             uint32_t v = (uint32_t)(255 - value255) * k13Min / 255u;
             cmd = (uint8_t)(v > k13Min ? k13Min : v);
         }
+        // Quiet5: leave STC PWM at constant maximum; UI dims RGB pixels.
+        if (germesQuietBacklight() && value255 != 0) cmd = k13Max;
         send(cmd);
     } else {
         // V1.1: 6 уровней 0x10 (макс) .. 0x06, 0x05 - выкл.
@@ -175,6 +178,7 @@ void GermesStc::applyBrightness(uint8_t value255)
             uint8_t step = (uint8_t)((uint32_t)(255 - value255) * 10u / 255u); // 0..10
             cmd = (uint8_t)(k11Max - (step > 9 ? 9 : step));
         }
+        if (germesQuietBacklight() && value255 != 0) cmd = k11Max;
         send(cmd);
     }
     lastBri = value255;

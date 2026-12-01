@@ -36,6 +36,7 @@
 #include "germes/GermesDisplay.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesStc.h"
+#include "germes/GermesBacklight.h"
 #include "germes/GermesI2cBus.h"
 #include "germes/GermesWakeGate.h"
 #include "graphics/driver/LGFXDriver.h"
@@ -91,6 +92,10 @@ class GermesLGFXDriver : public LGFXDriver<GermesPanel>
         // Таймаут экрана - наш (охранник сна в UI), а не штатный: на 5"/7"
         // штатный путь гасит панель без участия STC и экран не возвращается.
         LGFXDriver<GermesPanel>::setScreenTimeout(0);
+        if (germesQuietBacklight()) {
+            lv_display_set_flush_cb(this->display, quietFlush);
+            ILOG_INFO("Germes: quiet brightness uses RGB dimming, LED backlight stays at full power");
+        }
         gPanelReady = true;
         // Подсветку поднять сразу: после сброса STC держит её выключенной.
         germesPanelSetBrightness(gBrightness ? gBrightness : 200);
@@ -115,11 +120,12 @@ class GermesLGFXDriver : public LGFXDriver<GermesPanel>
     // Яркость. У 3.5" - штатный Light_PWM. У 5"/7" Light нет (подсветкой
     // владеет STC), поэтому базовый метод трогать бессмысленно: сообщаем
     // яркость в STC и запоминаем её для возврата из сна.
+    uint8_t getBrightness(void) override { return gBrightness; }
+
     void setBrightness(uint8_t level) override
     {
 #if GERMES_PANEL_RGB
-        gBrightness = level;
-        GermesStc::instance().setBrightness(level);
+        germesPanelSetBrightness(level);
 #else
         LGFXDriver<GermesPanel>::setBrightness(level);
         gBrightness = level;
@@ -135,6 +141,18 @@ class GermesLGFXDriver : public LGFXDriver<GermesPanel>
     }
 
   private:
+    static void quietFlush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels)
+    {
+        const auto format = lv_display_get_color_format(disp);
+        if (germesQuietBacklight() && (format == LV_COLOR_FORMAT_RGB565 || format == LV_COLOR_FORMAT_RGB565_SWAPPED)) {
+            // The pinned driver uses packed RGB565 PARTIAL buffers; each area is redrawn
+            // before flush. Never dim the persistent framebuffer or a retained DIRECT buffer.
+            germesDimPixels(pixels, size_t(lv_area_get_width(area)) * lv_area_get_height(area),
+                            gBrightness, format == LV_COLOR_FORMAT_RGB565_SWAPPED);
+        }
+        LGFXDriver<GermesPanel>::display_flush(disp, area, pixels);
+    }
+
     // Своё чтение тача: во сне не отдаём LVGL ни одного касания, а
     // пробуждение - только одиночным коротким тапом (GermesWakeGate).
     static void readWakeTouch(lv_indev_t *indev, lv_indev_data_t *data)
@@ -264,13 +282,20 @@ bool germesPanelIsSpi(void)
 
 void germesPanelSetBrightness(uint8_t level)
 {
+    const bool changed = gBrightness != level;
     gBrightness = level;
     if (!gDriver)
         return;
 #if GERMES_PANEL_RGB
     // 5"/7": единственный путь к подсветке - STC8H1K28 по I2C.
     GermesStc::instance().setBrightness(level);
+    if (changed && gPanelReady && germesQuietBacklight()) {
+        lv_obj_invalidate(lv_screen_active());
+        lv_obj_invalidate(lv_layer_top());
+        lv_obj_invalidate(lv_layer_sys());
+    }
 #else
+    (void)changed;
     gDriver->LGFXDriver<GermesPanel>::setBrightness(level);
 #endif
 }

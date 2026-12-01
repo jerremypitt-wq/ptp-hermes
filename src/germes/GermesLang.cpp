@@ -145,6 +145,7 @@ const Pair kTable[] = {
     {"Экран и тема", "Display and theme"},
     {"Яркость, таймаут, вид", "Brightness, timeout, look"},
     {"Яркость экрана", "Screen brightness"},
+    {"Тихое затемнение изображения. Подсветка работает на полной мощности.", "Quiet image dimming. Backlight stays at full power."},
     {"Таймаут экрана", "Screen timeout"},
     {"Тема", "Theme"},
     {"Цвет", "Color"},

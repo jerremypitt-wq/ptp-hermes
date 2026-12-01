@@ -10,15 +10,13 @@
 // ПИНЫ И ТАЙМИНГИ - из официального LovyanGFX_Driver.h Elecrow для серии
 // Advance 5.0/7.0 и из стокового варианта Meshtastic elecrow_panel; схема
 // V1.5 подтверждает разводку J9/J11 на IO4/5/6/19/20 через ключи CH486F.
-// Радио V1.3 (схема Elecrow, J9/J11): SCK5/MISO4/MOSI6,
-// CS2, RESET19, DIO1=20, BUSY8. IO0 у V1.3 только BOOT!
-// fw/overlay.py исправляет upstream variant.h только для GERMES_PANEL_50;
-// GERMES_RADIO_LEGACY_PINOUT сохраняет старую раскладку ранних плат.
-//
-// ПРОВЕРИТЬ ПО ПРИБОРУ: частота пиксель-клока. В коде 14 МГц (как в стоковом
-// MUI), у вендора в уроках 18 МГц, в старом примере 21 МГц — при мерцании
-// поднять через GERMES_RGB_FREQ_WRITE. И ревизия платы: у 5.0" нумерация
-// своя (V1.0 PCA9557 -> V1.1 STC 0x05..0x10 -> V1.2+ STC 0..245).
+// Радио: заводской HMI-bigInch5 V1.2 (основа V1.3), SX1262 test:
+// CS8, BUSY2, RESET19, DIO1=20, SPI SCK5/MISO4/MOSI6.
+// Подписи generic-slot IO2_W_CS/IO8_W_BUSY не являются pinout SX1262!
+// fw/overlay.py исправляет upstream CS0 и прежний ошибочный патч2/8.
+// GERMES_RADIO_LEGACY_PINOUT сохраняет upstream0/2 для ранних плат.
+// RGB: native ESP-IDF5, PCLK16MHz (точный пример V1.2/V1.3), bounce SRAM,
+// XIP/cache-safe ISR; параметры инициализируются штатным esp_lcd, не GDMA hack.
 //
 // Этот файл инклудится явно там, где нужен класс панели (только
 // src/germes/GermesDisplay.cpp). Глобальный -include НЕ используется:
@@ -35,6 +33,7 @@
 // (в общий LovyanGFX.hpp не входят, чтобы не тянуть их на все платформы).
 #include <lgfx/v1/platforms/esp32s3/Bus_RGB.hpp>
 #include <lgfx/v1/platforms/esp32s3/Panel_RGB.hpp>
+#include "germes/GermesRgbBus.h"
 
 #if defined(GERMES_UI)
 // Определена в src/germes/GermesDisplay.cpp; нужна на 3.5" для книжной
@@ -48,7 +47,7 @@ bool germesIsPortrait(void);
 // с V1.2 владеет STC8H1K28), без Light - яркость идёт в STC командой по I2C.
 class LGFX_ELECROW_ADV_50 : public lgfx::LGFX_Device
 {
-    lgfx::Bus_RGB _bus;
+    GermesRgbBus _bus;
     lgfx::Panel_RGB _panel;
     lgfx::Touch_GT911 _touch;
 
@@ -106,7 +105,7 @@ class LGFX_ELECROW_ADV_50 : public lgfx::LGFX_Device
             cfg.pin_hsync = 40;
             cfg.pin_pclk = 39;
 #ifndef GERMES_RGB_FREQ_WRITE
-#define GERMES_RGB_FREQ_WRITE 14000000
+#define GERMES_RGB_FREQ_WRITE 16000000
 #endif
             cfg.freq_write = GERMES_RGB_FREQ_WRITE;
             cfg.hsync_polarity = 0;

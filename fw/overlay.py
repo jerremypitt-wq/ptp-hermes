@@ -97,13 +97,21 @@ NODEDB_SHA256 = "82c1491c1542fb96e28a653b1e8e381f44996ff67d5c2256d3564bf990f9534
 LEGACY_SHA256 = "193d3865f7d95488bd61e2ec154d02051ebd0b870f0ce1478a204a4135d45ec9"
 WARM_SHA256 = "7254a96955a7af0510f4a675276b31ca26aebe7cc751db32ff22460f5b099d47"
 RADIO_VARIANT_SHA256 = "9c9b2ff52da4418cdaad569c4800785f9b7980aed31cd41eb83b1eba4581e0f5"
-RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.3 schematic: J11.5=IO2 CS, J11.6=IO8 BUSY.
+PREVIOUS_RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.3 schematic: J11.5=IO2 CS, J11.6=IO8 BUSY.
 // IO0 is BOOT, not connected to this revision's wireless slot.
 #if defined(GERMES_PANEL_50) && !defined(GERMES_RADIO_LEGACY_PINOUT)
 #undef LORA_CS
 #define LORA_CS 2
 #undef LORA_DIO2
 #define LORA_DIO2 8
+#endif
+#define SX126X_CS LORA_CS''', 1),)
+# Exact factory_sourcecode/V1.2/HMI-bigInch5: NSS8, BUSY2.
+# The schematic's wireless-net labels describe the generic/nRF slot, not SX1262.
+RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.2/V1.3 factory SX1262 test: NSS8, BUSY2.
+#if defined(GERMES_PANEL_50) && !defined(GERMES_RADIO_LEGACY_PINOUT)
+#undef LORA_CS
+#define LORA_CS 8
 #endif
 #define SX126X_CS LORA_CS''', 1),)
 MOTION_SHA256 = "be5a357fe039b79f80fbc58b7c4f7446cd7ad282888fd31a086027c131665ff4"
@@ -1256,7 +1264,7 @@ def main():
     text_module_cpp = os.path.join(fw, "src", "modules", "TextMessageModule.cpp")
 
     radio_variant = os.path.join(fw, "variants", "esp32s3", "elecrow_panel", "variant.h")
-    radio_items = ([prepare_managed(radio_variant, RADIO_VARIANT_SHA256, RADIO_VARIANT_PATCHES, revert=args.revert)]
+    radio_items = ([prepare_managed(radio_variant, RADIO_VARIANT_SHA256, RADIO_VARIANT_PATCHES, revert=args.revert, previous=(PREVIOUS_RADIO_VARIANT_PATCHES,))]
                    if os.path.exists(radio_variant) else [])
 
     # Explicit dependency revealed by removing environmental telemetry on35.

@@ -104,7 +104,18 @@ int main(){
  stc.buzzer(false);assert(Wire.commands.back()==247);
  Wire.commands.clear();
  for(int brightness=0;brightness<256;++brightness)stc.setBrightness(brightness);
- for(auto command:Wire.commands)assert(command<=245);
+ for(auto command:Wire.commands){
+#if defined(GERMES_PANEL_50) && !defined(GERMES_STC_PWM_DIMMING)
+  assert(command==0 || command==245); // Never start STC PWM in quiet mode.
+#else
+  assert(command<=245);
+#endif
+ }
+ stc.setBrightness(100);stc.backlight(false);assert(Wire.commands.back()==245);
+ stc.backlight(true);assert(stc.brightness()==100);
+#if defined(GERMES_PANEL_50) && !defined(GERMES_STC_PWM_DIMMING)
+ assert(Wire.commands.back()==0);
+#endif
 #endif
  auto &cfg=GermesConfig::instance();
  for(unsigned set=0;set<3;++set){

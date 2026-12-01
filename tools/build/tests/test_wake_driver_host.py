@@ -34,6 +34,18 @@ DRIVER = r'''#pragma once
 using lv_coord_t = int;
 struct lv_point_t { int x, y; };
 struct lv_display_t {};
+struct lv_area_t { int x1,y1,x2,y2; };
+inline int lv_area_get_width(const lv_area_t *a){return a->x2-a->x1+1;}
+inline int lv_area_get_height(const lv_area_t *a){return a->y2-a->y1+1;}
+constexpr int LV_COLOR_FORMAT_RGB565=1,LV_COLOR_FORMAT_RGB565_SWAPPED=2;
+inline int lv_display_get_color_format(lv_display_t*){return LV_COLOR_FORMAT_RGB565_SWAPPED;}
+inline void (*flush_callback)(lv_display_t*,const lv_area_t*,uint8_t*)=nullptr;
+inline int invalidations=0,flushes=0;
+inline void lv_display_set_flush_cb(lv_display_t*,decltype(flush_callback) cb){flush_callback=cb;}
+inline void* lv_screen_active(){return nullptr;}
+inline void* lv_layer_top(){return nullptr;}
+inline void* lv_layer_sys(){return nullptr;}
+inline void lv_obj_invalidate(void*){++invalidations;}
 struct lv_indev_t {};
 struct lv_timer_t {};
 struct lv_indev_data_t { int state = 0; lv_point_t point = {0, 0}; };
@@ -59,9 +71,11 @@ struct DeviceGUI {};
 class DisplayDriver {
 protected:
     lv_indev_t *touch = nullptr;
+    lv_display_t* display = getDisplay();
 public:
     virtual ~DisplayDriver() = default;
     virtual void init(DeviceGUI *) { static lv_indev_t indev; touch = &indev; }
+    virtual uint8_t getBrightness() {return 255;}
     virtual void setBrightness(uint8_t) {}
     virtual void setScreenTimeout(uint16_t) {}
     lv_display_t *getDisplay() { static lv_display_t d; return &d; }
@@ -69,6 +83,7 @@ public:
 template<class T> class LGFXDriver : public DisplayDriver {
 protected:
     T *tft = new T;
+    static void display_flush(lv_display_t*,const lv_area_t*,uint8_t*){++flushes;}
 public:
     LGFXDriver(uint16_t, uint16_t) {}
     void init(DeviceGUI *gui) override { DisplayDriver::init(gui); }
@@ -103,6 +118,7 @@ HARNESS = r'''#include "graphics/driver/LGFXDriver.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesDisplay.h"
 #include "germes/GermesStc.h"
+#include "germes/GermesBacklight.h"
 #include <cassert>
 int indev_mode = LV_INDEV_MODE_EVENT;
 read_cb_t read_callback = nullptr;
@@ -139,6 +155,15 @@ int main() {
     read(5, 0);
     assert(data.state == LV_INDEV_STATE_RELEASED);
     germesPanelSetBrightness(133);
+#if defined(GERMES_PANEL_50)
+    assert(flush_callback && driver->getBrightness()==133);
+    uint8_t pixels[2]={255,255};lv_area_t area={0,0,0,0};
+    flush_callback(driver->getDisplay(),&area,pixels);
+    assert(((pixels[0]<<8)|pixels[1])==germesDim565(65535,133));
+    assert(flushes==1 && invalidations>=3);
+#else
+    assert(!flush_callback);
+#endif
     germesPanelBacklight(false);
     assert(germesPanelAsleep() && !germesPanelBacklightOn() && germesPanelBrightness() == 133);
 #if GERMES_PANEL_RGB
@@ -158,7 +183,7 @@ int main() {
     assert(!germesPanelAsleep() && germesPanelBacklightOn() && activity_count == 1);
     assert(data.state == LV_INDEV_STATE_RELEASED && germesPanelBrightness() == 133);
 #if GERMES_PANEL_RGB
-    assert(Wire.commands.back() == (255 - 133) * 244 / 255);
+    assert(Wire.commands.back() == (germesQuietBacklight() ? 0 : (255 - 133) * 244 / 255));
     assert(GermesStc::instance().brightness() == 133);
 #else
     assert(physical_level == 133);

@@ -16,8 +16,9 @@ def configure(env):
     flags = re.sub(r"(?<!\S)-D\s*(?:HAS_SDCARD|USE_PIN_BUZZER|PIN_BUZZER)(?:=\S+)?(?=\s|$)", "", flags)
     flags = re.sub(r"(?<!\S)-D\s*RAM_SIZE=6144(?=\s|$)", "", flags)
     values = re.findall(r"(?<!\S)-D\s*RAM_SIZE(?:=|\s+)(\S+)", flags)
-    if values != ["3072"]:
-        raise RuntimeError("Germes: expected exactly one RAM_SIZE=3072, got " + repr(values))
+    expected = "2048" if env["PIOENV"] == "elecrow-adv-50-germes" else "3072"
+    if values != [expected]:
+        raise RuntimeError("Germes: expected exactly one RAM_SIZE=" + expected + ", got " + repr(values))
     env.Replace(BUILD_FLAGS=flags)
     env.GetProjectConfig().set("env:" + env["PIOENV"], "build_flags", flags)
 

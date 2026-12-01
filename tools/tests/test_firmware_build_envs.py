@@ -49,15 +49,16 @@ class FirmwareBuildEnvs(unittest.TestCase):
             def set(self, section, option, value):
                 self[section + '.' + option] = value
         for panel in ('50', '70'):
+            arena = 2048 if panel == '50' else 3072
             env = Env(PIOENV='elecrow-adv-' + panel + '-germes',
-                      build_flags=['-D CROW_SELECT=2', '-D RAM_SIZE=6144', '-D RAM_SIZE=3072',
+                      build_flags=['-D CROW_SELECT=2', '-D RAM_SIZE=6144', '-D RAM_SIZE=' + str(arena),
                                    '-D HAS_SDCARD', '-D USE_PIN_BUZZER', '-D GERMES_PANEL_' + panel, '-D LOG_DEBUG_INC=\"DebugConfiguration.h\"'])
             configure(env)
             flags = env['BUILD_FLAGS']
             self.assertNotIn('6144', flags)
             self.assertNotIn('HAS_SDCARD', flags)
             self.assertNotIn('USE_PIN_BUZZER', flags)
-            self.assertEqual(flags.count('RAM_SIZE=3072'), 1)
+            self.assertEqual(flags.count('RAM_SIZE=' + str(arena)), 1)
             self.assertIn('LOG_DEBUG_INC=', flags)
             self.assertEqual(flags, env['env:' + env['PIOENV'] + '.build_flags'])
             env['build_flags'] = flags
@@ -90,6 +91,7 @@ build_flags = -D CROW_SELECT=1
 extends = arduino_base
 platform = espressif32
 board = crowpanel
+custom_sdkconfig = CONFIG_TEST=y
 build_flags = -D CROW_SELECT=2
   -D RAM_SIZE=6144
 ''')
@@ -128,14 +130,14 @@ build_flags = -D CROW_SELECT=2
         env.ProcessUnFlags(cfg["build_unflags"])
         defines = env.get("CPPDEFINES", [])
         self.assertEqual([d for d in defines if isinstance(d, (tuple, list)) and d[0] == "RAM_SIZE"],
-                         [("RAM_SIZE", 3072)])
+                         [("RAM_SIZE", 2048 if panel == "50" else 3072)])
         self.assertIn("GERMES_PANEL_" + panel, defines)
         self.assertFalse(env.get("LIBS"))
         self.assertNotIn("-std=gnu++11", env.get("CXXFLAGS", []))
         flags = shlex.split(env.subst("$_CPPDEFFLAGS"))
         self.assertFalse(any(flag.startswith("-U") for flag in flags))
         result = subprocess.run(["g++", "-std=c++17", "-Werror", *flags, "-x", "c++", "-fsyntax-only", "-"],
-                                input="static_assert(RAM_SIZE == 3072);\nstatic_assert(GERMES_PANEL_" + panel + " == 1);\n",
+                                input="static_assert(RAM_SIZE == " + ("2048" if panel == "50" else "3072") + ");\nstatic_assert(GERMES_PANEL_" + panel + " == 1);\n",
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 

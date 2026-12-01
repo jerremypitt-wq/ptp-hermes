@@ -1240,6 +1240,17 @@ def main():
     ui_roots = deviceui_text.installed(os.path.join(fw, ".pio", "libdeps", ENV))
     ui_items = [item for root in ui_roots
                 for item in deviceui_text.prepare(root, ui_manager, revert=args.revert)]
+    # Both pinned build flavors use LovyanGFX 1.2.28. Preflight alongside
+    # device-ui so unknown sources cannot be patched by partial matching.
+    if panel in ("50", "70"):
+        rgb_spec = importlib.util.spec_from_file_location("germes_rgb_cache", os.path.join(REPO, "fw", "rgb_cache.py"))
+        rgb_cache = importlib.util.module_from_spec(rgb_spec)
+        rgb_spec.loader.exec_module(rgb_cache)
+        rgb_roots = rgb_cache.installed(os.path.join(fw, ".pio", "libdeps", ENV))
+        ui_items += [item for root in rgb_roots
+                     for item in rgb_cache.prepare(root, ui_manager, revert=args.revert)]
+        if not rgb_roots:
+            print("WARNING: LovyanGFX not installed; RGB cache-off fix NOT applied; rerun after pkg install")
     if not ui_roots:
         print("WARNING: device-ui not installed; text safety patch NOT applied; rerun after pkg install")
 

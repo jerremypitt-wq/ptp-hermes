@@ -30,6 +30,7 @@
 #ifdef __cplusplus
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
+#include "germes/GermesRgbAllocation.h"
 // RGB-панель и параллельная шина: в LovyanGFX они отдельными заголовками
 // (в общий LovyanGFX.hpp не входят, чтобы не тянуть их на все платформы).
 #include <lgfx/v1/platforms/esp32s3/Bus_RGB.hpp>
@@ -45,7 +46,7 @@ bool germesIsPortrait(void);
 // Класс с тем же именем, что и у вендорского примера, но собранный под
 // Hermes: без TCA9534 (PCA9557 был только на ревизиях до V1.2, подсветкой
 // с V1.2 владеет STC8H1K28), без Light - яркость идёт в STC командой по I2C.
-class LGFX_ELECROW_ADV_50 : public lgfx::LGFX_Device
+class LGFX_ELECROW_ADV_50 : public lgfx::LGFX_Device, public GermesRgbAllocation
 {
     lgfx::Bus_RGB _bus;
     lgfx::Panel_RGB _panel;

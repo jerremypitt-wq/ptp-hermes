@@ -224,8 +224,12 @@ def ensure_overlay(root, fw, py, env=None):
     ensure_firmware_envs(root, fw)
     code = run_stream([py, "-m", "platformio", "pkg", "install", "-e", env], fw)
     if code != 0:
-        raise Fail("pio pkg install не удался (сеть? VPN?).\n"
-                   "Что делать: выключи VPN и повтори команду.")
+        raise Fail("pio pkg install не удался. Причина указана выше, VPN не предполагается.\n"
+                   "Если ошибка: uv installation via pip / Failed to install Python dependencies into penv,\n"
+                   "восстановите только Python-окружение (старое сохранится):\n"
+                   "  py -3.13 tools\\build\\repair_pio.py --recreate\n"
+                   "Запускайте из корня репозитория, закрыв другие сборки и мониторы порта.\n"
+                   "Если восстановление не удалось, пришлите полный вывод pip.")
     # Оверлей - ВСЕГДА заново: пропуск при «на месте» замораживал исходники
     # Гермеса в firmware-hz на первой применённой версии (эпоха 1.7.0) -
     # компилятор не видел правки 1.7.1+. overlay.py идемпотентен

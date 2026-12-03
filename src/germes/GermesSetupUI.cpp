@@ -223,11 +223,12 @@ lv_obj_t *GermesUI::simpleKeyDropdown(lv_obj_t *parent, uint8_t selected)
     char opts[160] = "";
     for (uint8_t i = 0; i < kSimpleKeyCount; i++) {
         strcat(opts, kSimpleKeys[i]);
-        if (i + 1 < kSimpleKeyCount)
-            strcat(opts, "\n");
+        strcat(opts, "\n");
     }
+    // Последний пункт сохраняет неизвестный/пользовательский PSK без замены.
+    strcat(opts, "Не менять (текущий)");
     lv_dropdown_set_options(dd, opts);
-    lv_dropdown_set_selected(dd, selected < kSimpleKeyCount ? selected : 1);
+    lv_dropdown_set_selected(dd, selected <= kSimpleKeyCount ? selected : 1);
     lv_obj_set_width(dd, lv_pct(100));
     styleDropdownList(dd);
     return dd;
@@ -243,7 +244,7 @@ static uint8_t currentKeyIndex(GermesView *view, uint8_t ch)
         return 0;
     if (c->settings.psk.size == 1 && c->settings.psk.bytes[0] < kSimpleKeyCount)
         return c->settings.psk.bytes[0];
-    return 1; // свой длинный ключ - в списке нет, будет заменён
+    return kSimpleKeyCount; // пользовательский PSK: по умолчанию не менять
 }
 
 static bool hasCustomKey(GermesView *view, uint8_t ch)
@@ -1623,9 +1624,9 @@ void GermesUI::buildSetChannelDetail(void)
     setDetailKey = simpleKeyDropdown(body, currentKeyIndex(view, cur));
     if (hasCustomKey(view, cur)) {
         lv_obj_t *w = lv_label_create(body);
-        lv_label_set_text(w, "Внимание: на канале свой длинный ключ, он будет заменён.");
+        lv_label_set_text(w, "На канале свой ключ. Он сохранится, пока вы явно не выберете другой.");
         lv_obj_set_style_text_font(w, GermesTheme::fontSmall(), LV_PART_MAIN);
-        lv_obj_set_style_text_color(w, gmColor(GermesTheme::current().dangerFg), LV_PART_MAIN);
+        lv_obj_set_style_text_color(w, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
     }
 
     // Компактно: кнопка по ширине содержимого у правого края панели, а не
@@ -1684,6 +1685,8 @@ void GermesUI::cbSetApplyChannelDetail(lv_event_t *e)
 
     const char *nm = self->setDetailName ? lv_textarea_get_text(self->setDetailName) : "";
     uint8_t key = self->setDetailKey ? (uint8_t)lv_dropdown_get_selected(self->setDetailKey) : 0xFF;
+    if (key == kSimpleKeyCount)
+        key = 0xFF; // «Не менять»: сохранить текущий PSK без пересоздания ключа
     // Что реально меняется на радио: сравнить с ТЕКУЩИМ состоянием целевого
     // канала ДО отправки. Перезагрузку спросим позже, на выходе из каналов.
     const meshtastic_Channel *rc = self->view->radioChannel(ch);

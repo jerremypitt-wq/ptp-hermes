@@ -548,6 +548,12 @@ void GermesUI::saveDossier(void)
         showDossier();
         return;
     }
+
+    // Перезапуск Meshtastic нужен только если изменится реальное mesh-имя.
+    // Имя персонажа и ранг не входят ни в long_name, ни в short_name.
+    const std::string oldMeshLongName = cfg.meshLongName();
+    const std::string oldMeshShortName = cfg.meshShortName();
+
     char oldName[sizeof(cfg.charName)], oldCall[sizeof(cfg.callsign)];
     memcpy(oldName, cfg.charName, sizeof(oldName));
     memcpy(oldCall, cfg.callsign, sizeof(oldCall));
@@ -556,6 +562,8 @@ void GermesUI::saveDossier(void)
     strcpy(cfg.callsign, newCall);
     cfg.rank = newRank;
     cfg.group = newGroup;
+    const bool meshOwnerChanged = oldMeshLongName != cfg.meshLongName() ||
+                                  oldMeshShortName != cfg.meshShortName();
     if (!cfg.save()) {
         memcpy(cfg.charName, oldName, sizeof(oldName));
         memcpy(cfg.callsign, oldCall, sizeof(oldCall));
@@ -564,18 +572,31 @@ void GermesUI::saveDossier(void)
         toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }
-    view->applyOwnerFromDossier();
-    view->announceDossier(); // разослать новый позывной/ранг сети
-    // Смена владельца дёргает перезапуск узла (ядро, с задержкой) -
-    // предупреждаем и даём перезагрузиться сразу, не дожидаясь.
-    askConfirm("Досье сохранено. Требуется перезапуск. Перезагрузить сейчас?", "Да", [this]() {
-        view->rebootNode();
-#ifdef GERMES_PACKET_LINK
-        toast("Прибор перезагружается...");
-#else
-        toast("Узел перезагружается...");
-#endif
-    }, [this]() { showDossier(); });
+
+    // Маяк досье не должен ждать set_owner: сначала ставим его в очередь.
+    // Если ограничитель занят, GermesView оставит его ожидающим и повторит.
+    view->announceDossier();
+    if (!meshOwnerChanged) {
+        toast("Досье сохранено");
+        showDossier();
+        return;
+    }
+
+    // set_owner сам планирует перезапуск встроенного Meshtastic. Не отправлять
+    // следом requestReboot: это была вторая, немедленная команда из лога 2.9.3.
+    askConfirm("Досье сохранено. Изменится имя узла Meshtastic. Отправить обновление? Радиостек может перезапустить прибор.",
+               "Обновить имя", [this]() {
+                   if (view->applyOwnerFromDossier()) {
+                       toast("Команда принята. Перезапуск выполняет Meshtastic.");
+                   } else {
+                       toast("Не удалось отправить обновление имени.");
+                       showDossier();
+                   }
+               },
+               [this]() {
+                   toast("Досье сохранено. Имя узла Meshtastic оставлено прежним.");
+                   showDossier();
+               });
 }
 
 // ---------------- настройки: список ----------------

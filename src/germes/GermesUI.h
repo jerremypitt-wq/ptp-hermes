@@ -159,7 +159,7 @@ class GermesUI
     static void cbSetExit(lv_event_t *e);
     void setNavSelect(SetSel sel, bool restyle = true); // подсветить пункт
     void setNavPrev(void);             // шаг назад по разделам
-    lv_obj_t *setBody(void);           // тело раздела (правая панель на планшете)
+    lv_obj_t *setBody(bool reserveFooter = false); // тело раздела; 3.5" резервирует место под нижнюю кнопку
     void addSetBackRow(void);          // строка возврата внутри правой панели
     void settingsOpen(SetSel sel);      // открыть раздел (левое меню + правая панель)
     Screen screenFor(SetSel sel);       // экран раздела в однопанельном режиме (3.5")

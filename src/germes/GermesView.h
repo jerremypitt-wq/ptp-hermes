@@ -14,6 +14,7 @@
 #include "germes/GermesBatteryStats.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesGroupContacts.h"
+#include "germes/HzDossierBeaconGate.h"
 #include "germes/GermesMap.h"
 #include "germes/GermesStore.h"
 #ifdef GERMES_PACKET_LINK
@@ -289,7 +290,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     void mapDeletePoint(const char *id);    // стереть локально + разослать (shared)
     void sendDirectMessage(uint32_t peer, const char *text);
     void broadcastTimeSync(void); // Мастер: разослать время сети (PRIVATE_APP)
-    void applyOwnerFromDossier(void);
+    bool applyOwnerFromDossier(void);
     // simpleKey: 0=без ключа, 1=default, 2..11=simple1..10, 0xFF=не менять
     void applyChannelSettings(uint8_t idx, const char *name, uint8_t simpleKey);
     void applyLoRaConfig(int region, int preset, uint32_t hopLimit, bool txEnabled);
@@ -366,6 +367,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx
 
     // Разобрать маяк досье (canReply=false для восстановленных из истории)
     void handleDossierBeacon(uint32_t from, const char *msg, bool canReply);
+    void flushDossierBeacon(uint32_t nowMs);
     // --- Карта: точки (см. docs/MAP.md) ---
     GmMapStore mapStore;
     // Сборка многочастевых точек из эфира (шапка - из первой пришедшей части).
@@ -389,7 +391,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     bool handleTimeSync(const meshtastic_MeshPacket &p); // адаптер PRIVATE_APP, true = съеден
     bool handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len); // GMT1
     uint32_t lastMsgRewriteMs = 0; // троттлинг перезаписи лога после ACK
-    uint32_t lastBeaconMs = 0; // rate-limit маяков
+    HzDossierBeaconGate dossierBeaconGate;
     uint32_t lastPeriodicBeaconMs = 0; // переозвучка досье раз в 15 минут
     uint8_t nodeChannel(uint32_t nodeNum) const;
     uint8_t nodeHopLimit(uint32_t nodeNum) const;

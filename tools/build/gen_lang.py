@@ -317,7 +317,12 @@ PAIRS = [
     ("Персонаж игрока", "Player character"),
     ("Ранг", "Rank"),
     ("Заполни имя и позывной", "Fill in name and callsign"),
-    ("Досье сохранено. Требуется перезапуск. Перезагрузить сейчас?", "Dossier saved. Restart required. Restart now?"),
+    ("Досье сохранено", "Dossier saved"),
+    ("Досье сохранено. Изменится имя узла Meshtastic. Отправить обновление? Радиостек может перезапустить прибор.", "Dossier saved. The Meshtastic node name will change. Send the update? The radio stack may reboot the device."),
+    ("Досье сохранено. Имя узла Meshtastic оставлено прежним.", "Dossier saved. The Meshtastic node name was left unchanged."),
+    ("Команда принята. Перезапуск выполняет Meshtastic.", "Command accepted. Meshtastic will handle the restart."),
+    ("Не удалось отправить обновление имени.", "Could not send the name update."),
+    ("Обновить имя", "Update name"),
 
     # --- общие элементы ---
     ("В сети", "Online"),

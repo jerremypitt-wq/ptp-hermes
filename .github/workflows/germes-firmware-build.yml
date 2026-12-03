@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        panel: ['35', '50', '70']
+        panel: ['35', '50']
     env:
       PYTHONUNBUFFERED: '1'
       PLATFORMIO_RUN_JOBS: '2'

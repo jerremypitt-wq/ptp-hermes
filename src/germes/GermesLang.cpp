@@ -1,0 +1,715 @@
+#include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
+// ПТК «Гермес» / CFT «Hermes» - таблица перевода интерфейса (RU -> EN).
+// СГЕНЕРИРОВАНО tools/build/gen_lang.py - правки делать там и перегенерировать.
+//
+// Ключ - русская строка ровно в том виде, как она стоит в коде. Если
+// литерал в экране изменили, а ключ нет - строка останется русской на
+// английском; это ловит tools/build/tests/test_lang.py.
+#ifdef GERMES_UI
+
+
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+#include <Arduino.h> // раньше lvgl.h: IRAM_ATTR для LV_ATTRIBUTE_FAST_MEM
+#endif
+
+#include "germes/GermesLang.h"
+#include "lvgl.h" // ДО обёрток: макросы не должны ломать объявления LVGL
+#include "germes/GermesLangWrap.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace GermesLang {
+
+const char *const kNames[(int)Lang::COUNT] = {"Русский", "English"};
+
+static Lang gLang = Lang::RU; // по умолчанию русский (ПТК «Гермес»)
+
+Lang current(void)
+{
+    return gLang;
+}
+
+void set(Lang l)
+{
+    if ((int)l >= 0 && (int)l < (int)Lang::COUNT)
+        gLang = l;
+}
+
+const Pair kTable[] = {
+    {"Жёлтый", "Yellow"},
+    {"Белый", "White"},
+    {"Стальной", "Steel"},
+    {"Зелёный", "Green"},
+    {"Мастер-PIN", "Master PIN"},
+    {"Инструменты", "Tools"},
+    {"Песок", "Sand"},
+    {"Красный", "Red"},
+    {"Графит", "Graphite"},
+    {"Олива", "Olive"},
+    {"Ночной красный", "Night red"},
+    {"Полевой", "Field"},
+    {"1 мин", "1 min"},
+    {"2 мин", "2 min"},
+    {"5 мин", "5 min"},
+    {"10 мин", "10 min"},
+    {"30 мин", "30 min"},
+    {"PIN закрывает интерфейс, но не шифрует файлы на приборе.", "PIN locks the interface but does not encrypt files on the device."},
+    {"PIN и таймаут блокировки", "PIN and lock timeout"},
+    {"PIN пользователя", "User PIN"},
+    {"PIN пользователя задан", "User PIN set"},
+    {"PIN пользователя убран", "User PIN removed"},
+    {"PIN: ровно 4 цифры", "PIN: exactly 4 digits"},
+    {"Батарея: зарядов %u, разрядов %u, циклов %u.%u, %d-%d мВ, заряд/разряд %u/%u мин", "Battery: charges %u, discharges %u, cycles %u.%u, %d-%d mV, charge/discharge %u/%u min"},
+    {"Батарея: наблюдений пока нет (зарядов %u, разрядов %u)", "Battery: no observations yet (charges %u, discharges %u)"},
+    {"Блокировка экрана", "Screen lock"},
+    {"Включён", "Enabled"},
+    {"Выключен", "Disabled"},
+    {"Задан (4 цифры)", "Set (4 digits)"},
+    {"Задать PIN пользователя", "Set user PIN"},
+    {"Блокировать при простое", "Lock when idle"},
+    {"Блокировка", "Lock"},
+    {"Блокировка включена", "Lock enabled"},
+    {"Блокировка выключена", "Lock disabled"},
+    {"Блокировка экрана", "Screen lock"},
+    {"Блокировка при простое — в разделе «Блокировка экрана».", "Idle screen lock is configured under Screen lock."},
+    {"Мастер-PIN снимает блокировку. Пять промахов подряд - пауза 30 с.", "The master PIN always unlocks. Five failed attempts cause a 30 s delay."},
+    {"Не задан - запирает мастер-PIN", "Not set - master PIN unlocks"},
+    {"Новый PIN (4 цифры)", "New PIN (4 digits)"},
+    {"Новый PIN - ровно 4 цифры.", "New PIN must be exactly 4 digits."},
+    {"Новый PIN пользователя (4 цифры):", "New user PIN (4 digits):"},
+    {"Нужно 4 цифры", "Enter 4 digits"},
+    {"Перезапуск: %s (код %d)", "Restart: %s (code %d)"},
+    {"Поделиться", "Share"},
+    {"Подождите 30 с", "Wait 30 s"},
+    {"Прибор заперт. Введите PIN.", "Device locked. Enter PIN."},
+    {"Сменить PIN пользователя", "Change user PIN"},
+    {"Точка ещё принимается", "Point is still being received"},
+    {"Точка: %s (нажмите - открыть)", "Point: %s (tap to open)"},
+    {"Убрать PIN пользователя", "Remove user PIN"},
+    {"Задержка блокировки", "Lock after"},
+    {"без названия", "Untitled"},
+    {"Группировка", "Group"},
+    {"Вкладка карты недоступна", "Map tab unavailable"},
+    {"Файл карты вкладки недоступен или повреждён", "Map tab file missing or invalid"},
+    {"Нет подтверждённых контактов", "No confirmed contacts"},
+    {"в чате подразделения", "in the squad chat"},
+    {"питание", "power on"},
+    {"внешний сброс", "external reset"},
+    {"программный сброс", "software reset"},
+    {"аварийный сброс", "panic reset"},
+    {"сторож прерываний", "interrupt watchdog"},
+    {"сторож задачи", "task watchdog"},
+    {"сторож", "watchdog"},
+    {"глубокий сон", "deep sleep"},
+    {"просадка питания", "brownout"},
+    {"сброс SDIO", "SDIO reset"},
+    {"сброс USB", "USB reset"},
+    {"сброс по JTAG", "JTAG reset"},
+    {"сброс по eFuse", "eFuse reset"},
+    {"сбой питания", "power glitch"},
+    {"блокировка CPU", "CPU lockup"},
+    {"другая причина", "other reason"},
+    {"Настройки", "Settings"},
+    {"Прибор", "Device"},
+    {"Прибор и радиомодуль", "Device and radio"},
+    {"Кнопка настроек", "Settings"},
+    {"Главное меню", "Main menu"},
+    {"Общий чат", "General chat"},
+    {"Подразделение", "Squad"},
+    {"Объявления", "Announce"},
+    {"Контакты", "Contacts"},
+    {"Открытые чаты", "Open chats"},
+    {"Досье", "Dossier"},
+    {"Карта", "Map"},
+    {"Пусто", "Empty"},
+    {"Автор: %s", "Author: %s"},
+    {"Применить", "Apply"},
+    {"Закрыть", "Close"},
+    {"Отмена", "Cancel"},
+    {"Сохранить", "Save"},
+    {"Удалить", "Delete"},
+    {"Сбросить", "Reset"},
+    {"Очистить", "Clear"},
+    {"Править", "Edit"},
+    {"Написать", "Message"},
+    {"Да", "Yes"},
+    {"Нет", "No"},
+    {"да", "yes"},
+    {"нет", "no"},
+    {"Все", "All"},
+    {"Готово", "Done"},
+    {"Отправить", "Send"},
+    {"Стоп", "Stop"},
+    {"Остановить", "Stop"},
+    {"Экран и тема", "Display and theme"},
+    {"Яркость, таймаут, вид", "Brightness, timeout, look"},
+    {"Яркость экрана", "Screen brightness"},
+    {"Тихое затемнение изображения. Подсветка работает на полной мощности.", "Quiet image dimming. Backlight stays at full power."},
+    {"Таймаут экрана", "Screen timeout"},
+    {"Тема", "Theme"},
+    {"Цвет", "Color"},
+    {"Hermes\nMatrix", "Hermes\nMatrix"},
+    {"Цветовая тема", "Color theme"},
+    {"Ориентация", "Orientation"},
+    {"Альбомная", "Landscape"},
+    {"Книжная", "Portrait"},
+    {"Ориентация применится после перезагрузки прибора.", "Orientation applies after reboot."},
+    {"Ревизия платы (подсветка/зуммер)", "Board revision (backlight/buzzer)"},
+    {"Определять автоматически", "Detect automatically"},
+    {"V1.1 (STC, 0x05…0x10)", "V1.1 (STC, 0x05…0x10)"},
+    {"V1.2+/V1.3+ (STC, 0…245)", "V1.2+/V1.3+ (STC, 0…245)"},
+    {"V1.0 без STC (зуммер на IO8)", "V1.0, no STC (buzzer on IO8)"},
+    {"Экран настроен", "Display configured"},
+    {"Тема применена", "Theme applied"},
+    {"Время", "Time"},
+    {"Часы", "Clock"},
+    {"Часы прибора", "Device clock"},
+    {"Дата и время", "Date and time"},
+    {"Дата", "Date"},
+    {"День", "Day"},
+    {"Месяц", "Month"},
+    {"Год", "Year"},
+    {"Минуты", "Minutes"},
+    {"Установить время", "Set time"},
+    {"Установить дату", "Set date"},
+    {"Текущее время", "Current time"},
+    {"Дата и время установлены", "Date and time set"},
+    {"Дата и время сохраняются и переживают перезагрузку; ", "Date and time persist across reboots; "},
+    {"после долгого выключения их подправит сеть.", "after a long power-off the mesh corrects them."},
+    {"Синхронизация времени", "Time sync"},
+    {"Разослать дату/время всем", "Broadcast date/time"},
+    {"Разослать %s %s всем устройствам?", "Broadcast %s %s to all devices?"},
+    {"Время разослано", "Time broadcast"},
+    {"Время: %s %s (%.32s)", "Time: %s %s (%.32s)"},
+    {"Звук", "Sound"},
+    {"Уведомления", "Notifications"},
+    {"Набор звуков", "Sound set"},
+    {"Бесшумный режим", "Silent mode"},
+    {"Бесшумный режим включён", "Silent mode on"},
+    {"Сейчас бесшумный режим", "Silent mode is on"},
+    {"Звук включён", "Sound on"},
+    {"Бесшумный режим глушит бипы сообщений. Тосты на экране остаются.", "Silent mode mutes message beeps. On-screen toasts stay."},
+    {"Проверить звук", "Test sound"},
+    {"Одиночный", "Single"},
+    {"Двойной", "Double"},
+    {"Тройной", "Triple"},
+    {"Мастер", "Master"},
+    {"Каналы, радио, сброс", "Channels, radio, reset"},
+    {"Каналы, радио, сброс (PIN)", "Channels, radio, reset (PIN)"},
+    {"Мастер-пароль", "Master PIN"},
+    {"Смена PIN", "Change PIN"},
+    {"Сменить PIN", "Change PIN"},
+    {"Старый PIN", "Old PIN"},
+    {"Новый PIN (4-8 цифр)", "New PIN (4-8 digits)"},
+    {"Новый PIN ещё раз", "New PIN again"},
+    {"Мастер-PIN:", "Master PIN:"},
+    {"Мастер-PIN для досье:", "Master PIN for dossier:"},
+    {"PIN для досье и сброса", "PIN for dossier and reset"},
+    {"PIN изменён", "PIN changed"},
+    {"PIN не совпадают", "PINs do not match"},
+    {"PIN: 4-8 цифр", "PIN: 4-8 digits"},
+    {"PIN: только цифры", "PIN: digits only"},
+    {"Старый PIN неверный", "Old PIN is wrong"},
+    {"Неверный PIN", "Wrong PIN"},
+    {"Заводской PIN: 0000.\nНе забудь новый PIN!", "Factory PIN: 0000.\nDo not forget the new PIN!"},
+    {"Доступ мастера", "Master access"},
+    {"Каналы чатов", "Chat channels"},
+    {"Канал", "Channel"},
+    {"Канал %u", "Channel %u"},
+    {"Номер канала", "Channel number"},
+    {"Имя канала в эфире", "On-air channel name"},
+    {"Ключ канала", "Channel key"},
+    {"Номер, имя и ключ", "Number, name and key"},
+    {"Канал 0 - только для общего чата", "Channel 0 is for the general chat only"},
+    {"Канал уже занят другим разделом", "Channel is already used by another section"},
+    {"Канал отправлен", "Channel sent"},
+    {"Канал отправлен на узел", "Channel sent to node"},
+    {"Настройки радио", "Radio settings"},
+    {"Настройки радиомодуля", "Radio module settings"},
+    {"Настройки отправлены", "Settings sent"},
+    {"Настройки отправлены на узел", "Settings sent to node"},
+    {"Внимание: на канале свой длинный ключ, он будет заменён.", "Note: this channel has its own long key, it will be replaced."},
+    {"Закрытый чат: одинаковый ключ подразделения на всех приборах.", "Private chat: same squad key on every device."},
+    {"Общий чат - канал", "General chat - channel"},
+    {"Объявления - канал", "Announce - channel"},
+    {"Чат подразделения - канал", "Squad chat - channel"},
+    {"Чаты: общий %u, группа %u, инфо %u", "Chats: general %u, squad %u, info %u"},
+    {"Общий %u · Подразд. %u · Объявл. %u", "General %u · Squad %u · Announce %u"},
+    {"Канал 0", "Channel 0"},
+    {"Канал 1", "Channel 1"},
+    {"Канал 2", "Channel 2"},
+    {"Канал 3", "Channel 3"},
+    {"Канал 4", "Channel 4"},
+    {"Канал 5", "Channel 5"},
+    {"Канал 6", "Channel 6"},
+    {"Канал 7", "Channel 7"},
+    {"Устройство", "Device"},
+    {"Устройство (LoRa)", "Device (LoRa)"},
+    {"Регион LoRa", "LoRa region"},
+    {"Модем-пресет", "Modem preset"},
+    {"Роль устройства", "Device role"},
+    {"Хопы (дальность)", "Hops (range)"},
+    {"Режим", "Mode"},
+    {"Передача в эфир", "Transmit"},
+    {"Видимость", "Visibility"},
+    {"Регион, пресет, роль, радиомолчание", "Region, preset, role, radio silence"},
+    {"Выкл. передача = радиомолчание:\nприбор только слушает эфир.", "TX off = radio silence:\nthe device only listens."},
+    {"Эфир: %s / %s, хопы %u", "Air: %s / %s, hops %u"},
+    {"Эфир: %s / %s, только приём", "Air: %s / %s, RX only"},
+    {"Эфир: нет данных", "Air: no data"},
+    {"Эфир: нет данных от радиомодуля", "Air: no data from radio"},
+    {"ЭФИР ВЫКЛ: регион LoRa не задан!", "AIR OFF: LoRa region not set!"},
+    {"Обмен: внутренний (PacketAPI)", "Link: internal (PacketAPI)"},
+    {"Связь с узлом: %s", "Node link: %s"},
+    {"Связь: %s", "Link: %s"},
+    {"Узел: !%08x (%s)", "Node: !%08x (%s)"},
+    {"Узел: неизвестен - радио молчит", "Node: unknown - radio is silent"},
+    {"Узлов в базе: %u, в сети: %u", "Nodes in DB: %u, online: %u"},
+    {"Нет связи с радиомодулем", "No link to radio module"},
+    {"Подключение к радиомодулю...", "Connecting to radio module..."},
+    {"Синхронизация с узлом...", "Syncing with node..."},
+    {"Команда отправлена", "Command sent"},
+    {"Сброс запрошен. Выполнение не подтверждено.", "Reset requested. Completion not confirmed."},
+    {"Узлы с экрана удалены. Запрос сброса не подтверждён.", "Nodes removed from screen. Reset request not confirmed."},
+    {"Перезагрузить радиомодуль для применения?", "Reboot the radio module to apply?"},
+    {"Перезагрузить прибор для применения?", "Reboot the device to apply?"},
+    {"Перезагрузить прибор для смены ориентации?", "Reboot the device to change orientation?"},
+    {"Нужна перезагрузка прибора. Перезагрузить?", "Device reboot required. Reboot now?"},
+    {"Прибор перезагружается...", "Device is rebooting..."},
+    {"Узел перезагружается...", "Node is rebooting..."},
+    {"Узел выключается...", "Node is shutting down..."},
+    {"Прибор перезагружается", "Device is rebooting"},
+    {"Перезапусти приложение", "Restart the app"},
+    {"Сначала установите время", "Set the time first"},
+    {"Сброс", "Reset"},
+    {"Осторожно: данные удалятся", "Careful: data will be erased"},
+    {"Сбросить настройки прибора", "Reset device settings"},
+    {"Досье, каналы, тема, чаты, PIN=0000", "Dossier, channels, theme, chats, PIN=0000"},
+    {"Сбросить NodeDB", "Reset NodeDB"},
+    {"Сбросить NodeDB узла", "Reset node NodeDB"},
+    {"Забыть все узлы сети", "Forget all mesh nodes"},
+    {"Забыть все узлы сети, включая собеседников? История не очищается, сведения о ключах могут пропасть.", "Forget all mesh nodes, including chat partners? History is not cleared, but key information may be lost."},
+    {"Заводской сброс прибора", "Factory reset device"},
+    {"Заводской сброс узла", "Factory reset node"},
+    {"Полный сброс прибора (мастер)", "Full device reset (master)"},
+    {"Полный сброс радиомодуля (мастер)", "Full radio module reset (master)"},
+    {"Очистить историю чатов", "Clear chat history"},
+    {"Только сообщения, настройки целы", "Messages only, settings kept"},
+    {"Сбросить все настройки прибора к заводским?", "Reset all device settings to factory defaults?"},
+    {"ПОЛНЫЙ сброс прибора? Всё сотрётся!", "FULL device reset? Everything will be erased!"},
+    {"ПОЛНЫЙ сброс радиомодуля? Всё сотрётся!", "FULL radio module reset? Everything will be erased!"},
+    {"Удалить ВСЮ историю сообщений на этом приборе?", "Delete ALL message history on this device?"},
+    {"Прибор сброшен", "Device reset"},
+    {"История очищена", "History cleared"},
+    {"Сбросить все", "Reset all"},
+    {"Сбросить все настройки", "Reset all settings"},
+    {"О ПТП", "About"},
+    {"Версия и состояние", "Version and state"},
+    {"О приборе", "About"},
+    {"Версия", "Version"},
+    {"Плата: %s", "Board: %s"},
+    {"Узел", "Node"},
+    {"Позывной", "Callsign"},
+    {"Сеть HzMesh · язык: %s", "Mesh: HzMesh · language: %s"},
+    {"прошивка %s", "firmware %s"},
+    {"Досье", "Dossier"},
+    {"Досье: правка", "Dossier: edit"},
+    {"Досье не заполнено", "Dossier is empty"},
+    {"Досье неизвестно", "Dossier unknown"},
+    {"Имя персонажа", "Character name"},
+    {"Персонаж игрока", "Player character"},
+    {"Ранг", "Rank"},
+    {"Заполни имя и позывной", "Fill in name and callsign"},
+    {"Досье сохранено", "Dossier saved"},
+    {"Досье сохранено. Изменится имя узла Meshtastic. Отправить обновление? Радиостек может перезапустить прибор.", "Dossier saved. The Meshtastic node name will change. Send the update? The radio stack may reboot the device."},
+    {"Досье сохранено. Имя узла Meshtastic оставлено прежним.", "Dossier saved. The Meshtastic node name was left unchanged."},
+    {"Команда принята. Перезапуск выполняет Meshtastic.", "Command accepted. Meshtastic will handle the restart."},
+    {"Не удалось отправить обновление имени.", "Could not send the name update."},
+    {"Обновить имя", "Update name"},
+    {"В сети", "Online"},
+    {"В сети: %u", "Online: %u"},
+    {"В сети: %u !", "Online: %u !"},
+    {"Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.", "Screen node list was full. Some nodes may not have been added."},
+    {"Радио не добавило узел: база полна или мало памяти.", "Radio could not add a node: database full or low memory."},
+    {"База радио может забывать узлы независимо от экрана.", "The radio can forget nodes independently of this screen."},
+    {"Ошибка базы или записи радио. Данные могут не сохраняться.", "Radio database or save error. Data may not be saved."},
+    {"Нет связи", "No link"},
+    {"Нет ответа", "No answer"},
+    {"В избранном", "Favorite"},
+    {"★ В избранном", "★ Favorite"},
+    {"☆ В избранное", "☆ Add to favorites"},
+    {"Убрано из избранного", "Removed from favorites"},
+    {"Избранные (%u)", "Favorites (%u)"},
+    {"Нет избранных контактов", "No favorite contacts"},
+    {"Имя в сети", "Mesh name"},
+    {"Канал", "Channel"},
+    {"в сети", "online"},
+    {"Вы: ", "You: "},
+    {"Вы · %s", "You · %s"},
+    {"Вы · %s · не доставлено", "You · %s · not delivered"},
+    {"История личных сообщений", "Direct message history"},
+    {"Личные", "Direct"},
+    {"Избранное", "Favorites"},
+    {"Все", "All"},
+    {"Сообщение...", "Message..."},
+    {"Никого нет в сети", "Nobody is online"},
+    {"Никого на связи\nСырые узлы - в детекторе", "Nobody online\nRaw nodes are in the detector"},
+    {"Пока тихо в эфире...\nНапиши первым.", "Quiet on air...\nBe the first to write."},
+    {"Личных чатов пока нет.\nОткрой Контакты и напиши бойцу.", "No direct chats yet.\nOpen Contacts and message a fighter."},
+    {"Личные чаты очищены", "Direct chats cleared"},
+    {"Личное сообщение не отправлено", "Direct message not sent"},
+    {"Защита не подтверждена", "Privacy not verified"},
+    {"Удалить ВСЮ историю личных сообщений на этом приборе?", "Delete ALL direct message history on this device?"},
+    {"Выбери контакт", "Pick a contact"},
+    {"Выбери контакт слева", "Pick a contact on the left"},
+    {"Объявления - с ранга Офицер", "Announcements need Officer rank or higher"},
+    {"Кому отправить точку", "Who gets the point"},
+    {"Выбери раздел", "Pick a section"},
+    {"Лог", "Log"},
+    {"Лог пакетов", "Packet log"},
+    {"Карта", "Map"},
+    {"Новая точка", "New point"},
+    {"Точка: правка", "Point: edit"},
+    {"Тип", "Type"},
+    {"Название (до 20 букв)", "Name (max 20 chars)"},
+    {"Название - до 20 букв", "Name - max 20 chars"},
+    {"Комментарий (до 150 букв)", "Comment (max 150 chars)"},
+    {"Комментарий - до 150 букв", "Comment - max 150 chars"},
+    {"Например: Бар", "e.g. Bar"},
+    {"Что здесь?", "What is here?"},
+    {"Сохранено", "Saved"},
+    {"Сохранено, но не отправлено", "Saved, but not sent"},
+    {"Точка создана", "Point created"},
+    {"Точка удалена", "Point deleted"},
+    {"Точка: %s", "Point: %s"},
+    {"Удалить точку «%s»?", "Delete point \"%s\"?"},
+    {"Введи название точки", "Enter the point name"},
+    {"Кому видна точка", "Who can see the point"},
+    {"Общая", "Shared"},
+    {"Частная", "Private"},
+    {"Общие", "Shared"},
+    {"Личные", "Direct"},
+    {"Подразделение\nОтправить контакту", "Squad\nSend to contact"},
+    {"Общая\nПодразделение\nОтправить контакту", "Shared\nSquad\nSend to contact"},
+    {"Публичная\nЧастная", "Public\nPrivate"},
+    {"Фильтры", "Filters"},
+    {"По типу", "By type"},
+    {"По доступу", "By access"},
+    {"Выбрать контакт...", "Pick a contact..."},
+    {"Контакт: %s", "Contact: %s"},
+    {"Нет места для точек", "No room for points"},
+    {"Для твоего ранга общий канал недоступен", "The general channel is not available for your rank"},
+    {"Карта: не хватает памяти для экрана", "Map: not enough memory for the screen"},
+    {"Карта: неверный размер файла (%u)", "Map: bad file size (%u)"},
+    {"Карта: ошибка чтения данных", "Map: data read error"},
+    {"Инструменты Mesh", "Mesh tools"},
+    {"Детектор", "Detector"},
+    {"Детектор Mesh", "Mesh detector"},
+    {"Детектор, сканер, маршрут", "Detector, scanner, route"},
+    {"Сканер", "Scanner"},
+    {"Сканер сигналов", "Signal scanner"},
+    {"Сканер шлёт запросы позиции и меряет ответы. 8 замеров - дальше итог.", "The scanner sends position requests and times replies. 8 samples, then the result."},
+    {"Сканер: узел", "Scanner: node"},
+    {"Маршрут", "Route"},
+    {"Маршрут найден", "Route found"},
+    {"Маршрут: узел", "Route: node"},
+    {"Статистика", "Statistics"},
+    {"Эфир и диагностика", "Air and diagnostics"},
+    {"Эфир пуст - подожди или проверь антенну", "Air is empty - wait or check the antenna"},
+    {"Пока тихо - пакеты копятся сами", "Quiet so far - packets accumulate"},
+    {"Пока тихо - эфир молчит", "Quiet so far - the air is silent"},
+    {"Нет узлов - загляни в детектор эфира", "No nodes - check the air detector"},
+    {"Узлов в эфире: %u", "Nodes on air: %u"},
+    {"Всего пакетов: %u", "Packets total: %u"},
+    {"Выбери инструмент слева", "Pick a tool on the left"},
+    {"выбери цель", "pick a target"},
+    {"Туда:", "To:"},
+    {"Обратно:", "Back:"},
+    {"Прямой эфир, без хопов", "Direct air, no hops"},
+    {"Опрос... %u с", "Polling... %u s"},
+    {"Узел не ответил за 20 с", "Node did not answer in 20 s"},
+    {"Готово: %u/%u", "Done: %u/%u"},
+    {"Замер %u/%u%s", "Sample %u/%u%s"},
+    {"замер RSSI/SNR узла", "node RSSI/SNR sample"},
+    {"трассировка пути до узла", "path trace to node"},
+    {"последние пакеты эфира", "latest air packets"},
+    {"пакеты по узлам", "packets per node"},
+    {"кто сейчас в эфире", "who is on air now"},
+    {"последние 30", "latest 30"},
+    {"не слышно", "not heard"},
+    {"Батарея", "Battery"},
+    {"Замер делителя", "Divider reading"},
+    {"Замер и калибровка", "Reading and calibration"},
+    {"Калибровка", "Calibration"},
+    {"Калибровка сохранена", "Calibration saved"},
+    {"замер не найден", "reading not found"},
+    {"Делитель не найден.\nПроверьте пайку и J15 pin 2.", "Divider not found.\nCheck the solder joint and J15 pin 2."},
+    {"Замерьте батарею мультиметром, подгоните ползунок под его показания и нажмите Применить.", "Measure the battery with a multimeter, match the slider to it and press Apply."},
+    {"Замер: %d.%02d В (GPIO%d)", "Reading: %d.%02d V (GPIO%d)"},
+    {"%d.%02d В", "%d.%02d V"},
+    {"Ночная", "Night"},
+    {"Ночная (так)", "Night (yes)"},
+    {"Дневная", "Day"},
+    {"Красная", "Red"},
+    {"Зелёная", "Green"},
+    {"Песочная", "Sand"},
+    {"Зимняя", "Winter"},
+    {"Рядовой", "Private"},
+    {"Сержант", "Sergeant"},
+    {"Офицер", "Officer"},
+    {"Командир", "Commander"},
+    {"Боец", "Fighter"},
+    {"Новичок", "Rookie"},
+    {"Штаб", "HQ"},
+    {"1-я рота", "1st company"},
+    {"2-я рота", "2nd company"},
+    {"Разведка", "Recon"},
+    {"Снайперы", "Snipers"},
+    {"Штурмовая", "Assault"},
+    {"Сапёры", "Engineers"},
+    {"Связь", "Signals"},
+    {"Медики", "Medics"},
+    {"Резерв", "Reserve"},
+    {"Точка интереса", "Point of interest"},
+    {"КП", "CP"},
+    {"Огневая точка", "Fire position"},
+    {"Мина/растяжка", "Mine/tripwire"},
+    {"Техника", "Vehicle"},
+    {"Не задан (UNSET)", "Unset"},
+    {"Россия (RU)", "Russia (RU)"},
+    {"Европа 868 (EU)", "Europe 868 (EU)"},
+    {"Европа 433", "Europe 433"},
+    {"Украина 868", "Ukraine 868"},
+    {"Украина 433", "Ukraine 433"},
+    {"США (US)", "USA (US)"},
+    {"Казахстан 433", "Kazakhstan 433"},
+    {"Казахстан 863", "Kazakhstan 863"},
+    {"LongFast (стандарт)", "LongFast (default)"},
+    {"LongSlow (дальний)", "LongSlow (long range)"},
+    {"Клиент", "Client"},
+    {"Клиент (мут)", "Client (mute)"},
+    {"Роутер", "Router"},
+    {"Роутер+клиент", "Router+client"},
+    {"Ретранслятор", "Repeater"},
+    {"Трекер", "Tracker"},
+    {"15 секунд", "15 seconds"},
+    {"30 секунд", "30 seconds"},
+    {"1 минута", "1 minute"},
+    {"5 минут", "5 minutes"},
+    {"Никогда", "Never"},
+    {"Без ключа", "No key"},
+    {"Default", "Default"},
+    {"< Назад", "< Back"},
+    {"Разделы слева", "Sections on the left"},
+    {"Мастер-пароль", "Master PIN"},
+    {"Лого", "Logo"},
+    {"Ошибка истории. Новые сообщения могут не сохраниться.", "History error. New messages may not be saved."},
+    {"Ошибка сохранения настроек. Изменения могут быть потеряны.", "Settings save failed. Changes may be lost."},
+    {"Часть непрочитанных диалогов в архиве. Счётчик неполный; откройте контакт.", "Some unread chats are archived. Count is incomplete; open a contact."},
+    {"ПОЧТА %u+", "MAIL %u+"},
+    {"Вы · %s · доставка неизвестна", "You · %s · delivery unknown"},
+    {"Язык устройства", "Device language"},
+    {"Язык", "Language"},
+    {"Язык интерфейса", "Interface language"},
+    {"Язык интерфейса и лого", "Interface language and logo"},
+    {"Русский", "Russian"},
+    {"Лого: %s", "Logo: %s"},
+    {"Язык: русский", "Language: Russian"},
+    {"Переключить на CFT \"Hermes\"?", "Switch to CFT \"Hermes\"?"},
+    {"Переключить на ПТК «Гермес»?", "Switch to PTK «Hermes»?"},
+    {"Светлая сторона: ПТК «Гермес» (полевой тактический комплекс).", "Light side: PTK «Hermes» (field tactical complex)."},
+    {"Тёмная сторона: CFT \"Hermes\" (Combat Field Tablet).", "Dark side: CFT \"Hermes\" (Combat Field Tablet)."},
+    {"Переключить интерфейс на English?", "Switch the interface to English?"},
+    {"Переключить язык устройства на русский?", "Switch the device language to Russian?"},
+    {"Без изменений", "No changes"},
+    {"Дата: %s", "Date: %s"},
+    {"Сейчас: %s", "Now: %s"},
+    {"Сейчас: %s %s", "Now: %s %s"},
+    {"Проверка", "Test"},
+    {"Чат подразделения", "Squad chat"},
+    {"Публичная", "Public"},
+    {"Отправить контакту", "Send to contact"},
+    {"Прибор, NodeDB, заводской", "Device, NodeDB, factory"},
+    {"ПТК «Гермес», прошивка %s", "PTK «Hermes», firmware %s"},
+    {"UART от радио: %u байт / %u кадров", "UART from radio: %u bytes / %u frames"},
+    {"%s %s>%s ch%u %s %uБ", "%s %s>%s ch%u %s %uB"},
+    {"%s %s>all ch%u %s %uБ", "%s %s>all ch%u %s %uB"},
+    {"Т%u П%u И%u М%u ТЛ%u С%u", "T%u P%u I%u M%u TL%u S%u"},
+    {"Выкл. передача = радиомолчание:", "TX off = radio silence:"},
+    {"прибор только слушает эфир.", "the device only listens."},
+    {"Делитель не найден.", "Divider not found."},
+    {"Проверьте пайку и J15 pin 2.", "Check the solder joint and J15 pin 2."},
+    {"Заводской PIN: 0000.", "Factory PIN: 0000."},
+    {"Не забудь новый PIN!", "Do not forget the new PIN!"},
+    {"Личных чатов пока нет.", "No direct chats yet."},
+    {"Открой Контакты и напиши бойцу.", "Open Contacts and message a fighter."},
+    {"Пока тихо в эфире...", "Quiet on air..."},
+    {"Напиши первым.", "Be the first to write."},
+    {"Никого на связи", "Nobody online"},
+    {"Сырые узлы - в детекторе", "Raw nodes are in the detector"},
+    {" · напрямую", " · direct"},
+    {"порт %u", "port %u"},
+    {"админ", "admin"},
+    {"аудио", "audio"},
+    {"железо", "hardware"},
+    {"инфо", "info"},
+    {"карта", "map"},
+    {"маршрут", "route"},
+    {"нагрузка", "load"},
+    {"ответ", "reply"},
+    {"позиция", "position"},
+    {"приват", "private"},
+    {"сенсор", "sensor"},
+    {"сим", "id"},
+    {"соседи", "neighbours"},
+    {"текст", "text"},
+    {"телеметрия", "telemetry"},
+    {"точка", "point"},
+    {"Эфир", "Air"},
+    {"Порт", "Port"},
+    {"Соседи", "Neighbours"},
+    {"Нагрузка", "Load"},
+    {"Телеметрия", "Telemetry"},
+    {"Текст", "Text"},
+    {"Позиция", "Position"},
+    {"Точка", "Point"},
+    {"Сим", "ID"},
+    {"Сенсор", "Sensor"},
+    {"Железо", "Hardware"},
+    {"Аудио", "Audio"},
+    {"Инфо", "Info"},
+    {"Админ", "Admin"},
+    {"Приват", "Private"},
+    {"Ответ", "Reply"},
+    {"Карта: точка", "Map: point"},
+    {"Эфир: диагностика", "Air: diagnostics"},
+    {"На связи (10 мин) · ★ всегда", "Heard (10 min) · ★ always"},
+    {"Слышен", "Heard"},
+    {"Короткое", "Short"},
+    {"Запуск...", "Starting..."},
+    {"ПОЧТА %u", "MAIL %u"},
+    {"ПРОБЕЛ", "SPACE"},
+};
+const size_t kTableCount = sizeof(kTable) / sizeof(kTable[0]);
+
+} // namespace GermesLang
+
+namespace {
+
+// Перевод одной строки без разбора многострочности. nullptr - не найдено.
+const char *lookup(const char *s)
+{
+    if (!s)
+        return nullptr;
+    // Линейный поиск: таблица отсортирована по частоте использования,
+    // а строк на экране единицы - на 240 МГц это доли микросекунды.
+    for (size_t i = 0; i < GermesLang::kTableCount; i++) {
+        if (!strcmp(GermesLang::kTable[i].ru, s))
+            return GermesLang::kTable[i].en;
+    }
+    return nullptr;
+}
+
+// Кольцевые буферы: LVGL копирует строку себе, поэтому возвращённый
+// указатель живёт до переполнения кольца. Размер с запасом на самые
+// длинные подсказки, которых в таблице больше всего.
+constexpr int kSlots = 8;
+constexpr size_t kSlotSize = 256;
+char gRing[kSlots][kSlotSize];
+int gRingNext = 0;
+
+char *ringSlot(void)
+{
+    char *p = gRing[gRingNext];
+    gRingNext = (gRingNext + 1) % kSlots;
+    p[0] = '\0';
+    return p;
+}
+
+} // namespace
+
+const char *gmTr(const char *s)
+{
+    if (!s || !*s)
+        return s;
+    if (GermesLang::current() == GermesLang::Lang::RU)
+        return s; // русский - это язык исходных литералов, поиск не нужен
+
+    // Многострочные строки (опции dropdown) переводим построчно:
+    // «Канал 0\nКанал 1» -> "Channel 0\nChannel 1".
+    if (!strchr(s, '\n')) {
+        const char *en = lookup(s);
+        return en ? en : s;
+    }
+    char *out = ringSlot();
+    size_t used = 0;
+    const char *p = s;
+    while (*p && used + 2 < kSlotSize) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        char line[128];
+        if (len >= sizeof(line))
+            len = sizeof(line) - 1;
+        memcpy(line, p, len);
+        line[len] = '\0';
+        const char *tr = lookup(line);
+        if (!tr)
+            tr = line;
+        size_t tl = strlen(tr);
+        if (used + tl + 2 >= kSlotSize)
+            tl = kSlotSize - used - 2;
+        memcpy(out + used, tr, tl);
+        used += tl;
+        if (nl) {
+            out[used++] = '\n';
+            p = nl + 1;
+        } else {
+            break;
+        }
+    }
+    out[used] = '\0';
+    return out;
+}
+
+const char *gmTrf(const char *fmt, ...)
+{
+    char *out = ringSlot();
+    const char *f = gmTr(fmt);
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(out, kSlotSize, f, ap);
+    va_end(ap);
+    return out;
+}
+
+// --- транспорт: обёртки вызываются из GermesLangWrap.h ---
+int gmVSPrintf(char *buf, size_t cap, const char *fmt, va_list ap)
+{
+    if (!buf || cap == 0)
+        return 0;
+    buf[0] = '\0';
+    if (!fmt)
+        return 0;
+    // Перевод шаблона; порядок аргументов сохраняется, поэтому
+    // подстановка значений остаётся на совести формата.
+    const char *tf = gmTr(fmt);
+    int n = vsnprintf(buf, cap, tf, ap);
+    if (n < 0)
+        buf[0] = '\0';
+    return n;
+}
+
+void gmLabelFmt(lv_obj_t *obj, const char *fmt, ...)
+{
+    char buf[kSlotSize];
+    va_list ap;
+    va_start(ap, fmt);
+    gmVSPrintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    // LVGL копирует строку, а шаблон уже переведён до форматирования.
+    // Скобки обходят текстовый макрос: аргументы не переводятся повторно.
+    (lv_label_set_text)(obj, buf);
+}
+
+#endif // GERMES_UI

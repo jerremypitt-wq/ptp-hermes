@@ -1,0 +1,7 @@
+# The Meshtastic 55.03.311 platform and its hybrid build use SCons 4.8.1.
+# Core 6.2 selects SCons 4.11 and breaks the second Arduino compile.
+platformio==6.1.19
+pioarduino==6.1.19
+# pioarduino 6.1.19 requires click<8.4. uv otherwise upgrades it while
+# installing the platform's other Python dependencies into an existing penv.
+click>=8.0.4,<8.4

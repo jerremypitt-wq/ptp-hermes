@@ -7,9 +7,11 @@
 """
 import json
 import os
+import stat
 import sys
 import tempfile
 import zipfile
+from pathlib import PurePosixPath, PureWindowsPath
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -19,13 +21,40 @@ import flasher  # noqa: E402  (ядро: MANIFEST, load_manifest)
 import data_update  # noqa: E402
 
 
+def _unsafe_windows_part(part):
+    # zipfile на Windows заменяет эти символы и отбрасывает хвостовые точки.
+    # Без отказа до распаковки два разных имени могут попасть в один файл,
+    # а имена устройств (CON, NUL и т.д.) вовсе не являются файлами.
+    if (part.endswith((".", " ")) or any(ord(c) < 32 or ord(c) == 127 or c in '<>:"|?*' for c in part)):
+        return True
+    stem = part.split(".", 1)[0].upper()
+    return stem in {"CON", "PRN", "AUX", "NUL"} or (
+        len(stem) == 4 and stem[:3] in {"COM", "LPT"} and stem[3] in "123456789¹²³")
+
+
 def safe_extract(zf, dest):
-    """Распаковать весь архив, не давая выйти за dest (защита от zip-slip)."""
+    """Проверить пути и размер ДО распаковки и проверки CRC."""
     base = os.path.abspath(dest)
-    for m in zf.infolist():
-        target = os.path.abspath(os.path.join(base, m.filename))
-        if target != base and not target.startswith(base + os.sep):
-            raise ValueError(f"опасный путь в ZIP: {m.filename}")
+    members = zf.infolist()
+    if len(members) > 512 or sum(m.file_size for m in members) > 64 * 1024 * 1024:
+        raise ValueError("ZIP слишком большой")
+    seen = set()
+    for m in members:
+        name = m.filename
+        posix, windows = PurePosixPath(name), PureWindowsPath(name)
+        target = os.path.abspath(os.path.join(base, name))
+        key = "/".join(posix.parts).casefold()  # коллизии опасны и на Windows
+        mode = (m.external_attr >> 16) & 0xFFFF
+        if (not name or m.orig_filename != name or "\\" in name or posix.is_absolute() or
+                windows.is_absolute() or windows.drive or ".." in posix.parts or
+                any(_unsafe_windows_part(part) for part in posix.parts) or
+                stat.S_ISLNK(mode) or not key or key in seen or
+                m.file_size > 32 * 1024 * 1024 or
+                (target != base and not target.startswith(base + os.sep))):
+            raise ValueError(f"опасный путь, повторный или слишком большой файл в ZIP: {name}")
+        seen.add(key)
+    # extractall проверяет CRC каждого файла; testzip ДО проверки размеров
+    # позволял развернуть zip-бомбу уже на этапе «предварительной проверки».
     zf.extractall(dest)
 
 
@@ -67,10 +96,7 @@ class ZipPackage:
                 raise ValueError(f"файл не найден: {zippath}")
             self.tmp = tempfile.TemporaryDirectory(prefix="hzflash-")
             with zipfile.ZipFile(self.zippath) as zf:
-                bad = zf.testzip()
-                if bad:
-                    raise ValueError(f"ZIP повреждён (файл {bad})")
-                safe_extract(zf, self.tmp.name)
+                safe_extract(zf, self.tmp.name)  # размеры и пути проверяются до чтения файлов
             pkgdir, err = find_pkgdir(self.tmp.name)
             if err:
                 raise ValueError(err)
@@ -101,12 +127,20 @@ class ZipPackage:
     def summary(self):
         m = self.manifest
         if m.get("kind") == "map-data":
-            return (f"Данные: {m.get('name', '?')} — карта и стартовые точки. "
-                    "Выбери, что обновить. Прошивка не меняется. "
+            if "tabs.csv" in m["files"]:
+                tabs = data_update.read_tabs(os.path.join(self.pkgdir, "tabs.csv"))
+                description = ", ".join(f"{ident}: {name}" for ident, name in tabs.items())
+                maps = f"Карты ({len(tabs)}): {description}. Требуется прошивка 2.5.0+."
+            else:
+                maps = "Одна карта (ID 0)."
+            return (f"Данные: {m.get('name', '?')}. {maps} "
+                    "Выбери, что обновить: стартовые точки заменяются целиком; прошивка не меняется. "
                     f"Раздел: {m['fs_offset']:#x}, {m['fs_size']} Б")
+        panel = flasher.panel_label(m)
         lines = [
             f"Пакет: {m.get('name', '?')}  (из {os.path.basename(self.zippath)})",
             f"Прошивка: v{m.get('fw_version', '?')}",
+            f"Плата: {panel}",
             f"Чип: {m.get('chip', '?')}, "
             f"flash {m.get('flash_mode', '?')}/{m.get('flash_freq', '?')}/"
             f"{m.get('flash_size', '?')}, скорость {m.get('baud', '?')}",

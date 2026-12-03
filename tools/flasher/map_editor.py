@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Редактор общей карты и стартовых точек внутри HorizonFlasher.exe."""
+"""Окно отдельного GermesMapEditor: набор карт и стартовых точек."""
 import io
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image, ImageTk
 
@@ -11,16 +11,18 @@ import editor_data
 
 
 class MapEditor(tk.Toplevel):
-    """Один JPG, максимум 50 общих стартовых точек; чаты/личные точки не трогает."""
+    """До четырёх JPG и 50 стартовых точек; пользовательские файлы не трогает."""
 
     def __init__(self, parent, on_upload):
         super().__init__(parent)
-        self.title("Горизонт — редактор карты и стартовых точек")
+        self.title("Гермес — редактор карты и стартовых точек")
         width = max(900, min(1180, self.winfo_screenwidth() - 60))
         height = max(620, min(790, self.winfo_screenheight() - 100))
         self.geometry(f"{width}x{height}")
         self.minsize(900, 620)
-        self.project = None
+        self.map_set = None
+        self.tab_id = 0
+        self.project = None  # текущая карта; принадлежит map_set
         self.project_path = None
         self.dirty = False
         self.busy = False
@@ -44,8 +46,34 @@ class MapEditor(tk.Toplevel):
         ttk.Button(bar, text="Сохранить проект", command=self.save_project).pack(side=tk.LEFT, padx=3)
         ttk.Button(bar, text="−", width=3, command=lambda: self.zoom(-1)).pack(side=tk.LEFT, padx=8)
         ttk.Button(bar, text="+", width=3, command=lambda: self.zoom(1)).pack(side=tk.LEFT)
-        self.upload_btn = ttk.Button(bar, text="ЗАЛИТЬ КАРТУ И ТОЧКИ НА ПДА", command=self.upload)
+        self.upload_btn = ttk.Button(bar, text="ЗАЛИТЬ КАРТЫ И ТОЧКИ НА ПДА", command=self.upload)
         self.upload_btn.pack(side=tk.RIGHT, padx=3)
+
+        maps = ttk.Frame(self, padding=(8, 0, 8, 4))
+        maps.pack(fill=tk.X)
+        ttk.Label(maps, text="Карта / этаж:").pack(side=tk.LEFT, padx=(0, 4))
+        self.tabs_combo = ttk.Combobox(maps, state="readonly", width=24)
+        self.tabs_combo.pack(side=tk.LEFT, padx=2)
+        self.tabs_combo.bind("<<ComboboxSelected>>", self.select_tab)
+        ttk.Button(maps, text="+ карта", command=self.add_tab).pack(side=tk.LEFT, padx=2)
+        ttk.Button(maps, text="Переименовать", command=self.rename_tab).pack(side=tk.LEFT, padx=2)
+        ttk.Button(maps, text="Удалить карту", command=self.remove_tab).pack(side=tk.LEFT, padx=2)
+        self.preview_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(maps, text="Обзор 1×", variable=self.preview_var,
+                        command=self.change_preview).pack(side=tk.LEFT, padx=6)
+
+        options = ttk.Frame(self, padding=(8, 0, 8, 4))
+        options.pack(fill=tk.X)
+        ttk.Label(options, text="Размер обзора под панель:").pack(side=tk.LEFT)
+        self.panel_combo = ttk.Combobox(options, state="readonly", width=4, values=("35", "50", "70"))
+        self.panel_combo.set("70")
+        self.panel_combo.pack(side=tk.LEFT, padx=5)
+        self.panel_combo.bind("<<ComboboxSelected>>", self.change_panel)
+        ttk.Label(options, text="(3.5 / 5 / 7 дюймов)").pack(side=tk.LEFT)
+        self.next_id_label = ttk.Label(options, text="")
+        self.next_id_label.pack(side=tk.LEFT, padx=10)
+        ttk.Button(options, text="Следующий ID…", command=self.set_next_id).pack(side=tk.LEFT)
+        ttk.Button(options, text="ЭКСПОРТ ZIP ДАННЫХ", command=self.export_zip).pack(side=tk.RIGHT, padx=3)
 
         ttk.Label(self, text="Левая кнопка: выбрать точку; пустая карта: место новой точки. "
                   "Двойной щелчок: перейти к её заполнению. Масштаб здесь — только просмотр редактора. Перетяни точку, чтобы изменить место; "
@@ -61,7 +89,7 @@ class MapEditor(tk.Toplevel):
         frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        self.canvas = tk.Canvas(frame, bg="#252525", highlightthickness=0, cursor="crosshair")
+        self.canvas = tk.Canvas(frame, bg="#0d0d0d", highlightthickness=0, cursor="crosshair")
         self.canvas.grid(row=0, column=0, sticky="nsew")
         sx = ttk.Scrollbar(frame, orient=tk.HORIZONTAL, command=self.canvas.xview)
         sy = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=self.canvas.yview)
@@ -118,7 +146,7 @@ class MapEditor(tk.Toplevel):
         self.apply_btn = ttk.Button(buttons, text="Добавить / сохранить точку", command=self.apply)
         self.apply_btn.pack(side=tk.LEFT, padx=2)
         ttk.Button(buttons, text="Удалить точку", command=self.delete).pack(side=tk.LEFT, padx=2)
-        self.status = tk.StringVar(value="Открой JPG 3:2 от 480×320 до 960×640 или сохранённый проект.")
+        self.status = tk.StringVar(value="Открой JPG 3:2 от 480×320 до 1281×854 или сохранённый проект.")
         ttk.Label(self, textvariable=self.status, wraplength=1050).pack(fill=tk.X, padx=12, pady=6)
 
     def set_status(self, text):
@@ -128,31 +156,175 @@ class MapEditor(tk.Toplevel):
         self.busy = busy
         self.upload_btn.config(state=tk.DISABLED if busy else tk.NORMAL)
 
+    def _form_changed(self):
+        if not self.project:
+            return False
+        if self.selected is None:
+            return bool(self.name.get().strip())
+        point = self.project.points[self.selected]
+        return (self.name.get() != point["name"] or self.sender.get() != point["sender"] or
+                self.x.get() != str(point["x"]) or self.y.get() != str(point["y"]) or
+                self.type_name.get() != editor_data.poi_pack.TYPES[point["type"]] or
+                self.comment.get("1.0", "end-1c") != point["comment"])
+
     def _discard_ok(self):
-        return not self.dirty or messagebox.askyesno("Несохранённый проект",
-                                                    "Несохранённые изменения пропадут. Продолжить?", parent=self)
+        return not (self.dirty or self._form_changed()) or messagebox.askyesno(
+            "Несохранённый проект", "Несохранённые изменения пропадут. Продолжить?", parent=self)
 
     def _set_project(self, project, path=None):
-        self.project = project
-        self.x_label.config(text=f"X (0–{project.width - 1})")
-        self.y_label.config(text=f"Y (0–{project.height - 1})")
+        if isinstance(project, editor_data.MapProject):
+            project = editor_data.MapSetProject(project)
+        self.map_set = project
         self.project_path = path
         self.dirty = path is None
+        self.panel_combo.set(project.panel)
+        self._activate_tab(0)
+
+    def _refresh_tabs(self):
+        if not self.map_set:
+            return
+        self.tabs_combo.config(values=[f"{t.id} — {t.name}" for t in self.map_set.tabs])
+        index = next(i for i, tab in enumerate(self.map_set.tabs) if tab.id == self.tab_id)
+        self.tabs_combo.current(index)
+        self.preview_var.set(self.map_set.tab(self.tab_id).preview)
+        self.next_id_label.config(text=f"Следующая точка: B{self.map_set.next_point_id:03d}")
+
+    def _activate_tab(self, tab_id):
+        self.tab_id = tab_id
+        self.project = self.map_set.tab(tab_id).project
+        project = self.project
+        self.x_label.config(text=f"X (0–{project.width - 1})")
+        self.y_label.config(text=f"Y (0–{project.height - 1})")
         self.selected = None
         self.pending = None
         self.source = Image.open(io.BytesIO(project.image)).convert("RGB")
         self._fill_form(None)
+        self._refresh_tabs()
         self._redraw_image()
         self._refresh_list()
         out_w, out_h = editor_data.poi_pack.output_size(project.width, project.height)
-        self.set_status(f"JPG {project.width}×{project.height}; на ПДА: {out_w}×{out_h} "
-                        f"(не более 720×480). Точек: {len(project.points)}. "
-                        "Щёлкни по пустому месту и заполни карточку справа.")
+        self.set_status(f"Карта ID {tab_id}: JPG {project.width}×{project.height}; на ПДА {out_w}×{out_h}. "
+                        f"Всего точек: {self.map_set.point_count()}/50.")
+
+    def select_tab(self, _event=None):
+        if self.busy or not self.map_set:
+            self._refresh_tabs()
+            return
+        index = self.tabs_combo.current()
+        if not 0 <= index < len(self.map_set.tabs):
+            return
+        tab_id = self.map_set.tabs[index].id
+        if tab_id == self.tab_id:
+            return
+        if not self._commit_form():
+            self._refresh_tabs()
+            return
+        self._activate_tab(tab_id)
+
+    def add_tab(self):
+        if self.busy or not self.map_set or not self._commit_form():
+            return
+        if len(self.map_set.tabs) >= editor_data.data_update.MAX_TABS:
+            messagebox.showerror("Карты", "Можно добавить не больше четырёх карт.", parent=self)
+            return
+        available = next((n for n in range(1, 256) if n not in self.map_set.used_tab_ids), None)
+        if available is None:
+            messagebox.showerror("Карты", "Свободных ID карт больше нет.", parent=self)
+            return
+        tab_id = simpledialog.askinteger("ID карты", "Постоянный ID новой карты (1–255). "
+                                         "На всех ПДА для этой карты нужен один и тот же ID.",
+                                         parent=self, minvalue=1, maxvalue=255, initialvalue=available)
+        if tab_id is None:
+            return
+        name = simpledialog.askstring("Название", "Название новой карты / этажа:", parent=self)
+        if name is None:
+            return
+        path = filedialog.askopenfilename(parent=self, title="JPG для новой карты",
+                                          filetypes=[("JPEG", "*.jpg *.jpeg"), ("Все файлы", "*.*")])
+        if not path:
+            return
+        try:
+            project = editor_data.MapProject.from_jpg(path)
+            if project.points and not messagebox.askyesno(
+                    "Импорт точек", f"Рядом найден pois.txt ({len(project.points)} точек). "
+                    "Им будут назначены новые глобальные ID. Добавить?", parent=self):
+                return
+            self.map_set.add_tab(tab_id, name.strip(), project)
+            self.dirty = True
+            self._activate_tab(tab_id)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Карта", str(e), parent=self)
+
+    def rename_tab(self):
+        if self.busy or not self.map_set:
+            return
+        tab = self.map_set.tab(self.tab_id)
+        name = simpledialog.askstring("Название", "Новое название (ID не меняется):",
+                                      initialvalue=tab.name, parent=self)
+        if name is None:
+            return
+        try:
+            self.map_set.rename_tab(tab.id, name.strip())
+            self.dirty = True
+            self._refresh_tabs()
+        except ValueError as e:
+            messagebox.showerror("Карта", str(e), parent=self)
+
+    def remove_tab(self):
+        if self.busy or not self.map_set:
+            return
+        if self.tab_id == 0:
+            messagebox.showerror("Карта", "Основную карту ID 0 удалить нельзя.", parent=self)
+            return
+        if not self._commit_form():
+            return
+        tab = self.map_set.tab(self.tab_id)
+        if not messagebox.askyesno("Удалить карту", f"Убрать «{tab.name}» и её стартовые точки из проекта? "
+                                   "Собственные и принятые точки на ПДА останутся, но без этой вкладки "
+                                   "не будут видны. ID повторно не используется.", parent=self):
+            return
+        self.map_set.remove_tab(tab.id)
+        self.dirty = True
+        self._activate_tab(0)
+
+    def change_preview(self):
+        if not self.map_set or self.busy:
+            self._refresh_tabs()
+            return
+        tab = self.map_set.tab(self.tab_id)
+        if tab.preview != self.preview_var.get():
+            tab.preview = self.preview_var.get()
+            self.dirty = True
+
+    def change_panel(self, _event=None):
+        if not self.map_set or self.busy:
+            if self.map_set:
+                self.panel_combo.set(self.map_set.panel)
+            return
+        if self.map_set.panel != self.panel_combo.get():
+            self.map_set.panel = self.panel_combo.get()
+            self.dirty = True
+
+    def set_next_id(self):
+        if self.busy or not self.map_set:
+            return
+        number = simpledialog.askinteger("Следующий ID", "Следующий номер B-точки можно увеличить, "
+                                         "чтобы не пересечься с ранее использованными ID и могилами.",
+                                         initialvalue=self.map_set.next_point_id, minvalue=1,
+                                         maxvalue=editor_data.MapSetProject.MAX_POINT_ID, parent=self)
+        if number is None:
+            return
+        try:
+            self.map_set.set_next_point_id(number)
+            self.dirty = True
+            self._refresh_tabs()
+        except ValueError as e:
+            messagebox.showerror("ID точки", str(e), parent=self)
 
     def open_jpg(self):
         if self.busy or not self._discard_ok():
             return
-        path = filedialog.askopenfilename(parent=self, title="Открой JPG 3:2 (от 480×320 до 960×640)",
+        path = filedialog.askopenfilename(parent=self, title="Открой JPG 3:2 (от 480×320 до 1281×854)",
                                           filetypes=[("JPEG", "*.jpg *.jpeg"), ("Все файлы", "*.*")])
         if path:
             try:
@@ -164,28 +336,28 @@ class MapEditor(tk.Toplevel):
         if self.busy or not self._discard_ok():
             return
         path = filedialog.askopenfilename(parent=self, title="Открой проект карты",
-                                          filetypes=[("Проект Горизонта", "*.hzmap"), ("Все файлы", "*.*")])
+                                          filetypes=[("Проект Гермеса", "*.hzmap"), ("Все файлы", "*.*")])
         if path:
             try:
-                self._set_project(editor_data.MapProject.load(path), path)
+                self._set_project(editor_data.MapSetProject.load(path), path)
             except (OSError, ValueError) as e:
                 messagebox.showerror("Проект", str(e), parent=self)
 
     def save_project(self):
-        if not self.project or not self._commit_form():
+        if self.busy or not self.project or not self._commit_form():
             return False
         path = self.project_path or filedialog.asksaveasfilename(
             parent=self, title="Сохранить редактируемый проект", defaultextension=".hzmap",
-            filetypes=[("Проект Горизонта", "*.hzmap")])
+            filetypes=[("Проект Гермеса", "*.hzmap")])
         if not path:
             return False
         try:
-            self.project.save(path)
+            self.map_set.save(path)
             self.project_path = path
             self.dirty = False
             self.set_status(f"Проект сохранён: {path}")
             return True
-        except OSError as e:
+        except (OSError, ValueError) as e:
             messagebox.showerror("Проект", f"Не удалось сохранить: {e}", parent=self)
             return False
 
@@ -215,7 +387,7 @@ class MapEditor(tk.Toplevel):
             p = self.project.points[self.selected]
             self.canvas.create_text(p["x"] * self.scale, p["y"] * self.scale - 17,
                                     text=p["name"], anchor="s", fill="white",
-                                    font=("Arial", 11, "bold"), tags="points")
+                                    font=("Courier New", 11, "bold"), tags="points")
         if self.pending is not None:
             sx, sy = (n * self.scale for n in self.pending)
             self.canvas.create_line(sx-9, sy, sx+9, sy, fill="white", width=2, tags="points")
@@ -225,12 +397,14 @@ class MapEditor(tk.Toplevel):
         self._syncing_list = True
         self.listbox.delete(0, tk.END)
         if self.project:
-            for i, p in enumerate(self.project.points, 1):
-                self.listbox.insert(tk.END, f"B{i:03d}  {p['name']}  ({p['x']}, {p['y']})")
+            ids = self.map_set.tab(self.tab_id).point_ids
+            for number, p in zip(ids, self.project.points):
+                self.listbox.insert(tk.END, f"B{number:03d}  {p['name']}  ({p['x']}, {p['y']})")
             if self.selected is not None:
                 self.listbox.selection_set(self.selected)
                 self.listbox.see(self.selected)
-        self.count_label.config(text=f"Стартовые точки ({len(self.project.points) if self.project else 0}/50)")
+        count = self.map_set.point_count() if self.map_set else 0
+        self.count_label.config(text=f"Точки этой карты; всего {count}/50")
         self._syncing_list = False
         self._draw_points()
 
@@ -258,14 +432,14 @@ class MapEditor(tk.Toplevel):
                                           self.project.width, self.project.height)
 
     def _commit_form(self, explicit=False):
-        if not self.project:
+        if self.busy or not self.project:
             return False
         if self.selected is None and not self.name.get().strip() and not explicit:
             return True  # пустая карточка новой точки: нечего сохранять
         try:
             point = self._form_point()
             if self.selected is None:
-                self.project.add(point)
+                self.map_set.add_point(self.tab_id, point)
                 self.selected = len(self.project.points) - 1
                 self.pending = None
             elif point != self.project.points[self.selected]:
@@ -274,7 +448,9 @@ class MapEditor(tk.Toplevel):
                 return True
             self.dirty = True
             self._refresh_list()
-            self.set_status(f"Точка B{self.selected+1:03d} сохранена. Проект можно сохранить или залить на ПДА.")
+            self._refresh_tabs()
+            number = self.map_set.tab(self.tab_id).point_ids[self.selected]
+            self.set_status(f"Точка B{number:03d} сохранена. Проект можно сохранить или залить на ПДА.")
             return True
         except ValueError as e:
             messagebox.showerror("Точка", str(e), parent=self)
@@ -289,7 +465,7 @@ class MapEditor(tk.Toplevel):
         if not messagebox.askyesno("Удалить стартовую точку", "Удалить выбранную точку из проекта?",
                                    parent=self):
             return
-        del self.project.points[self.selected]
+        self.map_set.remove_point(self.tab_id, self.selected)
         self.selected = None
         self.pending = None
         self.dirty = True
@@ -393,15 +569,42 @@ class MapEditor(tk.Toplevel):
         self.canvas.xview_moveto(max(0, (cx * self.scale - self.canvas.winfo_width()/2) / full_w))
         self.canvas.yview_moveto(max(0, (cy * self.scale - self.canvas.winfo_height()/2) / full_h))
 
+    def export_zip(self):
+        if self.busy or not self.project or not self._commit_form():
+            return
+        partition = filedialog.askopenfilename(parent=self, title="Таблица разделов целевой прошивки (partitions.bin)",
+                                                filetypes=[("Таблица разделов", "*.bin"), ("Все файлы", "*.*")])
+        if not partition:
+            return
+        dest = filedialog.asksaveasfilename(parent=self, title="Сохранить ZIP данных", defaultextension=".zip",
+                                            filetypes=[("ZIP данных", "*.zip")])
+        if not dest:
+            return
+        self.set_busy(True)
+        self.set_status("Подготовка и проверка ZIP данных…")
+        self.update_idletasks()
+        try:
+            out = editor_data.export_project(self.map_set, partition, dest)
+            self.set_status(f"ZIP данных готов: {out}")
+            messagebox.showinfo("ZIP данных", f"Пакет создан: {out}\n\n"
+                                "Свободное место с пользовательскими файлами проверяется при установке.", parent=self)
+        except (OSError, ValueError) as e:
+            self.set_status("Пакет не создан.")
+            messagebox.showerror("ZIP данных", str(e), parent=self)
+        finally:
+            self.set_busy(False)
+
     def upload(self):
         if self.busy or not self.project or not self._commit_form():
             return
         if not messagebox.askyesno("Отправить на ПДА",
-                                   "Записать карту и ВСЕ стартовые точки из этого проекта на ПДА? "
-                                   "Чаты, свои и принятые точки останутся. Для новых размеров карты нужна прошивка 1.8.6.ZI или новее. "
-                                   "Перед записью программа сохранит резервную копию.", parent=self):
+                                   "Записать набор карт и заменить ВСЕ стартовые точки на ПДА точками проекта? "
+                                   "Чаты, свои и принятые точки и отметки удаления сохранятся. "
+                                   "Для вкладок нужна прошивка 2.5.0 или новее. "
+                                   "Перед записью программа сохранит резервную копию; при обрыве "
+                                   "записи может понадобиться восстановление из неё.", parent=self):
             return
-        self.on_upload(self.project.snapshot())
+        self.on_upload(self.map_set.snapshot())
 
     def close_editor(self):
         if self.busy:

@@ -1,0 +1,319 @@
+// Настоящие методы GermesView вставляются тестом между каркасом и main.
+// Нет реального контроллера, файловой системы, шифрования или радио.
+#include "germes/GermesMeshtasticRx.h"
+#include "germes/GermesTimeSync.h"
+#include "germes/IHzNodeWriter.h"
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#define ILOG_INFO(...) ((void)0)
+#define ILOG_DEBUG(...) ((void)0)
+constexpr size_t messagePayloadSize = 233;
+constexpr int c_max_channels = 8;
+constexpr uint8_t kHzSendOk = 0;
+constexpr uint32_t kTimeSyncMinEpoch = 1704067200u, kTimeSyncMaxEpoch = 2082758400u;
+constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
+constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
+constexpr const char *kPoiPrefix = "GM:POI:";
+constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
+constexpr const char *kPoi2Prefix = "GM:POI2:";
+constexpr size_t kPoi2PrefixLen = sizeof("GM:POI2:") - 1;
+constexpr const char *kPoiDelPrefix = "GM:POID:";
+constexpr size_t kPoiDelPrefixLen = sizeof("GM:POID:") - 1;
+
+struct LogMessage {
+    uint32_t from = 0, to = 0, time = 0;
+    uint8_t ch = 0;
+    size_t _size = 0;
+    uint8_t bytes[messagePayloadSize]{};
+};
+struct GermesConfig {
+    uint32_t dmsClearedAt = 0;
+    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
+};
+struct GermesSound {
+    enum Tone { DIRECT, MESSAGE };
+    std::vector<Tone> played;
+    static GermesSound &instance() { static GermesSound sound; return sound; }
+    void play(Tone tone) { played.push_back(tone); }
+};
+struct GermesUI {
+    int messages = 0, toasts = 0;
+    uint32_t from = 0, to = 0, time = 0;
+    uint8_t channel = 0;
+    std::string text;
+    void onMessage(uint32_t f, uint32_t t, uint8_t ch, const char *s, uint32_t ts)
+    {
+        ++messages; from = f; to = t; channel = ch; text = s; time = ts;
+    }
+    template <typename... Args> void toast(const char *, Args...) { ++toasts; }
+    static void fmtDate(uint32_t, char *dst, size_t cap) { std::snprintf(dst, cap, "date"); }
+    static void fmtTime(uint32_t, char *dst, size_t cap) { std::snprintf(dst, cap, "time"); }
+};
+struct SavedMessage {
+    uint32_t from, to, timestamp;
+    uint8_t channel, status;
+    std::string text;
+    bool unread, persist;
+};
+struct GermesDossierInfo {
+    std::string callsign;
+    uint8_t rank = 0, group = 0;
+    uint32_t timestamp = 0;
+};
+struct FakeStore {
+    std::vector<SavedMessage> messages;
+    std::map<uint32_t, GermesDossierInfo> dossiers;
+    void addMessage(uint32_t from, uint32_t to, uint8_t ch, uint32_t ts, const char *text,
+                    bool unread, uint8_t status, uint32_t request, bool persist)
+    {
+        assert(request == 0);
+        messages.push_back({from, to, ts, ch, status, text, unread, persist});
+    }
+    const GermesDossierInfo *findDossier(uint32_t id) const {
+        auto it = dossiers.find(id);
+        return it == dossiers.end() ? nullptr : &it->second;
+    }
+    void upsertDossier(uint32_t id, const char *callsign, uint8_t rank, uint8_t group, uint32_t timestamp) {
+        dossiers[id] = {callsign, rank, group, timestamp};
+    }
+};
+struct NodePosition {
+    bool known = false;
+    int32_t latitude = 0, longitude = 0, altitude = 0;
+    uint32_t satellites = 0, precision = 0;
+};
+struct StoredNode {
+    NodePosition pos;
+    int32_t rssi = 0;
+    float snr = 0;
+    int8_t hops = -1;
+    uint32_t lastHeard = 0, battery = 0;
+    float voltage = 0;
+};
+struct FakeNodes : IHzNodeWriter {
+    std::map<uint32_t, StoredNode> entries;
+    HzNodeWriteResult upsertNode(const HzRxNodeUpdate &, uint32_t, uint32_t, void *, BeforeEvict) override {
+        return HzNodeWriteResult::Unavailable;
+    }
+    void updatePosition(const HzRxPosition &p) override {
+        if (entries.count(p.node) && (p.latitude || p.longitude))
+            entries[p.node].pos = {true, p.latitude, p.longitude, p.altitude, p.satellites, p.precision};
+    }
+    void updateMetrics(const HzRxDeviceMetrics &m) override {
+        if (!entries.count(m.node)) return;
+        if (m.hasBatteryLevel) entries[m.node].battery = m.batteryLevel;
+        if (m.hasVoltage) entries[m.node].voltage = m.voltage;
+    }
+    void updateSignal(uint32_t id, int32_t rssi, float snr) override {
+        if (entries.count(id)) { entries[id].rssi = rssi; entries[id].snr = snr; entries[id].hops = 0; }
+    }
+    void updateHops(uint32_t id, uint8_t hops) override { if (entries.count(id)) entries[id].hops = static_cast<int8_t>(hops); }
+    void updateLastHeard(uint32_t id, uint32_t now) override { if (entries.count(id)) entries[id].lastHeard = now; }
+    bool removeNode(uint32_t id) override { return entries.erase(id) != 0; }
+};
+struct FakeGroups {
+    int calls = 0;
+    bool observe(uint32_t, uint8_t, bool decoded) { ++calls; return decoded; }
+};
+struct MeshtasticView {
+    int basePackets = 0;
+    void packetReceived(const meshtastic_MeshPacket &) { ++basePackets; }
+};
+class GermesView : public MeshtasticView, public IHzRadioRx {
+public:
+    GermesUI *ui = nullptr;
+    FakeStore store;
+    FakeNodes nodeStore;
+    IHzNodeWriter *nodeWriter = &nodeStore;
+    FakeGroups groupContacts;
+    uint32_t ownNode = 7, now = kTimeSyncMinEpoch, curtime = 321;
+    int battery = -1;
+    bool nodesDirty = false, msgsDirty = false, timeStale = false;
+    int packetsNoted = 0, configsSynced = 0, persisted = 0, timeSets = 0;
+    int announcements = 0, poi = 0, deletes = 0;
+    bool notify = false;
+    uint32_t eventFrom = 0, eventTo = 0;
+    uint8_t eventCh = 0;
+    uint32_t getActTime() const { return now; }
+    void setActTime(uint32_t t) { now = t; }
+    void setManualTime(uint32_t t) { now = t; ++timeSets; }
+    void persistTime() { ++persisted; }
+    const char *displayName(uint32_t) const { return "peer"; }
+    void syncGroupContacts() { ++configsSynced; }
+    void notePacketTools(const meshtastic_MeshPacket &) { ++packetsNoted; }
+    void announceDossier() { ++announcements; }
+    void handleDossierBeacon(uint32_t from, const char *, bool canReply);
+    void handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *, bool canNotify)
+    { ++poi; eventFrom = from; eventTo = to; eventCh = ch; notify = canNotify; }
+    void handlePoiDelete(uint32_t from, uint32_t to, const char *, bool canNotify)
+    { ++deletes; eventFrom = from; eventTo = to; notify = canNotify; }
+    void packetReceived(const meshtastic_MeshPacket &);
+    void newMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t &, bool restore = false);
+    void restoreMessage(const LogMessage &);
+    void updatePosition(uint32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t);
+    void updateSignalStrength(uint32_t, int32_t, float);
+    void updateHopsAway(uint32_t, uint8_t);
+    void updateLastHeard(uint32_t);
+    void onRadioText(HzRxText &) override;
+    bool onRadioPrivatePayload(const HzRxPrivatePayload &) override;
+    HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &) override { return HzNodeWriteResult::Unavailable; }
+    void onRadioNodeRemoved(uint32_t) override {}
+    void onRadioPosition(const HzRxPosition &) override;
+    void onRadioMetrics(const HzRxDeviceMetrics &) override;
+    void onRadioSignal(uint32_t, int32_t, float) override;
+    void onRadioHops(uint32_t, uint8_t) override;
+    void onRadioHeard(uint32_t) override;
+    bool handleTimeSync(const meshtastic_MeshPacket &);
+    bool handleTimeSyncPayload(uint32_t, const uint8_t *, size_t);
+};
+
+// @ACTUAL_METHODS@
+
+int main()
+{
+    constexpr uint32_t all = 0xFFFFFFFFu;
+    GermesView view;
+    GermesUI ui;
+    view.ui = &ui;
+    auto &sound = GermesSound::instance();
+    meshtastic_MeshPacket packet;
+    packet.from = 42; packet.to = all; packet.channel = 3;
+    packet.which_payload_variant = meshtastic_MeshPacket_decoded_tag;
+    packet.decoded.portnum = meshtastic_PortNum_TEXT_MESSAGE_APP;
+
+    // Реальный контроллер сначала вызывает packetReceived, затем newMessage.
+    // Packet callback не должен повторно создавать текст/звук/историю.
+    view.packetReceived(packet);
+    assert(view.basePackets == 1 && view.packetsNoted == 1 && view.store.messages.empty());
+    uint32_t timestamp = 0;
+    view.newMessage(42, all, 3, "hello", timestamp);
+    assert(timestamp == view.now && view.store.messages.size() == 1);
+    const auto &first = view.store.messages.back();
+    assert(first.from == 42 && first.to == all && first.channel == 3 && first.timestamp == view.now);
+    assert(first.text == "hello" && first.status == kHzSendOk && first.unread && first.persist);
+    assert(ui.messages == 1 && ui.text == "hello" && ui.time == timestamp);
+    assert(sound.played.size() == 1 && sound.played.back() == GermesSound::MESSAGE);
+    assert(view.msgsDirty);
+
+    // Нейтральное событие можно передать независимо от protobuf; его метка
+    // тоже должна быть скорректирована и возвращена источнику.
+    IHzRadioRx &rx = view;
+    HzRxText dm{43, view.ownNode, 2, "personal", 1, false};
+    rx.onRadioText(dm);
+    assert(dm.timestamp == view.now && view.store.messages.size() == 2);
+    assert(sound.played.size() == 2 && sound.played.back() == GermesSound::DIRECT);
+    timestamp = view.now + 5;
+    view.newMessage(view.ownNode, all, 0, "echo", timestamp);
+    assert(timestamp == view.now + 5 && sound.played.size() == 2 && ui.messages == 3);
+    timestamp = 12;
+    view.newMessage(42, all, 0, nullptr, timestamp);
+    assert(timestamp == 12 && view.store.messages.size() == 3 && ui.messages == 3);
+
+    // Служебный текст перехватывается, восстановление не отвечает и не шумит.
+    timestamp = 44;
+    view.newMessage(42, all, 1, "GM:DOSSIER:1:2:0:A", timestamp);
+    assert(view.store.findDossier(42) && view.store.findDossier(42)->callsign == "A" &&
+           view.store.findDossier(42)->rank == 1 && view.store.findDossier(42)->group == 2 &&
+           view.announcements == 1 && timestamp == 44);
+    view.newMessage(42, all, 1, "GM:DOSSIER:3:9:0:Replay", timestamp, true);
+    assert(view.store.findDossier(42)->callsign == "Replay" && view.store.findDossier(42)->rank == 3 &&
+           view.announcements == 1 && sound.played.size() == 2);
+    view.newMessage(43, all, 1, "GM:DOSSIER:4:2:0:invalid", timestamp);
+    view.newMessage(44, all, 1, "GM:DOSSIER:1:10:0:invalid", timestamp);
+    view.newMessage(0, all, 1, "GM:DOSSIER:1:2:0:invalid", timestamp);
+    view.newMessage(view.ownNode, all, 1, "GM:DOSSIER:1:2:0:self", timestamp);
+    assert(view.store.dossiers.size() == 1 && view.announcements == 1);
+    view.newMessage(42, view.ownNode, 1, "GM:DOSSIER:1:2:0:A", timestamp);
+    assert(view.store.dossiers.size() == 1 && view.store.messages.size() == 4 &&
+           sound.played.back() == GermesSound::DIRECT);
+    view.newMessage(42, all, 4, "GM:POI:x", timestamp);
+    assert(view.poi == 1 && view.notify && view.eventFrom == 42 && view.eventTo == all && view.eventCh == 4);
+    view.newMessage(42, view.ownNode, 4, "GM:POI2:x", timestamp, true);
+    assert(view.poi == 2 && !view.notify && view.eventTo == view.ownNode);
+    view.newMessage(42, all, 4, "GM:POID:x", timestamp);
+    assert(view.deletes == 1 && view.notify && view.store.messages.size() == 4);
+    view.newMessage(42, all, 4, "GM:POID:x", timestamp, true);
+    assert(view.deletes == 2 && !view.notify && view.store.messages.size() == 4);
+
+    // История: старые лички отсекаются, общий канал восстанавливается тихо.
+    LogMessage log; log.from = 42; log.to = view.ownNode; log.ch = 1; log.time = 100;
+    std::memcpy(log.bytes, "old", 3); log._size = 3;
+    GermesConfig::instance().dmsClearedAt = 100;
+    view.restoreMessage(log);
+    assert(view.store.messages.size() == 4);
+    log.to = all;
+    view.restoreMessage(log);
+    assert(view.store.messages.size() == 5 && view.store.messages.back().text == "old");
+    assert(!view.store.messages.back().unread && !view.store.messages.back().persist && ui.messages == 4);
+    log.to = view.ownNode; log.time = 101;
+    view.restoreMessage(log);
+    assert(view.store.messages.size() == 6 && !view.store.messages.back().unread && ui.messages == 4);
+    std::memset(log.bytes, 'z', sizeof(log.bytes)); log._size = sizeof(log.bytes) + 7;
+    log.to = all;
+    view.restoreMessage(log);
+    assert(view.store.messages.back().text.size() == messagePayloadSize);
+    assert(sound.played.size() == 3);
+
+    // Существующий GMT1: корректная нагрузка обрабатывается один раз,
+    // не попадает в чат и не проходит в базовый packetReceived.
+    packet.decoded.portnum = meshtastic_PortNum_PRIVATE_APP;
+    packet.decoded.payload.size = HzTimeSync::kSize;
+    HzTimeSync::encode(kTimeSyncMinEpoch + 500, packet.decoded.payload.bytes);
+    const auto before = view.store.messages.size();
+    view.packetReceived(packet);
+    assert(view.timeSets == 1 && view.now == kTimeSyncMinEpoch + 500 && view.basePackets == 1);
+    assert(view.packetsNoted == 2 && view.store.messages.size() == before && ui.toasts == 1);
+    packet.decoded.payload.bytes[0] = 'X';
+    view.packetReceived(packet);
+    assert(view.timeSets == 1 && view.basePackets == 2 && view.packetsNoted == 3);
+    packet.which_payload_variant = meshtastic_MeshPacket_encrypted_tag;
+    view.packetReceived(packet);
+    assert(view.timeSets == 1 && view.basePackets == 3 && view.packetsNoted == 4);
+    HzRxPrivatePayload nullData{42, all, 1, nullptr, 8};
+    assert(!rx.onRadioPrivatePayload(nullData) && view.timeSets == 1);
+
+    // Метки узлов, координаты, RSSI и число хопов передаются по нейтральным
+    // событиям, но текущий NodeStore по-прежнему владеет данными.
+    view.nodeStore.entries[42] = StoredNode{};
+    view.updatePosition(42, 123, -456, 78, 9, 10);
+    auto &n = view.nodeStore.entries.at(42);
+    assert(n.pos.known && n.pos.latitude == 123 && n.pos.longitude == -456 && n.pos.altitude == 78 &&
+           n.pos.satellites == 9 && n.pos.precision == 10);
+    rx.onRadioPosition({42, 124, -457, -1, 3, 5});
+    assert(n.pos.latitude == 124 && n.pos.altitude == -1);
+    meshtastic_DeviceMetrics metrics;
+    metrics.has_battery_level = true; metrics.battery_level = 47;
+    metrics.has_voltage = true; metrics.voltage = 3.8f;
+    GmMeshtasticRx::deviceMetrics(rx, 42, metrics);
+    assert(n.battery == 47 && n.voltage == 3.8f && view.battery == -1);
+    view.nodeStore.entries[view.ownNode] = StoredNode{};
+    metrics.battery_level = 0;
+    GmMeshtasticRx::deviceMetrics(rx, view.ownNode, metrics);
+    assert(view.battery == 0 && view.nodeStore.entries.at(view.ownNode).battery == 0);
+    metrics.battery_level = 101;
+    GmMeshtasticRx::deviceMetrics(rx, view.ownNode, metrics);
+    assert(view.battery == 0); // >100 означает питание, не процент
+    view.nodesDirty = false;
+    view.updateSignalStrength(42, -91, -8.5f);
+    assert(view.nodesDirty && n.rssi == -91 && n.snr == -8.5f && n.hops == 0);
+    view.nodesDirty = false;
+    view.updateHopsAway(42, 3);
+    assert(view.nodesDirty && n.hops == 3);
+    view.nodesDirty = false;
+    view.updateLastHeard(42);
+    assert(view.nodesDirty && n.lastHeard == view.now);
+    view.now = 0; view.curtime = 777;
+    rx.onRadioHeard(42);
+    assert(n.lastHeard == 777);
+    view.updateSignalStrength(999, -30, 1.0f);
+    view.updatePosition(999, 1, 1, 0, 0, 0);
+    view.updateLastHeard(999);
+    assert(view.nodeStore.entries.count(999) == 0);
+}

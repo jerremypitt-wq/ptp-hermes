@@ -1,0 +1,50 @@
+"""Real Tk/editor smoke test when a display is available (no serial device).
+
+Set GERMES_REQUIRE_TK=1 in graphical CI to treat missing Tk/display as failure.
+The same checks run inside the frozen GUI with --self-test.
+"""
+import os
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools/flasher"))
+
+
+class TkSmoke(unittest.TestCase):
+    def test_flasher_and_multi_map_editor_widgets(self):
+        try:
+            import tkinter as tk
+        except ImportError as exc:
+            if os.environ.get("GERMES_REQUIRE_TK") == "1":
+                self.fail(f"Tk unavailable: {exc}")
+            self.skipTest(f"Tk unavailable: {exc}")
+        import flasher_gui
+        import gui_smoke
+        import map_editor_app
+        try:
+            with patch.object(flasher_gui.flasher, "list_serial_ports", return_value=([], None)):
+                app = flasher_gui.App()
+        except tk.TclError as exc:
+            if os.environ.get("GERMES_REQUIRE_TK") == "1":
+                self.fail(f"Tk display unavailable: {exc}")
+            self.skipTest(f"Tk display unavailable: {exc}")
+        try:
+            app.withdraw()
+            app.update_idletasks()
+            self.assertFalse(hasattr(app, "open_editor"))
+            self.assertEqual(app.log.cget("background"), "#080c09")
+        finally:
+            app.destroy()
+        app = map_editor_app.EditorApp(scan_ports=False)
+        try:
+            self.assertEqual(app.editor.listbox.cget("background"), "#080c09")
+            gui_smoke.run(app)
+        finally:
+            app.destroy()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,10 +1,10 @@
 From 350c75174a3cb84742e0502f651bb8d3002bd90c Mon Sep 17 00:00:00 2001
 From: jerremypitt-wq <342500434+jerremypitt-wq@users.noreply.github.com>
 Date: Wed, 21 Oct 2026 18:20:28 +0000
-Subject: [PATCH] Ringtones: trim to short alerts + STALKER PDA jingle
+Subject: [PATCH] Ringtones: trim to short alerts + device jingle
 
 - Keep only Silent + a short double-beep Default (~150 ms, single play)
-- Add PDA jingle (descending triple blip ~225 ms, STALKER-inspired)
+- Add device jingle (descending triple blip ~225 ms)
 - Long ringtones removed: alerts must be brief on game PDAs
 ---
  source/graphics/common/Ringtones.cpp | 64 +++-------------------------
@@ -79,7 +79,7 @@ index 9ae5f28..4138580 100644
 -             "d6,8p,c6,8b,a.,8g,8a,8c6,8a,2c6"}};
 +    // Короткий двойной бип (~150 мс): оповещение по умолчанию, одно проигрывание.
 +    {"Default", "Default:d=16,o=6,b=300:c7,p,c7"},
-+    // Звук сообщения ПДА по мотивам S.T.A.L.K.E.R.: нисходящий тройной блип (~225 мс).
++    // Звук сообщения прибора: нисходящий тройной блип (~225 мс).
 +    {"PDA", "PDA:d=32,o=6,b=200:e7,p,c7,p,g6"},
 +};
  

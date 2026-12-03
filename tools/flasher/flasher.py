@@ -1,33 +1,54 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""HorizonFlasher - полевая прошивка ПДА «Горизонт» (ESP32-S3) без VSCode и интернета.
+"""GermesFlasher - полевая прошивка ПДА «Гермес» (ESP32-S3) без VSCode и интернета.
 
 В поле рядом с программой лежит папка пакета прошивки (flash.json + .bin,
-готовится дома через make_package.py), плата подключена к J2 (OTG, верхний USB-C).
+готовится дома через make_package.py), плата подключена к своему USB-разъёму прошивки кабелем с данными.
 Запуск - дальше всё само: порт определяется автоматически, прошивка льётся
 по манифесту. Сборка одного .exe для поля: build_exe.bat.
 """
 import argparse
 import json
 import os
+from pathlib import PurePosixPath, PureWindowsPath
 import sys
+import tempfile
 
-APP = "HorizonFlasher"
+from partition_table import BLOCK, find_data_partition, read_partition_table
+
+APP = "GermesFlasher"
 MANIFEST = "flash.json"
+# Диагонали, под которые собираются разные образы (см. tools/build/build.py).
+# Образ 3.5" (SPI-панель) не работает на 5"/7" (RGB) и наоборот, поэтому
+# диагональ пишется в манифест и показывается до прошивки, а не выясняется
+# «почему-то чёрный экран» уже после.
+PANEL_NAMES = {
+    "35": '3.5" (480x320)',
+    "50": '5.0" (800x480)',
+    "70": '7.0" (800x480)',
+}
 
-VID_CH340 = 0x1A86  # USB-UART мост J1: консоль/логи, НЕ запись
-VID_CP210X = 0x10C4  # запасной вариант мостов
-VID_ESP_JTAG = 0x303A  # штатный USB-Serial/JTAG самого ESP32-S3 (разъём J2/OTG)
-# Порядок = приоритет автовыбора: сначала J2 (единственный проверенный путь
-# записи на CrowPanel), мосты — ниже. Встроенный USB драйверов не требует.
+
+def panel_label(m):
+    """Строка «под какую плату» для логов и GUI."""
+    p = str(m.get("panel") or "")
+    if not p:
+        return "не указана (пакет старого образца)"
+    return PANEL_NAMES.get(p, p)
+
+VID_CH340 = 0x1A86  # USB-UART (в т.ч. CH340K на Advance 5") — поддерживает запись
+VID_CP210X = 0x10C4
+VID_ESP_JTAG = 0x303A  # встроенный USB ESP32-S3; не обязательный VID платы
+# VID — эвристика выбора, а не доказательство модели платы/разъёма.
 VID_PREFERRED = (VID_ESP_JTAG, VID_CH340, VID_CP210X)
-HINT_J2 = ("подсказка: прошивка идёт через J2 (OTG, порт с [303A:1001]); "
-           "порт с CH340 в имени — другой разъём, запись через него не пойдёт")
+HINT_USB = ("подсказка: USB-UART CH340/CP210x и встроенный USB ESP32-S3 поддерживают прошивку; "
+            "на Advance 5\" используется USB-C платы, порт CH340 допустим")
+PREFLIGHT_BAUD = 115200  # маленькую таблицу читаем надёжно, независимо от write baud
 CONNECT_PATTERNS = ("failed to connect", "no serial data received",
                     "timed out waiting for packet")
 BUSY_PATTERNS = ("could not open port", "access is denied", "permission denied")
 HINT_DANCE = ("плата не в режиме прошивки: зажми BOOT, коротко нажми RST, "
-              "держи BOOT и снова жми ПРОШИТЬ (кабель — в верхнем USB-C, J2/OTG). ")
+              "держи BOOT и снова жми ПРОШИТЬ (USB-кабель должен передавать данные). ")
 HINT_BUSY = ("порт занят другой программой: закрой монитор порта "
              "(ESP Decoder, PuTTY, монитор VSCode) и жми ПРОШИТЬ снова. ")
 
@@ -40,7 +61,7 @@ def fail_text(lead, code, err):
         msg += HINT_DANCE
     elif any(p in low for p in BUSY_PATTERNS):
         msg += HINT_BUSY
-    msg += "Подсказки: другой кабель/порт USB, скорость 460800."
+    msg += "Подсказки: другой кабель/порт USB, скорость 115200 (для проверки связи)."
     return msg
 
 
@@ -101,36 +122,128 @@ def find_package(arg):
     return None, "найдено несколько пакетов - укажи один ключом --package:\n  " + "\n  ".join(cands)
 
 
+def _inside_package(root, path):
+    try:
+        return os.path.normcase(os.path.commonpath((root, os.path.realpath(path)))) == os.path.normcase(root)
+    except ValueError:  # разные диски на Windows
+        return False
+
+
+def _package_file(root, name):
+    if not isinstance(name, str) or not name or "\\" in name:
+        raise ValueError("неверное имя файла")
+    posix, windows = PurePosixPath(name), PureWindowsPath(name)
+    if (posix.is_absolute() or windows.is_absolute() or windows.drive or ".." in posix.parts or
+            any(ord(c) < 32 or ord(c) == 127 or c in '<>:"|?*' for c in name)):
+        raise ValueError(f"опасный путь: {name}")
+    path = os.path.realpath(os.path.join(root, *posix.parts))
+    if not _inside_package(root, path):
+        raise ValueError(f"путь за пределами пакета: {name}")
+    if not os.path.isfile(path):
+        raise ValueError(f"нет файла '{name}'")
+    return path
+
+
+def _validate_parts_against_table(parts, entries, fs):
+    """Reject writes into data partitions except the explicitly tagged FS/OTA image."""
+    fs_offset, fs_size, _label = fs
+    for p in parts:
+        offset, size, tag = p["offset"], os.path.getsize(p["file"]), p["tag"]
+        end = (offset + size + BLOCK - 1) // BLOCK * BLOCK  # esptool erases whole sectors
+        if tag == "fs" and (offset != fs_offset or size != fs_size):
+            raise ValueError("образ ФС должен точно совпадать с разделом в таблице")
+        for data_off, data_size, label, typ, subtype, _flags in entries:
+            if typ == 0 or end <= data_off or offset >= data_off + data_size:
+                continue
+            allowed_fs = tag == "fs" and data_off == fs_offset and offset == data_off and end <= data_off + data_size
+            # boot_app0.bin intentionally sets the OTA selection; unlike NVS or
+            # LittleFS this metadata is part of the standard firmware package.
+            allowed_ota = (tag == "" and typ == 1 and subtype == 0 and
+                           os.path.basename(p["file"]).lower() == "boot_app0.bin" and
+                           offset == data_off and end <= data_off + data_size)
+            if not (allowed_fs or allowed_ota):
+                raise ValueError(f"образ {os.path.basename(p['file'])} затрагивает раздел данных '{label}'")
+
+
+def validate_firmware_layout(m):
+    """Validate package paths, erase ranges and its ESP partition table.
+
+    Re-run immediately before erasing/writing, since a CLI package directory
+    can change after the manifest was first opened. This is not a signature
+    check and cannot prevent concurrent modification by another process.
+    """
+    root = m.get("_pkgdir")
+    parts = m.get("parts")
+    if m.get("chip") != "esp32s3" or not isinstance(root, str) or not isinstance(parts, list) or not 1 <= len(parts) <= 32:
+        raise ValueError("неверный чип или список частей прошивки")
+    spans = []
+    for p in parts:
+        if (not isinstance(p, dict) or type(p.get("offset")) is not int or
+                not isinstance(p.get("file"), str) or p.get("tag") not in ("", "fs") or
+                not _inside_package(root, p["file"]) or not os.path.isfile(p["file"])):
+            raise ValueError("неверная часть или путь файла прошивки")
+        offset, size = p["offset"], os.path.getsize(p["file"])
+        end = (offset + size + BLOCK - 1) // BLOCK * BLOCK
+        if offset < 0 or offset % BLOCK or not size or end > 0x1000000:
+            raise ValueError(f"неверные границы образа {os.path.basename(p['file'])}")
+        spans.append((offset, end))
+    spans.sort()
+    if any(a[1] > b[0] for a, b in zip(spans, spans[1:])):
+        raise ValueError("образы или стираемые секторы пересекаются")
+    tables = [p for p in parts if p["offset"] == 0x8000 and p["tag"] == ""]
+    if len(tables) != 1 or os.path.getsize(tables[0]["file"]) > BLOCK:
+        raise ValueError("нужна таблица разделов по адресу 0x8000")
+    entries = read_partition_table(tables[0]["file"])
+    if any(offset + size > 0x1000000 for offset, size, *_ in entries):
+        raise ValueError("раздел выходит за границы flash 16 МБ")
+    fs = find_data_partition(entries)
+    if sum(p["tag"] == "fs" for p in parts) > 1:
+        raise ValueError("несколько образов ФС")
+    _validate_parts_against_table(parts, entries, fs)
+    return entries, fs
+
+
 def load_manifest(pkgdir):
-    path = os.path.join(pkgdir, MANIFEST)
+    root = os.path.realpath(pkgdir)
+    path = os.path.join(root, MANIFEST)
     try:
         with open(path, encoding="utf-8") as f:
             m = json.load(f)
     except FileNotFoundError:
         return None, f"в пакете нет {MANIFEST}"
-    except json.JSONDecodeError as e:
+    except (OSError, UnicodeError, json.JSONDecodeError) as e:
         return None, f"{MANIFEST} не читается: {e}"
     if not isinstance(m, dict):
         return None, f"{MANIFEST}: корень должен быть объектом"
-    for k in ("chip", "parts"):
-        if k not in m:
-            return None, f"{MANIFEST}: нет ключа '{k}'"
+    if m.get("kind") not in (None, "firmware"):
+        return None, f"{MANIFEST}: неверный тип пакета прошивки"
+    baud = m.get("baud", 921600)
+    if isinstance(baud, str) and len(baud) <= 10 and baud.isascii() and baud.isdigit():
+        baud = int(baud)
+    if type(baud) is not int or baud <= 0:
+        return None, f"{MANIFEST}: неверная скорость"
+    m["baud"] = baud
+    if not isinstance(m.get("parts"), list) or not 1 <= len(m["parts"]) <= 32:
+        return None, f"{MANIFEST}: неверный список частей"
     parts = []
     for i, p in enumerate(m["parts"]):
         if not isinstance(p, dict):
             return None, f"{MANIFEST}: часть #{i} - не объект"
         try:
             off = int(str(p["offset"]), 0)
-        except (KeyError, ValueError, TypeError):
-            return None, f"{MANIFEST}: часть #{i}: плохой offset"
-        fn = p.get("file", "")
-        fp = os.path.join(pkgdir, fn)
-        if not fn or not os.path.isfile(fp):
-            return None, f"{MANIFEST}: часть #{i}: нет файла '{fn}'"
-        parts.append({"offset": off, "file": fp, "tag": p.get("tag", "")})
-    if not parts:
-        return None, f"{MANIFEST}: пустой список частей"
+            fp = _package_file(root, p.get("file"))
+            tag = p.get("tag", "")
+            if tag not in ("", "fs"):
+                raise ValueError("неизвестный тег")
+        except (KeyError, ValueError, TypeError, OSError) as e:
+            return None, f"{MANIFEST}: часть #{i}: {e}"
+        parts.append({"offset": off, "file": fp, "tag": tag})
     m["parts"] = parts
+    m["_pkgdir"] = root  # внутренняя метка, не берётся из JSON
+    try:
+        validate_firmware_layout(m)
+    except (OSError, ValueError) as e:
+        return None, f"{MANIFEST}: {e}"
     return m, None
 
 
@@ -164,15 +277,15 @@ def pick_port(cli_port):
     ports = [p for p in ports if p.device]
     if not ports:
         return None, (
-            "не найдено COM-портов. Проверь: кабель воткнут в J2 (OTG, верхний "
-            "USB-C — разъём прошивки), кабель с данными (не charge-only)."
+            "не найдено COM-портов. Проверь USB-C платы, кабель с данными "
+            "(не charge-only) и драйвер USB-UART, если используется CH340/CP210x."
         )
     pref = [p for p in ports if (p.vid or 0) in VID_PREFERRED]
     cands = preferred_first(pref) or ports
     if len(cands) == 1:
         print(f"Порт определён автоматически: {describe(cands[0])}")
         if (cands[0].vid or 0) != VID_ESP_JTAG:
-            print(HINT_J2)
+            print(HINT_USB)
         return cands[0].device, None
     print("Найдено несколько портов:")
     for i, p in enumerate(cands, 1):
@@ -243,8 +356,55 @@ def global_argv(m, port, baud):
     ]
 
 
-def build_write_argv(m, port, baud, skip_fs):
-    argv = global_argv(m, port, baud) + [
+def prepare_firmware(m, port, baud, skip_fs, erase_all=False):
+    """Preflight before any erase/write; return whether ESP is left in download mode."""
+    package_entries, _ = validate_firmware_layout(m)
+    if not skip_fs and not any(p["tag"] == "fs" for p in m["parts"]):
+        raise ValueError("в пакете нет ФС для полной очистки")
+    if erase_all:
+        if skip_fs:
+            raise ValueError("полное стирание и сохранение ФС несовместимы")
+        return False  # a new device need not already have a partition table
+
+    # Even when replacing the FS, an existing device must have compatible
+    # partitions so that the new image cannot overwrite unrelated data.
+    print("Проверяю таблицу разделов ПДА перед записью...")
+    read_baud = min(baud, PREFLIGHT_BAUD)
+    print(f"Чтение таблицы: {read_baud} бод (запись выбрана: {baud}).")
+    base = global_argv(m, port, read_baud)
+    base[base.index("--after") + 1] = "no-reset"
+    with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
+        path = os.path.join(tmp, "device-partitions.bin")
+        code, err = run_esptool(base + ["read-flash", "0x8000", "0x1000", path])
+        if err or code != 0:
+            raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err) +
+                               " Не включайте стирание для обхода этой проверки. После отказа нажмите RST.")
+        try:
+            if os.path.getsize(path) != BLOCK:
+                raise ValueError("таблица разделов прочитана не полностью")
+            device_entries = read_partition_table(path)
+            device_fs = find_data_partition(device_entries)
+            if any(offset + size > 0x1000000 for offset, size, *_ in device_entries):
+                raise ValueError("раздел на ПДА выходит за границы flash 16 МБ")
+            # Data partitions on the device must remain at the same locations,
+            # with the same types and flags. New data partitions are OK only
+            # where they do not replace an existing one.
+            def data_entries(entries):
+                return {(off, size, label.lower(), typ, subtype, flags)
+                        for off, size, label, typ, subtype, flags in entries if typ != 0}
+            if not data_entries(device_entries) <= data_entries(package_entries):
+                raise ValueError("разделы данных ПДА не совпадают с пакетом")
+            _validate_parts_against_table(m["parts"], device_entries, device_fs)
+        except (OSError, ValueError) as e:
+            raise ValueError(f"{e}; запись запрещена. ПДА может оставаться в режиме прошивки — нажми RST") from e
+    return True
+
+
+def build_write_argv(m, port, baud, skip_fs, initial_no_reset=False):
+    base = global_argv(m, port, baud)
+    if initial_no_reset:
+        base[base.index("--before") + 1] = "no-reset"
+    argv = base + [
         "write-flash",
         "-z",
         "--flash-mode", str(m.get("flash_mode", "qio")),
@@ -271,7 +431,7 @@ def pause_if_needed(args):
 def main(argv=None):
     win_console_utf8()
     ap = argparse.ArgumentParser(
-        prog=APP, description="Полевая прошивка ПДА «Горизонт» через J2 (OTG), без VSCode и интернета."
+        prog=APP, description="Полевая прошивка ПДА «Гермес» через USB платы, без VSCode и интернета."
     )
     ap.add_argument("--package", help="папка пакета прошивки (по умолчанию - автопоиск рядом)")
     ap.add_argument("--port", help="COM-порт (по умолчанию - автоопределение)")
@@ -298,7 +458,7 @@ def main(argv=None):
             print(f"  {describe(p)}")
         return 0
 
-    print(f"{APP}: прошивка ПДА «Горизонт»")
+    print(f"{APP}: прошивка ПДА «Гермес»")
     pkgdir, err = find_package(args.package)
     if err:
         print(f"ОШИБКА: {err}")
@@ -328,11 +488,19 @@ def main(argv=None):
 
     print(f"Пакет: {m.get('name', os.path.basename(pkgdir))} ({pkgdir})")
     print(f"Прошивка: v{m.get('fw_version', '?')}")
+    print(f"Плата: {panel_label(m)}")
     print(f"Порт: {port}, скорость: {baud}")
     print("Состав:")
     for p in m["parts"]:
         tag = " [FS]" if p["tag"] == "fs" else ""
         print(f"  {p['offset']:#08x}  {os.path.basename(p['file'])}{tag}")
+
+    try:
+        initial_no_reset = prepare_firmware(m, port, baud, not args.write_fs, args.erase_all)
+    except (OSError, ValueError, RuntimeError) as e:
+        print(f"ОШИБКА: {e}")
+        pause_if_needed(args)
+        return 1
 
     if args.erase_all:
         print("Стираю весь чип...")
@@ -343,7 +511,7 @@ def main(argv=None):
             return 1
 
     print("Записываю прошивку...")
-    code, err = run_esptool(build_write_argv(m, port, baud, not args.write_fs))
+    code, err = run_esptool(build_write_argv(m, port, baud, not args.write_fs, initial_no_reset))
     if err or code != 0:
         print(f"ОШИБКА: запись не удалась: {err or f'esptool код {code}'}")
         print("Подсказки: другой кабель/порт USB, --baud 460800, зажать BOOT на время старта.")

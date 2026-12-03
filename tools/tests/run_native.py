@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Fast dependency-free Native critical-path checks, NOT a firmware/RF test."""
+from pathlib import Path
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+SUITES = (
+    ('test_native_app_runtime.py', 'GERMES_APP_SANITIZE'),
+    ('test_native_integration_runtime.py', 'GERMES_INTEGRATION_SANITIZE'),
+    ('test_sequence_lease_runtime.py', 'GERMES_SEQUENCE_SANITIZE'),
+    ('test_replay_window_runtime.py', 'GERMES_REPLAY_SANITIZE'),
+    ('test_native_relay_runtime.py', 'GERMES_RELAY_SANITIZE'),
+    ('test_native_airtime_runtime.py', 'GERMES_AIRTIME_SANITIZE'),
+)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--sanitize', action='store_true', help='require host ASan/UBSan toolchain support')
+    args = parser.parse_args()
+    if not shutil.which('g++'):
+        parser.error('g++ required; refusing an all-skipped success')
+    env = os.environ.copy()
+    if args.sanitize:
+        env['ASAN_OPTIONS'] = 'detect_leaks=1:halt_on_error=1'
+        env['UBSAN_OPTIONS'] = 'halt_on_error=1'
+        for _, flag in SUITES:
+            env[flag] = '1'
+    for suite, _ in SUITES:
+        print(f'Native host check: {suite}', flush=True)
+        result = subprocess.run([sys.executable, str(ROOT / 'tools/tests' / suite)], cwd=ROOT, env=env)
+        if result.returncode:
+            return result.returncode
+    print('Native host critical path PASS; fake medium/verifier/storage, NO RF/CRYPTO/HARDWARE validation.')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,445 @@
+"""Firmware updates must refuse unsafe layouts before any flash write.
+
+The serial device is simulated; these checks do not establish hardware behavior.
+"""
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import queue
+import struct
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+import zipfile
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+import flasher  # noqa: E402
+import package  # noqa: E402
+from littlefs import LittleFS, UserContext  # noqa: E402
+
+# FlashWorker itself does not need a display. Exercise it on headless hosts too.
+tk = types.ModuleType("tkinter")
+for sub in ("filedialog", "messagebox", "scrolledtext", "ttk"):
+    mod = types.ModuleType("tkinter." + sub)
+    sys.modules["tkinter." + sub] = mod
+    setattr(tk, sub, mod)
+tk.Tk = type("Tk", (), {})
+sys.modules["tkinter"] = tk
+import flasher_gui  # noqa: E402
+
+FS_OFFSET = 0xC90000
+FS_SIZE = 0x360000
+
+
+def entry(name, kind, subtype, offset, size):
+    return struct.pack("<HBBII16sI", 0x50AA, kind, subtype, offset, size, name.encode(), 0)
+
+
+def table(fs_offset=FS_OFFSET, fs_size=FS_SIZE, nvs_size=0x5000):
+    entries = [entry("nvs", 1, 2, 0x9000, nvs_size),
+               entry("otadata", 1, 0, 0xE000, 0x2000),
+               entry("app0", 0, 0x10, 0x10000, 0x640000),
+               entry("app1", 0, 0x11, 0x650000, 0x640000),
+               entry("spiffs", 1, 0x82, fs_offset, fs_size),
+               entry("coredump", 1, 3, 0xFF0000, 0x10000)]
+    records = b"".join(entries)
+    checksum = hashlib.md5(records, usedforsecurity=False).digest()  # ESP table format, not authenticity
+    return (records + b"\xeb\xeb" + b"\xff" * 14 + checksum).ljust(0x1000, b"\xff")
+
+
+class FirmwareSafety(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "firmware"
+        self.root.mkdir()
+        for name, contents in (("bootloader.bin", b"B" * 1000),
+                               ("partitions.bin", table()),
+                               ("boot_app0.bin", b"O" * 0x2000),
+                               ("firmware.bin", b"F" * 0x3000),
+                               ("littlefs.bin", b"L" * FS_SIZE)):
+            (self.root / name).write_bytes(contents)
+        self.spec = {"chip": "esp32s3", "flash_size": "16MB", "parts": [
+            {"offset": "0x0", "file": "bootloader.bin"},
+            {"offset": "0x8000", "file": "partitions.bin"},
+            {"offset": "0xe000", "file": "boot_app0.bin"},
+            {"offset": "0x10000", "file": "firmware.bin"},
+            {"offset": hex(FS_OFFSET), "file": "littlefs.bin", "tag": "fs"},
+        ]}
+        self.save()
+        self.calls = []
+        self.device_table = table()
+        self.read_error = None
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def save(self):
+        (self.root / "flash.json").write_text(json.dumps(self.spec), encoding="utf-8")
+
+    def mock_esptool(self, argv):
+        self.calls.append(list(argv))
+        if "read-flash" in argv:
+            if self.read_error:
+                return 1, self.read_error
+            Path(argv[-1]).write_bytes(self.device_table)
+        return 0, None
+
+    def cli(self, *extra):
+        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool), redirect_stdout(io.StringIO()) as out:
+            result = flasher.main(["--package", str(self.root), "--port", "COM8", "--no-pause", *extra])
+        return result, out.getvalue()
+
+    def test_normal_update_reads_layout_before_writing_and_skips_fs(self):
+        # Same 0xC00-byte table produced from the pinned CrowPanel 16 MB CSV.
+        self.assertEqual(hashlib.sha256(self.device_table[:0xC00]).hexdigest(),
+                         "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce")
+        result, output = self.cli()
+        self.assertEqual(result, 0, output)
+        self.assertEqual(len(self.calls), 2, self.calls)
+        read, write = self.calls
+        self.assertIn("read-flash", read)
+        self.assertEqual(read[read.index("--after") + 1], "no-reset")
+        self.assertIn("write-flash", write)
+        self.assertEqual(write[write.index("--before") + 1], "no-reset")
+        self.assertEqual(write[write.index("--after") + 1], "hard-reset")
+        self.assertFalse(any(arg.endswith("littlefs.bin") for arg in write))
+        self.assertTrue(any(arg.endswith("firmware.bin") for arg in write))
+
+    def test_simulated_write_does_not_modify_fs_or_nvs(self):
+        flash = bytearray(b"\xff" * 0x1000000)
+        flash[0x8000:0x9000] = self.device_table
+        flash[0x9000:0xE000] = b"N" * 0x5000
+        ctx = UserContext(FS_SIZE)
+        fs = LittleFS(context=ctx, mount=False, block_size=4096, block_count=FS_SIZE // 4096,
+                      read_size=16, prog_size=16, cache_size=512, lookahead_size=128)
+        fs.format()
+        fs.mount()
+        fs.makedirs("/chats", exist_ok=True)
+        with fs.open("/chats/saved.txt", "wb") as f:
+            f.write(b"saved conversation")
+        fs.unmount()
+        flash[FS_OFFSET:FS_OFFSET + FS_SIZE] = bytes(ctx.buffer)
+        expected_fs = bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE])
+        expected_nvs = bytes(flash[0x9000:0xE000])
+
+        def bus(argv):
+            self.calls.append(list(argv))
+            if "read-flash" in argv:
+                i = argv.index("read-flash")
+                off, length = int(argv[i + 1], 0), int(argv[i + 2], 0)
+                Path(argv[i + 3]).write_bytes(flash[off:off + length])
+            elif "write-flash" in argv:
+                args = argv[argv.index("--flash-size") + 2:]
+                self.assertEqual(len(args) % 2, 0)
+                for off, filename in zip(args[::2], args[1::2]):
+                    off, payload = int(off, 0), Path(filename).read_bytes()
+                    end = (off + len(payload) + 4095) // 4096 * 4096
+                    flash[off:end] = b"\xff" * (end - off)
+                    flash[off:off + len(payload)] = payload
+            return 0, None
+
+        with patch.object(flasher, "run_esptool", side_effect=bus), redirect_stdout(io.StringIO()) as out:
+            result = flasher.main(["--package", str(self.root), "--port", "COM8", "--no-pause"])
+        self.assertEqual(result, 0, out.getvalue())
+        actual_fs = bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE])
+        self.assertEqual(actual_fs, expected_fs)
+        self.assertEqual(bytes(flash[0x9000:0xE000]), expected_nvs)
+        self.assertEqual(flash[0x10000:0x13000], b"F" * 0x3000)
+        check, _ = package.data_update.mount_existing(actual_fs, FS_SIZE)
+        try:
+            with check.open("/chats/saved.txt", "rb") as f:
+                self.assertEqual(f.read(), b"saved conversation")
+        finally:
+            check.unmount()
+
+    def test_firmware_only_package_still_checks_device(self):
+        self.spec["parts"] = self.spec["parts"][:-1]
+        self.save()
+        result, output = self.cli()
+        self.assertEqual(result, 0, output)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("read-flash", self.calls[0])
+
+    def test_mismatched_corrupt_short_or_unreadable_device_never_written(self):
+        corrupt_md5 = bytearray(table())
+        corrupt_md5[6 * 32 + 16] ^= 1
+        cases = [table(FS_OFFSET + 0x10000, FS_SIZE - 0x10000),
+                 table(nvs_size=0x4000),  # data layout changed even though FS did not
+                 bytes(corrupt_md5), b"\xff" * 0x1000, table()[:-32]]
+        for value in cases:
+            with self.subTest(size=len(value), prefix=value[:32]):
+                self.calls.clear()
+                self.device_table = value
+                result, output = self.cli()
+                self.assertEqual(result, 1, output)
+                self.assertEqual(len(self.calls), 1)
+                self.assertIn("read-flash", self.calls[0])
+                self.assertNotIn("write-flash", str(self.calls))
+                self.assertNotIn("erase-flash", str(self.calls))
+        self.calls.clear()
+        self.read_error = "simulated read failure"
+        result, output = self.cli()
+        self.assertEqual(result, 1, output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn("write-flash", str(self.calls))
+
+    def test_untagged_or_wrongly_tagged_fs_rejected_before_serial(self):
+        for change in ("untagged", "wrong-offset", "bad-tag"):
+            with self.subTest(change=change):
+                parts = copy.deepcopy(self.spec["parts"])
+                if change == "untagged":
+                    parts[-1].pop("tag")
+                elif change == "wrong-offset":
+                    parts[-1]["offset"] = "0xc80000"
+                else:
+                    parts[-1]["tag"] = "FS"
+                old = self.spec["parts"]
+                self.spec["parts"] = parts
+                self.save()
+                self.calls.clear()
+                result, output = self.cli()
+                self.assertEqual(result, 1, output)
+                self.assertFalse(self.calls, self.calls)
+                self.spec["parts"] = old
+
+    def test_overlapping_erase_sectors_and_other_data_are_rejected(self):
+        # Image starts in app1 but would erase the first LittleFS sector.
+        (self.root / "bad.bin").write_bytes(b"X" * 0x2000)
+        for offset in (FS_OFFSET - 0x1000, 0x9000):  # crossing FS / writing NVS
+            with self.subTest(offset=offset):
+                self.spec["parts"].append({"offset": hex(offset), "file": "bad.bin"})
+                self.save()
+                self.calls.clear()
+                result, output = self.cli()
+                self.assertEqual(result, 1, output)
+                self.assertFalse(self.calls)
+                self.spec["parts"].pop()
+
+    def test_malformed_metadata_is_rejected_without_connecting(self):
+        original = copy.deepcopy(self.spec)
+        for key, value in (("kind", "map-data"), ("baud", []), ("baud", 0), ("parts", None)):
+            with self.subTest(key=key, value=value):
+                self.spec = copy.deepcopy(original)
+                self.spec[key] = value
+                self.save()
+                self.calls.clear()
+                result, output = self.cli()
+                self.assertEqual(result, 1, output)
+                self.assertFalse(self.calls)
+        self.spec = original
+
+    def test_bad_or_missing_package_partition_table_and_path_escape(self):
+        (self.root.parent / "outside.bin").write_bytes(b"X")
+        original = copy.deepcopy(self.spec)
+        cases = [
+            [p for p in original["parts"] if p["file"] != "partitions.bin"],
+            original["parts"] + [{"offset": "0x20000", "file": "../outside.bin"}],
+            original["parts"] + [{"offset": "0x20000", "file": "C:/outside.bin"}],
+            original["parts"] + [{"offset": "0x20000", "file": "dir\\outside.bin"}],
+            original["parts"] + [{"offset": "-0x1000", "file": "firmware.bin"}],
+            original["parts"] + [{"offset": "0x1000000", "file": "firmware.bin"}],
+        ]
+        for parts in cases:
+            with self.subTest(parts=parts):
+                self.spec["parts"] = parts
+                self.save()
+                self.calls.clear()
+                result, output = self.cli("--erase-all", "--write-fs")
+                self.assertEqual(result, 1, output)
+                self.assertFalse(self.calls)
+        self.spec = original
+        self.save()
+        (self.root / "partitions.bin").write_bytes(b"bad")
+        result, output = self.cli("--erase-all", "--write-fs")
+        self.assertEqual(result, 1, output)
+        self.assertFalse(self.calls)
+
+    def test_local_symlink_to_outside_package_is_rejected(self):
+        outside = self.root.parent / "outside.bin"
+        outside.write_bytes(b"X" * 4096)
+        link = self.root / "link.bin"
+        try:
+            link.symlink_to(outside)
+        except OSError as e:  # creating symlinks may require privileges on Windows
+            self.skipTest(f"cannot create symlink: {e}")
+        self.spec["parts"].append({"offset": "0x20000", "file": "link.bin"})
+        self.save()
+        result, output = self.cli("--erase-all", "--write-fs")
+        self.assertEqual(result, 1, output)
+        self.assertFalse(self.calls)
+
+    def test_builder_rejects_inconsistent_offset_and_damaged_table(self):
+        out = self.root.parent / "made"
+        args = [sys.executable, str(HERE / "make_package.py"), "--build", str(self.root),
+                "--out", str(out), "--zip"]
+        bad_offset = subprocess.run(args + ["--fs-offset", "0x10000"], capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace")
+        self.assertNotEqual(bad_offset.returncode, 0, bad_offset.stdout + bad_offset.stderr)
+        self.assertFalse(out.with_suffix(".zip").exists())
+        (self.root / "partitions.bin").write_bytes(b"damaged")
+        bad_table = subprocess.run(args + ["--force"], capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace")
+        self.assertNotEqual(bad_table.returncode, 0, bad_table.stdout + bad_table.stderr)
+        self.assertFalse(out.with_suffix(".zip").exists())
+
+    def test_builder_accepts_exact_full_image_and_matching_offset(self):
+        out = self.root.parent / "good"
+        result = subprocess.run([sys.executable, str(HERE / "make_package.py"),
+                                 "--build", str(self.root), "--out", str(out), "--zip",
+                                 "--fs-offset", hex(FS_OFFSET)], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with package.ZipPackage(str(out) + ".zip") as pkg:
+            self.assertTrue(pkg.ok, pkg.error)
+
+    def test_changed_manifest_is_revalidated_before_connecting(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        manifest["parts"][-1]["tag"] = ""  # changed after the first load
+        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+            with self.assertRaises(ValueError):
+                flasher.prepare_firmware(manifest, "COM8", 921600, True)
+        self.assertFalse(self.calls)
+
+    def test_zip_rejects_an_untagged_fs_before_confirmation(self):
+        self.spec["parts"][-1].pop("tag")
+        self.save()
+        archive = self.root.parent / "bad.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            for file in self.root.iterdir():
+                zf.write(file, file.name)
+        with package.ZipPackage(str(archive)) as pkg:
+            self.assertFalse(pkg.ok)
+
+    def test_fs_replacement_checks_device_layout_unless_whole_chip_is_erased(self):
+        result, output = self.cli("--write-fs")
+        self.assertEqual(result, 0, output)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("read-flash", self.calls[0])
+        self.assertIn("write-flash", self.calls[1])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
+
+        self.calls.clear()
+        self.device_table = table(FS_OFFSET + 0x10000, FS_SIZE - 0x10000)
+        result, output = self.cli("--write-fs")
+        self.assertEqual(result, 1, output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("read-flash", self.calls[0])
+
+    def test_preflight_uses_conservative_baud_but_preserves_write_choice(self):
+        result, output = self.cli("--baud", "921600")
+        self.assertEqual(result, 0, output)
+        read, write = self.calls
+        self.assertIn("read-flash", read)
+        self.assertEqual(read[read.index("--baud") + 1], "115200")
+        self.assertIn("write-flash", write)
+        self.assertEqual(write[write.index("--baud") + 1], "921600")
+
+    def test_serial_noise_still_refuses_write_and_erase(self):
+        self.read_error = "Serial data stream stopped: Possible serial noise or corruption."
+        result, output = self.cli("--baud", "921600")
+        self.assertEqual(result, 1, output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("read-flash", self.calls[0])
+        self.assertIn("115200", output)
+        self.assertIn("запись запрещена", output)
+        self.assertNotIn("запись через него не пойдёт", output)
+
+    def test_partial_fs_image_never_used_for_explicit_erase(self):
+        (self.root / "littlefs.bin").write_bytes(b"partial")
+        result, output = self.cli("--erase-all", "--write-fs")
+        self.assertEqual(result, 1, output)
+        self.assertFalse(self.calls)
+
+    def test_explicit_full_erase_does_not_require_existing_device_table(self):
+        self.device_table = b"\xff" * 0x1000  # new, unformatted device
+        result, output = self.cli("--erase-all", "--write-fs")
+        self.assertEqual(result, 0, output)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("erase-flash", self.calls[0])
+        self.assertIn("write-flash", self.calls[1])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+
+    def test_gui_worker_preflights_then_writes_without_fs(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", False, True)
+        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+            worker.start()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("read-flash", self.calls[0])
+        self.assertIn("write-flash", self.calls[1])
+        self.assertFalse(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
+
+    def test_gui_worker_full_erase_allows_a_blank_device(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        self.device_table = b"\xff" * 0x1000
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", True, False)
+        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+            worker.start()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("erase-flash", self.calls[0])
+        self.assertIn("write-flash", self.calls[1])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+
+    def test_gui_worker_refuses_mismatch_with_fs_replacement(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        self.device_table = table(FS_OFFSET + 0x10000, FS_SIZE - 0x10000)
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", False, False)
+        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+            worker.start()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        self.assertTrue(any(item[0] == "done" and item[1] is False for item in events), events)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("read-flash", self.calls[0])
+
+    def test_gui_worker_refuses_mismatch_before_write(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        self.device_table = table(FS_OFFSET + 0x10000, FS_SIZE - 0x10000)
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", False, True)
+        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+            worker.start()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        self.assertTrue(any(item[0] == "done" and item[1] is False for item in events), events)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("read-flash", self.calls[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

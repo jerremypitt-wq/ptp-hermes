@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""HorizonFlasher GUI: окно «ZIP-пакет + порт + ПРОШИТЬ».
+"""GermesFlasher GUI: окно «ZIP-пакет + порт + ПРОШИТЬ».
 
 Запуск из исходников (любой Python 3.10+ с tkinter + requirements.txt):
   python flasher_gui.py
-Полевая сборка: build_exe.bat -> dist/HorizonFlasher.exe.
+Полевая сборка: build_exe.bat -> dist/GermesFlasher.exe.
 
 Ядро прошивки переиспользуется из flasher.py (манифест, порты, esptool),
 ZIP-пакет - из package.py. Сама запись идёт в фоновом потоке, окно живое.
@@ -25,9 +25,9 @@ if _HERE not in sys.path:
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
-import editor_data  # noqa: E402
+from desktop_theme import apply_dark, PANEL  # noqa: E402
 
-APP_TITLE = "HorizonFlasher — прошивка ПДА «Горизонт»"
+APP_TITLE = "GermesFlasher — прошивка ПДА «Гермес»"
 AUTO_PORT = "Авто"
 PCT_RE = re.compile(r"\(\s*(\d{1,3})\s*%\)")
 LOG_LINE_CAP = 5000
@@ -45,7 +45,7 @@ def parse_progress(text):
 
 
 def auto_pick(ports):
-    """Выбрать порт как CLI, но без вопроса в консоль: сначала J2 (303A), затем мосты."""
+    """Выбрать порт как CLI, но без вопроса в консоль: по VID, без привязки к числу разъёмов платы."""
     devs = [p for p in (ports or []) if p.device]
     if not devs:
         return None, "COM-порты не найдены"
@@ -55,7 +55,7 @@ def auto_pick(ports):
     if len(cands) > 1:
         note += f" (ещё {len(cands) - 1} шт. - можно выбрать вручную)"
     if (cands[0].vid or 0) != flasher.VID_ESP_JTAG:
-        note += ". " + flasher.HINT_J2
+        note += ". " + flasher.HINT_USB
     return cands[0].device, note
 
 
@@ -77,7 +77,7 @@ class FlashWorker(threading.Thread):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
-                 pkgdir=None, selected=(), project=None):
+                 pkgdir=None, selected=()):
         super().__init__(daemon=True)
         self.q = q
         self.manifest = manifest
@@ -87,7 +87,6 @@ class FlashWorker(threading.Thread):
         self.skip_fs = skip_fs
         self.pkgdir = pkgdir
         self.selected = selected
-        self.project = project
 
     def fail(self, msg):
         self.q.put(("done", False, msg))
@@ -99,7 +98,7 @@ class FlashWorker(threading.Thread):
             self.go()
         except Exception as e:  # noqa: BLE001 - ошибка до/после записи: покажи копию
             self.q.put(("log", traceback.format_exc()))
-            self.fail(str(e) if self.manifest.get("kind") in ("map-data", "map-editor") else
+            self.fail(str(e) if self.manifest.get("kind") == "map-data" else
                       "Внутренняя ошибка (подробности в логе)")
         finally:
             sys.stdout, sys.stderr = old_out, old_err
@@ -115,9 +114,8 @@ class FlashWorker(threading.Thread):
             port, note = auto_pick(ports)
             if not port:
                 self.fail(
-                    "Не найдено COM-портов. Проверь: кабель воткнут в J2 "
-                    "(OTG, верхний USB-C — разъём прошивки), кабель с данными "
-                    "(не charge-only)."
+                    "Не найдено COM-портов. Проверь USB-C платы, кабель с данными "
+                    "и драйвер USB-UART (CH340/CP210x), если он используется."
                 )
                 return
             print(note)
@@ -127,17 +125,6 @@ class FlashWorker(threading.Thread):
             baud = int(self.baud_choice) if self.baud_choice else int(m.get("baud", 921600))
         except ValueError:
             self.fail(f"плохая скорость: {self.baud_choice}")
-            return
-
-        if m.get("kind") == "map-editor":
-            self.q.put(("progress", "marquee"))
-            backup = editor_data.upload_project(
-                self.project, port, baud,
-                progress=lambda text: self.q.put(("stage", text)),
-            )
-            self.q.put(("progress", 100))
-            self.q.put(("done", True, "ГОТОВО: карта и стартовые точки записаны без прошивки. "
-                        f"Резервная копия: {backup}"))
             return
 
         if m.get("kind") == "map-data":
@@ -154,14 +141,24 @@ class FlashWorker(threading.Thread):
         if self.erase_all and self.skip_fs:
             self.fail("Полное стирание и сохранение ФС несовместимы")
             return
-        print(f"{flasher.APP}: прошивка ПДА «Горизонт»")
+        print(f"{flasher.APP}: прошивка ПДА «Гермес»")
         print(f"Пакет: {m.get('name', '?')}")
         print(f"Прошивка: v{m.get('fw_version', '?')}")
+        print(f"Плата: {flasher.panel_label(m)}")
         print(f"Порт: {port}, скорость: {baud}")
         print("Состав:")
         for p in m["parts"]:
             tag = " [FS]" if p["tag"] == "fs" else ""
             print(f"  {p['offset']:#08x}  {os.path.basename(p['file'])}{tag}")
+
+        try:
+            if not self.erase_all:
+                self.q.put(("stage", "Проверка таблицы разделов ПДА..."))
+                self.q.put(("progress", "marquee"))
+            initial_no_reset = flasher.prepare_firmware(m, port, baud, self.skip_fs, self.erase_all)
+        except (OSError, ValueError, RuntimeError) as e:
+            self.fail(str(e))
+            return
 
         if self.erase_all:
             self.q.put(("stage", "Стирание всего чипа..."))
@@ -176,7 +173,7 @@ class FlashWorker(threading.Thread):
         self.q.put(("stage", "Запись прошивки..."))
         self.q.put(("progress", 0))
         code, err = flasher.run_esptool(
-            flasher.build_write_argv(m, port, baud, self.skip_fs)
+            flasher.build_write_argv(m, port, baud, self.skip_fs, initial_no_reset)
         )
         if err or code != 0:
             self.fail(flasher.fail_text("Запись не удалась", code, err))
@@ -188,6 +185,7 @@ class FlashWorker(threading.Thread):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
+        apply_dark(self)
         self.title(APP_TITLE)
         self.minsize(660, 630)
         try:
@@ -198,7 +196,6 @@ class App(tk.Tk):
         self.pkg = None
         self.pkg_baud = 921600
         self.worker = None
-        self.editor = None
         self.write_stage = False
         self._build()
         self.refresh_ports()
@@ -222,8 +219,8 @@ class App(tk.Tk):
 
         self.pkg_info = tk.Label(
             root, text="Открой редактор карты без ZIP либо выбери готовый ZIP прошивки/данных.",
-            justify=tk.LEFT, anchor=tk.W, bg="#f0f0f0", relief=tk.SUNKEN,
-            padx=6, pady=6, font=("TkDefaultFont", 9),
+            justify=tk.LEFT, anchor=tk.W, bg=PANEL, relief=tk.SUNKEN,
+            padx=6, pady=6, font=("Courier New", 10),
         )
         self.pkg_info.grid(row=1, column=0, columnspan=3, sticky=tk.EW, pady=(6, 0))
 
@@ -266,10 +263,6 @@ class App(tk.Tk):
         self.flash_btn.grid(row=6, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0),
                             ipady=6)
 
-        self.editor_btn = ttk.Button(root, text="ОТКРЫТЬ РЕДАКТОР КАРТЫ И ТОЧЕК",
-                                     command=self.open_editor)
-        self.editor_btn.grid(row=7, column=0, columnspan=3, sticky=tk.EW, pady=(6, 0), ipady=5)
-
         self.bar = ttk.Progressbar(root, mode="determinate", maximum=100, value=0)
         self.bar.grid(row=8, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0))
         self.status_var = tk.StringVar(value="Ожидание.")
@@ -278,7 +271,7 @@ class App(tk.Tk):
         )
 
         self.log = scrolledtext.ScrolledText(root, wrap=tk.WORD, state=tk.DISABLED,
-                                             height=16, font=("Consolas", 9))
+                                             height=16, font=("Courier New", 10))
         self.log.grid(row=10, column=0, columnspan=3, sticky=tk.NSEW, pady=(6, 0))
         root.rowconfigure(10, weight=1)
         self.savelog_btn = ttk.Button(root, text="Сохранить лог...",
@@ -289,7 +282,7 @@ class App(tk.Tk):
 
     def browse_zip(self):
         path = filedialog.askopenfilename(
-            title="Выбери ZIP-пакет прошивки",
+            title="Выбери ZIP-пакет прошивки или данных",
             filetypes=[("ZIP-пакеты", "*.zip"), ("Все файлы", "*.*")],
         )
         if not path:
@@ -307,6 +300,8 @@ class App(tk.Tk):
         # очистки не должны незаметно переехать на следующую прошивку.
         self.erase_var.set(False)
         self.writefs_var.set(False)
+        self.map_var.set(True)
+        self.points_var.set(True)
         if pkg.manifest.get("kind") == "map-data":
             self.erase_chk.grid_remove()
             self.writefs_chk.grid_remove()
@@ -361,37 +356,9 @@ class App(tk.Tk):
         self.port_combo.config(values=values)
         self.port_combo.set(cur if cur in values else AUTO_PORT)
         if not devs:
-            self.status_var.set("Порты: ничего не найдено (воткни плату в J2 (OTG) и жми Обновить).")
+            self.status_var.set("Порты: ничего не найдено (подключи USB платы кабелем с данными и жми Обновить).")
         else:
             self.status_var.set(f"Порты: найдено {len(devs)} шт.")
-
-    # --- редактор карты (одна программа, ZIP для работы не нужен) ---
-
-    def open_editor(self):
-        if self.editor is not None and self.editor.winfo_exists():
-            self.editor.lift()
-            return
-        try:
-            from map_editor import MapEditor  # Pillow нужен только при открытии редактора
-            self.editor = MapEditor(self, self.start_editor_upload)
-        except (ImportError, OSError) as e:
-            messagebox.showerror("Редактор", f"Не удалось открыть редактор: {e}")
-
-    def start_editor_upload(self, project):
-        if self.worker is not None and self.worker.is_alive():
-            messagebox.showwarning("ПДА занят", "Дождись окончания предыдущей записи.")
-            return
-        self._set_busy(True)
-        self.bar.config(mode="indeterminate")
-        self.bar.start(20)
-        self.write_stage = False
-        self.status_var.set("Редактор: подготовка карты и точек...")
-        self.editor.set_busy(True)
-        self.worker = FlashWorker(
-            self.q, {"kind": "map-editor", "chip": "esp32s3", "baud": 921600},
-            self.port_combo.get(), self.baud_value(), False, True, project=project,
-        )
-        self.worker.start()
 
     # --- прошивка ---
 
@@ -419,10 +386,21 @@ class App(tk.Tk):
             "Отмена вернёт к выбору опций. Продолжить очистку?",
         ):
             return
-        if is_data and "map" in selected and not messagebox.askyesno(
-            "Совместимость карты",
-            "Для карт разных размеров на ПДА нужна прошивка 1.8.6.ZI или новее. "
-            "Сначала установи её обычной прошивкой БЕЗ стирания данных. Продолжить?",
+        if is_data and "map" in selected:
+            multi = "tabs.csv" in self.pkg.manifest["files"]
+            required = ("Для вкладок нужна прошивка 2.5.0 или новее. " if multi else
+                        "Для карт разных размеров нужна прошивка 1.8.6.ZI или новее. ")
+            if not messagebox.askyesno(
+                "Совместимость карты", required +
+                "На всех ПДА одному ID должна соответствовать одна и та же карта. "
+                "Если заменяются только карты, прежние точки остаются и могут оказаться в другом месте. "
+                "Продолжить?",
+            ):
+                return
+        if is_data and "points" in selected and not messagebox.askyesno(
+            "Замена стартовых точек",
+            "Все прежние стартовые точки будут заменены точками пакета. Свои и принятые точки, "
+            "чаты и отметки удаления сохранятся; старые ID могут оставаться скрытыми. Продолжить?",
         ):
             return
         self._set_busy(True)
@@ -449,8 +427,6 @@ class App(tk.Tk):
                             self.bar["value"] = pct
                             self.status_var.set(f"Запись прошивки... {pct}%")
                 elif kind == "stage":
-                    if self.editor is not None and self.editor.winfo_exists() and self.editor.busy:
-                        self.editor.set_status(rest[0])
                     self.status_var.set(rest[0])
                     self.log_line(f"--- {rest[0]} ---\n")
                     self.write_stage = rest[0].startswith("Запись")
@@ -470,16 +446,13 @@ class App(tk.Tk):
                     if ok:
                         self.bar["value"] = 100
                     self._set_busy(False)
-                    if self.editor is not None and self.editor.winfo_exists() and self.editor.busy:
-                        self.editor.set_busy(False)
-                        self.editor.set_status(msg)
                     self.status_var.set(msg)
                     self.log_line(msg + "\n")
                     if ok:
-                        messagebox.showinfo("Готово", msg, parent=self.editor if self.editor and self.editor.winfo_exists() else self)
+                        messagebox.showinfo("Готово", msg, parent=self)
                     else:
                         messagebox.showerror("Ошибка", msg + "\n\nПодробности — в логе окна.",
-                                             parent=self.editor if self.editor and self.editor.winfo_exists() else self)
+                                             parent=self)
         except queue.Empty:
             pass
         self.after(100, self.poll)
@@ -487,7 +460,6 @@ class App(tk.Tk):
     def _set_busy(self, busy):
         st = tk.DISABLED if busy else tk.NORMAL
         self.browse_btn.config(state=st)
-        self.editor_btn.config(state=st)
         self.refresh_btn.config(state=st)
         self.port_combo.config(state=tk.DISABLED if busy else "readonly")
         self.baud_combo.config(state=tk.DISABLED if busy else "readonly")
@@ -530,35 +502,58 @@ class App(tk.Tk):
                 "испортит прошивку). Дождись конца.",
             )
             return
-        if self.editor is not None and self.editor.winfo_exists():
-            self.editor.close_editor()
-            if self.editor.winfo_exists():
-                return
         self._close_pkg()
         self.destroy()
 
 
 def main():
     try:
+        # Developer/CI smoke test of the frozen GUI. It opens real widgets and
+        # checks packaged data without scanning ports or writing to hardware.
+        if sys.argv[1:] == ["--self-test"]:
+            original_list_ports = flasher.list_serial_ports
+            flasher.list_serial_ports = lambda: ([], None)
+            app = None
+            try:
+                app = App()
+                app.withdraw()
+                app.update_idletasks()
+                assert not hasattr(app, "open_editor")
+                assert app.log.cget("background") == "#080c09"
+                from esptool.loader import StubFlasher
+                from esptool.targets.esp32s3 import ESP32S3ROM
+                assert StubFlasher(ESP32S3ROM).text
+            finally:
+                flasher.list_serial_ports = original_list_ports
+                if app is not None:
+                    app.destroy()
+            return 0
         app = App()
         app.mainloop()
     except Exception:
         import tempfile
         tb = traceback.format_exc()
-        print(tb, file=sys.stderr)
+        # У PyInstaller --windowed stderr может быть None: аварийный лог
+        # и диалог должны работать даже без консоли.
+        try:
+            if sys.stderr is not None:
+                print(tb, file=sys.stderr)
+        except Exception:
+            pass
         try:
             fd, path = tempfile.mkstemp(prefix="hzflash-error-", suffix=".txt")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(tb)
         except OSError:
             path = "(лог записать не смог)"
-        try:
-            messagebox.showerror(
-                "HorizonFlasher",
-                f"Непредвиденная ошибка:\n{tb[-1500:]}\n\nПолный текст: {path}",
-            )
-        except Exception:
-            pass
+        if sys.argv[1:] != ["--self-test"]:
+            try:
+                messagebox.showerror(
+                    "GermesFlasher",
+                    f"Непредвиденная ошибка:\n{tb[-1500:]}\n\nПолный текст: {path}",
+                )
+            except Exception:
+                pass
         return 1
     return 0
 

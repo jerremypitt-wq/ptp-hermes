@@ -7,11 +7,12 @@
 
   pio run -e elecrow-adv-35-tft
   pio run -e elecrow-adv-35-tft -t buildfs
-  python make_package.py --build .pio/build/elecrow-adv-35-tft --out horizon-1.6.1
+  python make_package.py --build .pio/build/elecrow-adv-35-tft --out germes-1.6.1
 
-Оффсет файловой системы берётся из partitions.bin сборки (авторитетно),
-fallback - ключ --fs-offset. boot_app0.bin берётся из сборки, иначе ищется
-штатный во фреймворке PIO (~/.platformio), иначе генерируется (8 КБ нулей).
+Оффсет файловой системы берётся из проверенного partitions.bin сборки;
+--fs-offset может только подтвердить это значение, но не переопределить его.
+boot_app0.bin берётся из сборки, иначе ищется штатный во фреймворке PIO
+(~/.platformio), иначе генерируется (8 КБ нулей).
 Явно задать можно ключом --boot-app0.
 """
 import argparse
@@ -19,8 +20,10 @@ import glob
 import json
 import os
 import shutil
-import struct
 import sys
+
+import flasher
+from partition_table import read_data_partition
 
 # Дефолт - DIO: на CrowPanel Advance 3.5 QIO-заголовок даёт ROM-петлю
 # (mode:QIO -> ets_loader.c 78 -> TG0WDT, вторая стадия не стартует;
@@ -31,25 +34,6 @@ FLASH_FREQ = "80m"
 FLASH_SIZE = "16MB"
 DEFAULT_BAUD = 921600
 BOOT_APP0_SIZE = 0x2000
-
-
-def parse_partitions_bin(path):
-    """Найти (offset, size, label) раздела littlefs/spiffs в partitions.bin."""
-    with open(path, "rb") as f:
-        data = f.read()
-    for i in range(0, len(data), 32):
-        rec = data[i : i + 32]
-        if len(rec) < 32:
-            break
-        magic, typ, sub, offset, size, label, _flags = struct.unpack("<HBBII16sI", rec)
-        if magic == 0xFFFF:
-            break
-        if magic != 0x50AA:
-            continue
-        name = label.split(b"\0")[0].decode("ascii", "replace").strip()
-        if name.lower() in ("littlefs", "spiffs") or (typ == 1 and sub == 0x82):
-            return offset, size, name
-    return None, None, None
 
 
 def resolve_build_file(build, canonical, patterns):
@@ -93,12 +77,12 @@ def find_framework_boot_app0():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Сборка полевого пакета прошивки Горизонта.")
+    ap = argparse.ArgumentParser(description="Сборка полевого пакета прошивки Гермеса.")
     ap.add_argument("--build", required=True, help="каталог сборки PIO (.pio/build/elecrow-adv-35-tft)")
     ap.add_argument("--out", required=True, help="куда сложить пакет")
     ap.add_argument("--name", default="", help="имя пакета (по умолчанию - имя каталога)")
     ap.add_argument("--fs-offset", default="",
-                    help="оффсет ФС вручную (0x...), иначе берётся из partitions.bin")
+                    help="ожидаемый оффсет ФС (0x...); должен совпадать с partitions.bin")
     ap.add_argument("--no-fs", action="store_true", help="пакет без файловой системы")
     ap.add_argument("--baud", type=int, default=DEFAULT_BAUD, help="скорость прошивки по умолчанию")
     ap.add_argument("--flash-mode", default="",
@@ -113,6 +97,10 @@ def main(argv=None):
     ap.add_argument("--zip", action="store_true",
                     help="упаковать готовый пакет в ZIP рядом (<out>.zip, с папкой внутри)")
     ap.add_argument("--force", action="store_true", help="перезаписать каталог пакета")
+    ap.add_argument("--panel", default="", choices=["", "35", "50", "70"],
+                    help='диагональ платы в манифесте: 35 (3.5"), 50 (5.0"), '
+                         '70 (7.0"). Образ собран ПОД ОДНУ панель - на другой '
+                         'диагонали он не заработает, поэтому пишем это в flash.json')
     args = ap.parse_args(argv)
 
     build = os.path.abspath(args.build)
@@ -135,10 +123,27 @@ def main(argv=None):
     if missing:
         print(f"ОШИБКА: в сборке нет файлов: {', '.join(missing)}")
         if "littlefs.bin" in missing:
-            print("Подсказка: выполни 'pio run -e elecrow-adv-35-tft -t buildfs'.")
+            print("Подсказка: выполни 'pio run -e <env> -t buildfs' "
+                  "(шаг 1: build.py --panel NN). Для каждой диагонали нужен "
+                  "свой образ ФС: используй env выбранной панели.")
+        return 1
+
+    try:
+        fs_off, fs_size, fs_name = read_data_partition(os.path.join(build, "partitions.bin"))
+        if args.fs_offset and int(args.fs_offset, 0) != fs_off:
+            raise ValueError("--fs-offset не совпадает с таблицей разделов")
+        if not args.no_fs and os.path.getsize(os.path.join(build, resolved["littlefs.bin"])) != fs_size:
+            raise ValueError("размер образа ФС не совпадает с разделом в таблице")
+    except (OSError, ValueError) as e:
+        print(f"ОШИБКА: таблица разделов или образ ФС: {e}")
         return 1
 
     out = os.path.abspath(args.out)
+    # Каталог мог быть удалён отдельно от архива. Без --force нельзя
+    # незаметно затереть существующий ZIP даже при пустой/новой папке.
+    if args.zip and os.path.lexists(out + ".zip") and not args.force:
+        print(f"ОШИБКА: ZIP {out}.zip уже существует (добавь --force).")
+        return 1
     if os.path.isdir(out):
         if not args.force and os.listdir(out):
             print(f"ОШИБКА: каталог {out} не пуст (добавь --force).")
@@ -179,19 +184,7 @@ def main(argv=None):
         {"offset": "0x10000", "file": "firmware.bin"},
     ]
     if not args.no_fs:
-        if args.fs_offset:
-            try:
-                fs_off = int(args.fs_offset, 0)
-            except ValueError:
-                print(f"ОШИБКА: плохой --fs-offset: {args.fs_offset}")
-                return 1
-            print(f"Оффсет ФС: {fs_off:#x} (вручную).")
-        else:
-            fs_off, fs_size, fs_name = parse_partitions_bin(os.path.join(build, "partitions.bin"))
-            if fs_off is None:
-                print("ОШИБКА: в partitions.bin нет раздела littlefs/spiffs (укажи --fs-offset).")
-                return 1
-            print(f"Оффсет ФС: {fs_off:#x} (раздел '{fs_name}', размер {fs_size:#x}).")
+        print(f"Оффсет ФС: {fs_off:#x} (раздел '{fs_name}', размер {fs_size:#x}).")
         parts.append({"offset": hex(fs_off), "file": "littlefs.bin", "tag": "fs"})
 
     # Штамп версии: его кладёт build.py после сборки. Имя продублировано
@@ -205,6 +198,7 @@ def main(argv=None):
     manifest = {
         "name": args.name or os.path.basename(out),
         "chip": "esp32s3",
+        "panel": args.panel,
         "fw_version": fw_ver or "unknown",
         "flash_mode": args.flash_mode or FLASH_MODE,
         "flash_freq": args.flash_freq or FLASH_FREQ,
@@ -222,6 +216,10 @@ def main(argv=None):
     with open(os.path.join(out, "flash.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
         f.write("\n")
+    _checked, err = flasher.load_manifest(out)
+    if err:
+        print(f"ОШИБКА: пакет не прошёл проверку: {err}")
+        return 1
 
     print(f"Пакет готов: {out}")
     for p in parts:

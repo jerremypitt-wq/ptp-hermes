@@ -1,0 +1,80 @@
+"""Exercise real editor widgets and bundled dependencies without a serial device.
+
+Used by the Windows CI test and by the frozen GUI's --self-test. This is a
+smoke test, not a visual inspection or a hardware/flash-write test.
+"""
+import io
+from pathlib import Path
+import struct
+import tempfile
+from tkinter import messagebox
+
+from PIL import Image
+from esptool.loader import StubFlasher
+from esptool.targets.esp32s3 import ESP32S3ROM
+
+import editor_data
+import package
+
+
+def _require(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def _dialog_error(title, text, **_kwargs):
+    # A failing test must not hang on a modal dialog in CI.
+    raise RuntimeError(f"{title}: {text}")
+
+
+def run(app):
+    original_dialog = messagebox.showerror
+    messagebox.showerror = _dialog_error
+    try:
+        app.withdraw()
+        editor = app.editor
+        _require(editor is not None and editor.winfo_exists(), "editor did not open")
+        editor.withdraw()
+        image = io.BytesIO()
+        Image.new("RGB", (480, 320), (30, 50, 70)).save(image, "JPEG")
+        project = editor_data.MapSetProject(editor_data.MapProject(image.getvalue()), "Ground", panel="35")
+        project.add_tab(3, "Upper", editor_data.MapProject(image.getvalue()))
+        with tempfile.TemporaryDirectory(prefix="gm-real-tk-") as directory:
+            root = Path(directory)
+            project_path = root / "project.hzmap"
+            editor._set_project(project, str(project_path))
+            app.update_idletasks()
+            _require(editor.tabs_combo.current() == 0 and editor.photo is not None, "initial map not displayed")
+            editor.tabs_combo.current(1)
+            editor.select_tab()
+            _require(editor.tab_id == 3, "could not select second map")
+            editor.name.set("Door")
+            editor.sender.set("Author")
+            editor.x.set("42")
+            editor.y.set("21")
+            editor.apply_btn.invoke()
+            _require(project.tab(3).point_ids == [1] and "B001" in editor.listbox.get(0),
+                     "point not added to selected map")
+            editor.preview_var.set(True)
+            editor.change_preview()
+            editor.tabs_combo.current(0)
+            editor.select_tab()
+            _require(editor.tab_id == 0 and editor.save_project(), "project not saved")
+            restored = editor_data.MapSetProject.load(project_path)
+            tab = restored.tab(3)
+            _require(tab.point_ids == [1] and tab.preview and tab.project.points[0]["name"] == "Door",
+                     "saved project did not retain its map and point")
+            offset, size = 0xC90000, 0x360000
+            partition = struct.pack("<HBBII16sI", 0x50AA, 1, 0x82, offset, size, b"spiffs", 0)
+            partition += b"\xff" * (4096 - len(partition))
+            part_path, zip_path = root / "partitions.bin", root / "maps.zip"
+            part_path.write_bytes(partition)
+            editor_data.export_project(restored, part_path, zip_path)
+            with package.ZipPackage(str(zip_path)) as archive:
+                _require(archive.ok, f"exported ZIP invalid: {archive.error}")
+                _require({"tabs.csv", "map3.rgb565", "map3_preview.rgb565", "pois.csv"} <=
+                         set(archive.manifest["files"]), "exported ZIP missing files")
+        # Verify the ESP32-S3 stub is actually bundled, without opening a port.
+        _require(bool(StubFlasher(ESP32S3ROM).text), "esptool ESP32-S3 stub missing")
+    finally:
+        messagebox.showerror = original_dialog

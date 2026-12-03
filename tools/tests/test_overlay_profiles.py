@@ -1,0 +1,95 @@
+"""Firmware overlay must bake the selected board profile into every TU.
+
+Uses the actual overlay plus the host preprocessor; this is not an ESP build.
+"""
+from pathlib import Path
+import gzip
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+OVERLAY = ROOT / "fw/overlay.py"
+PIN = "f77bb709cd83449467520d14344308c63690b624"
+
+
+class FirmwareOverlayProfiles(unittest.TestCase):
+    def test_each_board_and_conflicting_flags(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ not available")
+        with tempfile.TemporaryDirectory(prefix="gm-overlay-") as directory:
+            fw = Path(directory)
+            (fw / "src/graphics").mkdir(parents=True)
+            (fw / "src/graphics/tftSetup.cpp").write_text("// upstream\n")
+            fixtures = ROOT / "tools/tests/fixtures/overlay"
+            (fw / "src/FSCommon.h").write_bytes((fixtures / "FSCommon.h").read_bytes())
+            (fw / "src/mesh").mkdir()
+            (fw / "src/modules").mkdir()
+            pki = ROOT / "tools/tests/fixtures/meshtastic_pki"
+            (fw / "src/mesh/NodeDB.cpp").write_bytes(gzip.decompress((fixtures / "NodeDB.cpp.gz").read_bytes()))
+            (fw / "src/mesh/CryptoEngine.cpp").write_bytes(gzip.decompress((pki / "CryptoEngine.cpp.gz").read_bytes()))
+            (fw / "src/modules/TextMessageModule.cpp").write_bytes(gzip.decompress((pki / "TextMessageModule.cpp.gz").read_bytes()))
+            for name in ("NodeDBLegacyMigration.cpp", "WarmNodeStore.cpp", "WarmNodeStore.h", "NodeDB.h",
+                         "mesh-pb-constants.cpp", "mesh-pb-constants.h"):
+                shutil.copyfile(fixtures / name, fw / "src/mesh" / name)
+            for name in ("SafeFile.cpp", "SafeFile.h", "FSCommon.cpp"):
+                shutil.copyfile(fixtures / name, fw / "src" / name)
+            generated = fw / "src/mesh/generated/meshtastic"
+            generated.mkdir(parents=True)
+            with tarfile.open(fixtures / "proto_test_sources.tar.gz", "r:gz") as archive:
+                for name in ("deviceonly.pb.h", "deviceonly.pb.cpp", "deviceonly_legacy.pb.h", "deviceonly_legacy.pb.cpp"):
+                    (generated / name).write_bytes(archive.extractfile("meshtastic/" + name).read())
+            (fw / "platformio.ini").write_text(PIN)
+            for panel in ("35", "50", "70"):
+                result = subprocess.run([sys.executable, str(OVERLAY), "--fw", str(fw),
+                                         "--panel", panel, "--no-bootpatch"],
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                hdr = fw / "src/germes/germes_target.h"
+                target = hdr.read_text(encoding="utf-8")
+                self.assertNotIn("// @GERMES_OVERLAY_PANEL@", target)
+                config = (fw / "src/germes/config.h").read_text(encoding="utf-8")
+                self.assertIn("class LGFX_ELECROW_ADV_" + panel, config)
+                # Адаптеры и нейтральные контракты должны попасть в дерево
+                # каждой панели. Экспериментальные кэш, журнал и RX-слой тоже
+                # копируются, но текущим видом/радио не используются.
+                for name in ("IHzRadioTx.h", "IHzRadioRx.h", "IHzNodeSource.h", "IHzNodeWriter.h", "GermesTimeSync.h",
+                             "GermesMeshtasticRadio.h", "GermesMeshtasticRadio.cpp",
+                             "GermesMeshtasticRx.h", "GermesMeshtasticRx.cpp",
+                             "HzMemoryNodeCache.h", "HzMemoryNodeCache.cpp",
+                             "HzNodeRetentionAdvisor.h", "HzNodeRetentionAdvisor.cpp",
+                             "HzPeerJournal.h", "HzPeerJournal.cpp", "GermesNodeDBGuard.h", "GermesNodeDBSave.h",
+                             "GermesAtomicFile.h", "GermesStorageFault.h", "GermesStorageFault.cpp",
+                             "HzSx1262Rx.h", "HzSx1262Rx.cpp", "HzSx1262ResourceGuard.h",
+                             "HzSx1262ResourceGuard.cpp", "HzSx1262RadioLibRx.h", "HzSx1262RadioLibRx.cpp"):
+                    self.assertEqual((fw / "src/germes" / name).read_bytes(),
+                                     (ROOT / "src/germes" / name).read_bytes(), name)
+                source = (f'#include "{hdr.as_posix()}"\n'
+                          f'#if !defined(GERMES_PACKET_LINK) || !defined(GERMES_PANEL_{panel})\n#error wrong profile\n#endif\n'
+                          f'#if GERMES_PANEL_RGB != {int(panel != "35")}\n#error wrong display family\n#endif\n')
+                preprocessed = subprocess.run([cxx, "-std=c++17", "-E", "-x", "c++", "-"], input=source,
+                                              text=True, capture_output=True)
+                self.assertEqual(preprocessed.returncode, 0, preprocessed.stderr)
+                wrong = "70" if panel == "35" else "35"
+                conflict = subprocess.run([cxx, "-std=c++17", "-DGERMES_PANEL_" + wrong, "-E", "-x", "c++", "-"],
+                                          input=source, text=True, capture_output=True)
+                self.assertNotEqual(conflict.returncode, 0)
+                rgb_conflict = subprocess.run([cxx, "-std=c++17", "-DGERMES_PANEL_RGB=" + str(int(panel == "35")),
+                                               "-E", "-x", "c++", "-"], input=source, text=True, capture_output=True)
+                self.assertNotEqual(rgb_conflict.returncode, 0)
+            self.assertIn("FSCom.begin(false)", (fw / "src/FSCommon.h").read_text())
+            self.assertTrue((fw / "src/FSCommon.h.stock-germes").is_file())
+            self.assertIn("GermesStorageFault::noteRadioSaveFailure", (fw / "src/mesh/NodeDB.cpp").read_text())
+            self.assertTrue((fw / "src/mesh/NodeDB.cpp.stock-germes").is_file())
+            self.assertNotIn('printBytes("Attempt encrypt with shared_key', (fw / "src/mesh/CryptoEngine.cpp").read_text())
+            self.assertNotIn('msg=%.*s', (fw / "src/modules/TextMessageModule.cpp").read_text())
+            self.assertTrue((fw / "src/mesh/CryptoEngine.cpp.stock-germes").is_file())
+            self.assertTrue((fw / "src/modules/TextMessageModule.cpp.stock-germes").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

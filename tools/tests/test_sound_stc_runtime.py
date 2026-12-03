@@ -1,0 +1,158 @@
+"""Real sound/STC implementations with captured I2C/GPIO, not hardware proof."""
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+ROOT=Path(__file__).resolve().parents[2]
+ARDUINO=r'''#pragma once
+#include <cstdint>
+inline uint32_t clockMs=0;
+inline unsigned gpioCalls=0,tones=0,offCalls=0;
+constexpr int OUTPUT=1,INPUT=0,LOW=0;
+inline uint32_t millis(){return clockMs;}
+inline void delay(unsigned ms){clockMs+=ms;}
+inline void pinMode(int,int){++gpioCalls;}
+inline void digitalWrite(int,int){++gpioCalls;}
+inline void tone(int,unsigned){++tones;}
+inline void noTone(int){++offCalls;}
+'''
+WIRE=r'''#pragma once
+#include <cstdint>
+#include <vector>
+struct WireStub {
+ std::vector<uint8_t> commands;bool fail=false;
+ void beginTransmission(int)=delete; int endTransmission()=delete;
+ void write(uint8_t)=delete;
+ void end()=delete; void begin(int,int,int)=delete;
+};
+inline WireStub Wire;
+'''
+LGFX=r'''#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <Wire.h>
+namespace lgfx { namespace i2c {
+struct Result { bool ok=true; int number=0; bool has_value()const{return ok;} int value()const{return number;} int error()const{return 7;} };
+inline int pinSda=15,pinScl=16,initCalls=0,writes=0,reads=0;
+inline bool failWrites=false, fuelAbsent=true;
+inline uint32_t lastFrequency=0;
+inline Result init(int,int sda,int scl){++initCalls;pinSda=sda;pinScl=scl;return {!Wire.fail,0};}
+inline Result getPinSDA(int){return {true,pinSda};}
+inline Result getPinSCL(int){return {true,pinScl};}
+inline Result transactionWrite(int,int,const uint8_t *data,uint8_t len,uint32_t freq){
+ ++writes;lastFrequency=freq;for(int i=0;i<len;++i)Wire.commands.push_back(data[i]);
+ return {!Wire.fail && !failWrites,0};
+}
+inline Result transactionWriteRead(int,int address,const uint8_t *,uint8_t,uint8_t *out,size_t len,uint32_t freq){
+ ++reads;lastFrequency=freq;for(size_t i=0;i<len;++i)out[i]=0;
+ return {!Wire.fail && !(address==0x36 && fuelAbsent),0};
+}
+}}
+'''
+MAIN=r'''
+#include <Arduino.h>
+#include <Wire.h>
+#include "germes/GermesConfig.h"
+#include "germes/GermesSound.h"
+#include "germes/GermesStc.h"
+#include "germes/GermesRtc.h"
+#include "germes/GermesFuel.h"
+#include "germes/GermesHardware.h"
+#include "germes/GermesI2cBus.h"
+#include <LovyanGFX.hpp>
+#include <cassert>
+GermesConfig &GermesConfig::instance(){static GermesConfig c;return c;}
+int main(){
+ auto &stc=GermesStc::instance();auto &sound=GermesSound::instance();
+#if GERMES_PANEL_RGB
+ assert(GermesI2cBus::begin());assert(GermesI2cBus::begin());assert(lgfx::i2c::initCalls==1);
+ assert(stc.begin());assert(lgfx::i2c::lastFrequency==100000);
+ auto &rtc=GermesRtc::instance();
+ lgfx::i2c::failWrites=true;assert(!rtc.begin());
+ lgfx::i2c::failWrites=false;assert(rtc.begin());
+ assert(rtc.setEpoch(1700000000));assert(lgfx::i2c::reads>0);
+ uint8_t byte=1;
+ int writes=lgfx::i2c::writes;
+ lgfx::i2c::pinSda=3;
+ assert(!GermesI2cBus::begin());assert(!GermesI2cBus::write(0x30,&byte,1));
+ assert(lgfx::i2c::writes==writes && lgfx::i2c::initCalls==1);
+ lgfx::i2c::pinSda=15;
+ assert(!GermesI2cBus::write(0x30,&byte,256));
+ Wire.fail=true;assert(!rtc.setEpoch(1700000000));Wire.fail=false;
+ // Actual optional-gauge driver NACK followed by real STC commands. No
+ // reinitialization/takeover is allowed between these transactions.
+ int inits=lgfx::i2c::initCalls;
+ int readsBefore=lgfx::i2c::reads;
+ assert(!GermesFuel::instance().begin());
+#if GERMES_HAS_EXTERNAL_FUEL
+ assert(lgfx::i2c::reads==readsBefore+1);
+#else
+ assert(lgfx::i2c::reads==readsBefore); // Stock board does not probe imaginary fuel hardware.
+#endif
+ stc.amp(false);assert(Wire.commands.back()==249);
+ stc.buzzer(false);assert(Wire.commands.back()==247);
+ assert(lgfx::i2c::lastFrequency==100000 && lgfx::i2c::initCalls==inits);
+ assert(rtc.begin());
+#else
+ assert(!stc.begin());
+#endif
+ Wire.commands.clear();sound.init();
+#if GERMES_PANEL_RGB
+ assert(!gpioCalls && Wire.commands.back()==247);
+ stc.buzzer(false);assert(Wire.commands.back()==247 && Wire.commands.size()==2);
+ Wire.fail=true;stc.buzzer(true);Wire.fail=false;
+ stc.buzzer(false);assert(Wire.commands.back()==247);
+ Wire.commands.clear();
+ for(int brightness=0;brightness<256;++brightness)stc.setBrightness(brightness);
+ for(auto command:Wire.commands){
+#if defined(GERMES_PANEL_50) && !defined(GERMES_STC_PWM_DIMMING)
+  assert(command==0 || command==245); // Never start STC PWM in quiet mode.
+#else
+  assert(command<=245);
+#endif
+ }
+ stc.setBrightness(100);stc.backlight(false);assert(Wire.commands.back()==245);
+ stc.backlight(true);assert(stc.brightness()==100);
+#if defined(GERMES_PANEL_50) && !defined(GERMES_STC_PWM_DIMMING)
+ assert(Wire.commands.back()==0);
+ auto beforeBrightnessWrites=Wire.commands.size();
+ for(int level=1;level<256;++level)stc.setBrightness(level);
+ assert(Wire.commands.size()==beforeBrightnessWrites); // RGB dimming never rewrites PWM.
+ Wire.fail=true;stc.backlight(false);Wire.fail=false;
+ stc.backlight(false);assert(Wire.commands.back()==245); // failed writes may retry.
+ stc.backlight(true);assert(Wire.commands.back()==0);
+#endif
+#endif
+ auto &cfg=GermesConfig::instance();
+ for(unsigned set=0;set<3;++set){
+  cfg.silent=false;cfg.soundSet=set;sound.play(GermesSound::MESSAGE);assert(sound.busy());
+  for(unsigned n=0;n<12;++n){clockMs+=200;sound.tick();}
+  assert(!sound.busy());
+#if GERMES_PANEL_RGB
+  assert(Wire.commands.back()==247);
+#endif
+ }
+ sound.play(GermesSound::MESSAGE);cfg.silent=true;sound.tick();assert(!sound.busy());
+ sound.stop();assert(!sound.busy());
+#if GERMES_PANEL_RGB
+ assert(Wire.commands.back()==247 && !tones);
+ stc.setAutoFamily(0);Wire.fail=true;assert(!stc.begin());Wire.fail=false;
+ sound.init();assert(!gpioCalls && !tones); // A bus failure is NOT V1.0.
+
+#else
+ assert(tones && offCalls);
+#endif
+}
+'''
+class SoundStc(unittest.TestCase):
+ def test_sound_stop_and_brightness_commands(self):
+  with tempfile.TemporaryDirectory() as folder:
+   p=Path(folder);(p/'util').mkdir()
+   (p/'Arduino.h').write_text(ARDUINO);(p/'Wire.h').write_text(WIRE);(p/'LovyanGFX.hpp').write_text(LGFX)
+   (p/'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n#define ILOG_WARN(...) ((void)0)\n')
+   (p/'main.cpp').write_text(MAIN)
+   for panel,external in (('35',0),('50',0),('70',0),('50',1),('70',1)):
+    binary=p/('sound'+panel)
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DGERMES_EXTERNAL_MAX17048='+str(external),'-DGERMES_PANEL_'+panel,'-I',str(p),'-I',str(ROOT/'src'),str(ROOT/'src/germes/GermesSound.cpp'),str(ROOT/'src/germes/GermesStc.cpp'),str(ROOT/'src/germes/GermesI2cBus.cpp'),str(ROOT/'src/germes/GermesRtc.cpp'),str(ROOT/'src/germes/GermesFuel.cpp'),str(p/'main.cpp'),'-o',str(binary)],check=True)
+    subprocess.run([str(binary)],check=True)
+if __name__=='__main__':unittest.main()

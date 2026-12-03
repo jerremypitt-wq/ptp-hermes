@@ -1,0 +1,115 @@
+#pragma once
+#include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
+// ПТК «Гермес» - настройки и досье игрока, хранение в /germes.cfg (LittleFS).
+// Формат файла - простые строки key=value в UTF-8.
+
+#ifdef GERMES_UI
+
+#include <stdint.h>
+#include "germes/GermesStrings.h"
+#include <string>
+#include <vector>
+
+class GermesConfig
+{
+  public:
+    // --- Каналы чатов (индексы 0..7) ---
+    uint8_t generalCh = 0;  // общий чат (primary)
+    uint8_t groupCh = 1;    // чат подразделения (закрытый)
+    uint8_t announceCh = 2; // объявления
+
+    // --- Мастер-пароль (PIN для редактирования досье и опасных действий) ---
+    // Новые PIN - ровно 4 цифры; сохранённые ранее 5-8 читаем и принимаем,
+    // пока владелец не сменит их сам (иначе он потерял бы доступ к Мастеру).
+    char masterPin[9] = "0000";
+
+    // --- Запор экрана ---
+    // Отдельный PIN пользователя: 4 цифры, пусто - не задан (тогда запирает
+    // только мастер-PIN). Таймаут независим от таймаута подсветки: экран
+    // гаснет через минуту, а запор ставим на пять - это разные вещи.
+    char userPin[5] = "";
+    bool lockEnabled = false;
+    uint16_t lockTimeoutSec = 300;
+
+    // --- Экран ---
+    uint8_t brightness = 180; // 20..255
+    uint16_t timeoutSec = 60; // 0 - никогда
+    uint8_t orientation = 0;  // 0 - альбомная, 1 - книжная (применяется после перезагрузки)
+    uint8_t theme = GermesStrings::kDefaultTheme; // 0..4 Matrix, 5..9 Hermes; цвет = theme % 5
+    uint8_t themeColors[2] = {3, 4}; // Hermes / Matrix: последний цвет
+    // Бренд прибора (пункт «Лого»): 0 - ПТК «Гермес» (светлая сторона, блок
+    // СНГ), 1 - CFT "Hermes" (тёмная сторона, блок НАТО). Меняет только
+    // представление (титульный экран, название, подпись в меню) - протокол
+    // и файлы общие, см. GermesBrand.h.
+    uint8_t brand = 0;
+    // Язык интерфейса (пункт «Язык устройства»): 0 - русский, 1 - English.
+    // Не связан с брендом: возможны любые комбинации.
+    uint8_t lang = 0;
+    // Ревизия платы 5"/7" по чипу STC8H1K28 (0x30). 0 - автоопределение
+    // командой-эхом (см. GermesStc::begin); 1 - V1.1 (0x05..0x10, зуммер
+    // 0x15/0x16); 2 - V1.2+/V1.3+ (яркость 0..245, зуммер 246/247,
+    // усилитель 248/249, тач 250); 3 - STC нет (V1.0: подсветка через
+    // PCA9557, зуммер на GPIO8). Нужно потому, что после «холодного»
+    // старта ревизия угадывается не всегда, а промах семейства даёт
+    // «чёрный экран» (команда 0 = выключить подсветку) или «мёртвый тач».
+    // На 3.5" (SPI) не используется.
+    uint8_t stcFamily = 0;
+
+    // --- Звук ---
+    bool silent = false;   // бесшумный режим (без бипов уведомлений)
+    uint8_t soundSet = 0;  // набор звуков 0..2 (см. GermesSound)
+    uint32_t dmsClearedAt = 0; // метка чистки личек: рестор старше отсекает (0 - не чистили)
+
+    // --- Батарея (делитель 100к/100к на J15, замер в 1.7.0+) ---
+    uint16_t vbatScale = 1000; // калибровка, промилле (800..1200)
+
+    // --- Время (персист между перезагрузками, отдельный файл /germes.time) ---
+    uint32_t savedEpoch = 0; // последний известный epoch (UTC)
+    uint32_t savedMs = 0;    // millis() в момент записи savedEpoch
+
+    // --- Досье персонажа ---
+    char charName[40] = ""; // позывной; пусто = kDefaultCallsign (см. GermesStrings.h)
+    char callsign[40] = "Новичок";
+    uint8_t rank = 0;  // 0..3
+    uint8_t group = 0; // 0..9
+
+    // --- Свой номер узла (персист: история восстанавливается до линка с радио) ---
+    uint32_t meshNode = 0; // 0 - радио ещё не представлялось
+
+    // --- Точки карты (см. docs/MAP.md): счётчик живых ID <node>-<seq> ---
+    uint16_t poiSeq = 0; // монотонный; после сброса занятые пропускает mapAllocId
+
+    // --- Избранные контакты (номера узлов, персист в /germes.cfg) ---
+    static constexpr size_t kMaxFavorites = 16;
+    std::vector<uint32_t> favorites;
+    bool isFavorite(uint32_t node) const;
+    void toggleFavorite(uint32_t node); // добавить/убрать (save отдельно!)
+
+    GermesConfig() = default;
+
+    void load(void);
+    bool save(void) const;
+    bool saveFailed() const { return saveFailure; } // sticky this boot
+    void loadTime(void);  // прочитать /germes.time в savedEpoch/savedMs
+    bool saveTime(uint32_t epoch, uint32_t ms) const; // записать /germes.time
+    void resetToDefaults(void);
+
+    bool checkPin(const char *pin) const;      // мастер-PIN (досье, сброс)
+    bool checkUnlockPin(const char *pin) const; // PIN пользователя ИЛИ мастер-PIN
+    void setPin(const char *pin);
+    void setUserPin(const char *pin);
+
+    // Имя узла в mesh-сети, видимое другим игрокам: "Позывной [ТЕГ]"
+    std::string meshLongName(void) const;
+    // Короткое имя узла (до 4 байт UTF-8 без разрыва символа)
+    std::string meshShortName(void) const;
+
+    static GermesConfig &instance(void);
+
+  private:
+    mutable bool saveFailure = false;
+    GermesConfig(const GermesConfig &) = delete;
+    GermesConfig &operator=(const GermesConfig &) = delete;
+};
+
+#endif // GERMES_UI

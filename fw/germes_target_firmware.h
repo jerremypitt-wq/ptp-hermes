@@ -1,0 +1,56 @@
+#pragma once
+// ПТП «Гермес» - целевые флаги сборки, ВКУС ПРОШИВКИ (single-MCU).
+//
+// Этот файл fw/overlay.py кладёт поверх src/germes/germes_target.h в дереве
+// прошивки Meshtastic v2.8.1. От standalone-версии отличается только флагом
+// GERMES_PACKET_LINK: данные идут по внутреннему PacketAPI (PacketServer +
+// PacketClient), а не по UART от внешнего радиомодуля.
+//
+// Следствия GERMES_PACKET_LINK в коде Гермеса:
+// - GermesView: плоские сигнатуры setMyInfo/updateMetrics апстримного
+//   MeshtasticView (f77bb70), без hasKnownNodeForPacket;
+// - notifyConnected("packet") в конце init (PacketClient колбэков не шлёт);
+// - строки про «радиомодуль»/«узел» заменены на «ПДА», About без UART-счётчиков.
+//
+// ARCH_ESP32 намеренно НЕ определяется (см. комментарий в standalone-версии).
+#ifndef GERMES_UI
+#define GERMES_UI
+#endif
+
+// overlay.py подставляет сюда профиль, выбранный через --panel. Он нужен
+// во всех единицах трансляции: стоковые env Meshtastic не содержат наших -D,
+// а для 5"/7" они вдобавок используют одно и то же окружение.
+// @GERMES_OVERLAY_PANEL@
+#if !defined(GERMES_PANEL_35) && !defined(GERMES_PANEL_50) && !defined(GERMES_PANEL_70)
+#define GERMES_PANEL_70
+#define GERMES_PANEL_DEFAULTED 1 // только при использовании шаблона без overlay.py
+#endif
+#if (defined(GERMES_PANEL_35) + defined(GERMES_PANEL_50) + defined(GERMES_PANEL_70)) != 1
+#error "Гермес: выбери РОВНО одну панель (GERMES_PANEL_35/50/70)"
+#endif
+
+// Идентично standalone-вкусу: влияет на драйвер, яркость, тач и шрифты.
+#if defined(GERMES_PANEL_50) || defined(GERMES_PANEL_70)
+#if defined(GERMES_PANEL_RGB) && GERMES_PANEL_RGB != 1
+#error "Гермес: RGB-профиль не совпадает с выбранной панелью"
+#endif
+#ifndef GERMES_PANEL_RGB
+#define GERMES_PANEL_RGB 1
+#endif
+#else
+#if defined(GERMES_PANEL_RGB) && GERMES_PANEL_RGB != 0
+#error "Гермес: SPI-профиль не совпадает с выбранной панелью"
+#endif
+#ifndef GERMES_PANEL_RGB
+#define GERMES_PANEL_RGB 0
+#endif
+#endif
+
+// Совместимость: часть патчей device-ui исторически проверяет ELECROW_ADV_35.
+#if defined(GERMES_PANEL_35) && !defined(ELECROW_ADV_35)
+#define ELECROW_ADV_35
+#endif
+
+#ifndef GERMES_PACKET_LINK
+#define GERMES_PACKET_LINK
+#endif

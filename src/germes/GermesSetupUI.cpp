@@ -792,7 +792,7 @@ void GermesUI::setNavPrev(void)
 
 // Тело раздела. На планшете - внутри правой панели (шапка и левое меню
 // остаются на месте), на 3.5" - прежний полноэкранный список.
-lv_obj_t *GermesUI::setBody(void)
+lv_obj_t *GermesUI::setBody(bool reserveFooter)
 {
     lv_obj_t *host = setTwoPane() ? (setContent ? setContent : setPane) : scr;
     lv_obj_t *body = lv_obj_create(host);
@@ -803,7 +803,7 @@ lv_obj_t *GermesUI::setBody(void)
         lv_obj_set_flex_grow(body, 1);
     }
     else
-        lv_obj_set_size(body, lv_pct(100), H() - y0 - 2);
+        lv_obj_set_size(body, lv_pct(100), H() - y0 - (reserveFooter ? 56 : 2));
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -1590,7 +1590,7 @@ void GermesUI::buildSetChannelDetail(void)
     uint8_t kind = setDetailKind > 2 ? 0 : setDetailKind;
     uint8_t cur = kind == 0 ? cfg.generalCh : (kind == 1 ? cfg.groupCh : cfg.announceCh);
 
-    lv_obj_t *body = setBody();
+    lv_obj_t *body = setBody(true);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -1751,7 +1751,7 @@ void GermesUI::buildSetDevice(void)
     addNavHeader(scr, "Устройство", "Настройки радиомодуля");
 #endif
 
-    lv_obj_t *body = setBody();
+    lv_obj_t *body = setBody(true);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -2132,7 +2132,7 @@ void GermesUI::buildSetBattery(void)
     // строится в правой панели. На 3.5" - по-прежнему полный экран.
     GermesConfig &cfg = GermesConfig::instance();
 
-    lv_obj_t *body = setBody();
+    lv_obj_t *body = setBody(true);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -2224,7 +2224,7 @@ void GermesUI::buildSetPin(void)
     // уже собран каркасом настроек, и этот блок не выполняется.
     if (!setTwoPane() && current != screenFor(SetSel::PIN))
         openSetScreen(SetSel::PIN, "Мастер-пароль", "PIN для досье и сброса");
-    lv_obj_t *body = setBody();
+    lv_obj_t *body = setBody(true);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);

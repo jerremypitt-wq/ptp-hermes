@@ -105,7 +105,7 @@ public:
 #ifndef GERMES_PACKET_LINK
     bool hasKnownNodeForPacket(uint32_t) const;
 #endif
-    void applyOwnerFromDossier();
+    bool applyOwnerFromDossier(void);
     void pushOwnerFromDossier();
     void resetNodeDb();
 };

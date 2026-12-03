@@ -95,6 +95,24 @@ class DisplayDimensions(unittest.TestCase):
         self.assertIn("if (m.menuCols == 2)", ui)
         self.assertNotIn("isPortrait() ? m.menuRows : m.menuCols", ui)
 
+    def test_compact_settings_reserve_footer_space(self):
+        ui = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
+        header = (ROOT / "src/germes/GermesUI.h").read_text(encoding="utf-8")
+        self.assertIn("setBody(bool reserveFooter = false)", header)
+        self.assertIn("reserveFooter ? 56 : 2", ui)
+        for name in ("buildSetChannelDetail", "buildSetDevice", "buildSetBattery", "buildSetPin"):
+            start = ui.index(f"void GermesUI::{name}(void)")
+            end = ui.find("\\nvoid GermesUI::", start + 1)
+            body = ui[start:end if end >= 0 else len(ui)]
+            self.assertIn("setBody(true)", body, name)
+
+    def test_custom_channel_psk_is_preserved_by_default(self):
+        ui = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
+        self.assertIn('strcat(opts, "Не менять (текущий)")', ui)
+        self.assertIn("return kSimpleKeyCount; // пользовательский PSK: по умолчанию не менять", ui)
+        self.assertIn("if (key == kSimpleKeyCount)", ui)
+        self.assertIn("key = 0xFF", ui)
+
     def test_view_factory_dimensions_for_each_panel_and_orientation(self):
         cxx = shutil.which("g++")
         if not cxx:

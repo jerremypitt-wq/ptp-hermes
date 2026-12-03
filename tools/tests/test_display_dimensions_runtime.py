@@ -86,6 +86,15 @@ extern TwoWire Wire, Wire1;
 
 
 class DisplayDimensions(unittest.TestCase):
+    def test_35_menu_metrics_match_both_orientations(self):
+        board = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
+        ui = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
+        self.assertIn("m.menuCols = (w > h) ? 4 : 2;", board)
+        self.assertIn("m.menuRows = (w > h) ? 2 : 4;", board)
+        self.assertIn("const int cols = m.menuCols;", ui)
+        self.assertIn("if (m.menuCols == 2)", ui)
+        self.assertNotIn("isPortrait() ? m.menuRows : m.menuCols", ui)
+
     def test_view_factory_dimensions_for_each_panel_and_orientation(self):
         cxx = shutil.which("g++")
         if not cxx:

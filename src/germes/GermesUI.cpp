@@ -1287,9 +1287,11 @@ void GermesUI::buildMenu(void)
         {kGlyphSettings, "Настройки"}, {kGlyphMaps, "Карта"},
     };
 
-    // Сетка плиток: число колонок/рядов - из метрик. На 800x480 это
-    // 4x2 крупных плиток ~190x170, на 480x320 - прежние 4x2 мелких.
-    int cols = isPortrait() ? m.menuRows : m.menuCols;
+    // Метрики уже рассчитаны для фактической ориентации:
+    // 480x320 -> 4x2, 320x480 -> 2x4. Не транспонировать их повторно:
+    // двойная перестановка давала 4 индекса колонок при шаблоне на 2,
+    // из-за чего LVGL создавал неявные колонки и растягивал плитки.
+    const int cols = m.menuCols;
     int16_t top = gStatusH() + titleH + m.gap;
     int16_t bottom = m.footerH + m.gap;
     lv_obj_t *grid = lv_obj_create(scr);
@@ -1306,7 +1308,7 @@ void GermesUI::buildMenu(void)
     static lv_coord_t row2[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
     static lv_coord_t row4[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
     lv_obj_set_layout(grid, LV_LAYOUT_GRID);
-    if (isPortrait()) {
+    if (m.menuCols == 2) {
         lv_obj_set_style_grid_column_dsc_array(grid, col2, LV_PART_MAIN);
         lv_obj_set_style_grid_row_dsc_array(grid, row4, LV_PART_MAIN);
     } else {

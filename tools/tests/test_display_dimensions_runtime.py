@@ -102,7 +102,7 @@ class DisplayDimensions(unittest.TestCase):
         self.assertIn("reserveFooter ? 56 : 2", ui)
         for name in ("buildSetChannelDetail", "buildSetDevice", "buildSetBattery", "buildSetPin"):
             start = ui.index(f"void GermesUI::{name}(void)")
-            end = ui.find("\\nvoid GermesUI::", start + 1)
+            end = ui.find("\nvoid GermesUI::", start + 1)
             body = ui[start:end if end >= 0 else len(ui)]
             self.assertIn("setBody(true)", body, name)
 

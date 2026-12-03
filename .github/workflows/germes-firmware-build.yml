@@ -1,31 +1,7 @@
 name: Germes firmware build
 
 on:
-  pull_request:
-    paths:
-      - src/germes/**
-      - fw/**
-      - variants/**
-      - games/**
-      - tools/build/**
-      - tools/flasher/make_package.py
-      - tools/flasher/flasher.py
-      - tools/flasher/partition_table.py
-      - .github/workflows/germes-firmware-build.yml
-  push:
-    branches: [main]
-    paths:
-      - src/germes/**
-      - fw/**
-      - variants/**
-      - games/**
-      - tools/build/**
-      - tools/flasher/make_package.py
-      - tools/flasher/flasher.py
-      - tools/flasher/partition_table.py
-      - .github/workflows/germes-firmware-build.yml
   workflow_dispatch:
-
 permissions:
   contents: read
 

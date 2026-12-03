@@ -17,6 +17,22 @@ HARNESS = r'''
 #include <cstring>
 fs::FS PortduinoFS;
 int main() {
+    GermesConfig identity;
+    std::strcpy(identity.charName, "Персонаж");
+    std::strcpy(identity.callsign, "Alpha");
+    identity.group = 1;
+    identity.rank = 0;
+    const std::string oldLong = identity.meshLongName();
+    const std::string oldShort = identity.meshShortName();
+    identity.rank = 3;
+    std::strcpy(identity.charName, "Другое имя");
+    assert(identity.meshLongName() == oldLong && identity.meshShortName() == oldShort);
+    identity.group = 2;
+    const std::string groupLong = identity.meshLongName();
+    assert(groupLong != oldLong && identity.meshShortName() == oldShort);
+    std::strcpy(identity.callsign, "Bravo");
+    assert(identity.meshLongName() != groupLong && identity.meshShortName() != oldShort);
+
     GermesConfig fresh;
     assert(fresh.theme == GermesStrings::kDefaultTheme && fresh.theme == 4);
     fresh.resetToDefaults(); assert(fresh.theme == 4);
@@ -92,6 +108,77 @@ class ConfigSafeWrite(unittest.TestCase):
                             str(ROOT / 'src/germes/GermesStrings.cpp'), str(tmp / 'main.cpp'),
                             '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
+
+    def test_dossier_beacon_gate_first_send_retry_and_millis_wrap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            (tmp / 'main.cpp').write_text(r'''
+#include "germes/HzDossierBeaconGate.h"
+#include <cassert>
+#include <cstdint>
+int main() {
+    HzDossierBeaconGate gate;
+    assert(!gate.pending());
+    gate.request();
+    assert(gate.pending() && gate.due(1200, 5000));
+    gate.noteAttempt(1200, false);
+    assert(gate.pending() && !gate.due(6199, 5000));
+    assert(gate.due(6200, 5000));
+    gate.noteAttempt(6200, true);
+    assert(!gate.pending());
+    gate.request();
+    assert(gate.pending() && !gate.due(10000, 5000));
+    assert(gate.due(11200, 5000));
+
+    HzDossierBeaconGate wrapped;
+    wrapped.request();
+    wrapped.noteAttempt(UINT32_C(0xFFFFFF00), false);
+    wrapped.request();
+    assert(!wrapped.due(UINT32_C(0x00001287), 5000));
+    assert(wrapped.due(UINT32_C(0x00001288), 5000));
+}
+''', encoding='utf-8')
+            binary = tmp / 'beacon-gate'
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                            '-I', str(ROOT / 'src'), str(tmp / 'main.cpp'),
+                            '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_dossier_owner_change_is_confirmed_and_never_issues_second_reboot(self):
+        ui = (ROOT / 'src/germes/GermesSetupUI.cpp').read_text(encoding='utf-8')
+        start = ui.index('void GermesUI::saveDossier(void)')
+        brace = ui.index('{', start)
+        depth = 0
+        end = None
+        for index in range(brace, len(ui)):
+            if ui[index] == '{':
+                depth += 1
+            elif ui[index] == '}':
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        self.assertIsNotNone(end, 'saveDossier block is not balanced')
+        save = ui[start:end]
+        self.assertLess(save.index('oldMeshLongName'), save.index('strcpy(cfg.charName'))
+        self.assertIn('oldMeshLongName != cfg.meshLongName()', save)
+        self.assertIn('oldMeshShortName != cfg.meshShortName()', save)
+        self.assertLess(save.index('view->announceDossier()'), save.index('askConfirm('))
+        self.assertIn('if (!meshOwnerChanged)', save)
+        self.assertIn('view->applyOwnerFromDossier()', save)
+        self.assertNotIn('view->rebootNode()', save)
+
+        view_h = (ROOT / 'src/germes/GermesView.h').read_text(encoding='utf-8')
+        view_cpp = (ROOT / 'src/germes/GermesView.cpp').read_text(encoding='utf-8')
+        self.assertIn('bool applyOwnerFromDossier(void);', view_h)
+        self.assertIn('void flushDossierBeacon(uint32_t nowMs);', view_h)
+        self.assertIn('if (dossierBeaconGate.pending())', view_cpp)
+        self.assertIn('dossierBeaconGate.noteAttempt(nowMs, accepted);', view_cpp)
+        announce_start = view_cpp.index('void GermesView::announceDossier(void)')
+        announce = view_cpp[announce_start:view_cpp.index('\n}', announce_start) + 2]
+        self.assertIn('dossierBeaconGate.request();', announce)
+        self.assertIn('flushDossierBeacon(millis());', announce)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -35,6 +35,8 @@ using namespace GermesStrings;
 static bool saveOk=false;
 GermesConfig &GermesConfig::instance(){static GermesConfig c;return c;}
 bool GermesConfig::save() const {return saveOk;}
+std::string GermesConfig::meshLongName() const {return std::string(callsign) + " [" + std::to_string(group) + "]";}
+std::string GermesConfig::meshShortName() const {return std::string(callsign).substr(0, 4);}
 namespace GermesStrings {
 const TimeoutEntry kTimeouts[]={{"0",0},{"60",60},{"120",120}};
 const uint8_t kTimeoutCount=3;
@@ -66,7 +68,7 @@ struct DisplayDriver {int changes=0;void setBrightness(uint8_t){++changes;}void 
 struct meshtastic_Channel {bool has_settings=false;struct {char name[12]="";} settings;};
 struct View {
     int owners=0,announces=0,refreshes=0,channels=0;DisplayDriver driver;
-    void applyOwnerFromDossier(){++owners;}void announceDossier(){++announces;}
+    bool applyOwnerFromDossier(){++owners;return true;}void announceDossier(){++announces;}
     void rebootNode(){}void refreshGroupContacts(){++refreshes;}
     const meshtastic_Channel *radioChannel(uint8_t){return nullptr;}
     void applyChannelSettings(uint8_t,const char *,uint8_t){++channels;}
@@ -105,7 +107,18 @@ int main(){
     strcpy(cfg.charName,"Old");strcpy(cfg.callsign,"OldCall");
     ui.saveDossier();assert(!strcmp(cfg.charName,"Old") && !strcmp(cfg.callsign,"OldCall"));
     assert(cfg.rank==0 && cfg.group==0 && view.owners==0 && !ui.confirmed);
-    saveOk=true;ui.saveDossier();assert(!strcmp(cfg.charName,"New") && view.owners==1 && view.announces==1 && ui.confirmed);
+    saveOk=true;ui.saveDossier();assert(!strcmp(cfg.charName,"New") && view.owners==0 && view.announces==1 && ui.confirmed);
+    ui.confirmed();assert(view.owners==1);
+
+    // Character name/rank do not participate in Meshtastic owner names.
+    ui.confirmed={};name.text="Only character name";rank.value=3;
+    ui.saveDossier();
+    assert(view.owners==1 && view.announces==2 && !ui.confirmed);
+
+    // Squad tag affects the long mesh name and therefore asks before set_owner.
+    group.value=4;ui.saveDossier();
+    assert(view.owners==1 && view.announces==3 && ui.confirmed);
+    ui.confirmed();assert(view.owners==2);
     saveOk=false;ui.askLanguage();ui.confirmed();assert(cfg.lang==0 && GermesLang::active==GermesLang::Lang::RU);
     saveOk=true;ui.askLanguage();ui.confirmed();assert(cfg.lang==1 && GermesLang::active==GermesLang::Lang::EN);
     saveOk=false;ui.askBrand();ui.confirmed();assert(cfg.brand==0);

@@ -256,11 +256,13 @@ void GermesView::task_handler(void)
     GermesSound::instance().tick();
     if (ui)
         ui->tick();
-    // Переозвучка досье раз в 15 минут: переименование расходится одним
-    // broadcast-маяком без повторов (при сохранении), а ответные маяки шлются
-    // только новым узлам - потерянный маяк = рассинхрон навсегда. Периодика
-    // чинит несогласованность позывных в пределах 15 минут.
+    // Маяк при старте и изменении досье ставится в очередь сразу. Если
+    // предыдущая попытка была менее 5 с назад, запрос остаётся pending и
+    // будет отправлен из UI-задачи после окончания ограничителя.
     uint32_t nowMs = millis();
+    if (dossierBeaconGate.pending())
+        flushDossierBeacon(nowMs);
+    // Периодическая переозвучка чинит потерянные маяки/рассинхрон позывных.
     if (nowMs - lastPeriodicBeaconMs >= kBeaconPeriodicMs) {
         lastPeriodicBeaconMs = nowMs;
         announceDossier();
@@ -969,15 +971,13 @@ void GermesView::sendChannelMessage(uint8_t ch, const char *text)
     msgsDirty = true;
 }
 
-void GermesView::announceDossier(void)
+void GermesView::flushDossierBeacon(uint32_t nowMs)
 {
-    if (ownNode == 0)
-        return; // my_info ещё не приходил - радио молчит, слать некуда
-
-    uint32_t now = millis();
-    if (now - lastBeaconMs < kBeaconMinIntervalMs)
+    if (!dossierBeaconGate.due(nowMs, kBeaconMinIntervalMs))
         return;
-    lastBeaconMs = now;
+    if (!radioConnected() || !radioTx)
+        return; // сохранить pending до появления рабочего PacketAPI/радио
+
     GermesConfig &cfg = GermesConfig::instance();
     // Время в маяке - только доверенное (свои часы выставлены и не протухли),
     // иначе 0: чужое «примерно» хуже отсутствия времени.
@@ -985,7 +985,21 @@ void GermesView::announceDossier(void)
     char buf[96];
     snprintf(buf, sizeof(buf), "%s%u:%u:%u:%s", kDossierBeaconPrefix, cfg.rank, cfg.group, ep, cfg.callsign);
     ILOG_INFO("Germes: announce dossier '%s'", buf);
-    sendChannelRaw(cfg.generalCh, buf);
+    const HzTxResult result = sendChannelRaw(cfg.generalCh, buf);
+    const bool accepted = result != HzTxResult::Rejected;
+    dossierBeaconGate.noteAttempt(nowMs, accepted);
+    if (!accepted)
+        ILOG_WARN("Germes: dossier beacon rejected; retry after rate limit");
+}
+
+void GermesView::announceDossier(void)
+{
+    if (ownNode == 0)
+        return; // my_info ещё не приходил - радио молчит, слать некуда
+    dossierBeaconGate.request();
+    // Первая попытка в этой загрузке не блокируется тем же ограничителем,
+    // который предназначен только для повторных/частых объявлений.
+    flushDossierBeacon(millis());
 }
 
 void GermesView::broadcastTimeSync(void)
@@ -1541,20 +1555,23 @@ void GermesView::sendDirectMessage(uint32_t peer, const char *text)
     msgsDirty = true;
 }
 
-void GermesView::applyOwnerFromDossier(void)
+bool GermesView::applyOwnerFromDossier(void)
 {
-    if (!radioConnected()) {
+    if (!radioConnected() || !radioTx) {
         if (ui)
             ui->toast(HZ_NO_LINK);
-        return;
+        return false;
     }
     GermesConfig &cfg = GermesConfig::instance();
     std::string ln = cfg.meshLongName();
     std::string sn = cfg.meshShortName();
     ILOG_INFO("Germes: set owner '%.39s' / '%.4s'", ln.c_str(), sn.c_str());
-    // Адаптер сохраняет прежние модель/лицензию и не меняет кэш узлов до
-    // ответной nodeinfo. Как и раньше, результат отправки здесь не проверяется.
-    radioTx->configureOwnerNames(ownNode, ln.c_str(), sn.c_str());
+    // true — только принятие нижним API, не подтверждение применения.
+    // При set_owner встроенный Meshtastic сам планирует перезапуск.
+    const bool accepted = radioTx->configureOwnerNames(ownNode, ln.c_str(), sn.c_str());
+    if (!accepted)
+        ILOG_WARN("Germes: set owner request rejected");
+    return accepted;
 }
 
 void GermesView::applyChannelSettings(uint8_t idx, const char *name, uint8_t simpleKey)

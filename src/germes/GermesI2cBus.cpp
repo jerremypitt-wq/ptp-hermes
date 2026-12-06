@@ -41,7 +41,7 @@ bool begin()
 }
 bool write(uint8_t address, const uint8_t *data, size_t size)
 {
-#if GERMES_PANEL_RGB && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
     if (size > 255 || (size && !data) || !ready(address)) return false;
     // GT911 uses 400 kHz in its own driver. Board-controller transactions
     // use the 100 kHz Wire default of Elecrow's V1.2/V1.3 examples instead.
@@ -58,7 +58,7 @@ bool write(uint8_t address, const uint8_t *data, size_t size)
 bool probe(uint8_t address) { return write(address, nullptr, 0); }
 bool readRegister(uint8_t address, uint8_t reg, uint8_t *data, size_t size)
 {
-#if GERMES_PANEL_RGB && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
     if (!data || !size || !ready(address)) return false;
     return lgfx::i2c::transactionWriteRead(kPort, address, &reg, 1, data, size, kPeripheralFreq).has_value();
 #else

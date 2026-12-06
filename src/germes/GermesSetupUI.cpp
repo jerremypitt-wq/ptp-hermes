@@ -2123,14 +2123,25 @@ void GermesUI::refreshVbatInfo(int scale)
         const GmBatteryStats &bs = view->batteryStats();
         const int pct = view->myBattery();
         const int mv = view->batteryMv();
+        if (pct < 0 || mv < 0) {
+            lv_label_set_text(setVbatInfo, "MAX17048 обнаружен, но SOC/напряжение сейчас недоступны. Проверьте соединение J13.");
+            return;
+        }
         const int remaining = bs.remainingMinutes(pct, view->batteryRateKnown(), view->batteryRate());
-        char session[24], last[24], estimate[32];
+        char session[24], last[24], estimate[32], lastInfo[96];
         auto duration = [](uint32_t sec, char *out, size_t cap) {
             gsnprintf(out, cap, "%lu ч %02lu мин", (unsigned long)(sec / 3600),
                       (unsigned long)((sec % 3600) / 60));
         };
         duration(bs.sessionSeconds, session, sizeof(session));
         duration(bs.lastSessionSeconds, last, sizeof(last));
+        if (bs.sessions) {
+            gsnprintf(lastInfo, sizeof(lastInfo), "Последний разряд: %s · %d%% → %d%%%s",
+                      last, bs.lastSessionStartPct, bs.lastSessionEndPct,
+                      bs.lastSessionIncomplete ? " · прерван" : "");
+        } else {
+            gsnprintf(lastInfo, sizeof(lastInfo), "Завершённых сессий пока нет");
+        }
         if (remaining >= 0)
             gsnprintf(estimate, sizeof(estimate), "%d ч %02d мин", remaining / 60, remaining % 60);
         else
@@ -2145,9 +2156,8 @@ void GermesUI::refreshVbatInfo(int scale)
                 (unsigned long)((bs.dischargeSeconds % 3600) / 60));
         } else {
             gsnprintf(text, sizeof(text),
-                "MAX17048 · J13\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: ожидание подтверждения разряда\nПрогноз: %s\nПоследний разряд: %s · %d%% → %d%%\nСессий: %lu · всего разряд: %lu ч %02lu мин",
-                pct, mv / 1000, (mv % 1000) / 10, estimate, last,
-                bs.lastSessionStartPct, bs.lastSessionEndPct,
+                "MAX17048 · J13\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: ожидание подтверждения разряда\nПрогноз: %s\n%s\nСессий: %lu · всего разряд: %lu ч %02lu мин",
+                pct, mv / 1000, (mv % 1000) / 10, estimate, lastInfo,
                 (unsigned long)bs.sessions, (unsigned long)(bs.dischargeSeconds / 3600),
                 (unsigned long)((bs.dischargeSeconds % 3600) / 60));
         }
@@ -2169,7 +2179,7 @@ void GermesUI::buildSetBattery(void)
     // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
     // уже собран каркасом настроек, и этот блок не выполняется.
     if (!setTwoPane() && current != screenFor(SetSel::BATTERY))
-        openSetScreen(SetSel::BATTERY, "Батарея", "Замер и калибровка");
+        openSetScreen(SetSel::BATTERY, "Батарея", "Автономность и состояние");
     // На планшете экран уже собран каркасом (шапка + левое меню): раздел
     // строится в правой панели. На 3.5" - по-прежнему полный экран.
     GermesConfig &cfg = GermesConfig::instance();

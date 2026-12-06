@@ -20,7 +20,7 @@ class UiRtcAudit(unittest.TestCase):
         self.assertIn('if (matchingPins())', bus_cpp)
         self.assertIn('GermesI2cBus::begin()', board)
         self.assertIn('GermesRtc::instance().begin(); // BM8563 on 3.5"/5"/7"', view)
-        self.assertRegex(view, r'#if GERMES_PANEL_RGB\\s+GermesFuel::instance\\(\\).begin\\(\\);\\s+#endif')
+        self.assertRegex(view, r'#if GERMES_PANEL_RGB\s+GermesFuel::instance\(\).begin\(\);\s+#endif')
 
     def test_actual_calendar_bcd_and_full_node_ids(self):
         rtc = (ROOT / 'src/germes/GermesRtc.cpp').read_text()

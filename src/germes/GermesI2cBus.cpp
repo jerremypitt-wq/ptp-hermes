@@ -2,7 +2,7 @@
 #ifdef GERMES_UI
 #include "germes/GermesI2cBus.h"
 #include "util/ILog.h"
-#if GERMES_PANEL_RGB && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
 #include <LovyanGFX.hpp>
 namespace {
 bool bound = false;
@@ -25,8 +25,14 @@ bool ready(uint8_t address)
 namespace GermesI2cBus {
 bool begin()
 {
-#if GERMES_PANEL_RGB && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
-    if (bound) return matchingPins(); // Do not restart the live touch controller.
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+    if (bound) return matchingPins();
+    // Display/touch may have initialized this LGFX I2C port already.
+    // Reuse it when pins match; never restart the active GT911 bus.
+    if (matchingPins()) {
+        bound = true;
+        return true;
+    }
     bound = lgfx::i2c::init(kPort, kSda, kScl).has_value();
     return bound;
 #else

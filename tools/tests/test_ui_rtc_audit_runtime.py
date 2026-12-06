@@ -11,6 +11,17 @@ def function(source, name):
     return source[start:source.index('\n}\n', start) + 3]
 
 class UiRtcAudit(unittest.TestCase):
+    def test_advance35_rtc_uses_touch_i2c_but_not_rgb_only_peripherals(self):
+        board = (ROOT / 'src/germes/GermesBoard.cpp').read_text(encoding='utf-8')
+        bus_h = (ROOT / 'src/germes/GermesI2cBus.h').read_text(encoding='utf-8')
+        bus_cpp = (ROOT / 'src/germes/GermesI2cBus.cpp').read_text(encoding='utf-8')
+        view = (ROOT / 'src/germes/GermesView.cpp').read_text(encoding='utf-8')
+        self.assertIn('constexpr int kPort = 1;', bus_h)
+        self.assertIn('if (matchingPins())', bus_cpp)
+        self.assertIn('GermesI2cBus::begin()', board)
+        self.assertIn('GermesRtc::instance().begin(); // BM8563 on 3.5"/5"/7"', view)
+        self.assertIn('#if GERMES_PANEL_RGB\\n        GermesFuel::instance().begin();\\n#endif', view)
+
     def test_actual_calendar_bcd_and_full_node_ids(self):
         rtc = (ROOT / 'src/germes/GermesRtc.cpp').read_text()
         chat = (ROOT / 'src/germes/GermesChatUI.cpp').read_text()

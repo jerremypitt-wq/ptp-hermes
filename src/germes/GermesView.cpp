@@ -184,7 +184,7 @@ void GermesView::init(IClientBase *client)
     // Шину поднимаем до первого обращения к подсветке: после сброса STC
     // держит её выключенной, и без этой строки экран останется чёрным.
     const bool boardI2cReady = GermesBoard::beginI2C();
-    if (boardI2cReady) {
+    if (boardI2cReady && GERMES_PANEL_RGB) {
         // The display startup already discovered STC. Do not send another
         // maximum-brightness/touch-enable cycle during view initialization.
         if (!GermesStc::instance().present())
@@ -199,8 +199,10 @@ void GermesView::init(IClientBase *client)
 #endif
     GermesSound::instance().init();
     if (boardI2cReady) {
-        GermesRtc::instance().begin();
+        GermesRtc::instance().begin(); // BM8563 on 3.5"/5"/7"
+#if GERMES_PANEL_RGB
         GermesFuel::instance().begin();
+#endif
     }
     // Время: восстановить сохранённое (перезагрузка без сети не должна
     // ронять часы в нули). Mesh-синхронизация позже уточнит через updateTime.

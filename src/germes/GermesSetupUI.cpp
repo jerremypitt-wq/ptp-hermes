@@ -1414,8 +1414,11 @@ void GermesUI::cbTimeApply(lv_event_t *e)
     int32_t days = timeDaysSinceEpoch(self->timeY, self->timeMo, self->timeD);
     uint32_t epoch = (uint32_t)days * 86400 + (uint32_t)self->timeH * 3600 + (uint32_t)self->timeM * 60;
     self->view->setManualTime(epoch);
+    // Пересобрать раздел через штатный вход: он удаляет старое содержимое
+    // экрана/панели перед созданием новых виджетов. Прямой buildSetTime()
+    // оставлял прежний body на месте и при каждом «Применить» дублировал UI.
+    self->settingsOpen(SetSel::TIME);
     self->toast("Дата и время установлены");
-    self->buildSetTime();
 }
 
 // ---------------- настройки: звук ----------------

@@ -3,7 +3,7 @@
 #include <cstddef>
 // ПТК «Гермес» - I2C для RTC и периферии CrowPanel Advance.
 //
-// На плате всё висит на одной шине: тач GT911 (0x5D), STC8 (0x30),
+// На каждой плате RTC и touch разделяют SDA15/SCL16; на RGB также: тач GT911 (0x5D), STC8 (0x30),
 // RTC BM8563 (0x51) и, опционально, топливомер MAX17048 (0x36).
 // Инициализацией владеет драйвер тача (LovyanGFX) - см. variants/*/config.h,
 // cfg.i2c_port = 0, SDA15/SCL16.

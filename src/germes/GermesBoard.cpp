@@ -170,7 +170,7 @@ bool beginI2C(void)
     // поднятую touch-шину, если пины совпадают.
 
     if (GermesI2cBus::begin()) {
-        ILOG_INFO("Germes: I2C ready (SDA15/SCL16; peripherals 100 kHz, touch 400 kHz)");
+        ILOG_INFO("Germes: I2C ready (SDA15/SCL16; RTC 100 kHz)");
         return true;
     }
     ILOG_ERROR("Germes: I2C не поднялась (SDA15/SCL16)");

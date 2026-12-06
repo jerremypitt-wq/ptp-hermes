@@ -1,8 +1,8 @@
 #pragma once
 #include "germes_target.h"
 // Optional external MAX17048/MAX17049, not a stock panel capability.
-// Disabled by default: enable GERMES_EXTERNAL_MAX17048=1 only when fitted
-// on the RGB panel's SDA15/SCL16 bus. Uses the same LGFX owner as STC/RTC.
+// Enabled in the 3.5-inch J13 profile; RGB 5/7-inch panels remain opt-in.
+// J13: SCL=GPIO16, SDA=GPIO15, 3V3, GND. Shares LGFX I2C with GT911/RTC.
 // Missing/disabled measurement means unknown, never a fabricated percentage.
 
 #ifdef GERMES_UI

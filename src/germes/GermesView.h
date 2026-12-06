@@ -207,7 +207,10 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     bool radioConnected(void) const { return connected && ownNode != 0; }
     int myBattery(void) const { return battery; } // -1 - неизвестно
     void pollBattery(uint32_t nowMs);             // опрос делителя (из task_handler)
-    int batteryMv(void) const { return vbat.battMv; }
+    int batteryMv(void) const;
+    float batteryRate(void) const;
+    bool batteryRateKnown(void) const;
+    bool fuelPresent(void) const;
     // Наблюдения за батареей (см. GermesBatteryStats.h) и причина загрузки -
     // для экрана «О приборе». Показываем код рядом с названием: по одному
     // слову не отличить «сторож задачи» от «сторож прерываний».

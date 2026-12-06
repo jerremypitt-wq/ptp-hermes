@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cstddef>
-// ПТК «Гермес» - общая шина I2C планшета CrowPanel Advance 5"/7".
+// ПТК «Гермес» - I2C для RTC и периферии CrowPanel Advance.
 //
 // На плате всё висит на одной шине: тач GT911 (0x5D), STC8 (0x30),
 // RTC BM8563 (0x51) и, опционально, топливомер MAX17048 (0x36).
@@ -19,7 +19,13 @@ bool begin();
 bool probe(uint8_t address);
 bool write(uint8_t address, const uint8_t *data, size_t size);
 bool readRegister(uint8_t address, uint8_t reg, uint8_t *data, size_t size);
-constexpr int kPort = 0; // lgfx-порт: тот же, что у GT911 (Wire на 15/16)
+// На 3.5" GT911 настроен на LGFX I2C port 1; используем ту же шину.
+// На RGB-панелях тач работает на port 0.
+#if defined(GERMES_PANEL_35)
+constexpr int kPort = 1;
+#else
+constexpr int kPort = 0;
+#endif
 constexpr int kSda = 15;
 constexpr int kScl = 16;
 constexpr uint32_t kTouchFreq = 400000; // GT911 (драйвер тача)

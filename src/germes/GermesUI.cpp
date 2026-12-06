@@ -1725,6 +1725,8 @@ void GermesUI::tick(void)
         lastSlowMs = now;
         refreshStatus();
         refreshMenuBadges();
+        if (current == Screen::SET_BATTERY)
+            refreshVbatInfo(GermesConfig::instance().vbatScale);
         view->pollTools(now);
         refreshTools();
         if (now - lastTimeSaveMs >= 15000) {

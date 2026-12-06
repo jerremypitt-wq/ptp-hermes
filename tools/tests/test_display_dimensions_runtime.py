@@ -113,6 +113,14 @@ class DisplayDimensions(unittest.TestCase):
         self.assertIn("if (key == kSimpleKeyCount)", ui)
         self.assertIn("key = 0xFF", ui)
 
+    def test_time_apply_reopens_section_instead_of_appending_duplicate_widgets(self):
+        ui = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
+        start = ui.index("void GermesUI::cbTimeApply(lv_event_t *e)")
+        end = ui.find("\\nvoid GermesUI::", start + 1)
+        callback = ui[start:end]
+        self.assertIn("self->settingsOpen(SetSel::TIME);", callback)
+        self.assertNotIn("self->buildSetTime();", callback)
+
     def test_view_factory_dimensions_for_each_panel_and_orientation(self):
         cxx = shutil.which("g++")
         if not cxx:

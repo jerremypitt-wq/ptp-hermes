@@ -2116,11 +2116,47 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
 
 void GermesUI::refreshVbatInfo(int scale)
 {
+    (void)scale;
     if (!setVbatInfo || !lv_obj_is_valid(setVbatInfo))
         return;
+    if (view->fuelPresent()) {
+        const GmBatteryStats &bs = view->batteryStats();
+        const int pct = view->myBattery();
+        const int mv = view->batteryMv();
+        const int remaining = bs.remainingMinutes(pct, view->batteryRateKnown(), view->batteryRate());
+        char session[24], last[24], estimate[32];
+        auto duration = [](uint32_t sec, char *out, size_t cap) {
+            gsnprintf(out, cap, "%lu ч %02lu мин", (unsigned long)(sec / 3600),
+                      (unsigned long)((sec % 3600) / 60));
+        };
+        duration(bs.sessionSeconds, session, sizeof(session));
+        duration(bs.lastSessionSeconds, last, sizeof(last));
+        if (remaining >= 0)
+            gsnprintf(estimate, sizeof(estimate), "%d ч %02d мин", remaining / 60, remaining % 60);
+        else
+            gsnprintf(estimate, sizeof(estimate), "пока недостаточно данных");
+        char text[320];
+        if (bs.sessionActive) {
+            gsnprintf(text, sizeof(text),
+                "MAX17048 · J13\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: %s\nОсталось до 10%%: %s\nСессия: %d%% → %d%% · %d–%d мВ\nВсего разрядов: %lu ч %02lu мин",
+                pct, mv / 1000, (mv % 1000) / 10, session, estimate,
+                bs.sessionStartPct, bs.sessionEndPct, bs.sessionMinMv, bs.sessionMaxMv,
+                (unsigned long)(bs.dischargeSeconds / 3600),
+                (unsigned long)((bs.dischargeSeconds % 3600) / 60));
+        } else {
+            gsnprintf(text, sizeof(text),
+                "MAX17048 · J13\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: ожидание подтверждения разряда\nПрогноз: %s\nПоследний разряд: %s · %d%% → %d%%\nСессий: %lu · всего разряд: %lu ч %02lu мин",
+                pct, mv / 1000, (mv % 1000) / 10, estimate, last,
+                bs.lastSessionStartPct, bs.lastSessionEndPct,
+                (unsigned long)bs.sessions, (unsigned long)(bs.dischargeSeconds / 3600),
+                (unsigned long)((bs.dischargeSeconds % 3600) / 60));
+        }
+        lv_label_set_text(setVbatInfo, text);
+        return;
+    }
     int raw = view->batteryRawMv();
     if (raw < 0) {
-        lv_label_set_text(setVbatInfo, "Делитель не найден.\nПроверьте пайку и J15 pin 2.");
+        lv_label_set_text(setVbatInfo, "MAX17048 не обнаружен. Проверьте J13, питание и I2C.");
         return;
     }
     int mv = raw * 2 * scale / 1000;
@@ -2142,6 +2178,23 @@ void GermesUI::buildSetBattery(void)
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+
+    if (view->fuelPresent()) {
+        sectionLabel(body, "Монитор аккумулятора");
+        setVbatInfo = lv_label_create(body);
+        lv_label_set_long_mode(setVbatInfo, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(setVbatInfo, lv_pct(100));
+        lv_obj_set_style_text_font(setVbatInfo, GermesTheme::fontMedium(), LV_PART_MAIN);
+        refreshVbatInfo(cfg.vbatScale);
+        sectionLabel(body, "Оценка автономности");
+        lv_obj_t *hint = lv_label_create(body);
+        lv_label_set_text(hint, "Прогноз строится по CRATE и наблюдаемому расходу SOC. Он уточняется по мере работы; расчёт ведётся до 10% заряда. После перезапуска время выключения не прибавляется.");
+        lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(hint, lv_pct(100));
+        lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
+        return;
+    }
 
     sectionLabel(body, "Замер делителя");
     setVbatInfo = lv_label_create(body);

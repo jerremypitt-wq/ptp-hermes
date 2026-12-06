@@ -180,7 +180,7 @@ void GermesView::init(IClientBase *client)
         displaydriver->setScreenTimeout(GermesConfig::instance().timeoutSec);
     }
 
-    // --- периферия платы (5"/7": STC8H1K28, BM8563, MAX17048) ---
+    // --- I2C board peripherals and RTC (Advance 3.5"/5"/7") ---
     // Шину поднимаем до первого обращения к подсветке: после сброса STC
     // держит её выключенной, и без этой строки экран останется чёрным.
     const bool boardI2cReady = GermesBoard::beginI2C();

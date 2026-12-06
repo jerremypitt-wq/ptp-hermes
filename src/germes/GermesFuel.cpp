@@ -73,8 +73,15 @@ bool GermesFuel::begin(void)
 
 bool GermesFuel::poll(void)
 {
-    if (!found)
-        return false;
+    // J13 module may be connected after boot or recover after a loose cable.
+    // Re-probe on each scheduled poll instead of requiring a reboot.
+    if (!found) {
+        uint16_t version = 0;
+        if (!read(kRegVersion, version) || version == 0 || version == 0xFFFF)
+            return false;
+        found = true;
+        ILOG_INFO("Germes: MAX17048 снова обнаружен на 0x%02X", kAddr);
+    }
 
     uint16_t rawV = 0, rawSoc = 0, rawRate = 0;
     bool okV = read(kRegVcell, rawV);

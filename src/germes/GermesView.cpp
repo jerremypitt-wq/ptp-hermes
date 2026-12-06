@@ -200,9 +200,7 @@ void GermesView::init(IClientBase *client)
     GermesSound::instance().init();
     if (boardI2cReady) {
         GermesRtc::instance().begin(); // BM8563 on 3.5"/5"/7"
-#if GERMES_PANEL_RGB
-        GermesFuel::instance().begin();
-#endif
+        GermesFuel::instance().begin(); // MAX17048: J13 на 3.5", опционально на RGB
     }
     // Время: восстановить сохранённое (перезагрузка без сети не должна
     // ронять часы в нули). Mesh-синхронизация позже уточнит через updateTime.
@@ -283,8 +281,8 @@ void GermesView::pollBattery(uint32_t nowMs)
     // радио. Каждый следующий источник используется только если предыдущий
     // молчит, поэтому «-1» в статусбаре означает «не знаем», а не «ноль».
     int exactPct = -1;
-    if (GermesFuel::instance().present()) {
-        GermesFuel::instance().poll();
+    // poll() повторяет обнаружение после NACK/отключения модуля; отдельный Wire.begin() не нужен.
+    if (GermesFuel::instance().poll()) {
         if (GermesFuel::instance().percent() >= 0) {
             battery = GermesFuel::instance().percent();
             exactPct = battery;
@@ -305,6 +303,26 @@ void GermesView::pollBattery(uint32_t nowMs)
     gmBatteryPoll(vbat, GermesConfig::instance().vbatScale);
     if (vbat.percent >= 0)
         battery = vbat.percent; // делитель главнее телеметрии радио
+}
+
+int GermesView::batteryMv(void) const
+{
+    return GermesFuel::instance().present() ? GermesFuel::instance().milliVolts() : vbat.battMv;
+}
+
+float GermesView::batteryRate(void) const
+{
+    return GermesFuel::instance().percentPerHour();
+}
+
+bool GermesView::batteryRateKnown(void) const
+{
+    return GermesFuel::instance().present() && GermesFuel::instance().rateKnown();
+}
+
+bool GermesView::fuelPresent(void) const
+{
+    return GermesFuel::instance().present();
 }
 
 const char *GermesView::resetReasonName(void) const

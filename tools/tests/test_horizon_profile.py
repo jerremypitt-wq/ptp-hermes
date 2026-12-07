@@ -58,6 +58,17 @@ class HorizonProfileValidation(unittest.TestCase):
         ]
         self.assertTrue(any("duplicate index" in e for e in validator.validate_profile(profile)))
 
+    def test_duplicate_rank_wire_code_is_rejected(self):
+        profile = self.load("horizon-stalker.profile.json")
+        profile["dossier"]["rankProfiles"][1]["wireCode"] = profile["dossier"]["rankProfiles"][0]["wireCode"]
+        self.assertTrue(any("duplicate wireCode" in e for e in validator.validate_profile(profile)))
+
+    def test_out_of_range_group_wire_code_is_rejected(self):
+        profile = self.load("hermes-field.profile.json")
+        profile["dossier"]["groups"][0]["wireCode"] = 256
+        self.assertTrue(any("wireCode must be an integer in 0..255" in e
+                            for e in validator.validate_profile(profile)))
+
     def test_bad_channel_key_is_rejected(self):
         profile = self.load("hermes-field.profile.json")
         profile["network"]["channels"] = [

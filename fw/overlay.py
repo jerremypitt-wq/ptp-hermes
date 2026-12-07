@@ -1289,6 +1289,12 @@ def main():
         if not panel:
             panel = PANEL
             print(f"Панель не определена - безопасный профиль по умолчанию: {PANEL} (3.5\").")
+    if args.env:
+        env_panel = detect_panel(args.env)
+        if env_panel and env_panel != panel:
+            sys.exit(f"ОШИБКА: env {args.env} относится к панели {env_panel}, а выбран профиль {panel}.")
+        if not env_panel and panel != "50":
+            sys.exit("ОШИБКА: общий RGB env Meshtastic допустим только для панели 5.0\"; для 3.5\" нужен elecrow-adv-35-tft.")
     variant = VARIANTS[panel]
     ENV = args.env or ENVS[panel]
     ENVS[panel] = ENV

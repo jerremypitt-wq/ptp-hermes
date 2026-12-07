@@ -3,6 +3,9 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesView.h"
+#ifdef GERMES_PACKET_LINK
+#include "mesh/NodeDB.h" // авторитетный ключ и signer-state после проверки Router
+#endif
 #include "germes/GermesMeshtasticRadio.h"
 #include "germes/GermesMeshtasticRx.h"
 #include "germes/GermesTimeSync.h"
@@ -562,6 +565,22 @@ void GermesView::refreshGroupContacts(void)
 
 void GermesView::packetReceived(const meshtastic_MeshPacket &p)
 {
+    // ViewController вызывает newMessage() синхронно ПОСЛЕ этого callback.
+    // Связываем доверие только с тем же payload-буфером и тем же пакетом.
+    pendingTextAuth.clear();
+#ifdef GERMES_PACKET_LINK
+    if (p.which_payload_variant == meshtastic_MeshPacket_decoded_tag &&
+        p.decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP && p.to == 0xFFFFFFFFu &&
+        !p.pki_encrypted && p.xeddsa_signed && nodeDB) {
+        meshtastic_NodeInfoLite_public_key_t senderKey{};
+        if (nodeDB->copyPublicKeyAuthoritative(p.from, senderKey) &&
+            senderKey.size == HzPendingTextAuth::kPublicKeySize &&
+            nodeDB->isVerifiedSignerForKey(p.from, senderKey.bytes)) {
+            pendingTextAuth.capture(p.from, p.to, p.channel, static_cast<uint8_t>(p.decoded.portnum), p.id,
+                                    p.decoded.payload.bytes, true, senderKey.bytes, senderKey.size);
+        }
+    }
+#endif
     syncGroupContacts();
     // Проверяем discriminator ДО чтения union. PKI-личка расшифрована не
     // ключом общего канала, поэтому не подтверждает его участника.
@@ -617,7 +636,8 @@ void GermesView::newMessage(uint32_t from, uint32_t to, uint8_t ch, const char *
 {
     // ViewController вызывает этот callback отдельно от packetReceived. Не
     // разбирать текст ещё и в packetReceived: были бы дубли истории и звука.
-    GmMeshtasticRx::text(*this, from, to, ch, msg, msgtime, restore);
+    const HzRxPacketAuth transportAuth = pendingTextAuth.consume(from, to, ch, msg, restore);
+    GmMeshtasticRx::text(*this, from, to, ch, msg, msgtime, restore, transportAuth);
 }
 
 void GermesView::onRadioText(HzRxText &message)

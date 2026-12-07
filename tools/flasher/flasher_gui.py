@@ -542,7 +542,7 @@ class App(tk.Tk):
         self.bar.config(mode="indeterminate")
         self.bar.start(20)
         self.status_var.set("Подготовка карт и резервного копирования...")
-        self.log_line(f"\n--- Прямая запись проекта карт на {port} ({baud}) ---\\n")
+        self.log_line(f"\n--- Прямая запись проекта карт на {port} ({baud}) ---\n")
         self.worker = MapUploadWorker(self.q, project.snapshot(), port, baud)
         self.worker.start()
 
@@ -608,6 +608,12 @@ class App(tk.Tk):
         self.points_chk.config(state=st)
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)
         self.map_editor_btn.config(state=st)
+        if self.map_editor_window is not None:
+            try:
+                if self.map_editor_window.winfo_exists():
+                    self.map_editor_window.set_busy(busy)
+            except tk.TclError:
+                self.map_editor_window = None
 
     # --- лог и выход ---
 

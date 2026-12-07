@@ -35,6 +35,14 @@ class FirmwareOverlayProfiles(unittest.TestCase):
             self.assertIn("безопасный профиль по умолчанию: 35", defaulted.stdout)
             self.assertIn("Панель: CrowPanel Advance 3.5", defaulted.stdout)
 
+            mismatched = subprocess.run(
+                [sys.executable, str(OVERLAY), "--fw", directory, "--panel", "35",
+                 "--env", "elecrow-adv1-43-50-70-tft", "--no-bootpatch"],
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(mismatched.returncode, 0)
+            self.assertIn("общий RGB env Meshtastic допустим только для панели 5.0", mismatched.stderr)
+
     def test_each_board_and_conflicting_flags(self):
         cxx = shutil.which("g++")
         if not cxx:

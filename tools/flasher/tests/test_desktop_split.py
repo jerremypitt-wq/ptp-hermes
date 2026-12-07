@@ -116,12 +116,16 @@ class DesktopIntegration(unittest.TestCase):
             resolve("Авто", "Авто", lambda: ([], None),
                     lambda _ports: (None, "no port"), lambda _choice: None)
 
-    def test_matrix_palette_and_fonts(self):
+    def test_service_center_palette_and_firmware_font_assets(self):
         tree = ast.parse((APPS / "desktop_theme.py").read_text())
         colors = {node.targets[0].id: node.value.value for node in tree.body
                   if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)}
-        self.assertEqual(colors["BG"], "#0d0d0d")
-        self.assertEqual(colors["TEXT"], "#00ff41")
+        self.assertEqual(colors["BG"], "#0d141a")
+        self.assertEqual(colors["PANEL"], "#18222b")
+        self.assertEqual(colors["FIELD"], "#10171d")
+        self.assertEqual(colors["TEXT"], "#e7edf3")
+        self.assertEqual(colors["MUTED"], "#8d9baa")
+        self.assertEqual(colors["ACCENT"], "#2b8c83")
         for size in (12, 14, 16, 20, 26, 32):
             source = (ROOT / f"src/germes/fonts/ui_font_matrix_{size}.c").read_text()
             advances = set(map(int, __import__("re").findall(r"\.adv_w = (\d+)", source))) - {0}

@@ -20,6 +20,8 @@ A profile holds defaults and editable templates. It is not the live player's dev
 
 The reserved Settings entry is owned by Horizon OS and never appears in `navigation.sections`. The seven configurable entries must each appear exactly once.
 
+The profile compatibility fingerprint is generated at package time from the wire-code mappings, permissions, and POI semantics. It is not a user-editable value.
+
 The board/diagonal is not encoded as a product profile. It is selected from a separate hardware manifest (CrowPanel Advance 3.5/5/7). A single profile can be deployed to any compatible board.
 
 ## Channel keys

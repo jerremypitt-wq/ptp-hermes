@@ -36,7 +36,8 @@ class HorizonProfileStoreTests(unittest.TestCase):
             asset=(path.parent/Path(*Path(logo["path"]).parts))
             self.assertTrue(asset.is_file())
             self.assertEqual(hashlib.sha256(asset.read_bytes()).hexdigest(),logo["sha256"])
-            self.assertEqual([],profile_store.load_profile(path) and [])
+            loaded=profile_store.load_profile(path)
+            self.assertEqual("store-test",loaded["id"])
         self.assertEqual(original,self.source.read_bytes(),"built-in profile must not be modified")
 
     def test_new_logo_is_copied_into_bundle(self):

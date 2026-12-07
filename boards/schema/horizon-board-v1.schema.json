@@ -1,0 +1,416 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Horizon OS board manifest",
+  "description": "Hardware description for a specific CrowPanel generation, size, and pinout revision. Board identity is independent from product profiles.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "displayName",
+    "hardwareFamily",
+    "soc",
+    "memory",
+    "display",
+    "touch",
+    "radio",
+    "partitions",
+    "build",
+    "identification",
+    "verification"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,79}$",
+      "maxLength": 80
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "hardwareFamily": {
+      "type": "string",
+      "enum": [
+        "esp32s3",
+        "esp32p4"
+      ]
+    },
+    "revision": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 40
+    },
+    "soc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chip",
+        "platformioBoard"
+      ],
+      "properties": {
+        "chip": {
+          "type": "string",
+          "enum": [
+            "ESP32-S3",
+            "ESP32-P4"
+          ]
+        },
+        "platformioBoard": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flashBytes",
+        "psramBytes"
+      ],
+      "properties": {
+        "flashBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "psramBytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "display": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "diagonalInch",
+        "width",
+        "height",
+        "controller",
+        "bus",
+        "rotationModes"
+      ],
+      "properties": {
+        "diagonalInch": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 15
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "controller": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "bus": {
+          "type": "string",
+          "enum": [
+            "spi",
+            "rgb",
+            "mipi-dsi"
+          ]
+        },
+        "rotationModes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "landscape",
+              "portrait"
+            ]
+          }
+        },
+        "pins": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "touch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "controller",
+        "bus"
+      ],
+      "properties": {
+        "controller": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "bus": {
+          "type": "string",
+          "enum": [
+            "i2c",
+            "spi",
+            "other"
+          ]
+        },
+        "addressCandidates": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127
+          },
+          "uniqueItems": true
+        },
+        "pins": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "resetController": {
+          "type": "string",
+          "maxLength": 40
+        }
+      }
+    },
+    "radio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "controller",
+        "slotSelection",
+        "pinoutVariants"
+      ],
+      "properties": {
+        "controller": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "slotSelection": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "pinoutVariants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "pins",
+              "selectionRequired"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{1,47}$",
+                "maxLength": 48
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "pins": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cs",
+                  "sck",
+                  "miso",
+                  "mosi",
+                  "reset",
+                  "dio1",
+                  "busy"
+                ],
+                "properties": {
+                  "cs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 48
+                  },
+                  "sck": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 48
+                  },
+                  "miso": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 48
+                  },
+                  "mosi": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 48
+                  },
+                  "reset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 48
+                  },
+                  "dio1": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 48
+                  },
+                  "busy": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 48
+                  }
+                }
+              },
+              "selectionRequired": {
+                "type": "boolean"
+              },
+              "notes": {
+                "type": "string",
+                "maxLength": 500
+              }
+            }
+          }
+        }
+      }
+    },
+    "partitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "csv",
+        "requireDeviceReadback",
+        "otaStatus"
+      ],
+      "properties": {
+        "csv": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "requireDeviceReadback": {
+          "type": "boolean"
+        },
+        "otaStatus": {
+          "type": "string",
+          "enum": [
+            "not-verified",
+            "supported",
+            "unsupported"
+          ]
+        },
+        "requiredPersistentLabels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 24
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "legacyEnvironments",
+        "firstUnifiedTarget"
+      ],
+      "properties": {
+        "legacyEnvironments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "firstUnifiedTarget": {
+          "type": "boolean"
+        }
+      }
+    },
+    "identification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deviceReportedBoardId",
+        "usbIdsAreHintsOnly",
+        "manualSelectionInRom"
+      ],
+      "properties": {
+        "deviceReportedBoardId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "usbIdsAreHintsOnly": {
+          "const": true
+        },
+        "manualSelectionInRom": {
+          "const": true
+        },
+        "usbIdHints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$"
+          }
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceAudited",
+        "buildVerified",
+        "hardwareVerified",
+        "flashEnabled"
+      ],
+      "properties": {
+        "sourceAudited": {
+          "type": "boolean"
+        },
+        "buildVerified": {
+          "type": "boolean"
+        },
+        "hardwareVerified": {
+          "type": "boolean"
+        },
+        "flashEnabled": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "sourceRefs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 180
+          }
+        }
+      }
+    }
+  }
+}

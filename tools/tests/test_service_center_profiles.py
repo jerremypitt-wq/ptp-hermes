@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
-from tools.service_center.horizon_profiles import ProfileError,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,save_profile,validate_profile
+from tools.service_center.horizon_profiles import (ProfileError,add_dossier_option,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,remove_dossier_option,save_profile,validate_profile)
 from tools.service_center.device_service import DeviceWorker,QueueWriter,resolve_serial_port
 class ProfileStoreTests(unittest.TestCase):
  def setUp(self):
@@ -63,6 +63,29 @@ class ProfileStoreTests(unittest.TestCase):
   with self.assertRaises(ProfileError): validate_profile(bad)
   bad=json.loads(json.dumps(self.profile)); bad["dossier"]["accessProfiles"][0]["permissions"]=[{}]
   with self.assertRaises(ProfileError): validate_profile(bad)
+
+ def test_dossier_editor_preserves_legacy_indices_and_ids(self):
+  p=json.loads(json.dumps(self.profile)); old=p["dossier"]["rankOptions"][0]
+  renamed=rename_dossier_option(p,"rank",old["id"],"Новое звание")
+  self.assertEqual(renamed["dossier"]["rankOptions"][0]["id"],old["id"])
+  self.assertEqual(renamed["dossier"]["rankOptions"][0]["legacyIndex"],old["legacyIndex"])
+  added=add_dossier_option(renamed,"rank","Дополнительное звание")
+  new=added["dossier"]["rankOptions"][-1]
+  self.assertEqual(new["legacyIndex"],max(x["legacyIndex"] for x in p["dossier"]["rankOptions"])+1)
+  self.assertNotIn(new["legacyIndex"],{x["legacyIndex"] for x in p["dossier"]["rankOptions"]})
+
+ def test_dossier_editor_blocks_referenced_rank_and_default_deletion(self):
+  p=json.loads(json.dumps(self.profile)); rank=p["dossier"]["rankOptions"][0]
+  with self.assertRaises(ProfileError): remove_dossier_option(p,"rank",rank["id"])
+  p["dossier"]["defaults"]["rankId"]=p["dossier"]["rankOptions"][-1]["id"]
+  with self.assertRaises(ProfileError): remove_dossier_option(p,"rank",p["dossier"]["rankOptions"][-1]["id"])
+
+ def test_dossier_editor_group_tag_and_duplicate_validation(self):
+  p=json.loads(json.dumps(self.profile)); first=p["dossier"]["groupOptions"][0]
+  edited=rename_dossier_option(p,"group",first["id"],"Новое подразделение","NEW")
+  self.assertEqual(edited["dossier"]["groupOptions"][0]["tag"],"NEW")
+  with self.assertRaises(ProfileError): add_dossier_option(edited,"group","Ещё одно","NEW")
+  with self.assertRaises(ProfileError): rename_dossier_option(edited,"group",first["id"],"Новое подразделение","")
 
  def test_schema_state_and_migration_enum_types_are_checked(self):
   for field,value in (("schemaVersion",True),("profileState",[])):

@@ -56,8 +56,8 @@ def validate_profile(profile: object) -> dict:
         if not isinstance(name,str) or not name.strip() or len(name)>48:
             raise ProfileError("Некорректное название темы")
         if tid in theme_ids: raise ProfileError("Повторяется ID темы")
-        if not isinstance(variants,dict) or not variants:
-            raise ProfileError(f"У темы {tid} нет вариантов палитры")
+        if not isinstance(variants,dict) or not variants or len(variants)>16:
+            raise ProfileError(f"У темы {tid} должно быть от одного до 16 вариантов палитры")
         for variant_name,palette in variants.items():
             if not isinstance(variant_name,str) or not isinstance(palette,dict) or not required_colors.issubset(palette):
                 raise ProfileError(f"Некорректная палитра {tid}/{variant_name}")
@@ -91,8 +91,9 @@ def validate_profile(profile: object) -> dict:
             raise ProfileError(f"dossier.defaults.{key} должен быть строкой не длиннее 39 символов")
     rank_options=dossier.get("rankOptions")
     group_options=dossier.get("groupOptions")
-    if not isinstance(rank_options,list) or not isinstance(group_options,list):
-        raise ProfileError("Списки званий и подразделений должны быть массивами")
+    if (not isinstance(rank_options,list) or len(rank_options)>256 or
+        not isinstance(group_options,list) or len(group_options)>256):
+        raise ProfileError("Списки званий и подразделений должны содержать не более 256 записей")
     def validate_options(options, kind):
         ids, labels, indices, tags = set(), set(), set(), set()
         for item in options:
@@ -123,7 +124,8 @@ def validate_profile(profile: object) -> dict:
     if not isinstance(group_default,str) or (group_default and group_default not in group_ids):
         raise ProfileError("Подразделение по умолчанию отсутствует в списке подразделений")
     access_profiles=dossier.get("accessProfiles")
-    if not isinstance(access_profiles,list): raise ProfileError("Список профилей доступа должен быть массивом")
+    if not isinstance(access_profiles,list) or len(access_profiles)>256:
+        raise ProfileError("Список профилей доступа должен содержать не более 256 записей")
     access_ids=set()
     for access in access_profiles:
         if not isinstance(access,dict): raise ProfileError("Некорректный профиль доступа")
@@ -138,6 +140,8 @@ def validate_profile(profile: object) -> dict:
                not re.fullmatch(r"[a-z][a-z0-9._-]{1,95}",permission)
                for permission in permissions):
             raise ProfileError("Некорректный идентификатор разрешения")
+        if len(permissions)>128:
+            raise ProfileError("В профиле доступа слишком много разрешений")
         if len(permissions)!=len(set(permissions)):
             raise ProfileError("Повторяется разрешение профиля доступа")
         access_ids.add(aid)
@@ -256,6 +260,7 @@ def save_profile(profile:dict,path:str|Path)->Path:
     if path.suffix.lower()!=".json": path=path.with_suffix(".json")
     path.parent.mkdir(parents=True,exist_ok=True)
     data=(json.dumps(profile,ensure_ascii=False,indent=2,sort_keys=True)+"\n").encode("utf-8")
+    if len(data)>MAX_PROFILE_BYTES: raise ProfileError("Файл профиля превышает допустимый размер")
     fd,tmp=tempfile.mkstemp(prefix=path.name+".",suffix=".tmp",dir=path.parent)
     try:
         with os.fdopen(fd,"wb") as stream:
@@ -293,22 +298,38 @@ def export_profile(profile:dict,output:str|Path,asset_root:str|Path|None=None)->
     profile=validate_profile(profile); output=Path(output)
     if output.suffix.lower()!=PROFILE_EXTENSION: output=output.with_suffix(PROFILE_EXTENSION)
     root=Path(asset_root).resolve() if asset_root else None
-    entries={"profile.json":(json.dumps(profile,ensure_ascii=False,indent=2,sort_keys=True)+"\n").encode("utf-8")}
+    profile_bytes=(json.dumps(profile,ensure_ascii=False,indent=2,sort_keys=True)+"\n").encode("utf-8")
+    if len(profile_bytes)>MAX_PROFILE_BYTES: raise ProfileError("Файл профиля превышает допустимый размер")
+    entries={"profile.json":profile_bytes}
+    total_size=len(profile_bytes)
     for asset in profile.get("assets",[]):
         rel=_safe_asset_name(asset["path"]); name="assets/"+rel
-        if name in entries: raise ProfileError(f"Повторяется ресурс: {rel}")
+        if name.casefold() in {entry.casefold() for entry in entries}:
+            raise ProfileError(f"Повторяется ресурс: {rel}")
         if root is None: raise ProfileError(f"Для экспорта ресурса {rel} не задан каталог ресурсов")
         source=(root/rel).resolve()
         if root not in source.parents: raise ProfileError(f"Ресурс выходит за пределы каталога: {rel}")
         try: data=source.read_bytes()
         except OSError as exc: raise ProfileError(f"Не удалось прочитать ресурс {rel}: {exc}") from exc
         if len(data)>MAX_ASSET_BYTES: raise ProfileError(f"Ресурс слишком большой: {rel}")
+        total_size+=len(data)
+        if total_size>MAX_PACKAGE_BYTES: raise ProfileError("Суммарный размер ресурсов превышает лимит пакета")
         digest=hashlib.sha256(data).hexdigest()
         if asset.get("sha256") and asset["sha256"].lower()!=digest: raise ProfileError(f"SHA-256 ресурса не совпадает: {rel}")
         entries[name]=data
     output.parent.mkdir(parents=True,exist_ok=True)
-    with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED) as z:
-        for name,data in entries.items(): z.writestr(name,data)
+    fd,tmp=tempfile.mkstemp(prefix=output.name+".",suffix=".tmp",dir=output.parent)
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp,"w",compression=zipfile.ZIP_DEFLATED) as z:
+            for name,data in entries.items(): z.writestr(name,data)
+        with open(tmp,"rb+") as stream:
+            stream.flush(); os.fsync(stream.fileno())
+        os.replace(tmp,output)
+    except Exception:
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
     return output
 def import_profile(package:str|Path,destination:str|Path)->dict:
     """Validate a .hprofile completely, then atomically install its files.

@@ -25,14 +25,16 @@ def validate_profile(profile: object) -> dict:
     if not isinstance(ui,dict) or ui.get("fixedOsSection")!=FIXED_OS_SECTION:
         raise ProfileError("Фиксированный раздел «Настройки» изменён или отсутствует")
     sections=ui.get("homeSections")
-    if not isinstance(sections,list) or not sections: raise ProfileError("В профиле должен быть хотя бы один раздел главного меню")
+    if not isinstance(sections,list) or not sections or len(sections)>32:
+        raise ProfileError("В профиле должен быть от одного до 32 разделов главного меню")
     ids,positions=set(),set()
     for section in sections:
         if not isinstance(section,dict): raise ProfileError("Некорректный раздел главного меню")
         sid,pos=section.get("id"),section.get("position")
         if not isinstance(sid,str) or not re.fullmatch(r"[a-z][a-z0-9._-]{1,63}",sid) or sid=="os.settings": raise ProfileError("Системный раздел нельзя добавлять в редактируемое меню")
         if sid in ids: raise ProfileError(f"Повторяется ID раздела: {sid}")
-        if not isinstance(pos,int) or isinstance(pos,bool) or not 0<=pos<=31: raise ProfileError(f"Некорректная позиция раздела {sid}")
+        if not isinstance(pos,int) or isinstance(pos,bool) or not 0<=pos<=31 or pos==6:
+            raise ProfileError(f"Некорректная или зарезервированная позиция раздела {sid}")
         if pos in positions: raise ProfileError(f"Повторяется позиция меню: {pos}")
         if not isinstance(section.get("label"),str) or not section["label"].strip() or len(section["label"])>48: raise ProfileError(f"У раздела {sid} некорректное название")
         if not isinstance(section.get("icon"),str) or len(section["icon"])>48: raise ProfileError(f"У раздела {sid} некорректная иконка")
@@ -138,6 +140,15 @@ def validate_profile(profile: object) -> dict:
         access_ids.add(aid)
     if dossier.get("permissionMigration") not in {"not-audited","mapped","customized"}:
         raise ProfileError("Некорректный статус миграции разрешений")
+    boot=profile.get("boot")
+    if not isinstance(boot,dict) or not isinstance(boot.get("profileName"),str) or not boot["profileName"].strip():
+        raise ProfileError("Некорректные параметры загрузочного экрана")
+    if len(boot["profileName"])>80 or not ("logoAsset" in boot):
+        raise ProfileError("Некорректное название или ссылка на логотип загрузочного экрана")
+    if boot["logoAsset"] is not None and not isinstance(boot["logoAsset"],str):
+        raise ProfileError("logoAsset должен быть строкой или null")
+    if boot.get("backgroundColor") is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}",str(boot["backgroundColor"])):
+        raise ProfileError("Некорректный цвет фона загрузочного экрана")
     network=profile.get("network")
     if not isinstance(network,dict) or not isinstance(network.get("initialSetup"),dict): raise ProfileError("Некорректные начальные сетевые настройки")
     initial=network["initialSetup"]
@@ -162,6 +173,26 @@ def validate_profile(profile: object) -> dict:
     channels=network.get("channels")
     if not isinstance(channels,list) or len(channels)>8:
         raise ProfileError("Список каналов должен содержать не более восьми записей")
+    channel_indices=set()
+    for channel in channels:
+        if not isinstance(channel,dict): raise ProfileError("Некорректная запись радиоканала")
+        index,name,role,key_mode=(channel.get(k) for k in ("index","name","role","keyMode"))
+        if not isinstance(index,int) or isinstance(index,bool) or not 0<=index<=7 or index in channel_indices:
+            raise ProfileError("Некорректный или повторяющийся индекс радиоканала")
+        if not isinstance(name,str) or len(name)>31:
+            raise ProfileError("Некорректное имя радиоканала")
+        if role not in {"primary","secondary","disabled"}:
+            raise ProfileError("Некорректная роль радиоканала")
+        if key_mode not in {"none","default","simple","custom","preserve-device"}:
+            raise ProfileError("Некорректный режим ключа радиоканала")
+        simple_index=channel.get("simpleKeyIndex")
+        if simple_index is not None and (
+            not isinstance(simple_index,int) or isinstance(simple_index,bool) or not 0<=simple_index<=11
+        ):
+            raise ProfileError("Некорректный индекс простого ключа радиоканала")
+        if channel.get("secretRef") is not None and not isinstance(channel["secretRef"],str):
+            raise ProfileError("secretRef должен быть строкой")
+        channel_indices.add(index)
     assets=profile.get("assets",[])
     if not isinstance(assets,list) or len(assets)>256:
         raise ProfileError("Список ресурсов должен содержать не более 256 записей")

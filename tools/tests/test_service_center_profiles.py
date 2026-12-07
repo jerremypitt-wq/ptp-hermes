@@ -1,5 +1,7 @@
 import hashlib, json, queue, sys, tempfile, unittest, zipfile
 from pathlib import Path
+ROOT=Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from tools.service_center.horizon_profiles import ProfileError,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,save_profile,validate_profile
 from tools.service_center.device_service import DeviceWorker,QueueWriter,resolve_serial_port
 class ProfileStoreTests(unittest.TestCase):

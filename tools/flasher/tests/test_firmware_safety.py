@@ -246,6 +246,20 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertNotIn("write-flash", str(self.calls))
 
+    def test_unknown_or_secondary_app_images_rejected_before_serial(self):
+        for name, offset in (("app1.bin", 0x650000), ("unexpected.bin", 0x200000)):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.write_bytes(b"X" * 4096)
+                self.spec["parts"].append({"offset": offset, "file": name, "tag": ""})
+                self.save()
+                self.calls.clear()
+                result, output = self.cli()
+                self.assertEqual(result, 1, output)
+                self.assertFalse(self.calls, "unknown image must be rejected before serial access")
+                self.spec["parts"].pop()
+        self.save()
+
     def test_untagged_or_wrongly_tagged_fs_rejected_before_serial(self):
         for change in ("untagged", "wrong-offset", "bad-tag"):
             with self.subTest(change=change):

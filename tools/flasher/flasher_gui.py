@@ -13,15 +13,18 @@ import os
 import queue
 import re
 import sys
-import threading
 import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+_TOOLS = os.path.dirname(_HERE)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+if _TOOLS not in sys.path:
+    sys.path.insert(0, _TOOLS)
 
+from service_center.device_service import DeviceWorker, QueueWriter  # noqa: E402
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
@@ -66,27 +69,12 @@ def selected_port_vid(choice):
     return int(match.group(1), 16) if match else None
 
 
-class QueueWriter:
-    """Файлоподобный приёмник stdout/stderr -> очередь GUI."""
-
-    def __init__(self, q):
-        self.q = q
-
-    def write(self, s):
-        if s:
-            self.q.put(("log", str(s)))
-
-    def flush(self):
-        pass
-
-
-class FlashWorker(threading.Thread):
+class FlashWorker(DeviceWorker):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
                  pkgdir=None, selected=(), write_layout=False):
-        super().__init__(daemon=True)
-        self.q = q
+        super().__init__(q)
         self.manifest = manifest
         self.port_choice = port_choice
         self.baud_choice = baud_choice
@@ -99,17 +87,9 @@ class FlashWorker(threading.Thread):
     def fail(self, msg):
         self.q.put(("done", False, msg))
 
-    def run(self):
-        old_out, old_err = sys.stdout, sys.stderr
-        sys.stdout = sys.stderr = QueueWriter(self.q)
-        try:
-            self.go()
-        except Exception as e:  # noqa: BLE001 - ошибка до/после записи: покажи копию
-            self.q.put(("log", traceback.format_exc()))
-            self.fail(str(e) if self.manifest.get("kind") == "map-data" else
-                      "Внутренняя ошибка (подробности в логе)")
-        finally:
-            sys.stdout, sys.stderr = old_out, old_err
+    def error_text(self, error):
+        return str(error) if self.manifest.get("kind") == "map-data" else \
+            "Внутренняя ошибка (подробности в логе)"
 
     def go(self):
         m = self.manifest
@@ -205,34 +185,23 @@ class FlashWorker(threading.Thread):
         self.q.put(("done", True, "ГОТОВО: прошивка записана, устройство перезапущено."))
 
 
-class MapUploadWorker(threading.Thread):
+class MapUploadWorker(DeviceWorker):
     """Upload a desktop map project using the main Service Center queue."""
 
     def __init__(self, q, project, port, baud):
-        super().__init__(daemon=True)
-        self.q = q
+        super().__init__(q)
         self.project = project
         self.port = port
         self.baud = baud
 
-    def run(self):
-        old_out, old_err = sys.stdout, sys.stderr
-        result = (False, "Запись карт не завершилась.")
-        sys.stdout = sys.stderr = QueueWriter(self.q)
-        try:
-            self.q.put(("stage", "Подготовка проекта карт..."))
-            backup = editor_data.upload_project(
-                self.project, self.port, self.baud,
-                progress=lambda text: self.q.put(("stage", text)),
-            )
-            self.q.put(("progress", 100))
-            result = (True, f"Карты и точки записаны. Резервная копия: {backup}")
-        except Exception as error:  # noqa: BLE001 - report the device error in the shared log
-            self.q.put(("log", traceback.format_exc()))
-            result = (False, str(error))
-        finally:
-            sys.stdout, sys.stderr = old_out, old_err
-        self.q.put(("done", *result))
+    def go(self):
+        self.q.put(("stage", "Подготовка проекта карт..."))
+        backup = editor_data.upload_project(
+            self.project, self.port, self.baud,
+            progress=lambda text: self.q.put(("stage", text)),
+        )
+        self.q.put(("progress", 100))
+        return True, f"Карты и точки записаны. Резервная копия: {backup}"
 
 
 class App(tk.Tk):

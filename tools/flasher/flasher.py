@@ -404,6 +404,47 @@ def validate_boot_app0(parts, entries):
         raise ValueError("boot_app0.bin должен полностью совпадать с разделом otadata")
 
 
+def _unique_partition(entries, *, label, typ, subtype, offset):
+    """Find one well-known persistent/system partition by its stable identity."""
+    matches = [e for e in entries
+               if e[0] == offset and e[2].lower() == label and e[3] == typ and e[4] == subtype]
+    if len(matches) != 1:
+        raise ValueError(f"в таблице нет единственного раздела {label} по адресу {offset:#x}")
+    return matches[0]
+
+
+def validate_cross_flash_layout(parts, package_entries, device_entries):
+    """Check only the partitions that must be shared for safe Horizon <-> Hermes swaps.
+
+    Normal application updates never write the bootloader, partition table, NVS,
+    or LittleFS. Therefore unrelated partitions (for example app1/coredump) may
+    differ, while the app0/otadata/NVS/LittleFS contract remains stable.
+    """
+    validate_application_image(parts, device_entries)
+    validate_boot_app0(parts, device_entries)
+
+    # Meshtastic preferences, the OTA selector, and LittleFS are shared state.
+    # Their physical identity and size must match so the new app sees the same
+    # settings/files without relocating or formatting any user data.
+    persistent = (
+        ("nvs", 1, 2, 0x9000),
+        ("otadata", 1, 0, 0xE000),
+    )
+    for label, typ, subtype, offset in persistent:
+        packaged = _unique_partition(package_entries, label=label, typ=typ,
+                                     subtype=subtype, offset=offset)
+        installed = _unique_partition(device_entries, label=label, typ=typ,
+                                      subtype=subtype, offset=offset)
+        if packaged != installed:
+            raise ValueError(f"раздел {label} на устройстве отличается от пакета")
+
+    package_fs = find_data_partition(package_entries)
+    device_fs = find_data_partition(device_entries)
+    if package_fs != device_fs:
+        raise ValueError("раздел LittleFS на устройстве отличается от пакета "
+                         "(адрес, размер или метка); файловую систему нельзя безопасно сохранить")
+
+
 def validate_layout_images(parts):
     """A deliberate layout rewrite must include both bootloader and table."""
     names = {os.path.basename(p["file"]).lower() for p in parts}
@@ -450,13 +491,31 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
             device_fs = find_data_partition(device_entries)
             if any(offset + size > 0x1000000 for offset, size, *_ in device_entries):
                 raise ValueError("раздел на ПДА выходит за границы flash 16 МБ")
-            normalize = lambda entries: {
-                (off, size, label.lower(), typ, subtype, flags)
-                for off, size, label, typ, subtype, flags in entries
-            }
-            if normalize(device_entries) != normalize(package_entries):
-                raise ValueError("таблица разделов устройства отличается от пакета; обычная перепрошивка запрещена")
-            _validate_parts_against_table(m["parts"], device_entries, device_fs)
+
+            if write_layout:
+                # The user explicitly requested a partition-table/bootloader rewrite.
+                # That destructive operation is allowed only for an already identical
+                # layout; a different layout requires the explicit full-chip recovery.
+                normalize = lambda entries: {
+                    (off, size, label.lower(), typ, subtype, flags)
+                    for off, size, label, typ, subtype, flags in entries
+                }
+                if normalize(device_entries) != normalize(package_entries):
+                    raise ValueError("при --write-layout таблица устройства должна полностью совпадать с пакетом")
+                print("Полная таблица разделов совпадает; разрешена явная запись загрузчика и таблицы.")
+            else:
+                validate_cross_flash_layout(m["parts"], package_entries, device_entries)
+                print("Совместимый переход прошивок: app0, otadata, NVS и LittleFS совпадают; остальные разделы не трогаем.")
+
+            # Validate only images that will actually be written. The normal
+            # path skips FS and layout images; it must not reject an unrelated
+            # old app1/coredump layout that remains untouched.
+            write_parts = [
+                p for p in m["parts"]
+                if (not skip_fs or p["tag"] != "fs") and
+                   (write_layout or not is_layout_image(p))
+            ]
+            _validate_parts_against_table(write_parts, device_entries, device_fs)
         except (OSError, ValueError) as e:
             raise ValueError(f"{e}; запись запрещена. ПДА может оставаться в режиме прошивки — нажми RST") from e
     return True

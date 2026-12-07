@@ -84,9 +84,6 @@ class FlashWorker(DeviceWorker):
         self.selected = selected
         self.write_layout = write_layout
 
-    def fail(self, msg):
-        self.q.put(("done", False, msg))
-
     def error_text(self, error):
         return str(error) if self.manifest.get("kind") == "map-data" else \
             "Внутренняя ошибка (подробности в логе)"
@@ -127,9 +124,7 @@ class FlashWorker(DeviceWorker):
                 progress=lambda text: self.q.put(("stage", text)),
             )
             self.q.put(("progress", 100))
-            self.q.put(("done", True, "ГОТОВО: карта/точки обновлены без прошивки. "
-                        f"Резервная копия: {backup}"))
-            return
+            return True, "ГОТОВО: карта/точки обновлены без прошивки. " + f"Резервная копия: {backup}"
 
         if self.erase_all and self.skip_fs:
             self.fail("Полное стирание и сохранение ФС несовместимы")
@@ -182,7 +177,7 @@ class FlashWorker(DeviceWorker):
             self.fail(flasher.fail_text("Запись не удалась", code, err))
             return
         self.q.put(("progress", 100))
-        self.q.put(("done", True, "ГОТОВО: прошивка записана, устройство перезапущено."))
+        return True, "ГОТОВО: прошивка записана, устройство перезапущено."
 
 
 class MapUploadWorker(DeviceWorker):

@@ -45,12 +45,14 @@
 #endif
 #endif
 
-// На 3.5" MAX17048 физически установлен на J13 (GPIO15/16).
-// Firmware overlay строится стоковым env Meshtastic, поэтому пользовательские
-// -D из ptp-hermes/platformio.ini в него не попадают. Включаем датчик здесь,
-// в том target-файле, который overlay.py реально копирует в дерево прошивки.
-// Сохраняем возможность явного переопределения через -D GERMES_EXTERNAL_MAX17048=0.
-#if defined(GERMES_PANEL_35) && !defined(GERMES_EXTERNAL_MAX17048)
+// MAX17048 физически установлен на J13 у используемой 3.5" панели.
+// Это не опция автодетекта платы: для прошивочного профиля 3.5" драйвер
+// всегда компилируется. Даже если модуль временно отсоединён, begin() просто
+// зафиксирует отсутствие устройства и продолжит работу без него.
+#if defined(GERMES_PANEL_35)
+#ifdef GERMES_EXTERNAL_MAX17048
+#undef GERMES_EXTERNAL_MAX17048
+#endif
 #define GERMES_EXTERNAL_MAX17048 1
 #endif
 

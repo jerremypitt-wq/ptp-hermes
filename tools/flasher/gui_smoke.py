@@ -32,7 +32,7 @@ def run(app):
     messagebox.showerror = _dialog_error
     try:
         app.withdraw()
-        editor = app.editor
+        editor = app.open_map_editor()
         _require(editor is not None and editor.winfo_exists(), "editor did not open")
         editor.withdraw()
         image = io.BytesIO()

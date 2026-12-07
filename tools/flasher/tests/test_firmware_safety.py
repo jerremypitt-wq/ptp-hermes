@@ -550,7 +550,9 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(result, 0, output)
         self.assertEqual(len(self.calls), 2)
         self.assertIn("erase-flash", self.calls[0])
+        self.assertEqual(self.calls[0][self.calls[0].index("--after") + 1], "no-reset")
         self.assertIn("write-flash", self.calls[1])
+        self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
         self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
 
     def test_gui_worker_preflights_then_writes_without_fs(self):

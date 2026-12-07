@@ -1,6 +1,6 @@
 # Horizon OS + Horizon Service Center — roadmap
 
-**Status:** Stage 1 baseline substantially documented; profile-storage backend implemented; Map Studio compatibility audit completed. Stage 2 profile-runtime work and Map Studio M2 are not complete.  
+**Status:** Stage 1 baseline substantially documented; profile-storage backend implemented; Map Studio compatibility audit completed. Stage 2 profile-runtime work is not complete; Service Center desktop shell modernization is in progress.  
 **Canonical development repository:** `jerremypitt-wq/ptp-hermes`  
 **Active integration branch:** `fix/35-portrait-menu-channels`
 
@@ -187,3 +187,15 @@ Still in progress:
 - Host regression job passed on firmware workflow run 47884572336 at commit edb2bf7cd6c880cca925947ddea5a5b9afcdcb4e.
 - Panel 35 and Panel 50 build/package jobs are now running on that same commit. Both passed target-selection/authentication preflight; actual firmware and LittleFS compilation is still in progress.
 - The 7-inch target remains intentionally excluded. CI results do not replace physical-device testing.
+
+
+### 2026-12-07 — Service Center visual shell, first implementation slice
+
+- Replaced the legacy Matrix-green / monospaced flasher skin with a graphite + teal desktop theme, Segoe UI typography, calmer controls and card-based surfaces.
+- Rebuilt the main window around a persistent navigation rail, page header/status, Overview dashboard and dedicated Firmware workspace.
+- Overview shows USB port discovery state and package/operation summary. Firmware workspace groups package selection, connection, safety options and operation log into separate cards.
+- Map Studio remains launched from the same application process and retains the shared port, worker and log/progress pipeline.
+- Added real-Tk smoke assertions for navigation between Overview and Firmware. Windows Tk/frozen packaging validation is running in [run 47886996917](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47886996917); do not treat it as passed until completed.
+- Profile Designer and Diagnostics are intentionally shown as unavailable navigation entries for now; no unfinished screen is presented as implemented functionality.
+- This is a desktop-shell modernization only. It does not change firmware transport, profile storage, device protocol or PDA firmware.
+- Panel 35/50 firmware matrix run [47884572336](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47884572336) is still separate and pending at the time of this note.

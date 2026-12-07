@@ -81,6 +81,8 @@ def run(app):
         # the GUI's on-disk layout matches the package backend's relative paths.
         with tempfile.TemporaryDirectory(prefix="hz-profile-ui-") as directory:
             root = Path(directory)
+            original_custom_dir = app.profile_custom_dir
+            app.profile_custom_dir = str(root / "custom-profiles")
             asset_source = root / "asset-source"
             asset_source.mkdir()
             logo = b"service-center-profile-logo-test"
@@ -111,6 +113,7 @@ def run(app):
                 restored_asset = Path(verify_dir) / "restored" / "assets" / "logo.bin"
                 _require(restored["profileId"] == imported_id and restored_asset.read_bytes() == logo,
                          "GUI export did not preserve imported profile assets")
+            app.profile_custom_dir = original_custom_dir
         app.show_page("overview")
         editor = app.open_map_editor()
         _require(editor is not None and editor.winfo_exists(), "editor did not open")

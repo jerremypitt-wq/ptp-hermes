@@ -43,12 +43,12 @@ def entry(name, kind, subtype, offset, size):
 
 
 def table(fs_offset=FS_OFFSET, fs_size=FS_SIZE, nvs_size=0x5000,
-          coredump_label="coredump"):
+          coredump_label="coredump", fs_subtype=0x82):
     entries = [entry("nvs", 1, 2, 0x9000, nvs_size),
                entry("otadata", 1, 0, 0xE000, 0x2000),
                entry("app0", 0, 0x10, 0x10000, 0x640000),
                entry("app1", 0, 0x11, 0x650000, 0x640000),
-               entry("spiffs", 1, 0x82, fs_offset, fs_size),
+               entry("spiffs", 1, fs_subtype, fs_offset, fs_size),
                entry(coredump_label, 1, 3, 0xFF0000, 0x10000)]
     records = b"".join(entries)
     checksum = hashlib.md5(records, usedforsecurity=False).digest()  # ESP table format, not authenticity
@@ -143,6 +143,7 @@ class FirmwareSafety(unittest.TestCase):
         cases = [
             table(fs_offset=FS_OFFSET + 0x10000, fs_size=FS_SIZE - 0x10000),
             table(nvs_size=0x4000),
+            table(fs_subtype=0x83),
         ]
         for value in cases:
             with self.subTest(prefix=value[:32]):

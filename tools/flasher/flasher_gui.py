@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""GermesFlasher GUI: окно «ZIP-пакет + порт + ПРОШИТЬ».
+"""Horizon Service Center GUI: прошивка, обновление данных и Map Studio.
 
 Запуск из исходников (любой Python 3.10+ с tkinter + requirements.txt):
   python flasher_gui.py
@@ -686,7 +686,7 @@ def main():
         if sys.argv[1:] != ["--self-test"]:
             try:
                 messagebox.showerror(
-                    "GermesFlasher",
+                    "Сервисный Центр Горизонт",
                     f"Непредвиденная ошибка:\n{tb[-1500:]}\n\nПолный текст: {path}",
                 )
             except Exception:

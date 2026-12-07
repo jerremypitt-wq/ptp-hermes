@@ -24,8 +24,14 @@ def add_dossier_option(profile: object, kind: str, label: str, tag: str | None =
         raise ProfileError("Название должно содержать от 1 до 48 символов")
     if any(item["label"].casefold() == label.casefold() for item in options):
         raise ProfileError("Такое название уже существует")
+    if kind == "group" and len(options) >= 15:
+        raise ProfileError("В игровом профиле разрешено не более 15 групп")
     used_ids = {item["id"] for item in options}
-    base = "rank.custom" if kind == "rank" else "group.custom"
+    if kind == "rank":
+        base = "rank.custom"
+    else:
+        profile_namespace = hashlib.sha256(data["profileId"].encode("utf-8")).hexdigest()[:10]
+        base = f"group.custom.{profile_namespace}"
     number = 1
     while f"{base}.{number}" in used_ids:
         number += 1
@@ -167,8 +173,8 @@ def validate_profile(profile: object) -> dict:
     rank_options=dossier.get("rankOptions")
     group_options=dossier.get("groupOptions")
     if (not isinstance(rank_options,list) or len(rank_options)>256 or
-        not isinstance(group_options,list) or len(group_options)>256):
-        raise ProfileError("Списки званий и подразделений должны содержать не более 256 записей")
+        not isinstance(group_options,list) or len(group_options)>15):
+        raise ProfileError("Список званий ограничен 256 записями, список групп — 15")
     def validate_options(options, kind):
         ids, labels, indices, tags = set(), set(), set(), set()
         for item in options:

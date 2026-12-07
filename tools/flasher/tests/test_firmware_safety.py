@@ -109,8 +109,12 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("write-flash", write)
         self.assertEqual(write[write.index("--before") + 1], "no-reset")
         self.assertEqual(write[write.index("--after") + 1], "hard-reset")
-        self.assertFalse(any(arg.endswith("littlefs.bin") for arg in write))
-        self.assertTrue(any(arg.endswith("firmware.bin") for arg in write))
+        names = [os.path.basename(arg) for arg in write if arg.lower().endswith(".bin")]
+        self.assertIn("firmware.bin", names)
+        self.assertIn("boot_app0.bin", names)  # reset OTA selector to the factory app
+        self.assertNotIn("bootloader.bin", names)
+        self.assertNotIn("partitions.bin", names)
+        self.assertNotIn("littlefs.bin", names)
 
     def test_simulated_write_does_not_modify_fs_or_nvs(self):
         flash = bytearray(b"\xff" * 0x1000000)
@@ -128,6 +132,8 @@ class FirmwareSafety(unittest.TestCase):
         flash[FS_OFFSET:FS_OFFSET + FS_SIZE] = bytes(ctx.buffer)
         expected_fs = bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE])
         expected_nvs = bytes(flash[0x9000:0xE000])
+        expected_table = bytes(flash[0x8000:0x9000])
+        expected_bootloader = bytes(flash[:0x1000])
 
         def bus(argv):
             self.calls.append(list(argv))
@@ -151,6 +157,9 @@ class FirmwareSafety(unittest.TestCase):
         actual_fs = bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE])
         self.assertEqual(actual_fs, expected_fs)
         self.assertEqual(bytes(flash[0x9000:0xE000]), expected_nvs)
+        self.assertEqual(bytes(flash[0x8000:0x9000]), expected_table)
+        self.assertEqual(bytes(flash[:0x1000]), expected_bootloader)
+        self.assertEqual(flash[0xE000:0x10000], b"O" * 0x2000)  # boot_app0 image
         self.assertEqual(flash[0x10000:0x13000], b"F" * 0x3000)
         check, _ = package.data_update.mount_existing(actual_fs, FS_SIZE)
         try:
@@ -251,13 +260,13 @@ class FirmwareSafety(unittest.TestCase):
                 self.spec["parts"] = parts
                 self.save()
                 self.calls.clear()
-                result, output = self.cli("--erase-all", "--write-fs")
+                result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
                 self.assertEqual(result, 1, output)
                 self.assertFalse(self.calls)
         self.spec = original
         self.save()
         (self.root / "partitions.bin").write_bytes(b"bad")
-        result, output = self.cli("--erase-all", "--write-fs")
+        result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 1, output)
         self.assertFalse(self.calls)
 
@@ -271,7 +280,7 @@ class FirmwareSafety(unittest.TestCase):
             self.skipTest(f"cannot create symlink: {e}")
         self.spec["parts"].append({"offset": "0x20000", "file": "link.bin"})
         self.save()
-        result, output = self.cli("--erase-all", "--write-fs")
+        result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 1, output)
         self.assertFalse(self.calls)
 
@@ -355,13 +364,13 @@ class FirmwareSafety(unittest.TestCase):
 
     def test_partial_fs_image_never_used_for_explicit_erase(self):
         (self.root / "littlefs.bin").write_bytes(b"partial")
-        result, output = self.cli("--erase-all", "--write-fs")
+        result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 1, output)
         self.assertFalse(self.calls)
 
     def test_explicit_full_erase_does_not_require_existing_device_table(self):
         self.device_table = b"\xff" * 0x1000  # new, unformatted device
-        result, output = self.cli("--erase-all", "--write-fs")
+        result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 0, output)
         self.assertEqual(len(self.calls), 2)
         self.assertIn("erase-flash", self.calls[0])
@@ -392,7 +401,8 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIsNone(error)
         self.device_table = b"\xff" * 0x1000
         q = queue.Queue()
-        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", True, False)
+        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", True, False,
+                                         write_layout=True)
         with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
             worker.start()
             worker.join(timeout=10)

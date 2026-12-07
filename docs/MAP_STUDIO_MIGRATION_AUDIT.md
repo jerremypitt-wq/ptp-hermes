@@ -1,0 +1,92 @@
+# Map Studio migration audit
+
+**Status:** Stage A (source audit) — map-tool comparison completed; safe integration design prepared.  
+**Date:** 2026-12-07  
+**Canonical repository:** `jerremypitt-wq/ptp-hermes`  
+**Scope:** existing Horizon Map Studio versus the current Hermes map editor/data model. This document records source inspection; it does not claim that the Horizon UI has already been ported.
+
+## Executive result
+
+The Horizon Map Studio must not be copied wholesale into Hermes. The two projects share the same base single-map `MapProject` implementation, but their multi-map models and `.hzmap` archive layouts have diverged. Both use the numeric format version `2`, but that version number does **not** identify a compatible archive format.
+
+The current Hermes branch already has a newer multi-map model with stable point IDs, a persistent set of used map IDs, a preview flag per tab, and panel preview metadata. Horizon adds WGS84 georeference anchors and its own multi-map upload implementation. A direct replacement of Hermes `editor_data.py` or `map_editor.py` with Horizon files would regress or discard existing Hermes project semantics.
+
+Recommended direction: keep the Hermes data model as canonical; add a backward-compatible Horizon archive importer and migrate georeference anchors into an optional, editor-only field in the canonical model. Port the georeference workflow as a focused feature into the current editor, not by replacing the editor foundation.
+
+## Verified source comparison
+
+| Area | Hermes integration branch | Horizon source | Migration decision |
+|---|---|---|---|
+| Single-map project | `MapProject`, archive contains `map.jpg` + `points.json`, format 1 | Same implementation and layout | Reuse as-is; maintain regression fixtures |
+| Multi-map model | `MapSetProject` in `editor_data.py` | `MultiMapProject` in `multi_map.py` | Keep Hermes model; write explicit importer |
+| Multi-map archive | `project.json` + `maps/<id>.jpg`; format 2 | `project.json` + `map<id>.jpg`; format 2 | Detect by archive member names and manifest schema, not version number |
+| Point identity | Stable numeric point IDs, next-ID counter; IDs survive tab reordering and are not recycled | Point records do not carry the same stable IDs; tab-local IDs are generated for deployment | Preserve Hermes stable IDs; derive legacy import mapping deterministically without overwriting existing IDs |
+| Map identity | Used-tab-ID history retained after tab removal | Next tab ID retained; removed tab IDs are not tracked as a historical set | Preserve Hermes used-ID history |
+| Preview metadata | Per-tab preview flag; selected panel preview value stored in project | No equivalent per-tab preview field in the legacy multi-map manifest | Keep Hermes preview behavior |
+| Georeference | Not present in current Hermes project model | Up to 20 anchors per map, WGS84 lat/lon plus pixel X/Y; editor-only | Add as optional project metadata; never package anchors for PDA upload |
+| Upload | Hermes uses its current `editor_data`/flasher pipeline | Horizon `multi_map.upload_project` patches LittleFS map files and handles removed map tabs | Reuse canonical Hermes uploader; audit preservation behavior separately before changing it |
+| UI | `MapEditor(tk.Toplevel)` with current Hermes tabs, stable point IDs, export and upload | `MapStudio(MapEditor)` subclass adds georeference panel, tab ordering, upload console and Horizon-specific controls | Port feature-level UI; do not transplant subclass unchanged |
+| Desktop shell | Hermes has `flasher_gui.App(tk.Tk)` and a separate `EditorApp(tk.Tk)` | Horizon Map Studio starts its own root/window and uses `map_studio_console.ProjectConsole` | Integrate into one Service Center root; use child frames/windows, never create a second Tk root |
+
+## Critical compatibility findings
+
+1. **The `.hzmap` extension is ambiguous.** Both multi-map formats declare format number 2, but Hermes stores images under `maps/<id>.jpg` and uses a manifest with `panel`, `next_point_id`, `used_tab_ids`, per-tab `preview`, and stable point IDs. Horizon stores images as `map<id>.jpg` and its manifest has `next_id`, tabs and optional `anchors`. A version-only dispatch would misread one format as the other.
+2. **The shared single-map archive is a compatibility bridge.** Both implementations load the original `map.jpg` + `points.json` format. This can be used as the lowest-risk common interchange format, but it does not carry multi-map IDs, preview settings or georeference anchors.
+3. **Georeference data is authoring metadata, not device map data.** Horizon explicitly keeps WGS84 anchors inside the desktop project and excludes them from PDA upload. The unified project must retain this rule.
+4. **Point identity must not regress.** The Hermes model deliberately preserves stable point IDs and historical map IDs. Any importer or editor refactor must not silently renumber existing Hermes projects.
+5. **Uploader replacement is unsafe without separate tests.** Horizon's uploader has explicit filesystem patching and removed-tab cleanup logic. The unified application should call one canonical uploader only after parity tests cover existing map files, user POIs, received POIs, removed tabs, backup and LittleFS mount-without-format behavior.
+
+## Proposed canonical project format
+
+- Keep `MapProject` as the shared image/point primitive.
+- Keep `MapSetProject` as the canonical multi-map data model and its current Hermes identity semantics.
+- Add an optional `anchors` mapping keyed by stable tab ID. Each anchor has a bounded name, pixel coordinates within the source image, and finite WGS84 latitude/longitude.
+- Anchor validation must retain Horizon's limits: at most 20 per tab, unique pixel and geographic coordinates, X/Y inside the source image, latitude in [-90, 90], longitude in [-180, 180].
+- Increment the canonical archive format version when the manifest is extended. Do not reuse version 2 for a changed schema.
+- The importer should identify archive type by exact member set and manifest shape:
+  - original single-map archive;
+  - Horizon multi-map archive (legacy format 2);
+  - Hermes multi-map archive (current format 2).
+- Legacy Horizon imports should preserve tab IDs, names, point data and anchors. Stable point IDs should be assigned once in deterministic archive/tab/point order and saved in the canonical format. The original source archive must never be modified.
+- Export always writes the canonical Hermes format. An optional legacy export can be considered later, but it must be explicit and tested.
+- PDA upload packages must not contain georeference anchors or desktop-only project metadata.
+
+## Integration stages and acceptance criteria
+
+### Map Stage M1 — Audit and format fixtures (completed)
+- Compare source models, archive layouts, editor inheritance, georeference behavior and upload paths.
+- Record format collision and migration hazards.
+- **Evidence:** this audit; source files inspected in both repositories.
+- **Exit:** a documented compatibility plan exists; no source files replaced.
+
+### Map Stage M2 — Canonical model and legacy import (next)
+- Add explicit archive detection and a Horizon multi-map importer.
+- Add optional anchors to Hermes `MapSetProject` and a new archive version.
+- Keep old Hermes single-map and multi-map projects readable.
+- Add fixture tests for all three archive types, invalid archives, anchor bounds, duplicate IDs and round-trip preservation.
+- **Exit:** Horizon project can be imported, saved canonically and reopened with all map/point/anchor data intact.
+
+### Map Stage M3 — Unified editor features
+- Port georeference editing mode to the Hermes editor without replacing existing tab, preview, stable-ID and point-editing behavior.
+- Keep anchors visible/editable in desktop project only.
+- **Exit:** GUI smoke test covers map tabs, point editing, georeference CRUD and save/reopen.
+
+### Map Stage M4 — Service Center integration
+- Move map editor into the Service Center application shell.
+- Share the Service Center device/port service and logging rather than creating a second Tk root or a separate flasher console.
+- **Exit:** one desktop application can open Map Studio and the map tool can use the canonical deployment service.
+
+### Map Stage M5 — Upload parity and regression
+- Verify LittleFS is mounted without formatting.
+- Verify only intended map files are changed; backup is created and restored on failure.
+- Verify user and received POIs are preserved or removed only according to explicit map-tab deletion semantics.
+- Verify georeference anchors never reach PDA storage.
+- **Exit:** automated host tests and 3.5/5 build matrix pass; hardware upload remains separately labelled as not tested until exercised on devices.
+
+## Known limitations / not yet claimed
+
+- This audit does not prove that the current uploader is safe in every power-loss/failure scenario.
+- The georeference UI is not yet integrated.
+- The Horizon archive importer and canonical format extension are not yet implemented.
+- No actual PDA upload or hardware test has been performed as part of this audit.
+- This work does not include 7-inch firmware builds; that target remains deferred by product decision.

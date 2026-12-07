@@ -182,7 +182,7 @@ class FlashWorker(threading.Thread):
             self.q.put(("stage", "Стирание всего чипа..."))
             self.q.put(("progress", "marquee"))
             code, err = flasher.run_esptool(
-                flasher.global_argv(m, port, baud) + ["erase-flash"]
+                flasher.global_argv(m, port, baud, after="no-reset") + ["erase-flash"]
             )
             if err or code != 0:
                 self.fail(flasher.fail_text("Стирание не удалось", code, err))

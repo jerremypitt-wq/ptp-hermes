@@ -232,3 +232,12 @@ The legacy flasher window has been reorganized into a modern desktop shell with 
 Map Studio continues to open as a child window in the same process and uses the existing shared worker/port/log pipeline. Navigation entries for Profile Designer and Diagnostics are present but disabled until those screens are implemented; this is intentional and must not be interpreted as feature completion.
 
 A real-Tk smoke test now checks Overview/Firmware navigation in addition to the existing Map Studio interaction tests. Windows GUI/package CI is running in [47886996917](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47886996917). No firmware behavior or device protocol was changed in this UI-only slice.
+
+
+### 2026-12-07 — Profile Designer UI foundation
+
+The Service Center now has a dedicated Profile Designer page. It loads the built-in Hermes/Horizon definitions as copies, edits the menu and branding, selects a theme/variant, edits the active accent color, and shows a diagonal-independent PDA menu preview. The fixed OS Settings section is rendered as a protected system item at its reserved position and is not part of the editable menu collection.
+
+Saving creates a custom JSON profile through the existing validation/atomic-save backend; export creates a portable .hprofile package. The editor does not deploy to a device or modify NVS/LittleFS. The current slice does not yet include import UX, logo/asset editing, the full permission editor, or device deployment. Diagnostics remains unavailable until implemented.
+
+Real-Tk smoke coverage now includes Profile Designer construction, section add/remove, and the fixed-section invariant.

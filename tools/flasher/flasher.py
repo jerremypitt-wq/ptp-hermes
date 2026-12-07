@@ -365,17 +365,18 @@ def is_layout_image(part):
 
 
 def validate_application_image(parts, entries):
-    """Require the app image to fit the factory app partition at 0x10000."""
+    """Require the app image to fit ota_0 (app0) at 0x10000."""
     apps = [p for p in parts
             if os.path.basename(p["file"]).lower() == "firmware.bin" and
             p["offset"] == 0x10000 and p["tag"] == ""]
     if len(apps) != 1:
         raise ValueError("пакет должен содержать один firmware.bin по адресу 0x10000")
-    app_parts = [e for e in entries if e[3] == 0 and e[0] == 0x10000]
+    app_parts = [e for e in entries
+                 if e[3] == 0 and e[4] == 0x10 and e[0] == 0x10000]
     if len(app_parts) != 1:
-        raise ValueError("в таблице нет единственного factory/app-раздела по адресу 0x10000")
+        raise ValueError("в таблице нет единственного ota_0/app0 по адресу 0x10000")
     if os.path.getsize(apps[0]["file"]) > app_parts[0][1]:
-        raise ValueError("firmware.bin больше factory/app-раздела")
+        raise ValueError("firmware.bin больше ota_0/app0")
 
 
 def validate_boot_app0(parts, entries):

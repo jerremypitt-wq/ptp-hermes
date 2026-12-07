@@ -13,6 +13,9 @@ class ProfileStoreTests(unittest.TestCase):
  def test_fixed_section_not_in_editable_menu(self):
   bad=json.loads(json.dumps(self.profile)); bad["ui"]["homeSections"].append({"id":"os.settings","label":"Настройки","icon":"settings","position":6})
   with self.assertRaises(ProfileError): validate_profile(bad)
+ def test_network_hop_limit_is_bounded(self):
+  bad=json.loads(json.dumps(self.profile)); bad["network"]["initialSetup"]["hopLimit"]=99
+  with self.assertRaises(ProfileError): validate_profile(bad)
  def test_no_board_binding(self):
   bad=json.loads(json.dumps(self.profile)); bad["ui"]["boardId"]="board"
   with self.assertRaises(ProfileError): validate_profile(bad)

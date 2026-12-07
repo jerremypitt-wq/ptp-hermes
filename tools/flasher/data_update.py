@@ -356,7 +356,7 @@ def _esptool(argv, stage):
 
 
 def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=None,
-                  initial_no_reset=False):
+                  initial_no_reset=False, vid_hint=None):
     """Читать → backup → изменить RAM-копию → записать ФС → прочитать/сравнить."""
     validate_manifest(m, pkgdir)
     selected = set(selected)
@@ -368,7 +368,7 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         pass
     name = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup = root / ("hz-littlefs-" + name + ".bin")
-    base = flasher.global_argv(m, port, baud)
+    base = flasher.global_argv(m, port, baud, vid_hint=vid_hint)
     keep = base[:-2] + ["--after", "no-reset"]
     stay = ["no-reset" if arg == "default-reset" else arg for arg in keep]
     if initial_no_reset:

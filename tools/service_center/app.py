@@ -10,12 +10,12 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog, colorchooser, filedialog
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from profile_store import (  # noqa: E402
-    BUILTIN_DIR, ProfileStoreError, display_name, list_profile_files,
+    BUILTIN_DIR, USER_PROFILE_DIR, ProfileStoreError, display_name, list_profile_files,
     load_profile, new_profile_from, save_user_profile
 )
 from tools.profile.validate_profile import validate_profile  # noqa: E402
@@ -40,6 +40,8 @@ class HorizonServiceCenter(tk.Tk):
         self.profile_path: Path | None = None
         self.pending_logo: Path | None = None
         self.dirty = False
+        self._loading = False
+        self.player_vars = {}
         self.selected_section_id = None
         self.theme_rows = {}
         self.dossier_views = {}

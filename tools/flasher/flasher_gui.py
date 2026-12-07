@@ -488,7 +488,7 @@ class App(tk.Tk):
         editor = ttk.Frame(page, style="Card.TFrame", padding=16)
         editor.grid(row=1, column=0, sticky="nsew", padx=(0, 12))
         editor.columnconfigure(1, weight=1)
-        editor.rowconfigure(8, weight=1)
+        editor.rowconfigure(9, weight=1)
         ttk.Label(editor, text="ПАРАМЕТРЫ ПРОФИЛЯ", style="Section.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
         self.profile_name_var = tk.StringVar()

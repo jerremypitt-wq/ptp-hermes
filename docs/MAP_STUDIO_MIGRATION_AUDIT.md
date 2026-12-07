@@ -1,6 +1,6 @@
 # Map Studio migration audit
 
-**Status:** Stage A (source audit) completed; Map Stage M2 implementation started. Legacy Horizon importer and canonical format v3 are committed; CI verification is pending.  
+**Status:** Stage A (source audit) completed; Map Stage M2 implementation started. Legacy Horizon importer and canonical format v3 are committed; host migration/regression tests passed. Windows packaging and simulated radio/map checks remain in progress.  
 **Date:** 2026-12-07  
 **Canonical repository:** `jerremypitt-wq/ptp-hermes`  
 **Scope:** existing Horizon Map Studio versus the current Hermes map editor/data model. This document records source inspection; it does not claim that the Horizon UI has already been ported.
@@ -64,8 +64,9 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - [x] Add optional anchors to Hermes `MapSetProject` and canonical archive format v3.
 - [x] Keep old Hermes single-map and multi-map projects readable in the loader.
 - [x] Add fixtures for Horizon legacy multi-map and Hermes v2 migration, including anchor round-trip.
-- [ ] Run host tests and fix any migration regressions.
-- [ ] Add further malformed-anchor/archive tests and confirm desktop-only metadata is excluded from upload.
+- [x] Run host tests and fix any migration regressions (Windows workflow host test step passed on commit `1ff3179281d457452b8db25527e0534904782a43`).
+- [x] Confirm desktop-only anchors are excluded from PDA package output in the migration test.
+- [ ] Add further malformed-anchor/archive tests.
 - **Exit:** Horizon project can be imported, saved canonically and reopened with all map/point/anchor data intact; all migration tests pass.
 
 ### Map Stage M3 — Unified editor features
@@ -100,3 +101,6 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - Commit `1ff3179281d457452b8db25527e0534904782a43`: added migration tests for Horizon legacy multi-map import with georeference round-trip and Hermes format-2 stable-ID compatibility.
 - The legacy importer deterministically assigns point IDs because Horizon's old archive did not persist the Hermes stable point IDs. It reserves all map IDs below Horizon's `next_id` to avoid reusing removed IDs.
 - These changes are committed but **not yet marked verified**; the Windows host regression workflow for the newest code must complete successfully.
+
+
+**Verification update (2026-12-07):** Windows workflow run [47877413591](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47877413591) completed the host test step successfully, including project ZIP, LittleFS update, editor and new migration tests. Packaging/smoke-test steps were still running at the time of this update. Radio-boundary host tests passed on commit `cbafbc1e4ff6719e4c34123f8da114d6b43831f3`; the simulated adapter/map job was still running. This verifies host behavior only, not hardware uploads.

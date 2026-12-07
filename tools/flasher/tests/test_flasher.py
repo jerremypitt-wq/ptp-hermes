@@ -145,7 +145,8 @@ check("worker-baud-default", "--baud" in calls[0]
       and calls[0][calls[0].index("--baud") + 1] == "921600")
 
 calls.clear()
-out = run_worker(port_choice="COM9", baud_choice="460800", erase_all=True, skip_fs=False)
+out = run_worker(port_choice="COM9", baud_choice="460800", erase_all=True, skip_fs=False,
+                 write_layout=True)
 check("worker-erase-calls", len(calls) == 2 and "erase-flash" in calls[0]
       and "write-flash" in calls[1], str([c[-2:] for c in calls]))
 check("worker-erase-baud", calls[0][calls[0].index("--baud") + 1] == "460800")
@@ -486,13 +487,17 @@ calls.clear()
 args = ["--package", src, "--port", "COM8", "--no-pause"]
 check("cli-default-exit", flasher.main(args) == 0)
 check("cli-default-preserves", len(calls) == 2 and "read-flash" in calls[0]
-      and "write-flash" in calls[1] and "littlefs.bin" not in " ".join(calls[1]), str(calls))
+      and "write-flash" in calls[1] and "littlefs.bin" not in " ".join(calls[1])
+      and "bootloader.bin" not in " ".join(calls[1])
+      and "partitions.bin" not in " ".join(calls[1])
+      and "boot_app0.bin" in " ".join(calls[1]), str(calls))
 calls.clear()
 check("cli-writefs-exit", flasher.main(args + ["--write-fs"]) == 0)
 check("cli-writefs-explicit", len(calls) == 2 and "read-flash" in calls[0]
       and "write-flash" in calls[1] and any("littlefs.bin" in x for x in calls[1]))
 calls.clear()
 check("cli-erase-guard", flasher.main(args + ["--erase-all"]) == 1 and not calls)
+check("cli-erase-layout-guard", flasher.main(args + ["--erase-all", "--write-fs"]) == 1 and not calls)
 check("cli-conflict-guard", flasher.main(args + ["--skip-fs", "--write-fs"]) == 1 and not calls)
 
 print(f"\nВСЕГО ПРОШЛО: {len(PASS)}")

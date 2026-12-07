@@ -45,6 +45,24 @@ def run(app):
                  "profile designer navigation did not activate its page")
         _require(app.profile_model is not None and app.profile_sections_list.size() > 0,
                  "built-in profile did not load in Profile Designer")
+        defaults = app.profile_model["dossier"]["defaults"]
+        _require(app.profile_callsign_var.get() == defaults["callsign"],
+                 "dossier callsign default did not load")
+        _require(app.profile_character_var.get() == defaults["characterName"],
+                 "dossier character name default did not load")
+        app.profile_callsign_var.set("Smoke Ranger")
+        app.profile_character_var.set("Test Character")
+        app.profile_rank_var.set(app.profile_rank_combo.cget("values")[1])
+        app.profile_group_var.set(app.profile_group_combo.cget("values")[1])
+        edited = app._profile_prepare_for_save()
+        _require(edited["dossier"]["defaults"]["callsign"] == "Smoke Ranger",
+                 "dossier callsign was not included in the saved profile")
+        _require(edited["dossier"]["defaults"]["characterName"] == "Test Character",
+                 "dossier character name was not included in the saved profile")
+        _require(edited["dossier"]["defaults"]["rankId"] == app.profile_rank_ids[app.profile_rank_var.get()],
+                 "dossier rank selection was not included in the saved profile")
+        _require(edited["dossier"]["defaults"]["groupId"] == app.profile_group_ids[app.profile_group_var.get()],
+                 "dossier group selection was not included in the saved profile")
         fixed_section = dict(app.profile_model["ui"]["fixedOsSection"])
         initial_count = len(app.profile_model["ui"]["homeSections"])
         app._profile_add_section()

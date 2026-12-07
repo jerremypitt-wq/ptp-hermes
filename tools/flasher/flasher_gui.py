@@ -24,7 +24,7 @@ if _HERE not in sys.path:
 if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
-from service_center.device_service import DeviceWorker, QueueWriter  # noqa: E402
+from service_center.device_service import DeviceWorker, QueueWriter, resolve_serial_port  # noqa: E402
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
@@ -91,26 +91,16 @@ class FlashWorker(DeviceWorker):
     def go(self):
         m = self.manifest
         self.q.put(("stage", "Подготовка..."))
-        port_vid = None
-        if self.port_choice == AUTO_PORT:
-            ports, err = flasher.list_serial_ports()
-            if err:
-                self.fail(err)
-                return
-            port, note = auto_pick(ports)
-            if not port:
-                self.fail(
-                    "Не найдено COM-портов. Проверь USB-C платы, кабель с данными "
-                    "и драйвер USB-UART (CH340/CP210x), если он используется."
-                )
-                return
-            selected = next((p for p in (ports or []) if p.device == port), None)
-            if selected is not None:
-                port_vid = selected.vid
+        try:
+            port, port_vid, note = resolve_serial_port(
+                self.port_choice, AUTO_PORT, flasher.list_serial_ports,
+                auto_pick, selected_port_vid,
+            )
+        except ValueError as error:
+            self.fail(str(error))
+            return
+        if note:
             print(note)
-        else:
-            port = self.port_choice.split(" ")[0]
-            port_vid = selected_port_vid(self.port_choice)
         try:
             baud = int(self.baud_choice) if self.baud_choice else int(m.get("baud", 921600))
         except ValueError:
@@ -483,21 +473,16 @@ class App(tk.Tk):
         if self.worker is not None and self.worker.is_alive():
             return
         choice = self.port_combo.get()
-        if choice == AUTO_PORT:
-            ports, error = flasher.list_serial_ports()
-            if error:
-                messagebox.showerror("Порт ПДА", error, parent=self.map_editor_window or self)
-                return
-            port, note = auto_pick(ports)
-            if not port:
-                messagebox.showerror("Порт ПДА", note, parent=self.map_editor_window or self)
-                return
-            self.log_line(note + "\n")
-        else:
-            port = choice.split(" ", 1)[0].strip()
-        if not port:
-            messagebox.showerror("Порт ПДА", "Выбери COM-порт в главном окне.", parent=self.map_editor_window or self)
+        try:
+            port, _port_vid, note = resolve_serial_port(
+                choice, AUTO_PORT, flasher.list_serial_ports,
+                auto_pick, selected_port_vid,
+            )
+        except ValueError as error:
+            messagebox.showerror("Порт ПДА", str(error), parent=self.map_editor_window or self)
             return
+        if note:
+            self.log_line(note + "\\n")
         try:
             baud = int(self.baud_value() or self.pkg_baud or 921600)
         except (TypeError, ValueError):

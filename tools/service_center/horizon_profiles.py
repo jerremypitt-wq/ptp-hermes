@@ -18,6 +18,8 @@ def validate_profile(profile: object) -> dict:
     if profile.get("schemaVersion")!=1: raise ProfileError("Неподдерживаемая версия схемы профиля")
     pid=profile.get("profileId")
     if not isinstance(pid,str) or not PROFILE_ID_RE.fullmatch(pid): raise ProfileError("Некорректный profileId")
+    if not isinstance(profile.get("name"),str) or not profile["name"].strip() or len(profile["name"])>80:
+        raise ProfileError("Название профиля должно содержать от 1 до 80 символов")
     if profile.get("profileState") not in {"baseline","draft","ready"}: raise ProfileError("Некорректное состояние профиля")
     ui=profile.get("ui")
     if not isinstance(ui,dict) or ui.get("fixedOsSection")!=FIXED_OS_SECTION:
@@ -28,11 +30,12 @@ def validate_profile(profile: object) -> dict:
     for section in sections:
         if not isinstance(section,dict): raise ProfileError("Некорректный раздел главного меню")
         sid,pos=section.get("id"),section.get("position")
-        if not isinstance(sid,str) or sid=="os.settings": raise ProfileError("Системный раздел нельзя добавлять в редактируемое меню")
+        if not isinstance(sid,str) or not re.fullmatch(r"[a-z][a-z0-9._-]{1,63}",sid) or sid=="os.settings": raise ProfileError("Системный раздел нельзя добавлять в редактируемое меню")
         if sid in ids: raise ProfileError(f"Повторяется ID раздела: {sid}")
         if not isinstance(pos,int) or isinstance(pos,bool) or not 0<=pos<=31: raise ProfileError(f"Некорректная позиция раздела {sid}")
         if pos in positions: raise ProfileError(f"Повторяется позиция меню: {pos}")
-        if not isinstance(section.get("label"),str) or not section["label"].strip(): raise ProfileError(f"У раздела {sid} нет названия")
+        if not isinstance(section.get("label"),str) or not section["label"].strip() or len(section["label"])>48: raise ProfileError(f"У раздела {sid} некорректное название")
+        if not isinstance(section.get("icon"),str) or len(section["icon"])>48: raise ProfileError(f"У раздела {sid} некорректная иконка")
         ids.add(sid); positions.add(pos)
     themes=profile.get("themes")
     if not isinstance(themes,list) or not themes or len(themes)>64:
@@ -57,15 +60,21 @@ def validate_profile(profile: object) -> dict:
                 if color_name in required_colors or color_name in {"dangerText","dangerFg"}:
                     if not isinstance(color,str) or not re.fullmatch(r"#[0-9a-fA-F]{6}",color):
                         raise ProfileError(f"Некорректный цвет {tid}/{variant_name}/{color_name}")
-        if theme.get("defaultVariant") is not None and theme["defaultVariant"] not in variants:
+        if theme.get("defaultVariant") is not None and (
+            not isinstance(theme["defaultVariant"],str) or theme["defaultVariant"] not in variants
+        ):
             raise ProfileError(f"Вариант темы по умолчанию отсутствует: {tid}")
         theme_ids.append(tid)
     default_theme=ui.get("defaultThemeId")
+    if default_theme is not None and not isinstance(default_theme,str):
+        raise ProfileError("Некорректный ID темы по умолчанию")
     if default_theme and default_theme not in theme_ids: raise ProfileError("Тема по умолчанию отсутствует в списке тем")
     if default_theme:
         selected_theme=next(theme for theme in themes if theme["id"]==default_theme)
         default_variant=ui.get("defaultThemeVariant")
-        if default_variant and default_variant not in selected_theme["variants"]:
+        if default_variant is not None and (
+            not isinstance(default_variant,str) or default_variant not in selected_theme["variants"]
+        ):
             raise ProfileError("Вариант темы по умолчанию отсутствует в выбранной теме")
     dossier=profile.get("dossier")
     if not isinstance(dossier,dict): raise ProfileError("Некорректное досье профиля")
@@ -102,9 +111,11 @@ def validate_profile(profile: object) -> dict:
         return ids, indices
     rank_ids, rank_indices = validate_options(rank_options,"звания")
     group_ids, _group_indices = validate_options(group_options,"подразделения")
-    if defaults.get("rankId") and defaults["rankId"] not in rank_ids:
+    rank_default=defaults.get("rankId","")
+    group_default=defaults.get("groupId","")
+    if not isinstance(rank_default,str) or (rank_default and rank_default not in rank_ids):
         raise ProfileError("Звание по умолчанию отсутствует в списке званий")
-    if defaults.get("groupId") and defaults["groupId"] not in group_ids:
+    if not isinstance(group_default,str) or (group_default and group_default not in group_ids):
         raise ProfileError("Подразделение по умолчанию отсутствует в списке подразделений")
     access_profiles=dossier.get("accessProfiles")
     if not isinstance(access_profiles,list): raise ProfileError("Список профилей доступа должен быть массивом")

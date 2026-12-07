@@ -8,7 +8,7 @@ TextMessageModule.cpp - БЕЗ правок platformio.ini и БЕЗ форка 
 неизвестный исходник или повреждённая копия останавливают наложение.
 Сборка после наложения - стоковым env Meshtastic для нужной панели Elecrow.
 Раньше это был 3.5", теперь проект живёт на планшетах: env и класс панели
-выбираются флагом --panel (35/50/70), по умолчанию 70 (7.0" Advance).
+активные панели выбираются флагом --panel (35/50); 7.0" временно отключена.
 
 Что копируется (подробности в fw/README.md):
  1. src/germes/*.h|*.cpp|*.c       -> <fw>/src/germes/
@@ -25,7 +25,7 @@ TextMessageModule.cpp - БЕЗ правок platformio.ini и БЕЗ форка 
 
 Использование (Windows, PowerShell, из клона прошивки на теге v2.8.1):
   pio pkg install -e elecrow-adv1-43-50-70-tft
-  python C:\\path\\to\\ptp-germes\\fw\\overlay.py --fw . --panel 70
+  python C:\\path\\to\\ptp-germes\\fw\\overlay.py --fw . --panel 35
   pio run -e elecrow-adv1-43-50-70-tft
 
 Откат: overlay.py --fw . --revert
@@ -62,7 +62,7 @@ VARIANTS = {
     "50": "elecrow-adv-50",
     "70": "elecrow-adv-70",
 }
-PANEL = "70"
+PANEL = "35"
 ENV = ENVS[PANEL]
 
 

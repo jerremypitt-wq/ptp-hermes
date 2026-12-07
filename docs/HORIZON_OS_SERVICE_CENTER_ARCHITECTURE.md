@@ -178,3 +178,14 @@ The Map Studio audit has moved into implementation. The canonical Hermes map pro
 ### 2026-12-07 — Map Studio georeference editor
 
 The existing Hermes map editor now has a dedicated WGS84 georeference mode. Anchors are stored with the desktop map project and are intentionally excluded from PDA deployment packages. The real-Tk smoke test now exercises anchor creation and persistence. CI verification of this UI change is pending; it is not yet a full Service Center shell integration.
+
+
+### 2026-12-07 — Single-app Map Studio integration
+
+The official product GUI is now the **Сервисный Центр Горизонт**. Map Studio is created as a child window from the main Tk root, shares the main COM-port and baud controls, reports through the main log/progress queue, and uses a background worker for map upload. Concurrent writes are blocked. The main window asks before closing if Map Studio contains unsaved work.
+
+The Windows package now contains one GUI executable (`HorizonServiceCenter.exe`) plus an optional console recovery utility (`HorizonServiceCenter-CLI.exe`). The separate Map Studio GUI executable has been removed from the product build. The old `map_editor_app.py` is retained only as a developer entrypoint.
+
+Windows host/Tk tests, frozen GUI self-test and package build passed on run 47880309478; the later unsaved-close guard tests passed on commit 12676b63d8ae4614d2ff85316567b1852652c366. The final small log formatting change is undergoing another CI run. Firmware CI builds for Panel 35 and Panel 50 passed; no 7-inch build or hardware test was performed.
+
+**Remaining M4 item:** the firmware flasher and map uploader still have separate worker implementations. Consolidate them behind one shared device-service abstraction before calling the integration complete.

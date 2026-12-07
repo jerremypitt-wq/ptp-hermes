@@ -26,8 +26,8 @@
 // а для 5"/7" они вдобавок используют одно и то же окружение.
 // @GERMES_OVERLAY_PANEL@
 #if !defined(GERMES_PANEL_35) && !defined(GERMES_PANEL_50) && !defined(GERMES_PANEL_70)
-#define GERMES_PANEL_70
-#define GERMES_PANEL_DEFAULTED 1 // только при использовании шаблона без overlay.py
+#define GERMES_PANEL_35
+#define GERMES_PANEL_DEFAULTED 1 // безопасный fallback; production overlay задаёт панель явно
 #endif
 #if (defined(GERMES_PANEL_35) + defined(GERMES_PANEL_50) + defined(GERMES_PANEL_70)) != 1
 #error "Гермес: выбери РОВНО одну панель (GERMES_PANEL_35/50/70)"

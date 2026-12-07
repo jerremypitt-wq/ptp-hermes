@@ -27,10 +27,10 @@ def add_dossier_option(profile: object, kind: str, label: str, tag: str | None =
     if kind == "group" and len(options) >= 15:
         raise ProfileError("В игровом профиле разрешено не более 15 групп")
     used_ids = {item["id"] for item in options}
+    profile_namespace = hashlib.sha256(data["profileId"].encode("utf-8")).hexdigest()[:10]
     if kind == "rank":
-        base = "rank.custom"
+        base = f"rank.custom.{profile_namespace}"
     else:
-        profile_namespace = hashlib.sha256(data["profileId"].encode("utf-8")).hexdigest()[:10]
         base = f"group.custom.{profile_namespace}"
     number = 1
     while f"{base}.{number}" in used_ids:

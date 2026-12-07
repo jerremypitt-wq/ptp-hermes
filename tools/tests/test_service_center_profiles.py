@@ -46,6 +46,18 @@ class ProfileStoreTests(unittest.TestCase):
   bad=json.loads(json.dumps(self.profile)); bad["dossier"]["accessProfiles"][0]["permissions"]=[{}]
   with self.assertRaises(ProfileError): validate_profile(bad)
 
+ def test_malformed_nested_types_raise_profile_error_not_type_error(self):
+  mutations=[
+   lambda p:p["dossier"]["defaults"].update(rankId=[]),
+   lambda p:p["dossier"]["defaults"].update(groupId={}),
+   lambda p:p["ui"].update(defaultThemeVariant=[]),
+   lambda p:p["themes"][0].update(defaultVariant=[]),
+   lambda p:p["themes"][0].update(id=[]),
+  ]
+  for mutate in mutations:
+   bad=json.loads(json.dumps(self.profile)); mutate(bad)
+   with self.subTest(mutate=mutate), self.assertRaises(ProfileError): validate_profile(bad)
+
  def test_theme_default_variant_and_palette_are_validated(self):
   bad=json.loads(json.dumps(self.profile)); bad["ui"]["defaultThemeVariant"]="missing"
   with self.assertRaises(ProfileError): validate_profile(bad)

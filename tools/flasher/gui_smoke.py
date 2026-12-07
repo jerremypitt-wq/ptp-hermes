@@ -55,6 +55,17 @@ def run(app):
             editor.apply_btn.invoke()
             _require(project.tab(3).point_ids == [1] and "B001" in editor.listbox.get(0),
                      "point not added to selected map")
+            editor.toggle_geo_mode()
+            editor.geo_name.set("Main entrance")
+            editor.geo_x.set("120")
+            editor.geo_y.set("80")
+            editor.geo_lat.set("52.52")
+            editor.geo_lon.set("13.405")
+            editor.geo_apply()
+            _require(project.tab(3).anchors == [{
+                "name": "Main entrance", "x": 120, "y": 80, "lat": 52.52, "lon": 13.405
+            }], "georeference anchor not added")
+            editor.toggle_geo_mode()
             editor.preview_var.set(True)
             editor.change_preview()
             editor.tabs_combo.current(0)
@@ -64,6 +75,8 @@ def run(app):
             tab = restored.tab(3)
             _require(tab.point_ids == [1] and tab.preview and tab.project.points[0]["name"] == "Door",
                      "saved project did not retain its map and point")
+            _require(tab.anchors[0]["name"] == "Main entrance",
+                     "saved project did not retain georeference anchor")
             offset, size = 0xC90000, 0x360000
             partition = struct.pack("<HBBII16sI", 0x50AA, 1, 0x82, offset, size, b"spiffs", 0)
             partition += b"\xff" * (4096 - len(partition))
@@ -74,6 +87,9 @@ def run(app):
                 _require(archive.ok, f"exported ZIP invalid: {archive.error}")
                 _require({"tabs.csv", "map3.rgb565", "map3_preview.rgb565", "pois.csv"} <=
                          set(archive.manifest["files"]), "exported ZIP missing files")
+                _require(not any(b"Main entrance" in path.read_bytes()
+                                 for path in Path(archive.pkgdir).iterdir() if path.is_file()),
+                         "desktop-only georeference leaked into PDA package")
         # Verify the ESP32-S3 stub is actually bundled, without opening a port.
         _require(bool(StubFlasher(ESP32S3ROM).text), "esptool ESP32-S3 stub missing")
     finally:

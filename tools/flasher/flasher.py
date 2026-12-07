@@ -378,6 +378,18 @@ def validate_application_image(parts, entries):
         raise ValueError("firmware.bin больше factory/app-раздела")
 
 
+def validate_boot_app0(parts, entries):
+    """Require the full OTA selector image used to boot the freshly written app0."""
+    matches = [p for p in parts
+               if os.path.basename(p["file"]).lower() == "boot_app0.bin" and
+               p["offset"] == 0xE000 and p["tag"] == ""]
+    if len(matches) != 1:
+        raise ValueError("пакет должен содержать один boot_app0.bin по адресу 0xE000")
+    ota = [e for e in entries if e[2].lower() == "otadata" and e[0] == 0xE000]
+    if len(ota) != 1 or os.path.getsize(matches[0]["file"]) != ota[0][1]:
+        raise ValueError("boot_app0.bin должен полностью совпадать с разделом otadata")
+
+
 def validate_layout_images(parts):
     """A deliberate layout rewrite must include both bootloader and table."""
     names = {os.path.basename(p["file"]).lower() for p in parts}
@@ -394,6 +406,7 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     """
     package_entries, _ = validate_firmware_layout(m)
     validate_application_image(m["parts"], package_entries)
+    validate_boot_app0(m["parts"], package_entries)
     if not skip_fs and not any(p["tag"] == "fs" for p in m["parts"]):
         raise ValueError("в пакете нет ФС для полной очистки")
     if write_layout:

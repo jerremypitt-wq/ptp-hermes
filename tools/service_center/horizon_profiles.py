@@ -89,11 +89,14 @@ def validate_profile(profile: object) -> dict:
             raise ProfileError("Некорректный или повторяющийся ID профиля доступа")
         if not isinstance(legacy,int) or isinstance(legacy,bool) or legacy not in rank_indices:
             raise ProfileError("Профиль доступа ссылается на отсутствующее звание")
-        if not isinstance(permissions,list) or len(permissions)!=len(set(permissions)):
+        if not isinstance(permissions,list):
             raise ProfileError("Некорректный список разрешений профиля доступа")
-        for permission in permissions:
-            if not isinstance(permission,str) or not re.fullmatch(r"[a-z][a-z0-9._-]{1,95}",permission):
-                raise ProfileError("Некорректный идентификатор разрешения")
+        if any(not isinstance(permission,str) or
+               not re.fullmatch(r"[a-z][a-z0-9._-]{1,95}",permission)
+               for permission in permissions):
+            raise ProfileError("Некорректный идентификатор разрешения")
+        if len(permissions)!=len(set(permissions)):
+            raise ProfileError("Повторяется разрешение профиля доступа")
         access_ids.add(aid)
     if dossier.get("permissionMigration") not in {"not-audited","mapped","customized"}:
         raise ProfileError("Некорректный статус миграции разрешений")

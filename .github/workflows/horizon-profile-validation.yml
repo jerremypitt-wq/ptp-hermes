@@ -1,4 +1,4 @@
-name: Horizon OS profile validation
+name: Horizon OS profile and board validation
 
 on:
   push:
@@ -9,6 +9,9 @@ on:
       - "profiles/**"
       - "tools/profile/**"
       - "tools/tests/test_horizon_profile.py"
+      - "boards/**"
+      - "tools/boards/**"
+      - "tools/tests/test_horizon_board.py"
       - ".github/workflows/horizon-profile-validation.yml"
   workflow_dispatch:
 
@@ -28,5 +31,9 @@ jobs:
           python tools/profile/validate_profile.py \
             profiles/examples/horizon-stalker.profile.json \
             profiles/examples/hermes-field.profile.json
+      - name: Validate source-audited board manifests
+        run: python tools/boards/validate_board.py boards/manifests/elecrow-crowpanel-advance-s3-35.board.json
       - name: Run profile regression tests
         run: python tools/tests/test_horizon_profile.py
+      - name: Run board safety tests
+        run: python tools/tests/test_horizon_board.py

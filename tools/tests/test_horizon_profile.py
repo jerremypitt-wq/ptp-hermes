@@ -29,7 +29,7 @@ class HorizonProfileValidation(unittest.TestCase):
         profile["navigation"]["sections"][0]["id"] = "settings"
         profile["navigation"]["sections"][0]["iconId"] = "settings"
         errors = validator.validate_profile(profile)
-        self.assertTrue(any("seven configurable OS sections" in e for e in errors))
+        self.assertTrue(any("do not add Settings" in e for e in errors))
 
     def test_duplicate_theme_id_is_rejected(self):
         profile = self.load("horizon-stalker.profile.json")

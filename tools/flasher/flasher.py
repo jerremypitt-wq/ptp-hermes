@@ -177,11 +177,24 @@ def validate_firmware_layout(m):
     if m.get("chip") != "esp32s3" or not isinstance(root, str) or not isinstance(parts, list) or not 1 <= len(parts) <= 32:
         raise ValueError("неверный чип или список частей прошивки")
     spans = []
+    expected_images = {
+        "bootloader.bin": (0x0000, ""),
+        "partitions.bin": (0x8000, ""),
+        "boot_app0.bin": (0xE000, ""),
+        "firmware.bin": (0x10000, ""),
+        "littlefs.bin": (None, "fs"),
+    }
     for p in parts:
         if (not isinstance(p, dict) or type(p.get("offset")) is not int or
                 not isinstance(p.get("file"), str) or p.get("tag") not in ("", "fs") or
                 not _inside_package(root, p["file"]) or not os.path.isfile(p["file"])):
             raise ValueError("неверная часть или путь файла прошивки")
+        name = os.path.basename(p["file"]).lower()
+        if name not in expected_images:
+            raise ValueError(f"неподдерживаемый образ в пакете: {name}")
+        expected_offset, expected_tag = expected_images[name]
+        if p["tag"] != expected_tag or (expected_offset is not None and p["offset"] != expected_offset):
+            raise ValueError(f"неверный адрес или тег образа {name}")
         offset, size = p["offset"], os.path.getsize(p["file"])
         end = (offset + size + BLOCK - 1) // BLOCK * BLOCK
         if offset < 0 or offset % BLOCK or not size or end > 0x1000000:

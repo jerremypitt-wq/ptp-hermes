@@ -482,7 +482,7 @@ def main(argv=None):
     ap.add_argument("--write-fs", action="store_true",
                     help="ОПАСНО: заменить LittleFS из пакета и удалить пользовательские данные")
     ap.add_argument("--write-layout", action="store_true",
-                    help="ОПАСНО: переписать загрузчик, таблицу разделов и OTA-метаданные")
+                    help="ОПАСНО: переписать загрузчик и таблицу разделов (для восстановления/смены разметки)")
     ap.add_argument("--erase-all", action="store_true",
                     help="стереть весь чип перед записью (только чистая/восстанавливаемая плата)")
     ap.add_argument("--no-pause", action="store_true", help="не ждать Enter в конце (для скриптов)")

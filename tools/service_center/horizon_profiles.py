@@ -52,12 +52,51 @@ def validate_profile(profile: object) -> dict:
     group_options=dossier.get("groupOptions")
     if not isinstance(rank_options,list) or not isinstance(group_options,list):
         raise ProfileError("Списки званий и подразделений должны быть массивами")
-    rank_ids={item.get("id") for item in rank_options if isinstance(item,dict)}
-    group_ids={item.get("id") for item in group_options if isinstance(item,dict)}
+    def validate_options(options, kind):
+        ids, labels, indices, tags = set(), set(), set(), set()
+        for item in options:
+            if not isinstance(item,dict): raise ProfileError(f"Некорректная запись {kind}")
+            oid, label, legacy = item.get("id"), item.get("label"), item.get("legacyIndex")
+            if not isinstance(oid,str) or not re.fullmatch(r"[a-z][a-z0-9._-]{1,63}",oid):
+                raise ProfileError(f"Некорректный ID {kind}")
+            if not isinstance(label,str) or not label.strip() or len(label)>48:
+                raise ProfileError(f"Некорректное название {kind}")
+            if not isinstance(legacy,int) or isinstance(legacy,bool) or not 0<=legacy<=255:
+                raise ProfileError(f"Некорректный legacyIndex {kind}")
+            if oid in ids or label.casefold() in labels or legacy in indices:
+                raise ProfileError(f"Повторяется ID, название или legacyIndex: {kind}")
+            ids.add(oid); labels.add(label.casefold()); indices.add(legacy)
+            if kind=="подразделения":
+                tag=item.get("tag")
+                if not isinstance(tag,str) or len(tag)>12 or not tag.strip():
+                    raise ProfileError("Некорректный короткий тег подразделения")
+                if tag.casefold() in tags: raise ProfileError("Повторяется короткий тег подразделения")
+                tags.add(tag.casefold())
+        return ids, indices
+    rank_ids, rank_indices = validate_options(rank_options,"звания")
+    group_ids, _group_indices = validate_options(group_options,"подразделения")
     if defaults.get("rankId") and defaults["rankId"] not in rank_ids:
         raise ProfileError("Звание по умолчанию отсутствует в списке званий")
     if defaults.get("groupId") and defaults["groupId"] not in group_ids:
         raise ProfileError("Подразделение по умолчанию отсутствует в списке подразделений")
+    access_profiles=dossier.get("accessProfiles")
+    if not isinstance(access_profiles,list): raise ProfileError("Список профилей доступа должен быть массивом")
+    access_ids=set()
+    for access in access_profiles:
+        if not isinstance(access,dict): raise ProfileError("Некорректный профиль доступа")
+        aid=access.get("id"); legacy=access.get("legacyRankIndex"); permissions=access.get("permissions")
+        if not isinstance(aid,str) or not re.fullmatch(r"[a-z][a-z0-9._-]{1,95}",aid) or aid in access_ids:
+            raise ProfileError("Некорректный или повторяющийся ID профиля доступа")
+        if not isinstance(legacy,int) or isinstance(legacy,bool) or legacy not in rank_indices:
+            raise ProfileError("Профиль доступа ссылается на отсутствующее звание")
+        if not isinstance(permissions,list) or len(permissions)!=len(set(permissions)):
+            raise ProfileError("Некорректный список разрешений профиля доступа")
+        for permission in permissions:
+            if not isinstance(permission,str) or not re.fullmatch(r"[a-z][a-z0-9._-]{1,95}",permission):
+                raise ProfileError("Некорректный идентификатор разрешения")
+        access_ids.add(aid)
+    if dossier.get("permissionMigration") not in {"not-audited","mapped","customized"}:
+        raise ProfileError("Некорректный статус миграции разрешений")
     network=profile.get("network")
     if not isinstance(network,dict) or not isinstance(network.get("initialSetup"),dict): raise ProfileError("Некорректные начальные сетевые настройки")
     initial=network["initialSetup"]
@@ -82,6 +121,24 @@ def validate_profile(profile: object) -> dict:
     channels=network.get("channels")
     if not isinstance(channels,list) or len(channels)>8:
         raise ProfileError("Список каналов должен содержать не более восьми записей")
+    assets=profile.get("assets",[])
+    if not isinstance(assets,list) or len(assets)>256:
+        raise ProfileError("Список ресурсов должен содержать не более 256 записей")
+    asset_ids, asset_paths=set(),set()
+    for asset in assets:
+        if not isinstance(asset,dict): raise ProfileError("Некорректная запись ресурса")
+        aid, path, media=asset.get("id"),asset.get("path"),asset.get("mediaType")
+        if not isinstance(aid,str) or not aid or aid in asset_ids:
+            raise ProfileError("Некорректный или повторяющийся ID ресурса")
+        if not isinstance(path,str): raise ProfileError("У ресурса отсутствует относительный путь")
+        safe_path=_safe_asset_name(path)
+        if safe_path in asset_paths: raise ProfileError("Повторяется путь ресурса")
+        if not isinstance(media,str) or not media or len(media)>127:
+            raise ProfileError("Некорректный mediaType ресурса")
+        digest=asset.get("sha256")
+        if digest is not None and (not isinstance(digest,str) or not re.fullmatch(r"[a-fA-F0-9]{64}",digest)):
+            raise ProfileError("Некорректная контрольная сумма ресурса")
+        asset_ids.add(aid); asset_paths.add(safe_path)
     forbidden={"board","boardId","diagonal","displayDiagonal","panelId","targetBoard"}
     def scan(value,path="$"):
         if isinstance(value,dict):
@@ -177,6 +234,7 @@ def import_profile(package:str|Path,destination:str|Path)->dict:
     try:
         with zipfile.ZipFile(package,"r") as z:
             infos=z.infolist()
+            if len(infos)>512: raise ProfileError("В архиве слишком много файлов")
             if sum(i.file_size for i in infos)>MAX_PACKAGE_BYTES: raise ProfileError("Архив профиля превышает допустимый размер")
             payloads={}
             for info in infos:

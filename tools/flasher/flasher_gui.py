@@ -61,7 +61,7 @@ def auto_pick(ports):
 
 def selected_port_vid(choice):
     """Recover VID from the visible 'COMx [VID:PID]' GUI entry."""
-    match = re.search(r"\\[([0-9A-Fa-f]{4}):[0-9A-Fa-f]{4}\\]", choice or "")
+    match = re.search(r"\[([0-9A-Fa-f]{4}):[0-9A-Fa-f]{4}\]", choice or "")
     return int(match.group(1), 16) if match else None
 
 

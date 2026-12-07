@@ -46,6 +46,21 @@ def _unique_ids(items, field, where, errors):
     return seen
 
 
+def _unique_wire_codes(items, where, errors):
+    seen = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        code = item.get("wireCode")
+        if type(code) is not int or not 0 <= code <= 255:
+            errors.append(f"{where}[{index}].wireCode must be an integer in 0..255")
+        elif code in seen:
+            errors.append(f"{where} contains duplicate wireCode: {code}")
+        else:
+            seen.add(code)
+    return seen
+
+
 def validate_profile(profile: object) -> list[str]:
     errors: list[str] = []
     if not isinstance(profile, dict):
@@ -116,6 +131,7 @@ def validate_profile(profile: object) -> list[str]:
         errors.append("dossier.rankProfiles must contain 1..8 access profiles")
         ranks = []
     rank_ids = _unique_ids(ranks, "id", "dossier.rankProfiles", errors)
+    _unique_wire_codes(ranks, "dossier.rankProfiles", errors)
     for index, rank in enumerate(ranks):
         if not isinstance(rank, dict):
             continue
@@ -134,6 +150,7 @@ def validate_profile(profile: object) -> list[str]:
         errors.append("dossier.groups must contain 1..16 entries")
         groups = []
     group_ids = _unique_ids(groups, "id", "dossier.groups", errors)
+    _unique_wire_codes(groups, "dossier.groups", errors)
     for index, group in enumerate(groups):
         if isinstance(group, dict):
             if not isinstance(group.get("name"), str) or not group["name"].strip():
@@ -146,6 +163,7 @@ def validate_profile(profile: object) -> list[str]:
         errors.append("dossier.poiTypes must contain 1..8 entries")
         poi_types = []
     _unique_ids(poi_types, "id", "dossier.poiTypes", errors)
+    _unique_wire_codes(poi_types, "dossier.poiTypes", errors)
 
     defaults = dossier.get("defaultPlayer")
     if not isinstance(defaults, dict):

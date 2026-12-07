@@ -532,7 +532,7 @@ class MapEditor(tk.Toplevel):
             return False
         path = self.project_path or filedialog.asksaveasfilename(
             parent=self, title="Сохранить редактируемый проект", defaultextension=".hzmap",
-            filetypes=[("Проект Гермеса", "*.hzmap")])
+            filetypes=[("Проект карты Horizon OS", "*.hzmap")])
         if not path:
             return False
         try:

@@ -28,6 +28,7 @@ class DesktopIntegration(unittest.TestCase):
         self.assertIn("def start_map_upload", source)
         self.assertIn("class MapUploadWorker(DeviceWorker)", source)
         self.assertIn("class FlashWorker(DeviceWorker)", source)
+        self.assertIn("resolve_serial_port", source)
         self.assertIn("Сервисный Центр Горизонт", source)
 
         bat = (APPS / "build_exe.bat").read_text(encoding="utf-8")
@@ -82,6 +83,31 @@ class DesktopIntegration(unittest.TestCase):
             failure_events.append(events.get_nowait())
         self.assertTrue(any(event[0] == "log" for event in failure_events))
         self.assertEqual(failure_events[-1], ("done", False, "preflight rejected"))
+
+    def test_shared_serial_port_resolution(self):
+        tree = ast.parse((ROOT / "tools/service_center/device_service.py").read_text(encoding="utf-8"))
+        resolver = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                    and node.name == "resolve_serial_port"]
+        scope = {}
+        exec(compile(ast.Module(body=resolver, type_ignores=[]),
+                     "<shared serial port resolver>", "exec"), scope)
+        port_info = SimpleNamespace(device="COM8", vid=0x303A)
+        resolve = scope["resolve_serial_port"]
+        port, vid, note = resolve(
+            "Авто", "Авто", lambda: ([port_info], None),
+            lambda ports: (ports[0].device, "auto-selected"),
+            lambda _choice: None,
+        )
+        self.assertEqual((port, vid, note), ("COM8", 0x303A, "auto-selected"))
+        port, vid, note = resolve(
+            "COM9 [1A86:7523]", "Авто", lambda: ([], None),
+            lambda _ports: (None, "unused"),
+            lambda choice: int(choice.split("[")[1][:4], 16),
+        )
+        self.assertEqual((port, vid, note), ("COM9", 0x1A86, ""))
+        with self.assertRaises(ValueError):
+            resolve("Авто", "Авто", lambda: ([], None),
+                    lambda _ports: (None, "no port"), lambda _choice: None)
 
     def test_matrix_palette_and_fonts(self):
         tree = ast.parse((APPS / "desktop_theme.py").read_text())

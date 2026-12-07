@@ -212,3 +212,9 @@ Still in progress:
 - Diagnostics remains disabled and is not represented as implemented.
 - Added real-Tk smoke coverage for opening the Profile Designer, adding/removing a custom section, and verifying the fixed OS section remains unchanged. Windows CI is triggered by these changes; record the final run after completion.
 - Remaining Profile Designer work: import UX, logo/asset editing, richer permission/access-profile editor, and explicit profile deployment through the future service protocol.
+
+
+#### Profile Designer validation checkpoint — 2026-12-07
+
+- The Windows CI real-Tk test step passed on commit `c8206b4d761611ec895e2feb7fa7c2eb9c2eb074`, including Profile Designer page construction, built-in profile load, menu section add/remove, and fixed OS Settings invariant.
+- The one-file Windows packaging and frozen-app smoke steps are still running in [workflow 47890086564](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47890086564). Do not treat the distributable build as validated until that workflow completes.

@@ -1,0 +1,414 @@
+{
+  "schemaVersion": 1,
+  "id": "hermes-field",
+  "revision": 1,
+  "branding": {
+    "displayName": "ПТК «Гермес»",
+    "subtitle": "Полевой тактический комплекс",
+    "locale": "ru-RU"
+  },
+  "navigation": {
+    "settingsPosition": 6,
+    "sections": [
+      {
+        "id": "general_chat",
+        "label": "Общий чат",
+        "iconId": "general_chat"
+      },
+      {
+        "id": "group_chat",
+        "label": "Подразделение",
+        "iconId": "group_chat"
+      },
+      {
+        "id": "announcements",
+        "label": "Объявления",
+        "iconId": "announcements"
+      },
+      {
+        "id": "contacts",
+        "label": "Контакты",
+        "iconId": "contacts"
+      },
+      {
+        "id": "open_chats",
+        "label": "Открытые чаты",
+        "iconId": "open_chats"
+      },
+      {
+        "id": "dossier",
+        "label": "Досье",
+        "iconId": "dossier"
+      },
+      {
+        "id": "map",
+        "label": "Карта",
+        "iconId": "map"
+      }
+    ]
+  },
+  "themes": [
+    {
+      "id": "matrix-yellow",
+      "name": "Matrix — Жёлтый",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#808038",
+        "accent": "#FFFF00",
+        "accentText": "#080808",
+        "text": "#FFFF00",
+        "textDim": "#C6C67B",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#FFFF00",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    },
+    {
+      "id": "matrix-white",
+      "name": "Matrix — Белый",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#808080",
+        "accent": "#FFFFFF",
+        "accentText": "#080808",
+        "text": "#FFFFFF",
+        "textDim": "#BDBDBD",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#FFFFFF",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    },
+    {
+      "id": "matrix-red",
+      "name": "Matrix — Красный",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#944646",
+        "accent": "#FF5959",
+        "accentText": "#080808",
+        "text": "#FF5959",
+        "textDim": "#ECA3A3",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#FF5959",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    },
+    {
+      "id": "matrix-steel",
+      "name": "Matrix — Стальной",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#347480",
+        "accent": "#00E5FF",
+        "accentText": "#080808",
+        "text": "#00E5FF",
+        "textDim": "#83BCC7",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#00E5FF",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    },
+    {
+      "id": "matrix-green",
+      "name": "Matrix — Зелёный",
+      "colors": {
+        "bg": "#0D0D0D",
+        "panel": "#141414",
+        "panel2": "#080808",
+        "border": "#276937",
+        "accent": "#00FF41",
+        "accentText": "#080808",
+        "text": "#00FF41",
+        "textDim": "#76B986",
+        "incoming": "#181818",
+        "outgoing": "#202020",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#00FF41",
+        "headerBg": "#0D0D0D",
+        "tileEnd": "#141414"
+      }
+    },
+    {
+      "id": "hermes-yellow",
+      "name": "Hermes — Жёлтый",
+      "colors": {
+        "bg": "#10151B",
+        "panel": "#1B242E",
+        "panel2": "#111A23",
+        "border": "#455463",
+        "accent": "#FFFF00",
+        "accentText": "#080808",
+        "text": "#E7EDF3",
+        "textDim": "#AAB7C4",
+        "incoming": "#202C37",
+        "outgoing": "#293B48",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#86D99B",
+        "headerBg": "#151F29",
+        "tileEnd": "#1B242E"
+      }
+    },
+    {
+      "id": "hermes-white",
+      "name": "Hermes — Белый",
+      "colors": {
+        "bg": "#10151B",
+        "panel": "#1B242E",
+        "panel2": "#111A23",
+        "border": "#455463",
+        "accent": "#FFFFFF",
+        "accentText": "#080808",
+        "text": "#E7EDF3",
+        "textDim": "#AAB7C4",
+        "incoming": "#202C37",
+        "outgoing": "#293B48",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#86D99B",
+        "headerBg": "#151F29",
+        "tileEnd": "#1B242E"
+      }
+    },
+    {
+      "id": "hermes-red",
+      "name": "Hermes — Красный",
+      "colors": {
+        "bg": "#10151B",
+        "panel": "#1B242E",
+        "panel2": "#111A23",
+        "border": "#455463",
+        "accent": "#FF5959",
+        "accentText": "#080808",
+        "text": "#E7EDF3",
+        "textDim": "#AAB7C4",
+        "incoming": "#202C37",
+        "outgoing": "#293B48",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#86D99B",
+        "headerBg": "#151F29",
+        "tileEnd": "#1B242E"
+      }
+    },
+    {
+      "id": "hermes-steel",
+      "name": "Hermes — Стальной",
+      "colors": {
+        "bg": "#10151B",
+        "panel": "#1B242E",
+        "panel2": "#111A23",
+        "border": "#455463",
+        "accent": "#00E5FF",
+        "accentText": "#080808",
+        "text": "#E7EDF3",
+        "textDim": "#AAB7C4",
+        "incoming": "#202C37",
+        "outgoing": "#293B48",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#86D99B",
+        "headerBg": "#151F29",
+        "tileEnd": "#1B242E"
+      }
+    },
+    {
+      "id": "hermes-green",
+      "name": "Hermes — Зелёный",
+      "colors": {
+        "bg": "#10151B",
+        "panel": "#1B242E",
+        "panel2": "#111A23",
+        "border": "#455463",
+        "accent": "#00FF41",
+        "accentText": "#080808",
+        "text": "#E7EDF3",
+        "textDim": "#AAB7C4",
+        "incoming": "#202C37",
+        "outgoing": "#293B48",
+        "danger": "#AD3434",
+        "dangerText": "#FFFFFF",
+        "dangerFg": "#FFAAAA",
+        "ok": "#86D99B",
+        "headerBg": "#151F29",
+        "tileEnd": "#1B242E"
+      }
+    }
+  ],
+  "activeThemeId": "matrix-green",
+  "dossier": {
+    "rankProfiles": [
+      {
+        "id": "private",
+        "label": "Рядовой",
+        "level": 0,
+        "permissions": []
+      },
+      {
+        "id": "sergeant",
+        "label": "Сержант",
+        "level": 1,
+        "permissions": []
+      },
+      {
+        "id": "officer",
+        "label": "Офицер",
+        "level": 2,
+        "permissions": [
+          "announcement.publish",
+          "map.poi.create_shared"
+        ]
+      },
+      {
+        "id": "commander",
+        "label": "Командир",
+        "level": 3,
+        "permissions": [
+          "announcement.publish",
+          "map.poi.create_shared",
+          "map.poi.delete_any"
+        ]
+      }
+    ],
+    "groups": [
+      {
+        "id": "staff",
+        "name": "Штаб",
+        "networkTag": "ШТБ"
+      },
+      {
+        "id": "company_1",
+        "name": "1-я рота",
+        "networkTag": "1Р"
+      },
+      {
+        "id": "company_2",
+        "name": "2-я рота",
+        "networkTag": "2Р"
+      },
+      {
+        "id": "recon",
+        "name": "Разведка",
+        "networkTag": "РЗВ"
+      },
+      {
+        "id": "snipers",
+        "name": "Снайперы",
+        "networkTag": "СНП"
+      },
+      {
+        "id": "assault",
+        "name": "Штурмовая",
+        "networkTag": "ШТМ"
+      },
+      {
+        "id": "engineers",
+        "name": "Сапёры",
+        "networkTag": "СПР"
+      },
+      {
+        "id": "signals",
+        "name": "Связь",
+        "networkTag": "СВЗ"
+      },
+      {
+        "id": "medics",
+        "name": "Медики",
+        "networkTag": "МЕД"
+      },
+      {
+        "id": "reserve",
+        "name": "Резерв",
+        "networkTag": "РЕЗ"
+      }
+    ],
+    "poiTypes": [
+      {
+        "id": "point",
+        "label": "Точка интереса"
+      },
+      {
+        "id": "command_post",
+        "label": "КП"
+      },
+      {
+        "id": "firing_position",
+        "label": "Огневая точка"
+      },
+      {
+        "id": "mine",
+        "label": "Мина/растяжка"
+      },
+      {
+        "id": "vehicle",
+        "label": "Техника"
+      }
+    ],
+    "defaultPlayer": {
+      "characterName": "",
+      "callsign": "Новичок",
+      "rankProfileId": "private",
+      "groupId": "staff",
+      "editableOnDevice": {
+        "characterName": true,
+        "callsign": true,
+        "rankProfile": true,
+        "group": true
+      }
+    }
+  },
+  "network": {
+    "regionCode": 0,
+    "modemPresetCode": 0,
+    "channelBindings": {
+      "general": 0,
+      "group": 1,
+      "announcements": 2
+    },
+    "channels": [],
+    "editableOnDevice": {
+      "region": true,
+      "modemPreset": true,
+      "channelBindings": true
+    }
+  },
+  "startup": {
+    "title": "ПТК «Гермес»",
+    "subtitle": "Полевой тактический комплекс",
+    "logo": null
+  }
+}

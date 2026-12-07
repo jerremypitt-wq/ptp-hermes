@@ -1,4 +1,4 @@
-from .device_service import DeviceWorker, QueueWriter
+from .device_service import DeviceWorker, QueueWriter, resolve_serial_port
 """Horizon Service Center backend services."""
 from .horizon_profiles import (
     ProfileError,
@@ -15,6 +15,7 @@ from .horizon_profiles import (
 __all__ = [
     "DeviceWorker",
     "QueueWriter",
+    "resolve_serial_port",
     "ProfileError",
     "builtin_profiles",
     "delete_custom_profile",

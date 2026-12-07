@@ -223,3 +223,12 @@ Windows host/Tk and frozen package tests passed on run 47883288678 at commit e3d
 - Host regression job passed on firmware workflow run 47884572336 at commit edb2bf7cd6c880cca925947ddea5a5b9afcdcb4e.
 - Panel 35 and Panel 50 build/package jobs are now running on that same commit. Both passed target-selection/authentication preflight; actual firmware and LittleFS compilation is still in progress.
 - The 7-inch target remains intentionally excluded. CI results do not replace physical-device testing.
+
+
+### 2026-12-07 — Service Center desktop visual shell
+
+The legacy flasher window has been reorganized into a modern desktop shell with a graphite/teal palette, Segoe UI typography, persistent left navigation, an Overview dashboard, and a dedicated Firmware workspace. Package selection, USB connection, destructive-operation options, progress and logs are now grouped into separate visual cards. The Overview dashboard reflects serial-port discovery and the latest operation state.
+
+Map Studio continues to open as a child window in the same process and uses the existing shared worker/port/log pipeline. Navigation entries for Profile Designer and Diagnostics are present but disabled until those screens are implemented; this is intentional and must not be interpreted as feature completion.
+
+A real-Tk smoke test now checks Overview/Firmware navigation in addition to the existing Map Studio interaction tests. Windows GUI/package CI is running in [47886996917](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47886996917). No firmware behavior or device protocol was changed in this UI-only slice.

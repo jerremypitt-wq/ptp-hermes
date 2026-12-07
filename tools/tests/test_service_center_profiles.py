@@ -17,6 +17,18 @@ class ProfileStoreTests(unittest.TestCase):
  def test_fixed_section_not_in_editable_menu(self):
   bad=json.loads(json.dumps(self.profile)); bad["ui"]["homeSections"].append({"id":"os.settings","label":"Настройки","icon":"settings","position":6})
   with self.assertRaises(ProfileError): validate_profile(bad)
+ def test_fixed_settings_menu_slot_is_reserved(self):
+  bad=json.loads(json.dumps(self.profile)); bad["ui"]["homeSections"][0]["position"]=6
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
+ def test_radio_channel_schema_is_bounded(self):
+  bad=json.loads(json.dumps(self.profile)); bad["network"]["channels"]=[{"index":0,"name":"main","role":"primary","keyMode":"none"}]
+  self.assertEqual(validate_profile(bad)["network"]["channels"][0]["index"],0)
+  bad["network"]["channels"].append({"index":0,"name":"duplicate","role":"secondary","keyMode":"none"})
+  with self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["network"]["channels"]=[{"index":0,"name":"main","role":[],"keyMode":"none"}]
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
  def test_network_hop_limit_is_bounded(self):
   bad=json.loads(json.dumps(self.profile)); bad["network"]["initialSetup"]["hopLimit"]=99
   with self.assertRaises(ProfileError): validate_profile(bad)

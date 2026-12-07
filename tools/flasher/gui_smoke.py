@@ -32,14 +32,30 @@ def run(app):
     messagebox.showerror = _dialog_error
     try:
         app.withdraw()
-        _require(set(("overview", "firmware")) <= set(app.pages),
-                 "modern navigation pages were not constructed")
+        _require(set(("overview", "firmware", "profiles")) <= set(app.pages),
+                 "overview, firmware and profile designer pages were not constructed")
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",
                  "firmware navigation did not activate its page")
         app.show_page("overview")
         _require(app.pages["overview"].winfo_manager() == "grid",
                  "overview navigation did not activate its page")
+        app.show_page("profiles")
+        _require(app.pages["profiles"].winfo_manager() == "grid",
+                 "profile designer navigation did not activate its page")
+        _require(app.profile_model is not None and app.profile_sections_list.size() > 0,
+                 "built-in profile did not load in Profile Designer")
+        fixed_section = dict(app.profile_model["ui"]["fixedOsSection"])
+        initial_count = len(app.profile_model["ui"]["homeSections"])
+        app._profile_add_section()
+        _require(len(app.profile_model["ui"]["homeSections"]) == initial_count + 1,
+                 "Profile Designer could not add a menu section")
+        app._profile_remove_section()
+        _require(len(app.profile_model["ui"]["homeSections"]) == initial_count,
+                 "Profile Designer could not remove a custom menu section")
+        _require(app.profile_model["ui"]["fixedOsSection"] == fixed_section,
+                 "fixed OS Settings section was modified")
+        app.show_page("overview")
         editor = app.open_map_editor()
         _require(editor is not None and editor.winfo_exists(), "editor did not open")
         editor.withdraw()

@@ -308,3 +308,14 @@ DeviceTelemetry остаются. На RGB отключён штатный I2C-�
 Архитектура, список исключений, риски и проверка ELF:
 [docs/FIRMWARE_ARCHITECTURE.md](../docs/FIRMWARE_ARCHITECTURE.md).
 Прямая сборка старого базового upstream-env не равна этому профилю.
+
+
+## Совместимость с ПДА «Горизонт»
+
+Для одной и той же CrowPanel Advance 3.5″ переключение Horizon ↔ Hermes
+должно сохранять общий LittleFS, NVS и таблицу разделов. Стандартный HermesFlasher
+проверяет полное совпадение таблицы с пакетом и пишет только app0 вместе с
+служебным `boot_app0.bin`; загрузчик, таблицу, NVS и LittleFS оставляет нетронутыми.
+Запись LittleFS и загрузчика/таблицы доступна только отдельными явно
+подтверждаемыми действиями. Подробный контракт, разметка и задание для
+синхронизации Horizon-flasher: [docs/FIRMWARE_SWITCHING.md](../docs/FIRMWARE_SWITCHING.md).

@@ -92,7 +92,7 @@ jobs:
       - name: Smoke test frozen GUI and CLI
         shell: pwsh
         run: |
-          $gui = Start-Process -FilePath 'tools\flasher\dist\GermesFlasher.exe' -ArgumentList '--self-test' -PassThru
+          $gui = Start-Process -FilePath 'tools\flasher\dist\HorizonServiceCenter.exe' -ArgumentList '--self-test' -PassThru
           if (-not $gui.WaitForExit(120000)) {
             $gui.Kill()
             Write-Output '::error::Frozen GUI self-test timed out'
@@ -105,26 +105,14 @@ jobs:
             Write-Output "::error::Frozen GUI self-test failed%0A$details"
             exit 1
           }
-          $editor = Start-Process -FilePath 'tools\flasher\dist\GermesMapEditor.exe' -ArgumentList '--self-test' -PassThru
-          if (-not $editor.WaitForExit(120000)) {
-            $editor.Kill()
-            Write-Output '::error::Frozen map editor self-test timed out'
-            exit 1
-          }
-          if ($editor.ExitCode -ne 0) {
-            Get-ChildItem -Path $env:TEMP -Filter 'hzmap-error-*.txt' -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content
-            Write-Output '::error::Frozen map editor self-test failed'
-            exit 1
-          }
-          & tools\flasher\dist\GermesFlasher-CLI.exe --list-ports --no-pause
+          & tools\flasher\dist\HorizonServiceCenter-CLI.exe --list-ports --no-pause
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: Germes-Desktop-Windows
+          name: Horizon-Service-Center-Windows
           path: |
-            tools/flasher/dist/GermesFlasher.exe
-            tools/flasher/dist/GermesFlasher-CLI.exe
-            tools/flasher/dist/GermesMapEditor.exe
+            tools/flasher/dist/HorizonServiceCenter.exe
+            tools/flasher/dist/HorizonServiceCenter-CLI.exe
             tools/flasher/README-BUYER.txt
           if-no-files-found: error
           retention-days: 14

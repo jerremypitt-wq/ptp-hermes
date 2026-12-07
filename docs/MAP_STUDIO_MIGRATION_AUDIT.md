@@ -69,17 +69,22 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - [ ] Add further malformed-anchor/archive tests.
 - **Exit:** Horizon project can be imported, saved canonically and reopened with all map/point/anchor data intact; all migration tests pass.
 
-### Map Stage M3 — Unified editor features (in progress)
+### Map Stage M3 — Unified editor features (completed)
 - [x] Add a georeference mode to the current Hermes editor without replacing its tab, preview, stable-ID or point-editing model.
 - [x] Keep anchors visible/editable in the desktop project only; uploader continues to generate only firmware-supported map/POI files.
 - [x] Extend the real Tk GUI smoke test to create an anchor, save/reopen it and assert the anchor is absent from the PDA package.
-- [ ] Wait for the updated GUI smoke test and Windows packaging workflow to pass.
-- **Exit:** GUI smoke test covers map tabs, point editing, georeference CRUD and save/reopen.
+- [x] Windows host regression and real-Tk smoke tests passed on commit `12676b63d8ae4614d2ff85316567b1852652c366`.
+- **Exit:** GUI smoke test covers map tabs, point editing, georeference CRUD, save/reopen and upload isolation.
 
-### Map Stage M4 — Service Center integration
-- Move map editor into the Service Center application shell.
-- Share the Service Center device/port service and logging rather than creating a second Tk root or a separate flasher console.
-- **Exit:** one desktop application can open Map Studio and the map tool can use the canonical deployment service.
+### Map Stage M4 — Service Center integration (in progress)
+- [x] Add Map Studio launch to the Service Center main window as a child window in the same process.
+- [x] Reuse the main window's COM-port and baud selection, progress bar and log; remove the separate Map Studio GUI executable from the product build.
+- [x] Add a background map-upload worker and block concurrent firmware/map writes.
+- [x] Protect unsaved map edits when the main Service Center window is closed.
+- [x] Build and frozen self-test the one-GUI-executable package on commit `03320d6c184a1866be758d4d69e97819dfc6e0ae`.
+- [ ] Consolidate the firmware and map upload workers behind one shared device-service abstraction; they currently use separate worker implementations.
+- [ ] Re-run the final Windows package after the unsaved-close guard and small log formatting fix.
+- **Exit:** one desktop application opens Map Studio, uses one device/port service, and has verified packaged deployment behavior.
 
 ### Map Stage M5 — Upload parity and regression
 - Verify LittleFS is mounted without formatting.
@@ -113,3 +118,13 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - Commit `30b5b7d4fad4e70948ccea2e4fd952b8d600331f`: added WGS84 georeference editing mode to the existing Hermes map editor. The map canvas displays anchors; the side panel supports add/edit/delete; map-tab switching resets selection safely.
 - Commit `861a72c2740b1bab0a50c7d980f2f3c3b8cba0bc`: extended the real Tk smoke test to create an anchor, persist/reopen it and verify it is not present in the exported PDA data package.
 - **Verification pending:** Windows test/build workflow for the new GUI changes is running. No visual inspection or physical PDA upload is claimed.
+
+
+### 2026-12-07 — Map Stage M4: single-app integration
+
+- The official GUI is now named **Сервисный Центр Горизонт** and opens Map Studio as a child window in the same process. It is no longer packaged as a separate Map Studio executable.
+- Map Studio reuses the main COM-port/baud controls and the main progress/log queue. Map upload runs in a background worker; concurrent writes are blocked.
+- The main application now prompts before closing if Map Studio has unsaved changes.
+- `build_exe.bat` now produces `HorizonServiceCenter.exe` and the optional console recovery utility `HorizonServiceCenter-CLI.exe`. The legacy `map_editor_app.py` remains only as a developer entrypoint and is not included in the product package.
+- Windows host tests, real Tk widget tests and frozen EXE self-test passed on commit `03320d6c184a1866be758d4d69e97819dfc6e0ae`; the unsaved-close guard host/Tk tests passed on `12676b63d8ae4614d2ff85316567b1852652c366`. A further Windows run for the final log-format fix is pending.
+- Firmware build matrix: Panel 35 and Panel 50 both passed on workflow run [47874627931](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47874627931). The 7-inch target remains excluded. These are CI builds, not hardware tests.

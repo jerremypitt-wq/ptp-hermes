@@ -49,6 +49,12 @@ def run(app):
                  "profile designer navigation did not activate its page")
         _require(app.profile_model is not None and app.profile_sections_list.size() > 0,
                  "built-in profile did not load in Profile Designer")
+        app._profile_open_dossier_editor()
+        dossier_window = app._profile_dossier_editor_window
+        _require(dossier_window.winfo_exists() and
+                 len(dossier_window._profile_dossier_notebook.tabs()) == 2,
+                 "rank/group dossier editor did not construct both tabs")
+        dossier_window.destroy()
         defaults = app.profile_model["dossier"]["defaults"]
         _require(app.profile_callsign_var.get() == defaults["callsign"],
                  "dossier callsign default did not load")

@@ -482,7 +482,7 @@ class App(tk.Tk):
             messagebox.showerror("Порт ПДА", str(error), parent=self.map_editor_window or self)
             return
         if note:
-            self.log_line(note + "\\n")
+            self.log_line(note + "\n")
         try:
             baud = int(self.baud_value() or self.pkg_baud or 921600)
         except (TypeError, ValueError):

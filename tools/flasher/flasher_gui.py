@@ -528,7 +528,7 @@ class App(tk.Tk):
             if not port:
                 messagebox.showerror("Порт ПДА", note, parent=self.map_editor_window or self)
                 return
-            self.log_line(note + "\\n")
+            self.log_line(note + "\n")
         else:
             port = choice.split(" ", 1)[0].strip()
         if not port:

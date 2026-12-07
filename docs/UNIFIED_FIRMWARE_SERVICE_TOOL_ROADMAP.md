@@ -255,3 +255,14 @@ Still in progress:
 - ZIP import now converts encrypted/unsupported/truncated archive errors into a normal profile validation error instead of leaking low-level exceptions to the GUI.
 - Added regression tests for export/source collision and profile JSON size limits, in addition to the prior path, traversal, hash, and atomic-destination tests.
 - The current branch head contains all code and documentation changes. GitHub Actions has not produced a runner job for the latest Windows/firmware checks yet; several earlier runs remain queued or report startup_failure. No green result is claimed for this checkpoint. The last verified 3.5″/5″ matrix remains run `47894204068` at its earlier commit.
+
+
+### 2026-12-07 — Profile Designer: rank/group reference editor
+
+- Added dedicated editor window for profile dossier rank and group enumerations. It supports add, rename and delete without modifying the built-in profile source; changes remain in the current editable profile model until the user saves.
+- New options receive a unique profile-local ID and the next unused legacy index. Existing IDs and legacy indices are immutable during rename and are never compacted or renumbered.
+- Deletion is blocked when an option is selected as the default dossier rank/group. Rank deletion is also blocked while an access-profile record refers to its legacy index. The editor displays this limitation rather than silently changing access mappings.
+- Group short tags can be edited; duplicate labels/tags and invalid lengths are rejected by the profile backend.
+- Added backend operations with regression tests for stable indices, duplicate validation, default references and access-profile references. UI selection refreshes the starter-dossier selectors after changes.
+- Access-profile authorization remains metadata only. This editor does not grant network authority and does not replace the planned organizer-signed rights protocol.
+- **Verification:** source changes are committed; Windows host/Tk/frozen GUI checks and Panel 35/50 build matrix must complete on the resulting commit before this checkpoint is marked CI-green. No hardware testing is claimed.

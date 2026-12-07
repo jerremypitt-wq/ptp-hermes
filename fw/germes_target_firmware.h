@@ -2,9 +2,8 @@
 // ПТП «Гермес» - целевые флаги сборки, ВКУС ПРОШИВКИ (single-MCU).
 //
 // Этот файл fw/overlay.py кладёт поверх src/germes/germes_target.h в дереве
-// прошивки Meshtastic v2.8.1. От standalone-версии отличается только флагом
-// GERMES_PACKET_LINK: данные идут по внутреннему PacketAPI (PacketServer +
-// PacketClient), а не по UART от внешнего радиомодуля.
+// прошивки Meshtastic v2.8.1. От standalone-версии отличается PacketAPI и
+// прошивочными настройками для конкретных панелей.
 //
 // Следствия GERMES_PACKET_LINK в коде Гермеса:
 // - GermesView: плоские сигнатуры setMyInfo/updateMetrics апстримного
@@ -44,6 +43,15 @@
 #ifndef GERMES_PANEL_RGB
 #define GERMES_PANEL_RGB 0
 #endif
+#endif
+
+// На 3.5" MAX17048 физически установлен на J13 (GPIO15/16).
+// Firmware overlay строится стоковым env Meshtastic, поэтому пользовательские
+// -D из ptp-hermes/platformio.ini в него не попадают. Включаем датчик здесь,
+// в том target-файле, который overlay.py реально копирует в дерево прошивки.
+// Сохраняем возможность явного переопределения через -D GERMES_EXTERNAL_MAX17048=0.
+#if defined(GERMES_PANEL_35) && !defined(GERMES_EXTERNAL_MAX17048)
+#define GERMES_EXTERNAL_MAX17048 1
 #endif
 
 // Совместимость: часть патчей device-ui исторически проверяет ELECROW_ADV_35.

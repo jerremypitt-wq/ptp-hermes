@@ -530,6 +530,8 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     # Read preflight on the native USB-Serial/JTAG port must use usb-reset,
     # not DTR/RTS default-reset. Leave ROM download mode active for the write.
     base = global_argv(m, port, read_baud, after="no-reset")
+    print(f"Проверка таблицы: --before {base[base.index('--before') + 1]}, "
+          f"--after {base[base.index('--after') + 1]}")
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
         path = os.path.join(tmp, "device-partitions.bin")
         code, err = run_esptool(base + ["read-flash", "0x8000", "0x1000", path])
@@ -577,6 +579,8 @@ def build_write_argv(m, port, baud, skip_fs, write_layout=False, initial_no_rese
     base = global_argv(m, port, baud)
     if initial_no_reset:
         base[base.index("--before") + 1] = "no-reset"
+    print(f"Запись: --before {base[base.index('--before') + 1]}, "
+          f"--after {base[base.index('--after') + 1]}")
     argv = base + [
         "write-flash",
         "-z",

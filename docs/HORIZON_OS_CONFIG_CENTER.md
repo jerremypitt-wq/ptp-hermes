@@ -208,6 +208,8 @@ Package checks must cover profile schema version, core/service-protocol compatib
 ## Current implementation status
 
 - A dedicated integration branch has been created: `feature/horizon-os-config-center`.
-- The v1 profile schema and two source-derived baseline profiles have been added.
-- No firmware source files have been merged, removed, or behaviorally changed yet.
-- Desktop GUI, firmware runtime profile loading, USB service protocol, and board manifests remain to be implemented and hardware-tested.
+- Stage 0 profile contract is implemented: JSON Schema v1, two source-derived baseline profiles, bundled Horizon boot logo, semantic validator, and GitHub Actions validation workflow.
+- Profiles now have stable IDs and unique one-byte `wireCode` values for rank profiles, groups, and POI types. Labels can be edited without changing on-air identity.
+- The profile validator checks reserved Settings navigation, theme and entity IDs, cross-references, channel slots, PSK base64, asset-path safety, bundled asset existence, optional SHA-256 integrity, and wire-code uniqueness/range.
+- Latest code-bearing CI run: both example profiles validated and all 12 host regression tests passed (7 December 2026).
+- No firmware source modules have yet been consolidated; runtime profile loading, migration from legacy settings, permission-gate conversion, the new wire protocol, board manifests, the desktop GUI, and real-device testing remain pending.

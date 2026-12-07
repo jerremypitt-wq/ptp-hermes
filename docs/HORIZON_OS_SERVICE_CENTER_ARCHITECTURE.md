@@ -172,4 +172,4 @@ No application source has been merged as part of this architecture commit. The n
 
 ### 2026-12-07 — Map migration implementation checkpoint
 
-The Map Studio audit has moved into implementation. The canonical Hermes map project now has a v3 archive writer and format-aware readers for old Hermes v2, original single-map projects, and legacy Horizon multi-map v2. WGS84 anchors are retained in the desktop project model only. Host migration tests have been added; they remain pending CI verification. The GUI georeference editor and Service Center shell integration are still outstanding.
+The Map Studio audit has moved into implementation. The canonical Hermes map project now has a v3 archive writer and format-aware readers for old Hermes v2, original single-map projects, and legacy Horizon multi-map v2. WGS84 anchors are retained in the desktop project model only. Host migration tests have been added; the Windows host regression test step passed on the migration commit. Windows packaging and simulated radio/map checks remain in progress. The GUI georeference editor and Service Center shell integration are still outstanding.

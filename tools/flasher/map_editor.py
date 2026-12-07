@@ -372,6 +372,7 @@ class MapEditor(tk.Toplevel):
 
     def _activate_tab(self, tab_id):
         self.tab_id = tab_id
+        self.geo_selected = self.geo_pending = None
         self.project = self.map_set.tab(tab_id).project
         project = self.project
         self.x_label.config(text=f"X (0–{project.width - 1})")

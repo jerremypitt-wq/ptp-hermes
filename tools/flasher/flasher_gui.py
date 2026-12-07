@@ -197,7 +197,7 @@ class App(tk.Tk):
         super().__init__()
         apply_dark(self)
         self.title(APP_TITLE)
-        self.minsize(660, 630)
+        self.minsize(1020, 720)
         try:
             self.state("zoomed")
         except tk.TclError:
@@ -343,7 +343,7 @@ class App(tk.Tk):
         # Firmware workspace
         page = self.pages["firmware"]
         page.columnconfigure(0, weight=1)
-        page.rowconfigure(2, weight=1)
+        page.rowconfigure(3, weight=1)
         package_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         package_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         package_card.columnconfigure(1, weight=1)
@@ -377,7 +377,7 @@ class App(tk.Tk):
         self._update_bauds()
 
         options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
-        options_card.grid(row=2, column=0, sticky="nsew", pady=(0, 12))
+        options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         options_card.columnconfigure(0, weight=1)
         ttk.Label(options_card, text="ПАРАМЕТРЫ ОПЕРАЦИИ", style="Section.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
@@ -417,7 +417,7 @@ class App(tk.Tk):
         activity_card = ttk.Frame(page, style="Card.TFrame", padding=16)
         activity_card.grid(row=3, column=0, sticky="nsew")
         activity_card.columnconfigure(0, weight=1)
-        activity_card.rowconfigure(2, weight=1)
+        activity_card.rowconfigure(3, weight=1)
         ttk.Label(activity_card, text="ХОД ОПЕРАЦИИ", style="Section.TLabel").grid(
             row=0, column=0, sticky="w", pady=(0, 8))
         self.bar = ttk.Progressbar(activity_card, mode="determinate", maximum=100, value=0)

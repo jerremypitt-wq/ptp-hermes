@@ -1,0 +1,385 @@
+{
+  "$schema": "../schema/horizon-profile.schema.json",
+  "schemaVersion": 1,
+  "profileId": "builtin.horizon",
+  "name": "Горизонт",
+  "description": "Базовый переносимый профиль, извлечённый из исходной конфигурации ПДА «Горизонт». Набор permissions и сетевые значения требуют завершения аудита/настройки.",
+  "profileState": "baseline",
+  "source": {
+    "repository": "jerremypitt-wq/pda-horizon",
+    "ref": "master",
+    "files": [
+      "src/horizon/HorizonConfig.h",
+      "src/horizon/HorizonStrings.cpp",
+      "src/horizon/HorizonTheme.cpp"
+    ]
+  },
+  "ui": {
+    "homeSections": [
+      {
+        "id": "chat.general",
+        "label": "Общий чат",
+        "icon": "chat",
+        "position": 0
+      },
+      {
+        "id": "chat.group",
+        "label": "Группировка",
+        "icon": "users",
+        "position": 1
+      },
+      {
+        "id": "chat.announcements",
+        "label": "Объявления",
+        "icon": "megaphone",
+        "position": 2
+      },
+      {
+        "id": "contacts",
+        "label": "Контакты",
+        "icon": "contacts",
+        "position": 3
+      },
+      {
+        "id": "chats.open",
+        "label": "Открытые чаты",
+        "icon": "messages",
+        "position": 4
+      },
+      {
+        "id": "dossier",
+        "label": "Досье",
+        "icon": "dossier",
+        "position": 5
+      },
+      {
+        "id": "maps",
+        "label": "Карта",
+        "icon": "map",
+        "position": 7
+      }
+    ],
+    "fixedOsSection": {
+      "id": "os.settings",
+      "label": "Настройки ОС",
+      "editable": false,
+      "removable": false,
+      "position": 6
+    },
+    "defaultThemeId": "theme.stalker",
+    "defaultThemeVariant": "default",
+    "branding": {
+      "brandId": "horizon",
+      "brandName": "Горизонт",
+      "appTitle": "ПДА «ГОРИЗОНТ»",
+      "subtitle": "MESH-СВЯЗЬ // STALKER NET"
+    }
+  },
+  "themes": [
+    {
+      "id": "theme.stalker",
+      "name": "Сталкер",
+      "legacyIndex": 0,
+      "variants": {
+        "default": {
+          "bg": "#0D0F0C",
+          "panel": "#181B16",
+          "panel2": "#10130E",
+          "border": "#665940",
+          "accent": "#D7A021",
+          "accentText": "#14120A",
+          "text": "#E8E0C8",
+          "textDim": "#B8B09C",
+          "incoming": "#20271B",
+          "outgoing": "#342913",
+          "danger": "#E07870",
+          "ok": "#9FCB73",
+          "headerBg": "#1E221A",
+          "tileEnd": "#23261E"
+        }
+      }
+    },
+    {
+      "id": "theme.loners",
+      "name": "Одиночки",
+      "legacyIndex": 1,
+      "variants": {
+        "default": {
+          "bg": "#141712",
+          "panel": "#232A1E",
+          "panel2": "#1A2018",
+          "border": "#657557",
+          "accent": "#9DB275",
+          "accentText": "#14170F",
+          "text": "#DDE4C8",
+          "textDim": "#B3C49F",
+          "incoming": "#232F22",
+          "outgoing": "#2D3925",
+          "danger": "#E07870",
+          "ok": "#ADCC90",
+          "headerBg": "#2A3324",
+          "tileEnd": "#2E3628"
+        }
+      }
+    },
+    {
+      "id": "theme.duty",
+      "name": "Долг",
+      "legacyIndex": 2,
+      "variants": {
+        "default": {
+          "bg": "#0E0C0C",
+          "panel": "#1C1512",
+          "panel2": "#120E0D",
+          "border": "#69423B",
+          "accent": "#D56C60",
+          "accentText": "#160D0B",
+          "text": "#EAD9CC",
+          "textDim": "#BEAB9E",
+          "incoming": "#2A1B18",
+          "outgoing": "#40221C",
+          "danger": "#E07870",
+          "ok": "#9FCB73",
+          "headerBg": "#241614",
+          "tileEnd": "#2A1A16"
+        }
+      }
+    },
+    {
+      "id": "theme.freedom",
+      "name": "Свобода",
+      "legacyIndex": 3,
+      "variants": {
+        "default": {
+          "bg": "#101208",
+          "panel": "#1B1E12",
+          "panel2": "#14160C",
+          "border": "#62683B",
+          "accent": "#B8C11A",
+          "accentText": "#14160A",
+          "text": "#EDEDC0",
+          "textDim": "#B7BE91",
+          "incoming": "#222A18",
+          "outgoing": "#30350F",
+          "danger": "#E07870",
+          "ok": "#A4C977",
+          "headerBg": "#222412",
+          "tileEnd": "#262A16"
+        }
+      }
+    },
+    {
+      "id": "theme.bandits",
+      "name": "Бандиты",
+      "legacyIndex": 4,
+      "variants": {
+        "default": {
+          "bg": "#101113",
+          "panel": "#202226",
+          "panel2": "#191B1F",
+          "border": "#62666C",
+          "accent": "#AAB0B5",
+          "accentText": "#111316",
+          "text": "#E7E9EA",
+          "textDim": "#B4B8BD",
+          "incoming": "#272A2E",
+          "outgoing": "#303238",
+          "danger": "#E07870",
+          "ok": "#AAC6A2",
+          "headerBg": "#25272B",
+          "tileEnd": "#2A2C30"
+        }
+      }
+    },
+    {
+      "id": "theme.monolith",
+      "name": "Монолит",
+      "legacyIndex": 5,
+      "variants": {
+        "default": {
+          "bg": "#12171C",
+          "panel": "#21282E",
+          "panel2": "#1A2229",
+          "border": "#586B78",
+          "accent": "#AFC7D7",
+          "accentText": "#111A22",
+          "text": "#DBE6ED",
+          "textDim": "#B8CBD6",
+          "incoming": "#27333B",
+          "outgoing": "#303E49",
+          "danger": "#E07870",
+          "ok": "#AACBC3",
+          "headerBg": "#252E37",
+          "tileEnd": "#2E3942"
+        }
+      }
+    },
+    {
+      "id": "theme.terminal",
+      "name": "Терминал",
+      "legacyIndex": 6,
+      "variants": {
+        "default": {
+          "bg": "#000000",
+          "panel": "#000000",
+          "panel2": "#000000",
+          "border": "#08770C",
+          "accent": "#09B80F",
+          "accentText": "#000000",
+          "text": "#09B80F",
+          "textDim": "#74CC78",
+          "incoming": "#031704",
+          "outgoing": "#031704",
+          "danger": "#FF2020",
+          "ok": "#09B80F",
+          "headerBg": "#000000",
+          "tileEnd": "#000000"
+        }
+      }
+    }
+  ],
+  "dossier": {
+    "defaults": {
+      "callsign": "Новичок",
+      "characterName": "Сталкер",
+      "rankId": "rank.0",
+      "groupId": "group.0"
+    },
+    "rankOptions": [
+      {
+        "id": "rank.0",
+        "label": "Новичок",
+        "legacyIndex": 0
+      },
+      {
+        "id": "rank.1",
+        "label": "Опытный",
+        "legacyIndex": 1
+      },
+      {
+        "id": "rank.2",
+        "label": "Ветеран",
+        "legacyIndex": 2
+      },
+      {
+        "id": "rank.3",
+        "label": "Мастер",
+        "legacyIndex": 3
+      }
+    ],
+    "groupOptions": [
+      {
+        "id": "group.0",
+        "label": "Одиночки",
+        "tag": "ОДН",
+        "legacyIndex": 0
+      },
+      {
+        "id": "group.1",
+        "label": "Долг",
+        "tag": "ДОЛГ",
+        "legacyIndex": 1
+      },
+      {
+        "id": "group.2",
+        "label": "Свобода",
+        "tag": "СВБ",
+        "legacyIndex": 2
+      },
+      {
+        "id": "group.3",
+        "label": "Наёмники",
+        "tag": "НАЁМ",
+        "legacyIndex": 3
+      },
+      {
+        "id": "group.4",
+        "label": "Учёные",
+        "tag": "УЧН",
+        "legacyIndex": 4
+      },
+      {
+        "id": "group.5",
+        "label": "Бандиты",
+        "tag": "БНД",
+        "legacyIndex": 5
+      },
+      {
+        "id": "group.6",
+        "label": "Монолит",
+        "tag": "МНЛ",
+        "legacyIndex": 6
+      },
+      {
+        "id": "group.7",
+        "label": "Грех",
+        "tag": "ГРЕХ",
+        "legacyIndex": 7
+      },
+      {
+        "id": "group.8",
+        "label": "Военные",
+        "tag": "ВС",
+        "legacyIndex": 8
+      },
+      {
+        "id": "group.9",
+        "label": "Чистое небо",
+        "tag": "ЧН",
+        "legacyIndex": 9
+      }
+    ],
+    "accessProfiles": [
+      {
+        "id": "access.rank.0",
+        "name": "Новичок",
+        "legacyRankIndex": 0,
+        "permissions": [],
+        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+      },
+      {
+        "id": "access.rank.1",
+        "name": "Опытный",
+        "legacyRankIndex": 1,
+        "permissions": [],
+        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+      },
+      {
+        "id": "access.rank.2",
+        "name": "Ветеран",
+        "legacyRankIndex": 2,
+        "permissions": [],
+        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+      },
+      {
+        "id": "access.rank.3",
+        "name": "Мастер",
+        "legacyRankIndex": 3,
+        "permissions": [],
+        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+      }
+    ],
+    "permissionMigration": "not-audited"
+  },
+  "boot": {
+    "profileName": "ПДА «ГОРИЗОНТ»",
+    "subtitle": "MESH-СВЯЗЬ // STALKER NET",
+    "logoAsset": null,
+    "backgroundColor": "#0D0F0C"
+  },
+  "network": {
+    "initialSetup": {
+      "regionCode": 0,
+      "hopLimit": 3,
+      "txEnabled": null,
+      "nodeRoleCode": 0
+    },
+    "channels": [],
+    "chatChannelAssignments": {
+      "general": 0,
+      "group": 1,
+      "announcements": 2
+    }
+  },
+  "assets": []
+}

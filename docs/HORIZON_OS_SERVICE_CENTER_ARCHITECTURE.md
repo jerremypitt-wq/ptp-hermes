@@ -241,3 +241,8 @@ The Service Center now has a dedicated Profile Designer page. It loads the built
 Saving creates a custom JSON profile through the existing validation/atomic-save backend; export creates a portable .hprofile package. The editor does not deploy to a device or modify NVS/LittleFS. The current slice does not yet include import UX, logo/asset editing, the full permission editor, or device deployment. Diagnostics remains unavailable until implemented.
 
 Real-Tk smoke coverage now includes Profile Designer construction, section add/remove, and the fixed-section invariant.
+### Profile Designer — dossier defaults (2026-12-07)
+
+The desktop Profile Designer now edits the profile's initial dossier values (`callsign`, `characterName`, `rankId`, `groupId`). Rank and group selectors are populated from the selected profile's `rankOptions` and `groupOptions`; this preserves the independent Hermes/Horizon vocabularies. Validation bounds callsign and character name to 39 characters and rejects references to unknown rank/group IDs.
+
+This only defines defaults used when a new dossier is initialized. It does not rewrite existing device dossiers and is not an authorization mechanism. Legacy `accessProfiles.permissions` remain non-authoritative until organizer-signed grants are implemented and verified on-device.

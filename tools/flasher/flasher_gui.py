@@ -1290,7 +1290,10 @@ def main():
         if sys.argv[1:] == ["--self-test"]:
             import tempfile
             original_list_ports = flasher.list_serial_ports
+            original_showerror = messagebox.showerror
             flasher.list_serial_ports = lambda: ([], None)
+            messagebox.showerror = lambda title, message, **_kwargs: (_ for _ in ()).throw(
+                RuntimeError(f"{title}: {message}"))
             app = None
             trace_fd, trace_path = tempfile.mkstemp(prefix="hzflash-selftest-", suffix=".txt")
             try:
@@ -1305,6 +1308,7 @@ def main():
                         trace.write(f"Self-test completed or raised; diagnostic file: {trace_path}\\n")
             finally:
                 flasher.list_serial_ports = original_list_ports
+                messagebox.showerror = original_showerror
                 if app is not None:
                     app.destroy()
             return 0

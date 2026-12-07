@@ -77,7 +77,7 @@ class FlashWorker(threading.Thread):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
-                 pkgdir=None, selected=()):
+                 pkgdir=None, selected=(), write_layout=False):
         super().__init__(daemon=True)
         self.q = q
         self.manifest = manifest
@@ -87,6 +87,7 @@ class FlashWorker(threading.Thread):
         self.skip_fs = skip_fs
         self.pkgdir = pkgdir
         self.selected = selected
+        self.write_layout = write_layout
 
     def fail(self, msg):
         self.q.put(("done", False, msg))
@@ -141,6 +142,9 @@ class FlashWorker(threading.Thread):
         if self.erase_all and self.skip_fs:
             self.fail("Полное стирание и сохранение ФС несовместимы")
             return
+        if self.erase_all and not self.write_layout:
+            self.fail("Полное стирание требует явного разрешения переписать загрузчик и таблицу разделов")
+            return
         print(f"{flasher.APP}: прошивка ПДА «Гермес»")
         print(f"Пакет: {m.get('name', '?')}")
         print(f"Прошивка: v{m.get('fw_version', '?')}")
@@ -155,7 +159,9 @@ class FlashWorker(threading.Thread):
             if not self.erase_all:
                 self.q.put(("stage", "Проверка таблицы разделов ПДА..."))
                 self.q.put(("progress", "marquee"))
-            initial_no_reset = flasher.prepare_firmware(m, port, baud, self.skip_fs, self.erase_all)
+            initial_no_reset = flasher.prepare_firmware(
+                m, port, baud, self.skip_fs, self.write_layout, self.erase_all
+            )
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))
             return
@@ -173,7 +179,9 @@ class FlashWorker(threading.Thread):
         self.q.put(("stage", "Запись прошивки..."))
         self.q.put(("progress", 0))
         code, err = flasher.run_esptool(
-            flasher.build_write_argv(m, port, baud, self.skip_fs, initial_no_reset)
+            flasher.build_write_argv(
+                m, port, baud, self.skip_fs, self.write_layout, initial_no_reset
+            )
         )
         if err or code != 0:
             self.fail(flasher.fail_text("Запись не удалась", code, err))
@@ -238,6 +246,7 @@ class App(tk.Tk):
 
         self.erase_var = tk.BooleanVar(value=False)
         self.writefs_var = tk.BooleanVar(value=False)
+        self.layout_var = tk.BooleanVar(value=False)
         self.map_var = tk.BooleanVar(value=True)
         self.points_var = tk.BooleanVar(value=True)
         self.erase_chk = ttk.Checkbutton(
@@ -250,6 +259,11 @@ class App(tk.Tk):
             variable=self.writefs_var,
         )
         self.writefs_chk.grid(row=5, column=0, columnspan=3, sticky=tk.W)
+        self.layout_chk = ttk.Checkbutton(
+            root, text="ОПАСНО: переписать загрузчик и таблицу разделов",
+            variable=self.layout_var,
+        )
+        self.layout_chk.grid(row=6, column=0, columnspan=3, sticky=tk.W)
         self.map_chk = ttk.Checkbutton(root, text="Обновить карту", variable=self.map_var)
         self.map_chk.grid(row=4, column=0, sticky=tk.W)
         self.points_chk = ttk.Checkbutton(root, text="Обновить стартовые точки", variable=self.points_var)
@@ -260,23 +274,23 @@ class App(tk.Tk):
         self.flash_btn = ttk.Button(
             root, text="ПРОШИТЬ", command=self.start_flash, state=tk.DISABLED
         )
-        self.flash_btn.grid(row=6, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0),
+        self.flash_btn.grid(row=7, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0),
                             ipady=6)
 
         self.bar = ttk.Progressbar(root, mode="determinate", maximum=100, value=0)
-        self.bar.grid(row=8, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0))
+        self.bar.grid(row=9, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0))
         self.status_var = tk.StringVar(value="Ожидание.")
         ttk.Label(root, textvariable=self.status_var).grid(
-            row=9, column=0, columnspan=3, sticky=tk.W
+            row=10, column=0, columnspan=3, sticky=tk.W
         )
 
         self.log = scrolledtext.ScrolledText(root, wrap=tk.WORD, state=tk.DISABLED,
                                              height=16, font=("Courier New", 10))
-        self.log.grid(row=10, column=0, columnspan=3, sticky=tk.NSEW, pady=(6, 0))
-        root.rowconfigure(10, weight=1)
+        self.log.grid(row=11, column=0, columnspan=3, sticky=tk.NSEW, pady=(6, 0))
+        root.rowconfigure(11, weight=1)
         self.savelog_btn = ttk.Button(root, text="Сохранить лог...",
                                       command=self.save_log)
-        self.savelog_btn.grid(row=11, column=2, sticky=tk.E, pady=(6, 0))
+        self.savelog_btn.grid(row=12, column=2, sticky=tk.E, pady=(6, 0))
 
     # --- пакет ---
 
@@ -300,11 +314,13 @@ class App(tk.Tk):
         # очистки не должны незаметно переехать на следующую прошивку.
         self.erase_var.set(False)
         self.writefs_var.set(False)
+        self.layout_var.set(False)
         self.map_var.set(True)
         self.points_var.set(True)
         if pkg.manifest.get("kind") == "map-data":
             self.erase_chk.grid_remove()
             self.writefs_chk.grid_remove()
+            self.layout_chk.grid_remove()
             self.map_chk.grid()
             self.points_chk.grid()
             self.flash_btn.config(text="ОБНОВИТЬ КАРТУ/ТОЧКИ")
@@ -313,6 +329,7 @@ class App(tk.Tk):
             self.points_chk.grid_remove()
             self.erase_chk.grid()
             self.writefs_chk.grid()
+            self.layout_chk.grid()
             self.flash_btn.config(text="ПРОШИТЬ")
         self.zip_var.set(path)
         self.pkg_info.config(text=pkg.summary())
@@ -377,6 +394,9 @@ class App(tk.Tk):
             messagebox.showerror("Опции", "Полное стирание уничтожит данные. "
                                  "Для нового устройства отметь также «СТЕРЕТЬ данные». ")
             return
+        if not is_data and self.erase_var.get() and not self.layout_var.get():
+            messagebox.showerror("Опции", "Полное стирание требует также разрешить запись загрузчика и таблицы разделов.")
+            return
         if not is_data and self.writefs_var.get() and not any(p["tag"] == "fs" for p in self.pkg.manifest["parts"]):
             messagebox.showerror("Опции", "В пакете нет файловой системы: очистка невозможна.")
             return
@@ -384,6 +404,13 @@ class App(tk.Tk):
             "Удаление данных",
             "Будут удалены ВСЕ чаты, пользовательские и принятые точки и настройки. "
             "Отмена вернёт к выбору опций. Продолжить очистку?",
+        ):
+            return
+        if not is_data and self.layout_var.get() and not messagebox.askyesno(
+            "Запись загрузочной разметки",
+            "Будут переписаны загрузчик и таблица разделов. Это не нужно для обычного "
+            "перехода Горизонт ↔ Гермес и может сделать данные недоступными при другой разметке. "
+            "Продолжить только для чистой установки/восстановления?",
         ):
             return
         if is_data and "map" in selected:
@@ -412,6 +439,7 @@ class App(tk.Tk):
             self.q, self.pkg.manifest, self.port_combo.get(), self.baud_value(),
             self.erase_var.get() if not is_data else False, not self.writefs_var.get(),
             pkgdir=self.pkg.pkgdir, selected=selected,
+            write_layout=self.layout_var.get() if not is_data else False,
         )
         self.worker.start()
 
@@ -465,6 +493,7 @@ class App(tk.Tk):
         self.baud_combo.config(state=tk.DISABLED if busy else "readonly")
         self.erase_chk.config(state=st)
         self.writefs_chk.config(state=st)
+        self.layout_chk.config(state=st)
         self.map_chk.config(state=st)
         self.points_chk.config(state=st)
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)

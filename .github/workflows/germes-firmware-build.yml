@@ -9,10 +9,10 @@ on:
       - 'src/germes/**'
       - 'fw/**'
       - 'tools/build/**'
-      - 'tools/tests/**'
+      - 'tools/tests/test_build_menu.py'
+      - 'tools/tests/test_meshtastic_auth_context.py'
       - 'platformio.ini'
       - 'build.bat'
-      - '.github/workflows/germes-firmware-build.yml'
 permissions:
   contents: read
 

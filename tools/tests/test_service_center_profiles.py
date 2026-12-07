@@ -1,6 +1,6 @@
 import hashlib, json, tempfile, unittest, zipfile
 from pathlib import Path
-from horizon_profiles import ProfileError,builtin_profiles,export_profile,import_profile,validate_profile
+from tools.service_center.horizon_profiles import ProfileError,builtin_profiles,export_profile,import_profile,validate_profile
 class ProfileStoreTests(unittest.TestCase):
  def setUp(self):
   self.profiles=builtin_profiles(); self.profile=self.profiles[0]

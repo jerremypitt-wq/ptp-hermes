@@ -39,21 +39,23 @@ class DeviceWorker(threading.Thread):
         return str(error)
 
     def fail(self, message):
-        self.events.put(("done", False, str(message)))
+        self._result = (False, str(message))
 
     def run(self):
         old_out, old_err = sys.stdout, sys.stderr
         result = None
+        self._result = None
         sys.stdout = sys.stderr = QueueWriter(self.events)
         try:
             result = self.go()
         except Exception as error:  # noqa: BLE001 - all operation failures reach the UI
             self.events.put(("log", traceback.format_exc()))
-            self.fail(self.error_text(error))
+            result = (False, self.error_text(error))
         finally:
             sys.stdout, sys.stderr = old_out, old_err
-        # A returned result is delivered only after stdout/stderr are restored,
-        # so the UI cannot start another worker while the old worker owns them.
+        # Completion is queued only after stdout/stderr are restored, so the
+        # UI cannot start another device operation while this worker owns them.
+        result = result if result is not None else self._result
         if result is not None:
             ok, message = result
             self.events.put(("done", bool(ok), str(message)))

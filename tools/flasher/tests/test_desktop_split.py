@@ -84,7 +84,7 @@ class DesktopIntegration(unittest.TestCase):
         self.assertEqual(colors["TEXT"], "#00ff41")
         for size in (12, 14, 16, 20, 26, 32):
             source = (ROOT / f"src/germes/fonts/ui_font_matrix_{size}.c").read_text()
-            advances = set(map(int, __import__("re").findall(r"\\.adv_w = (\\d+)", source))) - {0}
+            advances = set(map(int, __import__("re").findall(r"\.adv_w = (\d+)", source))) - {0}
             self.assertEqual(len(advances), 1, "Matrix must really be monospaced")
             self.assertIn("U+0410", source)
             self.assertIn("U+0451", source)

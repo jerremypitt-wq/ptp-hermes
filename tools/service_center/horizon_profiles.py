@@ -1,6 +1,6 @@
 """Portable Horizon OS profile storage for Horizon Service Center."""
 from __future__ import annotations
-import copy, hashlib, json, os, re, tempfile, zipfile
+import copy, hashlib, json, os, re, shutil, sys, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 PROFILE_EXTENSION=".hprofile"
 MAX_PACKAGE_BYTES=32*1024*1024
@@ -100,7 +100,13 @@ def load_profile(path: str|Path)->dict:
     except (OSError,UnicodeError,json.JSONDecodeError) as exc: raise ProfileError(f"Не удалось прочитать профиль: {exc}") from exc
     return validate_profile(data)
 def builtin_profiles(repo_root: str|Path|None=None)->list[dict]:
-    root=Path(repo_root) if repo_root else Path(__file__).resolve().parents[2]
+    if repo_root is not None:
+        root=Path(repo_root)
+    elif getattr(sys,"_MEIPASS",None):
+        # PyInstaller one-file extracts bundled profile data into _MEIPASS.
+        root=Path(sys._MEIPASS)
+    else:
+        root=Path(__file__).resolve().parents[2]
     profiles=[load_profile(p) for p in sorted((root/"profiles"/"builtin").glob("*.json"))]
     if not {"builtin.hermes","builtin.horizon"}.issubset({p["profileId"] for p in profiles}):
         raise ProfileError("Не найдены встроенные профили Hermes и Horizon")
@@ -163,12 +169,19 @@ def export_profile(profile:dict,output:str|Path,asset_root:str|Path|None=None)->
         for name,data in entries.items(): z.writestr(name,data)
     return output
 def import_profile(package:str|Path,destination:str|Path)->dict:
+    """Validate a .hprofile completely, then atomically install its files.
+
+    The destination must not already exist. Extraction is staged beside it so
+    a failed write cannot leave a half-imported profile tree.
+    """
     try:
         with zipfile.ZipFile(package,"r") as z:
             infos=z.infolist()
             if sum(i.file_size for i in infos)>MAX_PACKAGE_BYTES: raise ProfileError("Архив профиля превышает допустимый размер")
             payloads={}
             for info in infos:
+                if info.is_dir():
+                    continue
                 name=_safe_asset_name(info.filename)
                 if name in payloads: raise ProfileError(f"В архиве повторяется файл: {name}")
                 if name=="profile.json" and info.file_size>MAX_PROFILE_BYTES: raise ProfileError("Файл профиля слишком большой")
@@ -184,13 +197,21 @@ def import_profile(package:str|Path,destination:str|Path)->dict:
     for name,asset in declared.items():
         digest=hashlib.sha256(payloads[name]).hexdigest()
         if asset.get("sha256") and asset["sha256"].lower()!=digest: raise ProfileError(f"SHA-256 ресурса не совпадает: {name}")
-    destination=Path(destination); destination.mkdir(parents=True,exist_ok=True)
-    root=destination.resolve()
-    for name,data in payloads.items():
-        target=destination/name
-        target.parent.mkdir(parents=True,exist_ok=True)
-        resolved=target.resolve()
-        if root not in resolved.parents:
-            raise ProfileError(f"Путь импорта выходит за пределы каталога: {name}")
-        target.write_bytes(data)
+    destination=Path(destination)
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    if destination.exists(): raise ProfileError("Каталог назначения уже существует; выбери новый пустой путь")
+    staging=Path(tempfile.mkdtemp(prefix=destination.name+".import-",dir=destination.parent))
+    try:
+        root=staging.resolve()
+        for name,data in payloads.items():
+            target=staging/name
+            target.parent.mkdir(parents=True,exist_ok=True)
+            resolved=target.resolve()
+            if root not in resolved.parents:
+                raise ProfileError(f"Путь импорта выходит за пределы каталога: {name}")
+            target.write_bytes(data)
+        os.replace(staging,destination)
+    except Exception:
+        shutil.rmtree(staging,ignore_errors=True)
+        raise
     return profile

@@ -173,17 +173,19 @@ class FlashWorker(DeviceWorker):
 class MapUploadWorker(DeviceWorker):
     """Upload a desktop map project using the main Service Center queue."""
 
-    def __init__(self, q, project, port, baud):
+    def __init__(self, q, project, port, baud, vid_hint=None):
         super().__init__(q)
         self.project = project
         self.port = port
         self.baud = baud
+        self.vid_hint = vid_hint
 
     def go(self):
         self.q.put(("stage", "Подготовка проекта карт..."))
         backup = editor_data.upload_project(
             self.project, self.port, self.baud,
             progress=lambda text: self.q.put(("stage", text)),
+            vid_hint=self.vid_hint,
         )
         self.q.put(("progress", 100))
         return True, f"Карты и точки записаны. Резервная копия: {backup}"
@@ -474,7 +476,7 @@ class App(tk.Tk):
             return
         choice = self.port_combo.get()
         try:
-            port, _port_vid, note = resolve_serial_port(
+            port, port_vid, note = resolve_serial_port(
                 choice, AUTO_PORT, flasher.list_serial_ports,
                 auto_pick, selected_port_vid,
             )
@@ -496,7 +498,7 @@ class App(tk.Tk):
         self.bar.start(20)
         self.status_var.set("Подготовка карт и резервного копирования...")
         self.log_line(f"\n--- Прямая запись проекта карт на {port} ({baud}) ---\n")
-        self.worker = MapUploadWorker(self.q, project.snapshot(), port, baud)
+        self.worker = MapUploadWorker(self.q, project.snapshot(), port, baud, port_vid)
         self.worker.start()
 
     def poll(self):

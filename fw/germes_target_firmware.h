@@ -12,6 +12,11 @@
 // - строки про «радиомодуль»/«узел» заменены на «ПДА», About без UART-счётчиков.
 //
 // ARCH_ESP32 намеренно НЕ определяется (см. комментарий в standalone-версии).
+// Встроенный Meshtastic Router и NodeDB доступны в этом вкусе: разрешаем
+// передавать XEdDSA-подтверждённую идентичность в нейтральное событие текста.
+#ifndef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
+#define GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT 1
+#endif
 #ifndef GERMES_UI
 #define GERMES_UI
 #endif

@@ -15,3 +15,10 @@ Host test from repository root:
     python -m unittest tools.tests.test_service_center_profiles
 
 This foundation enforces critical editor invariants, but is not yet a full JSON Schema draft 2020-12 validator or the Profile Designer UI.
+
+
+## Device worker foundation (2026-12-07)
+
+`device_service.py` provides the shared `DeviceWorker` and `QueueWriter` used by the firmware flasher and Map Studio. It standardizes thread lifecycle, output capture, exception reporting and the `log/stage/progress/done` event protocol. The application must keep one active worker at a time because stdout/stderr are redirected process-wide during a device operation.
+
+The operation-specific transport functions are not yet unified: firmware uses the existing flasher/data-update pipeline and Map Studio uses `editor_data.upload_project`. The next task is to put port resolution and both transport adapters behind one Service Center device API.

@@ -69,9 +69,11 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - [ ] Add further malformed-anchor/archive tests.
 - **Exit:** Horizon project can be imported, saved canonically and reopened with all map/point/anchor data intact; all migration tests pass.
 
-### Map Stage M3 — Unified editor features
-- Port georeference editing mode to the Hermes editor without replacing existing tab, preview, stable-ID and point-editing behavior.
-- Keep anchors visible/editable in desktop project only.
+### Map Stage M3 — Unified editor features (in progress)
+- [x] Add a georeference mode to the current Hermes editor without replacing its tab, preview, stable-ID or point-editing model.
+- [x] Keep anchors visible/editable in the desktop project only; uploader continues to generate only firmware-supported map/POI files.
+- [x] Extend the real Tk GUI smoke test to create an anchor, save/reopen it and assert the anchor is absent from the PDA package.
+- [ ] Wait for the updated GUI smoke test and Windows packaging workflow to pass.
 - **Exit:** GUI smoke test covers map tabs, point editing, georeference CRUD and save/reopen.
 
 ### Map Stage M4 — Service Center integration
@@ -104,3 +106,10 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 
 
 **Verification update (2026-12-07):** Windows workflow run [47877413591](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47877413591) completed the host test step successfully, including project ZIP, LittleFS update, editor and new migration tests. Packaging/smoke-test steps were still running at the time of this update. Radio-boundary host tests passed on commit `cbafbc1e4ff6719e4c34123f8da114d6b43831f3`; the simulated adapter/map job was still running. This verifies host behavior only, not hardware uploads.
+
+
+### 2026-12-07 — Map Stage M3 code checkpoint
+
+- Commit `30b5b7d4fad4e70948ccea2e4fd952b8d600331f`: added WGS84 georeference editing mode to the existing Hermes map editor. The map canvas displays anchors; the side panel supports add/edit/delete; map-tab switching resets selection safely.
+- Commit `861a72c2740b1bab0a50c7d980f2f3c3b8cba0bc`: extended the real Tk smoke test to create an anchor, persist/reopen it and verify it is not present in the exported PDA data package.
+- **Verification pending:** Windows test/build workflow for the new GUI changes is running. No visual inspection or physical PDA upload is claimed.

@@ -70,7 +70,7 @@ class HorizonProfileValidation(unittest.TestCase):
         path = EXAMPLES / "horizon-stalker.profile.json"
         self.assertEqual([], validator.load_and_validate(path))
         profile = self.load("horizon-stalker.profile.json")
-        self.assertEqual("assets/horizon-logo.png", profile["startup"]["logo"]["path"])
+        self.assertEqual("horizon-stalker/assets/horizon-logo.png", profile["startup"]["logo"]["path"])
 
     def test_missing_logo_asset_is_rejected(self):
         import json

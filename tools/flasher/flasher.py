@@ -378,6 +378,13 @@ def validate_application_image(parts, entries):
         raise ValueError("firmware.bin больше factory/app-раздела")
 
 
+def validate_layout_images(parts):
+    """A deliberate layout rewrite must include both bootloader and table."""
+    names = {os.path.basename(p["file"]).lower() for p in parts}
+    if not {"bootloader.bin", "partitions.bin"} <= names:
+        raise ValueError("для записи разметки нужны bootloader.bin и partitions.bin")
+
+
 def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False):
     """Preflight before any erase/write; return whether ESP is left in download mode.
 
@@ -386,8 +393,11 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     Hermes can be swapped without changing the persistent data layout.
     """
     package_entries, _ = validate_firmware_layout(m)
+    validate_application_image(m["parts"], package_entries)
     if not skip_fs and not any(p["tag"] == "fs" for p in m["parts"]):
         raise ValueError("в пакете нет ФС для полной очистки")
+    if write_layout:
+        validate_layout_images(m["parts"])
     if erase_all:
         if skip_fs:
             raise ValueError("полное стирание и сохранение ФС несовместимы")
@@ -420,7 +430,6 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
             if normalize(device_entries) != normalize(package_entries):
                 raise ValueError("таблица разделов устройства отличается от пакета; обычная перепрошивка запрещена")
             _validate_parts_against_table(m["parts"], device_entries, device_fs)
-            validate_application_image(m["parts"], device_entries)
         except (OSError, ValueError) as e:
             raise ValueError(f"{e}; запись запрещена. ПДА может оставаться в режиме прошивки — нажми RST") from e
     return True
@@ -517,9 +526,12 @@ def main(argv=None):
     if args.erase_all and not args.write_fs:
         print("ОШИБКА: полное стирание удалит пользовательские данные; укажи --write-fs явно")
         return 1
-    if args.write_layout and not any(is_layout_image(p) for p in m["parts"]):
-        print("ОШИБКА: в пакете нет загрузчика/таблицы разделов")
-        return 1
+    if args.write_layout:
+        try:
+            validate_layout_images(m["parts"])
+        except ValueError as e:
+            print(f"ОШИБКА: {e}")
+            return 1
     if args.write_fs and not any(p["tag"] == "fs" for p in m["parts"]):
         print("ОШИБКА: в пакете нет ФС для полной очистки")
         return 1

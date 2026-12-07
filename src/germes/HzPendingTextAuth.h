@@ -1,17 +1,6 @@
 #pragma once
 
-#include <stddef.h>
-#include <stdint.h>
-
-// Transport-authenticated metadata for one live text packet. The key pointer
-// is valid only for the synchronous onRadioText callback.
-struct HzRxPacketAuth {
-    bool signatureVerified = false;
-    uint32_t packetId = 0;
-    uint8_t portnum = 0;
-    const uint8_t *senderPublicKey = nullptr;
-    size_t senderPublicKeySize = 0;
-};
+#include "IHzRadioRx.h"
 
 // ViewController delivers packetReceived() and newMessage() synchronously,
 // but through two callbacks. This small bridge binds the second callback to

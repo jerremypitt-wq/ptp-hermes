@@ -309,6 +309,8 @@ def export_profile(profile:dict,output:str|Path,asset_root:str|Path|None=None)->
         if root is None: raise ProfileError(f"Для экспорта ресурса {rel} не задан каталог ресурсов")
         source=(root/rel).resolve()
         if root not in source.parents: raise ProfileError(f"Ресурс выходит за пределы каталога: {rel}")
+        if output.resolve()==source:
+            raise ProfileError("Нельзя записывать пакет поверх одного из исходных ресурсов")
         try: data=source.read_bytes()
         except OSError as exc: raise ProfileError(f"Не удалось прочитать ресурс {rel}: {exc}") from exc
         if len(data)>MAX_ASSET_BYTES: raise ProfileError(f"Ресурс слишком большой: {rel}")

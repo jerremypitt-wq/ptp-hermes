@@ -1,0 +1,31 @@
+# Stable identity for dossier ranks and groups
+
+Status: implementation contract for profile/network compatibility, 2026-12-07.
+
+## Rule
+
+The profile's immutable option `id` is the canonical internal key. The display `label` and short `tag` are presentation only and may be localized or renamed. `legacyIndex` is a local compatibility slot for older firmware/config files; it must never be treated as a cross-profile identity.
+
+- Rank IDs `rank.0`..`rank.3` are intentionally shared between the two built-in profiles. The four ordered tiers map as follows: Horizon `Новичок` ↔ Hermes `Рядовой`; `Опытный` ↔ `Сержант`; `Ветеран` ↔ `Офицер`; `Мастер` ↔ `Командир`. This preserves the user's example and the common four-tier ladder. Renaming any label does not change the key.
+- Built-in faction catalogs are not semantically interchangeable merely because their legacy indices match. Their keys are now namespaced (`group.hermes.N` and `group.horizon.N`). A game organizer's shared profile assigns the same group key to devices that represent the same actual game faction; its localized labels may differ.
+- The Service Center limits a profile to **15 groups total**. Existing IDs and legacy indices remain stable. Deletion of a referenced default/access rank remains blocked.
+
+## Wire protocol evolution (required before runtime rollout)
+
+Current Hermes dossier beacon is legacy `GM:DOSSIER:<rank-index>:<group-index>:...`. Its numeric indices are profile-local and must not be used to interpret mixed profile catalogs. Keep this parser for compatibility/display only.
+
+Introduce a versioned key-based beacon (proposed `GM:DOSSIER2:<rank-key>:<group-key>:<epoch>:<callsign>`) with bounded ASCII keys and explicit version. Receivers:
+1. parse/validate the new envelope independently of profile labels;
+2. store canonical rank/group keys, not just numeric display indices;
+3. resolve the key through the local profile for display;
+4. render an unknown key as `Звание <key>` / `Группа <key>` or a neutral unknown label, without rejecting the packet;
+5. treat legacy numeric beacons as unverified, profile-local display data; never infer organizer authority from them.
+
+Do not switch transmitters until storage, packet-size/UTF-8 budget, restore path, mixed-version handling and all 3.5/5 builds are implemented and tested. Key-based identity is not authorization: privileged actions still require the separately specified organizer-signed grant and authenticated Meshtastic sender.
+
+## Compatibility invariants
+
+- A theme, brand, profile label or menu change must not change packet format, channel assignment, node identity or chat routing.
+- Group membership is classification metadata. It must not be used as an implicit destination or capability unless a separate protocol operation explicitly defines that behavior.
+- Unknown profile IDs and future keys are data, not fatal protocol errors.
+- Profiles do not overwrite firmware/NVS/LittleFS or clear stored player data.

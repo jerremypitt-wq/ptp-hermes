@@ -155,3 +155,16 @@ The 3.5/5/7 model should be automatically identified by a firmware handshake and
 4. Build/board matrix and regression checklist.
 
 No application source has been merged as part of this architecture commit. The next code change should be a small, testable foundation (metadata/schema and profile identification), not a wholesale directory copy.
+
+
+## Development status log
+
+### 2026-12-07 — Service Center foundation and Map Studio audit
+
+- **Profile storage foundation:** implemented in `tools/service_center/horizon_profiles.py` with host tests. This is a storage/validation backend only; it is not yet the Profile Designer UI, full JSON Schema validator, device deployment or NVS/LittleFS integration.
+- **Map Studio source audit:** completed and recorded in [MAP_STUDIO_MIGRATION_AUDIT.md](MAP_STUDIO_MIGRATION_AUDIT.md). The legacy Horizon Map Studio is not safe to copy wholesale: the two repositories have incompatible multi-map `.hzmap` archive layouts under the same numeric format version. The Hermes model remains canonical; Horizon georeference anchors will be imported as desktop-only project metadata.
+- **Windows packaging and host regression:** passed on commit `f653cdf6c0477adfbb77589153ee8e1618878269`. Radio-boundary host/sanitizer workflow also passed on that commit.
+- **Firmware build matrix:** Panel 35 and Panel 50 builds were still running in workflow `47874627931` at the time of this log. Neither build is marked passed here. 7-inch build remains deferred.
+- **Not tested on hardware:** PDA service protocol, map upload, georeference behavior on actual devices and storage preservation during a real deployment.
+
+**Next implementation gate:** complete format-aware legacy map import and round-trip tests before changing the editor UI or uploader.

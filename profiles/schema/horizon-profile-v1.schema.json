@@ -254,6 +254,7 @@
             "additionalProperties": false,
             "required": [
               "id",
+              "wireCode",
               "label",
               "level",
               "permissions"
@@ -283,6 +284,12 @@
                   "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_]*)+$",
                   "maxLength": 48
                 }
+              },
+              "wireCode": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "Stable one-byte code used by the on-air dossier protocol. Never reuse within a profile compatibility schema."
               }
             }
           }
@@ -296,6 +303,7 @@
             "additionalProperties": false,
             "required": [
               "id",
+              "wireCode",
               "name",
               "networkTag"
             ],
@@ -313,6 +321,12 @@
               "networkTag": {
                 "type": "string",
                 "maxLength": 8
+              },
+              "wireCode": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "Stable one-byte code used by the on-air profile protocol."
               }
             }
           }
@@ -326,6 +340,7 @@
             "additionalProperties": false,
             "required": [
               "id",
+              "wireCode",
               "label"
             ],
             "properties": {
@@ -338,6 +353,12 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 24
+              },
+              "wireCode": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "Stable one-byte code used by map-point messages."
               }
             }
           }

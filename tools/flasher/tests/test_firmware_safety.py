@@ -166,7 +166,7 @@ class FirmwareSafety(unittest.TestCase):
         expected_fs = bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE])
         expected_nvs = bytes(flash[0x9000:0xE000])
         expected_table = bytes(flash[0x8000:0x9000])
-        expected_bootloader = bytes(flash[:0x1000])
+        expected_bootloader = bytes(flash[:0x8000])
 
         def bus(argv):
             self.calls.append(list(argv))
@@ -191,7 +191,7 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(actual_fs, expected_fs)
         self.assertEqual(bytes(flash[0x9000:0xE000]), expected_nvs)
         self.assertEqual(bytes(flash[0x8000:0x9000]), expected_table)
-        self.assertEqual(bytes(flash[:0x1000]), expected_bootloader)
+        self.assertEqual(bytes(flash[:0x8000]), expected_bootloader)
         self.assertEqual(flash[0xE000:0x10000], b"O" * 0x2000)  # boot_app0 image
         self.assertEqual(flash[0x10000:0x13000], b"F" * 0x3000)
         check, _ = package.data_update.mount_existing(actual_fs, FS_SIZE)

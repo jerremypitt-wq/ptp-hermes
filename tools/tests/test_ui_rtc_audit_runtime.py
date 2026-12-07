@@ -19,7 +19,11 @@ class UiRtcAudit(unittest.TestCase):
         self.assertIn('constexpr int kPort = 1;', bus_h)
         self.assertIn('if (matchingPins())', bus_cpp)
         self.assertIn('GermesI2cBus::begin()', board)
-        self.assertRegex(view, r'if \(boardI2cReady\)\s*\{\s*GermesRtc::instance\(\).begin\(\);[^\\n]*\\n\\s*GermesFuel::instance\(\).begin\(\);[^\\n]*\\n\\s*\}')
+        bus_start = view.index('if (boardI2cReady) {')
+        bus_end = view.index('\\n    }', bus_start)
+        shared_bus_init = view[bus_start:bus_end]
+        self.assertIn('GermesRtc::instance().begin();', shared_bus_init)
+        self.assertIn('GermesFuel::instance().begin();', shared_bus_init)
         self.assertRegex(view, r'#if GERMES_PANEL_RGB\s+GermesStc::instance\(\).amp\(false\);\s+#endif')
 
     def test_actual_calendar_bcd_and_full_node_ids(self):

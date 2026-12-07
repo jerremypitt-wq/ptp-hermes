@@ -31,3 +31,11 @@ The operation-specific transport functions are not yet unified: firmware uses th
 - VID hints are passed through to esptool for both editor_data.upload_project() and the packaged data_update.update_device() path. This avoids dropping the reset-mode hint on native USB Serial/JTAG ESP32-S3 ports.
 - Windows host/Tk and frozen GUI/CLI packaging passed on run 47883288678. Follow-up test run 47883584610 covers the final VID propagation change.
 - The higher-level transport facade is still outstanding; current operations still delegate to their legacy modules. No physical PDA upload has been tested.
+
+
+### 2026-12-07 — Validation update
+
+- Windows run 47883584610 completed successfully: VID propagation regression, host/Tk tests, frozen GUI build and CLI smoke all passed at commit 5431b8184d9edd54cee6af010b621a0370ec3f47.
+- Final GUI branding and map-project dialog cleanup is being checked on run 47884173161 at commit 79c4668c0147354fedf7e14fba11417a8a9c2f98.
+- Firmware matrix run 47883941770 was cancelled before Panel 35/50 compilation completed. The last successful Panel 35/50 build remains 47874627931. A fresh non-cancelled matrix is still required; Panel 70 remains excluded.
+- No physical PDA flashing, map upload or storage-preservation test is claimed.

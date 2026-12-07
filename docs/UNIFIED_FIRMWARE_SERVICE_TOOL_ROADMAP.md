@@ -116,3 +116,12 @@ Horizon Service Center is a multi-function configuration and maintenance applica
 2. Add fixture-driven tests proving point IDs, map IDs, previews and WGS84 anchors survive import/save/reopen.
 3. Port the georeference workflow into the current Hermes editor without replacing its data model.
 4. Continue profile designer and Service Center shell work after the map data boundary is stable.
+
+
+### 2026-12-07 — Map migration implementation started
+
+- Canonical map archive moved to format 3, with optional per-tab WGS84 anchors.
+- Legacy Horizon multi-map format 2 is imported using its distinct `map<ID>.jpg` archive layout and manifest shape. Old Hermes multi-map format 2 and original single-map archives remain readable.
+- Added deterministic point-ID assignment for Horizon imports because that legacy format did not store stable point IDs; reserved tab IDs below Horizon's `next_id` to prevent accidental reuse.
+- Added host fixtures for Horizon import/anchor round-trip and Hermes v2 stable-ID preservation.
+- **Verification pending:** no success claim until the Windows host workflow for the latest commit completes.

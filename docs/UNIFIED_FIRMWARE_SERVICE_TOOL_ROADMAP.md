@@ -218,3 +218,12 @@ Still in progress:
 
 - The Windows CI real-Tk test step passed on commit `c8206b4d761611ec895e2feb7fa7c2eb9c2eb074`, including Profile Designer page construction, built-in profile load, menu section add/remove, and fixed OS Settings invariant.
 - The one-file Windows packaging and frozen-app smoke steps are still running in [workflow 47890086564](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47890086564). Do not treat the distributable build as validated until that workflow completes.
+
+### 2026-12-07 — Profile Designer: dossier defaults and frozen-app diagnostics
+
+- Added editable starter-dossier defaults to the Profile Designer: callsign, character name, rank and group. Rank/group selectors are populated from each profile's own enumerations; the editor does not replace Hermes/Horizon labels with shared hard-coded lists.
+- Saving a profile now persists the selected dossier defaults. The profile backend rejects callsign/character-name values longer than the firmware-compatible 39-character limit and rejects rank/group IDs that do not exist in the profile's option lists.
+- Extended the real-Tk/frozen GUI smoke test to load, edit and serialize all four dossier defaults. Added host regression tests for unknown rank/group IDs and the 39-character limit.
+- Investigated Windows workflow 47890086564: the real-Tk test and one-file EXE builds passed, but the frozen GUI self-test stalled until the 120-second timeout. This is a genuine packaging/runtime failure, not a passing build.
+- Added a 35-second faulthandler watchdog to the frozen self-test and changed the Windows workflow to attach the captured stack trace when the executable stalls. The diagnostic rerun is pending; do not mark the frozen app as validated until it completes successfully.
+- Access-profile/permission editing remains intentionally deferred: the profile's legacy permission arrays are not a trustworthy organizer authorization grant. The organizer-signed rights protocol must be implemented and enforced before the UI can present these as secure permissions.

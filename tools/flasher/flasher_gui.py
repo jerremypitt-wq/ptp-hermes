@@ -9,6 +9,7 @@
 Прошивальщик и Map Studio работают в одном процессе и используют общий
 порт, журнал, очередь событий и базовый поток операций устройства.
 """
+import copy
 import os
 import queue
 import re
@@ -25,6 +26,9 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import DeviceWorker, resolve_serial_port  # noqa: E402
+from service_center.horizon_profiles import (  # noqa: E402
+    ProfileError, builtin_profiles, export_profile, list_custom_profiles, save_profile,
+)
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
@@ -262,6 +266,7 @@ class App(tk.Tk):
         nav_items = [
             ("overview", "⌂   Обзор"),
             ("firmware", "▣   Прошивка"),
+            ("profiles", "◈   Профили"),
             ("maps", "⌖   Редактор карт"),
         ]
         for key, label in nav_items:
@@ -270,9 +275,8 @@ class App(tk.Tk):
             button.pack(fill=tk.X, padx=10, pady=3)
             self.nav_buttons[key] = button
         tk.Frame(rail, bg="#293740", height=1).pack(fill=tk.X, padx=16, pady=16)
-        for label in ("Профили", "Диагностика"):
-            ttk.Button(rail, text="◌   " + label, style="Nav.TButton",
-                       state=tk.DISABLED).pack(fill=tk.X, padx=10, pady=3)
+        ttk.Button(rail, text="◌   Диагностика", style="Nav.TButton",
+                   state=tk.DISABLED).pack(fill=tk.X, padx=10, pady=3)
         tk.Label(rail, text="HORIZON OS\nСервисная среда", justify=tk.LEFT,
                  bg="#111920", fg="#657783", font=("Segoe UI", 8)).pack(
                      side=tk.BOTTOM, anchor="w", padx=20, pady=20)
@@ -302,6 +306,7 @@ class App(tk.Tk):
         self.pages = {}
         self.pages["overview"] = ttk.Frame(self.page_host)
         self.pages["firmware"] = ttk.Frame(self.page_host)
+        self.pages["profiles"] = ttk.Frame(self.page_host)
         for page in self.pages.values():
             page.grid(row=0, column=0, sticky="nsew")
             page.grid_remove()
@@ -434,6 +439,7 @@ class App(tk.Tk):
                                       command=self.save_log)
         self.savelog_btn.grid(row=4, column=0, sticky="e", pady=(8, 0))
 
+        self._build_profile_page()
         self.show_page("overview")
 
     def show_page(self, page):
@@ -445,12 +451,407 @@ class App(tk.Tk):
         for frame in self.pages.values():
             frame.grid_remove()
         self.pages[page].grid()
-        self.page_title.configure(text="Обзор" if page == "overview" else "Прошивка")
-        self.page_subtitle.configure(
-            text=("Управление устройствами и обслуживание Horizon OS" if page == "overview"
-                  else "Установка обновлений, обслуживание прошивки и данных устройства"))
+        titles = {
+            "overview": ("Обзор", "Управление устройствами и обслуживание Horizon OS"),
+            "firmware": ("Прошивка", "Установка обновлений, обслуживание прошивки и данных устройства"),
+            "profiles": ("Редактор профилей", "Настройка меню, оформления и стартового профиля ПДА"),
+        }
+        title, subtitle = titles[page]
+        self.page_title.configure(text=title)
+        self.page_subtitle.configure(text=subtitle)
         for key, button in self.nav_buttons.items():
             button.configure(style="NavActive.TButton" if key == page else "Nav.TButton")
+
+
+    # --- редактор переносимых профилей ---
+
+    def _build_profile_page(self):
+        page = self.pages["profiles"]
+        page.columnconfigure(0, weight=3)
+        page.columnconfigure(1, weight=2)
+        page.rowconfigure(1, weight=1)
+
+        source = ttk.Frame(page, style="Card.TFrame", padding=14)
+        source.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        source.columnconfigure(1, weight=1)
+        ttk.Label(source, text="ИСХОДНЫЙ ПРОФИЛЬ", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 12))
+        self.profile_source_var = tk.StringVar()
+        self.profile_source_combo = ttk.Combobox(source, textvariable=self.profile_source_var,
+                                                 state="readonly")
+        self.profile_source_combo.grid(row=0, column=1, sticky="ew")
+        self.profile_source_combo.bind("<<ComboboxSelected>>",
+                                       lambda _event: self._profile_load_selected())
+        ttk.Label(source, text="Встроенные профили открываются как копии — исходники не перезаписываются.",
+                  style="Muted.TLabel").grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+
+        editor = ttk.Frame(page, style="Card.TFrame", padding=16)
+        editor.grid(row=1, column=0, sticky="nsew", padx=(0, 12))
+        editor.columnconfigure(1, weight=1)
+        editor.rowconfigure(8, weight=1)
+        ttk.Label(editor, text="ПАРАМЕТРЫ ПРОФИЛЯ", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
+        self.profile_name_var = tk.StringVar()
+        self.profile_brand_var = tk.StringVar()
+        self.profile_subtitle_var = tk.StringVar()
+        for row, label, var in (
+            (1, "Название профиля", self.profile_name_var),
+            (2, "Название на экране ПДА", self.profile_brand_var),
+            (3, "Подзаголовок", self.profile_subtitle_var),
+        ):
+            ttk.Label(editor, text=label).grid(row=row, column=0, sticky="w", padx=(0, 10), pady=4)
+            entry = ttk.Entry(editor, textvariable=var)
+            entry.grid(row=row, column=1, sticky="ew", pady=4)
+            var.trace_add("write", lambda *_args: self._refresh_profile_preview())
+
+        ttk.Label(editor, text="ТЕМА И ЦВЕТ", style="Section.TLabel").grid(
+            row=4, column=0, columnspan=2, sticky="w", pady=(14, 6))
+        self.profile_theme_var = tk.StringVar()
+        self.profile_variant_var = tk.StringVar()
+        self.profile_accent_var = tk.StringVar()
+        ttk.Label(editor, text="Тема").grid(row=5, column=0, sticky="w", padx=(0, 10), pady=3)
+        self.profile_theme_combo = ttk.Combobox(editor, textvariable=self.profile_theme_var,
+                                                state="readonly")
+        self.profile_theme_combo.grid(row=5, column=1, sticky="ew", pady=3)
+        self.profile_theme_combo.bind("<<ComboboxSelected>>",
+                                      lambda _event: self._profile_theme_changed())
+        ttk.Label(editor, text="Вариант").grid(row=6, column=0, sticky="w", padx=(0, 10), pady=3)
+        self.profile_variant_combo = ttk.Combobox(editor, textvariable=self.profile_variant_var,
+                                                  state="readonly", width=14)
+        self.profile_variant_combo.grid(row=6, column=1, sticky="ew", pady=3)
+        self.profile_variant_combo.bind("<<ComboboxSelected>>",
+                                        lambda _event: self._profile_theme_changed())
+        accent_row = ttk.Frame(editor)
+        accent_row.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(3, 10))
+        accent_row.columnconfigure(0, weight=1)
+        ttk.Entry(accent_row, textvariable=self.profile_accent_var, width=12).grid(
+            row=0, column=0, sticky="w")
+        ttk.Button(accent_row, text="Применить цвет", command=self._profile_apply_accent).grid(
+            row=0, column=1, padx=(8, 0))
+
+        ttk.Label(editor, text="РАЗДЕЛЫ ГЛАВНОГО МЕНЮ", style="Section.TLabel").grid(
+            row=8, column=0, columnspan=2, sticky="w", pady=(8, 6))
+        self.profile_sections_list = tk.Listbox(
+            editor, height=8, exportselection=False, relief="flat",
+            bg="#10171d", fg="#e7edf3", selectbackground="#285b56",
+            selectforeground="#ffffff", highlightthickness=1,
+            highlightbackground="#2a3943", activestyle="none")
+        self.profile_sections_list.grid(row=9, column=0, columnspan=2, sticky="nsew")
+        self.profile_sections_list.bind("<<ListboxSelect>>",
+                                        lambda _event: self._profile_section_selected())
+        section_edit = ttk.Frame(editor)
+        section_edit.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(8, 4))
+        section_edit.columnconfigure(0, weight=1)
+        self.profile_section_label_var = tk.StringVar()
+        ttk.Entry(section_edit, textvariable=self.profile_section_label_var).grid(
+            row=0, column=0, sticky="ew")
+        ttk.Button(section_edit, text="Изменить название",
+                   command=self._profile_apply_section_label).grid(row=0, column=1, padx=(8, 0))
+        section_actions = ttk.Frame(editor)
+        section_actions.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        for text, command in (
+            ("Добавить", self._profile_add_section),
+            ("Удалить", self._profile_remove_section),
+            ("↑", lambda: self._profile_move_section(-1)),
+            ("↓", lambda: self._profile_move_section(1)),
+        ):
+            ttk.Button(section_actions, text=text, command=command).pack(side=tk.LEFT, padx=(0, 6))
+
+        footer = ttk.Frame(editor)
+        footer.grid(row=12, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        ttk.Button(footer, text="Сохранить профиль…", style="Primary.TButton",
+                   command=self._profile_save).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(footer, text="Экспорт .hprofile",
+                   command=self._profile_export).pack(side=tk.LEFT)
+
+        preview = ttk.Frame(page, style="Card.TFrame", padding=16)
+        preview.grid(row=1, column=1, sticky="nsew")
+        preview.columnconfigure(0, weight=1)
+        ttk.Label(preview, text="ПРЕДПРОСМОТР", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 12))
+        self.profile_preview = tk.Frame(preview, bg="#0D0F0C", padx=14, pady=14,
+                                        highlightthickness=1, highlightbackground="#455463")
+        self.profile_preview.grid(row=1, column=0, sticky="nsew")
+        preview.rowconfigure(1, weight=1)
+        self.profile_preview_title = tk.Label(
+            self.profile_preview, text="ПДА «ГОРИЗОНТ»", bg="#0D0F0C",
+            fg="#E8E0C8", font=("Segoe UI", 13, "bold"), anchor="w")
+        self.profile_preview_title.pack(fill=tk.X, pady=(0, 3))
+        self.profile_preview_subtitle = tk.Label(
+            self.profile_preview, text="", bg="#0D0F0C", fg="#B8B09C",
+            font=("Segoe UI", 8), anchor="w")
+        self.profile_preview_subtitle.pack(fill=tk.X, pady=(0, 12))
+        self.profile_preview_tiles = tk.Frame(self.profile_preview, bg="#0D0F0C")
+        self.profile_preview_tiles.pack(fill=tk.BOTH, expand=True)
+        self.profile_model = None
+        self.profile_sources = {}
+        self.profile_source_ids = {}
+        self.profile_theme_ids = {}
+        self.profile_custom_dir = os.path.join(
+            os.path.expanduser("~"), "Documents", "Horizon Service Center", "Profiles")
+        self._profile_refresh_sources()
+
+    def _profile_refresh_sources(self):
+        sources = {}
+        try:
+            for profile in builtin_profiles():
+                sources["Встроенный · " + profile["name"]] = (profile, True)
+            for profile in list_custom_profiles(self.profile_custom_dir):
+                sources["Пользовательский · " + profile["name"]] = (profile, False)
+        except (OSError, ProfileError) as error:
+            messagebox.showerror("Профили", str(error), parent=self)
+            return
+        self.profile_sources = sources
+        self.profile_source_combo.configure(values=list(sources))
+        if sources:
+            self.profile_source_combo.current(0)
+            self._profile_load_selected()
+
+    def _profile_load_selected(self):
+        source = self.profile_source_var.get()
+        if source not in self.profile_sources:
+            return
+        profile, is_builtin = self.profile_sources[source]
+        self.profile_model = copy.deepcopy(profile)
+        self.profile_is_builtin = is_builtin
+        self.profile_name_var.set(profile.get("name", ""))
+        branding = profile.get("ui", {}).get("branding", {})
+        self.profile_brand_var.set(branding.get("appTitle", profile.get("boot", {}).get("profileName", "")))
+        self.profile_subtitle_var.set(branding.get("subtitle", ""))
+        themes = profile.get("themes", [])
+        self.profile_theme_ids = {theme["name"]: theme["id"] for theme in themes}
+        self.profile_theme_combo.configure(values=list(self.profile_theme_ids))
+        selected_id = profile.get("ui", {}).get("defaultThemeId")
+        selected_theme = next((t for t in themes if t["id"] == selected_id), themes[0] if themes else None)
+        if selected_theme:
+            self.profile_theme_var.set(selected_theme["name"])
+            variants = selected_theme.get("variants", {})
+            self.profile_variant_combo.configure(values=list(variants))
+            selected_variant = profile.get("ui", {}).get("defaultThemeVariant")
+            self.profile_variant_var.set(selected_variant if selected_variant in variants else next(iter(variants)))
+            self.profile_accent_var.set(variants[self.profile_variant_var.get()].get("accent", "#2b8c83"))
+        self._profile_refresh_sections()
+        self._refresh_profile_preview()
+
+    def _profile_current_theme(self):
+        if not self.profile_model:
+            return None, None
+        theme_id = self.profile_theme_ids.get(self.profile_theme_var.get())
+        theme = next((t for t in self.profile_model["themes"] if t["id"] == theme_id), None)
+        if theme is None:
+            return None, None
+        variant = theme.get("variants", {}).get(self.profile_variant_var.get())
+        return theme, variant
+
+    def _profile_theme_changed(self):
+        theme, _variant = self._profile_current_theme()
+        if theme is None:
+            return
+        self.profile_variant_combo.configure(values=list(theme.get("variants", {})))
+        if self.profile_variant_var.get() not in theme.get("variants", {}):
+            self.profile_variant_var.set(next(iter(theme["variants"])))
+        _theme, variant = self._profile_current_theme()
+        if variant:
+            self.profile_accent_var.set(variant.get("accent", "#2b8c83"))
+        self._refresh_profile_preview()
+
+    def _profile_apply_accent(self):
+        theme, variant = self._profile_current_theme()
+        color = self.profile_accent_var.get().strip()
+        if variant is None or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            messagebox.showerror("Цвет темы", "Укажи цвет в формате #RRGGBB.", parent=self)
+            return
+        variant["accent"] = color.upper()
+        self._refresh_profile_preview()
+
+    def _profile_refresh_sections(self, selected=0):
+        self.profile_sections_list.delete(0, tk.END)
+        if not self.profile_model:
+            return
+        sections = sorted(self.profile_model["ui"]["homeSections"],
+                          key=lambda item: item["position"])
+        for section in sections:
+            self.profile_sections_list.insert(tk.END, section["label"])
+        if sections:
+            selected = max(0, min(selected, len(sections) - 1))
+            self.profile_sections_list.selection_set(selected)
+            self.profile_sections_list.activate(selected)
+            self._profile_section_selected()
+        self._refresh_profile_preview()
+
+    def _profile_selected_index(self):
+        selected = self.profile_sections_list.curselection()
+        return selected[0] if selected else None
+
+    def _profile_section_selected(self):
+        index = self._profile_selected_index()
+        if index is None or not self.profile_model:
+            return
+        sections = sorted(self.profile_model["ui"]["homeSections"],
+                          key=lambda item: item["position"])
+        if index < len(sections):
+            self.profile_section_label_var.set(sections[index]["label"])
+
+    def _profile_reindex_sections(self):
+        sections = sorted(self.profile_model["ui"]["homeSections"],
+                          key=lambda item: item["position"])
+        for index, section in enumerate(sections):
+            section["position"] = index if index < 6 else index + 1
+        self.profile_model["ui"]["homeSections"] = sections
+
+    def _profile_apply_section_label(self):
+        index = self._profile_selected_index()
+        if index is None or not self.profile_model:
+            return
+        label = self.profile_section_label_var.get().strip()
+        if not label:
+            messagebox.showerror("Раздел меню", "Название не может быть пустым.", parent=self)
+            return
+        sections = sorted(self.profile_model["ui"]["homeSections"],
+                          key=lambda item: item["position"])
+        sections[index]["label"] = label
+        self._profile_refresh_sections(index)
+
+    def _profile_add_section(self):
+        if not self.profile_model:
+            return
+        sections = self.profile_model["ui"]["homeSections"]
+        index = 1
+        used = {section["id"] for section in sections}
+        while f"custom.section.{index}" in used:
+            index += 1
+        sections.append({"id": f"custom.section.{index}", "label": "Новый раздел",
+                         "icon": "apps", "position": 0})
+        self._profile_reindex_sections()
+        self._profile_refresh_sections(len(sections) - 1)
+
+    def _profile_remove_section(self):
+        index = self._profile_selected_index()
+        if index is None or not self.profile_model:
+            return
+        sections = sorted(self.profile_model["ui"]["homeSections"],
+                          key=lambda item: item["position"])
+        if len(sections) <= 1:
+            messagebox.showwarning("Раздел меню", "В профиле должен остаться хотя бы один раздел.",
+                                   parent=self)
+            return
+        sections.pop(index)
+        self.profile_model["ui"]["homeSections"] = sections
+        self._profile_reindex_sections()
+        self._profile_refresh_sections(max(0, index - 1))
+
+    def _profile_move_section(self, delta):
+        index = self._profile_selected_index()
+        if index is None or not self.profile_model:
+            return
+        sections = sorted(self.profile_model["ui"]["homeSections"],
+                          key=lambda item: item["position"])
+        target = index + delta
+        if not 0 <= target < len(sections):
+            return
+        sections[index], sections[target] = sections[target], sections[index]
+        self.profile_model["ui"]["homeSections"] = sections
+        self._profile_reindex_sections()
+        self._profile_refresh_sections(target)
+
+    def _refresh_profile_preview(self):
+        if not getattr(self, "profile_model", None) or not hasattr(self, "profile_preview_tiles"):
+            return
+        theme, variant = self._profile_current_theme()
+        if variant is None:
+            return
+        bg = variant.get("bg", "#10151B")
+        panel = variant.get("panel", "#1B242E")
+        text = variant.get("text", "#E7EDF3")
+        dim = variant.get("textDim", "#AAB7C4")
+        accent = variant.get("accent", "#2b8c83")
+        for widget in self.profile_preview_tiles.winfo_children():
+            widget.destroy()
+        self.profile_preview.configure(bg=bg)
+        self.profile_preview_title.configure(
+            text=self.profile_brand_var.get() or self.profile_name_var.get(),
+            bg=bg, fg=text)
+        self.profile_preview_subtitle.configure(
+            text=self.profile_subtitle_var.get(), bg=bg, fg=dim)
+        self.profile_preview_tiles.configure(bg=bg)
+        sections = list(self.profile_model["ui"]["homeSections"])
+        sections.append(copy.deepcopy(self.profile_model["ui"]["fixedOsSection"]))
+        sections.sort(key=lambda item: item["position"])
+        for section in sections:
+            fixed = section["id"] == "os.settings"
+            tile = tk.Frame(self.profile_preview_tiles, bg=panel, padx=9, pady=8,
+                            highlightthickness=1, highlightbackground=accent if fixed else bg)
+            tile.pack(fill=tk.X, pady=3)
+            tk.Label(tile, text=section["label"] + ("  ·  СИСТЕМНЫЙ" if fixed else ""),
+                     bg=panel, fg=accent if fixed else text,
+                     font=("Segoe UI", 9, "bold" if fixed else "normal"),
+                     anchor="w").pack(fill=tk.X)
+        tk.Label(self.profile_preview, text="Предпросмотр условный · не привязан к диагонали",
+                 bg=bg, fg=dim, font=("Segoe UI", 8)).pack(anchor="w", pady=(10, 0))
+
+    def _profile_prepare_for_save(self):
+        if not self.profile_model:
+            raise ProfileError("Сначала выбери профиль")
+        profile = copy.deepcopy(self.profile_model)
+        profile["name"] = self.profile_name_var.get().strip()
+        if not profile["name"]:
+            raise ProfileError("Название профиля не может быть пустым")
+        profile["profileState"] = "draft"
+        branding = profile.setdefault("ui", {}).setdefault("branding", {})
+        branding["appTitle"] = self.profile_brand_var.get().strip() or profile["name"]
+        branding["brandName"] = branding["appTitle"]
+        branding["subtitle"] = self.profile_subtitle_var.get().strip()
+        profile.setdefault("boot", {})["profileName"] = branding["appTitle"]
+        profile["ui"]["defaultThemeId"] = self.profile_theme_ids.get(self.profile_theme_var.get())
+        profile["ui"]["defaultThemeVariant"] = self.profile_variant_var.get()
+        if self.profile_is_builtin:
+            base = "custom." + profile["profileId"].removeprefix("builtin.")
+            existing = {p["profileId"] for p in list_custom_profiles(self.profile_custom_dir)}
+            candidate, suffix = base, 2
+            while candidate in existing:
+                candidate = f"{base}.{suffix}"
+                suffix += 1
+            profile["profileId"] = candidate
+        return profile
+
+    def _profile_save(self):
+        try:
+            profile = self._profile_prepare_for_save()
+            path = filedialog.asksaveasfilename(
+                parent=self, title="Сохранить пользовательский профиль",
+                initialdir=self.profile_custom_dir,
+                initialfile=profile["profileId"] + ".json",
+                defaultextension=".json",
+                filetypes=[("Профили JSON", "*.json")])
+            if not path:
+                return
+            os.makedirs(self.profile_custom_dir, exist_ok=True)
+            saved = save_profile(profile, path)
+            self.profile_model = profile
+            self.profile_is_builtin = False
+            self._profile_refresh_sources()
+            self.status_var.set(f"Профиль сохранён: {saved}")
+            messagebox.showinfo("Профиль сохранён", f"Профиль записан в файл:\n{saved}", parent=self)
+        except (OSError, ProfileError) as error:
+            messagebox.showerror("Сохранение профиля", str(error), parent=self)
+
+    def _profile_export(self):
+        try:
+            profile = self._profile_prepare_for_save()
+            path = filedialog.asksaveasfilename(
+                parent=self, title="Экспорт переносимого профиля",
+                defaultextension=".hprofile",
+                initialfile=profile["profileId"] + ".hprofile",
+                filetypes=[("Профиль Horizon", "*.hprofile")])
+            if not path:
+                return
+            if profile.get("assets"):
+                raise ProfileError("У этого профиля есть внешние ресурсы. Сначала сохраните ресурсы в каталог и выполните экспорт из каталога профиля.")
+            exported = export_profile(profile, path)
+            self.status_var.set(f"Профиль экспортирован: {exported}")
+            messagebox.showinfo("Экспорт профиля", f"Пакет создан:\n{exported}", parent=self)
+        except (OSError, ProfileError) as error:
+            messagebox.showerror("Экспорт профиля", str(error), parent=self)
 
     # --- пакет ---
 

@@ -141,6 +141,27 @@ class MapSetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 editor_data.MapSetProject.load(path)
 
+    def test_georeference_validation_limits_and_duplicate_rejection(self):
+        valid = {"name": "Entrance", "x": 12, "y": 24, "lat": 52.52, "lon": 13.405}
+        self.assertEqual(editor_data.validate_anchors([valid], 480, 320), [valid])
+        invalid = (
+            {**valid, "x": 480},
+            {**valid, "lat": 91},
+            {**valid, "lon": float("nan")},
+            {**valid, "name": "bad|name"},
+        )
+        for anchor in invalid:
+            with self.subTest(anchor=anchor), self.assertRaises(ValueError):
+                editor_data.validate_anchors([anchor], 480, 320)
+        duplicate_pixel = {**valid, "name": "Second", "lat": 52.53, "lon": 13.406}
+        duplicate_geo = {**valid, "name": "Second", "x": 13, "y": 25}
+        with self.assertRaises(ValueError):
+            editor_data.validate_anchors([valid, duplicate_pixel], 480, 320)
+        with self.assertRaises(ValueError):
+            editor_data.validate_anchors([valid, duplicate_geo], 480, 320)
+        with self.assertRaises(ValueError):
+            editor_data.validate_anchors([valid] * 21, 480, 320)
+
     def test_import_horizon_legacy_multimap_with_anchors(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "horizon-legacy.hzmap"

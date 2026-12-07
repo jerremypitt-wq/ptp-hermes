@@ -19,7 +19,7 @@ on:
       - tools/tests/test_map_editor_handlers.py
       - .github/workflows/germes-flasher-windows.yml
   push:
-    branches: [main]
+    branches: [main, fix/35-portrait-menu-channels]
     paths:
       - build.bat
       - package.bat
@@ -71,6 +71,7 @@ jobs:
             'tools/flasher/tests/test_flasher.py',
             'tools/tests/test_overlay_storage.py',
             'tools/tests/test_map_editor_handlers.py',
+            'tools/tests/test_service_center_profiles.py',
             'tools/tests/test_build_auto_package.py',
             'tools/tests/test_build_menu.py',
             'tools/tests/test_build_bat_windows.py'

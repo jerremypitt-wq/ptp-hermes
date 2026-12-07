@@ -109,7 +109,7 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("write-flash", write)
         self.assertEqual(write[write.index("--before") + 1], "no-reset")
         self.assertEqual(write[write.index("--after") + 1], "hard-reset")
-        names = [os.path.basename(arg) for arg in write if arg.lower().endswith(".bin")]
+        names = [Path(arg).name for arg in write if arg.lower().endswith(".bin")]
         self.assertIn("firmware.bin", names)
         self.assertIn("boot_app0.bin", names)  # reset OTA selector to the factory app
         self.assertNotIn("bootloader.bin", names)
@@ -213,7 +213,7 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE]), expected_fs)
         self.assertEqual(bytes(flash[0x9000:0xE000]), expected_nvs)
         self.assertEqual(bytes(flash[0x8000:0x9000]), expected_table)
-        self.assertEqual(bytes(flash[:0x1000]), expected_bootloader)
+        self.assertEqual(bytes(flash[:0x8000]), expected_bootloader)
 
     def test_firmware_only_package_still_checks_device(self):
         self.spec["parts"] = self.spec["parts"][:-1]

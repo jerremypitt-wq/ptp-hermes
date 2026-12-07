@@ -80,6 +80,25 @@ class ProfileStoreTests(unittest.TestCase):
   p["dossier"]["defaults"]["rankId"]=p["dossier"]["rankOptions"][-1]["id"]
   with self.assertRaises(ProfileError): remove_dossier_option(p,"rank",p["dossier"]["rankOptions"][-1]["id"])
 
+ def test_group_catalog_is_capped_at_fifteen_and_keys_are_profile_scoped(self):
+  p=json.loads(json.dumps(self.profile)); groups=p["dossier"]["groupOptions"]
+  for n in range(10,15):
+   p=add_dossier_option(p,"group",f"Подразделение {n+1}",f"G{n+1}")
+  self.assertEqual(len(p["dossier"]["groupOptions"]),15)
+  last=p["dossier"]["groupOptions"][-1]
+  self.assertTrue(last["id"].startswith("group.custom."))
+  with self.assertRaises(ProfileError): add_dossier_option(p,"group","Шестнадцатая","G16")
+  bad=json.loads(json.dumps(p)); bad["dossier"]["groupOptions"].append(dict(last,id="group.extra.16",legacyIndex=16,label="Extra",tag="X16"))
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
+ def test_builtin_group_ids_do_not_alias_across_different_catalogs(self):
+  hermes,horizon=self.profiles
+  hids={g["id"] for g in hermes["dossier"]["groupOptions"]}
+  zids={g["id"] for g in horizon["dossier"]["groupOptions"]}
+  self.assertTrue(hids.isdisjoint(zids))
+  self.assertEqual({r["id"] for r in hermes["dossier"]["rankOptions"]},
+                   {r["id"] for r in horizon["dossier"]["rankOptions"]})
+
  def test_dossier_editor_group_tag_and_duplicate_validation(self):
   p=json.loads(json.dumps(self.profile)); first=p["dossier"]["groupOptions"][0]
   edited=rename_dossier_option(p,"group",first["id"],"Новое подразделение","NEW")

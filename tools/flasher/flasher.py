@@ -359,26 +359,43 @@ def run_esptool(argv):
     return 0, None
 
 
-def reset_modes_for_port(port):
-    """Choose the ESP32-S3 reset sequence for the selected USB interface.
+def reset_modes_for_port(port, vid_hint=None):
+    """Choose and log the reset sequence for the selected USB interface.
 
-    Native USB-Serial/JTAG (Espressif VID 303A, e.g. 303A:1001) does not use
-    the conventional DTR/RTS reset sequence. Use esptool's usb-reset to enter
-    ROM download mode and watchdog-reset to leave it after flashing. USB-UART
-    bridges such as CH340/CP210x keep default-reset/hard-reset.
+    A GUI port entry already contains VID/PID when pySerial can see USB
+    descriptors. Keep that VID as a hint instead of re-enumerating the port
+    later in the worker thread (the native USB device may re-enumerate).
     """
-    ports, err = list_serial_ports()
-    if not err:
-        for p in ports or ():
-            if (p.device or "").casefold() == (port or "").casefold():
-                if p.vid == VID_ESP_JTAG:
-                    return "usb-reset", "watchdog-reset"
-                break
-    return "default-reset", "hard-reset"
+    vid = vid_hint
+    found = None
+    if vid is None:
+        ports, err = list_serial_ports()
+        if not err:
+            for p in ports or ():
+                if (p.device or "").casefold() == (port or "").casefold():
+                    found = p
+                    vid = p.vid
+                    break
+            if found is not None:
+                print(f"USB-интерфейс: {describe(found)}")
+            else:
+                print(f"USB-интерфейс: {port}; VID/PID не удалось определить")
+        else:
+            print(f"USB-интерфейс: {port}; не удалось перечислить USB-порты: {err}")
+    else:
+        print(f"USB-интерфейс: {port}; VID={vid:04X} (получен при выборе порта)")
+
+    if vid == VID_ESP_JTAG:
+        before, after = "usb-reset", "watchdog-reset"
+    else:
+        before, after = "default-reset", "hard-reset"
+    print(f"Последовательность esptool: --before {before}, --after {after}")
+    return before, after
 
 
-def global_argv(m, port, baud, after=None):
-    before, default_after = reset_modes_for_port(port)
+def global_argv(m, port, baud, after=None, vid_hint=None):
+    modes = m.get("_reset_modes")
+    before, default_after = modes if modes else reset_modes_for_port(port, vid_hint)
     return [
         "--chip", str(m.get("chip", "esp32s3")),
         "--port", port,
@@ -477,7 +494,7 @@ def validate_layout_images(parts):
         raise ValueError("для записи разметки нужны bootloader.bin и partitions.bin")
 
 
-def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False):
+def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False, port_vid=None):
     """Preflight before any erase/write; return whether ESP is left in download mode.
 
     The default update writes the application and boot_app0 OTA selector only.
@@ -491,6 +508,12 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
         raise ValueError("в пакете нет ФС для полной очистки")
     if write_layout:
         validate_layout_images(m["parts"])
+
+    # Resolve USB reset behavior exactly once and keep it through preflight,
+    # erase (when explicitly requested), and the subsequent flash write.
+    m.pop("_reset_modes", None)
+    m["_reset_modes"] = reset_modes_for_port(port, vid_hint=port_vid)
+
     if erase_all:
         if skip_fs:
             raise ValueError("полное стирание и сохранение ФС несовместимы")

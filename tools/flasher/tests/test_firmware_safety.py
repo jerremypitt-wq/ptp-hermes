@@ -97,6 +97,42 @@ class FirmwareSafety(unittest.TestCase):
             result = flasher.main(["--package", str(self.root), "--port", "COM8", "--no-pause", *extra])
         return result, out.getvalue()
 
+    def test_usb_aware_reset_modes_for_native_usb_and_usb_uart(self):
+        native = [types.SimpleNamespace(device="COM8", vid=0x303A)]
+        with patch.object(flasher, "list_serial_ports", return_value=(native, None)):
+            argv = flasher.global_argv(self.spec, "com8", 115200)
+        self.assertEqual(argv[argv.index("--before") + 1], "usb-reset")
+        self.assertEqual(argv[argv.index("--after") + 1], "watchdog-reset")
+
+        uart = [types.SimpleNamespace(device="COM9", vid=0x1A86)]
+        with patch.object(flasher, "list_serial_ports", return_value=(uart, None)):
+            argv = flasher.global_argv(self.spec, "COM9", 115200)
+        self.assertEqual(argv[argv.index("--before") + 1], "default-reset")
+        self.assertEqual(argv[argv.index("--after") + 1], "hard-reset")
+
+        # Unknown/manual port keeps the conservative USB-UART fallback.
+        with patch.object(flasher, "list_serial_ports", return_value=([], None)):
+            argv = flasher.global_argv(self.spec, "COM77", 115200)
+        self.assertEqual(argv[argv.index("--before") + 1], "default-reset")
+        self.assertEqual(argv[argv.index("--after") + 1], "hard-reset")
+
+    def test_native_usb_preflight_and_flash_use_the_correct_reset_sequence(self):
+        native = [types.SimpleNamespace(device="COM8", vid=0x303A)]
+        with patch.object(flasher, "list_serial_ports", return_value=(native, None)):
+            result, output = self.cli()
+        self.assertEqual(result, 0, output)
+        self.assertEqual(len(self.calls), 2)
+        read, write = self.calls
+
+        self.assertIn("read-flash", read)
+        self.assertEqual(read[read.index("--before") + 1], "usb-reset")
+        self.assertEqual(read[read.index("--after") + 1], "no-reset")
+
+        self.assertIn("write-flash", write)
+        # Preflight already left the chip in ROM download mode.
+        self.assertEqual(write[write.index("--before") + 1], "no-reset")
+        self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
+
     def test_normal_update_reads_layout_before_writing_and_skips_fs(self):
         # Same 0xC00-byte table produced from the pinned CrowPanel 16 MB CSV.
         self.assertEqual(hashlib.sha256(self.device_table[:0xC00]).hexdigest(),

@@ -199,3 +199,16 @@ Still in progress:
 - Profile Designer and Diagnostics are intentionally shown as unavailable navigation entries for now; no unfinished screen is presented as implemented functionality.
 - This is a desktop-shell modernization only. It does not change firmware transport, profile storage, device protocol or PDA firmware.
 - Panel 35/50 firmware matrix run [47884572336](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47884572336) is still separate and pending at the time of this note.
+
+
+### 2026-12-07 — Profile Designer first usable UI slice
+
+- Added an enabled «Профили» workspace to the desktop Service Center navigation.
+- Built-in Hermes and Horizon profiles load as in-memory copies; editing does not write to the source JSON files.
+- The editor supports profile title/branding, menu section labels, adding/removing/reordering editable sections, theme and variant selection, and accent-color changes.
+- A live generic PDA menu preview shows the fixed «Настройки» item at its reserved position. The fixed OS section is not selectable or editable from the menu editor.
+- «Сохранить профиль…» writes a validated custom JSON profile to the user Documents profile folder using the existing atomic save backend. «Экспорт .hprofile» creates a portable package.
+- The preview is deliberately diagonal-independent. This UI slice does not apply profiles to connected devices and does not change NVS/LittleFS.
+- Diagnostics remains disabled and is not represented as implemented.
+- Added real-Tk smoke coverage for opening the Profile Designer, adding/removing a custom section, and verifying the fixed OS section remains unchanged. Windows CI is triggered by these changes; record the final run after completion.
+- Remaining Profile Designer work: import UX, logo/asset editing, richer permission/access-profile editor, and explicit profile deployment through the future service protocol.

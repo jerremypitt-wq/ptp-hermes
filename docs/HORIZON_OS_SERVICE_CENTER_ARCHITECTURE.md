@@ -189,3 +189,12 @@ The Windows package now contains one GUI executable (`HorizonServiceCenter.exe`)
 Windows host/Tk tests, frozen GUI self-test and package build passed on run 47880309478; the later unsaved-close guard tests passed on commit 12676b63d8ae4614d2ff85316567b1852652c366. The final small log formatting change is undergoing another CI run. Firmware CI builds for Panel 35 and Panel 50 passed; no 7-inch build or hardware test was performed.
 
 **Remaining M4 item:** the firmware flasher and map uploader still have separate worker implementations. Consolidate them behind one shared device-service abstraction before calling the integration complete.
+
+
+### 2026-12-07 — Shared device worker foundation
+
+Both firmware flashing and Map Studio deployment now inherit the same `DeviceWorker` base from `tools/service_center/device_service.py`. It owns the worker thread, stdout/stderr capture, exception logging and final GUI queue event. Completion is emitted after the global output streams are restored. The application still allows only one active worker and shares COM/baud selection.
+
+This is a worker/lifecycle consolidation, not yet a complete transport consolidation: firmware flashing still calls the existing `flasher`/ `data_update` APIs, while direct map deployment calls `editor_data.upload_project`. Unifying port resolution and transport adapters is the next M4 task.
+
+Windows host/Tk tests, one-file GUI and CLI builds, frozen self-test and CLI smoke test passed on run 47882023475. Firmware build jobs for Panel 35 and Panel 50 are running on the same source commit; 7-inch remains deferred.

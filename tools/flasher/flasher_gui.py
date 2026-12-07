@@ -218,6 +218,7 @@ class MapUploadWorker(threading.Thread):
 
     def run(self):
         old_out, old_err = sys.stdout, sys.stderr
+        result = (False, "Запись карт не завершилась.")
         sys.stdout = sys.stderr = QueueWriter(self.q)
         try:
             self.q.put(("stage", "Подготовка проекта карт..."))
@@ -226,12 +227,13 @@ class MapUploadWorker(threading.Thread):
                 progress=lambda text: self.q.put(("stage", text)),
             )
             self.q.put(("progress", 100))
-            self.q.put(("done", True, f"Карты и точки записаны. Резервная копия: {backup}"))
+            result = (True, f"Карты и точки записаны. Резервная копия: {backup}")
         except Exception as error:  # noqa: BLE001 - report the device error in the shared log
             self.q.put(("log", traceback.format_exc()))
-            self.q.put(("done", False, str(error)))
+            result = (False, str(error))
         finally:
             sys.stdout, sys.stderr = old_out, old_err
+        self.q.put(("done", *result))
 
 
 class App(tk.Tk):
@@ -577,12 +579,6 @@ class App(tk.Tk):
                     if ok:
                         self.bar["value"] = 100
                     self._set_busy(False)
-                    if self.map_editor_window is not None:
-                        try:
-                            if self.map_editor_window.winfo_exists():
-                                self.map_editor_window.set_busy(False)
-                        except tk.TclError:
-                            self.map_editor_window = None
                     self.worker = None
                     self.status_var.set(msg)
                     self.log_line(msg + "\n")

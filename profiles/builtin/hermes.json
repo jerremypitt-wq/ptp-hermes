@@ -1,0 +1,440 @@
+{
+  "$schema": "../schema/horizon-profile.schema.json",
+  "schemaVersion": 1,
+  "profileId": "builtin.hermes",
+  "name": "Гермес",
+  "description": "Базовый переносимый профиль, извлечённый из исходной конфигурации ПТК «Гермес». Набор permissions и сетевые значения требуют завершения аудита/настройки.",
+  "profileState": "baseline",
+  "source": {
+    "repository": "jerremypitt-wq/ptp-hermes",
+    "ref": "fix/35-portrait-menu-channels",
+    "files": [
+      "src/germes/GermesConfig.h",
+      "src/germes/GermesStrings.cpp",
+      "src/germes/GermesTheme.cpp",
+      "src/germes/GermesBrand.cpp"
+    ]
+  },
+  "ui": {
+    "homeSections": [
+      {
+        "id": "chat.general",
+        "label": "Общий чат",
+        "icon": "chat",
+        "position": 0
+      },
+      {
+        "id": "chat.group",
+        "label": "Подразделение",
+        "icon": "users",
+        "position": 1
+      },
+      {
+        "id": "chat.announcements",
+        "label": "Объявления",
+        "icon": "megaphone",
+        "position": 2
+      },
+      {
+        "id": "contacts",
+        "label": "Контакты",
+        "icon": "contacts",
+        "position": 3
+      },
+      {
+        "id": "chats.open",
+        "label": "Открытые чаты",
+        "icon": "messages",
+        "position": 4
+      },
+      {
+        "id": "dossier",
+        "label": "Досье",
+        "icon": "dossier",
+        "position": 5
+      },
+      {
+        "id": "maps",
+        "label": "Карта",
+        "icon": "map",
+        "position": 7
+      }
+    ],
+    "fixedOsSection": {
+      "id": "os.settings",
+      "label": "Настройки ОС",
+      "editable": false,
+      "removable": false,
+      "position": 6
+    },
+    "defaultThemeId": "theme.green",
+    "defaultThemeVariant": "matrix",
+    "branding": {
+      "brandId": "ptk.hermes",
+      "brandName": "ПТК «Гермес»",
+      "appTitle": "ПТК «Гермес»",
+      "subtitle": "Полевой тактический комплекс"
+    }
+  },
+  "themes": [
+    {
+      "id": "theme.yellow",
+      "name": "Жёлтый",
+      "legacyIndex": 0,
+      "variants": {
+        "matrix": {
+          "bg": "#0D0D0D",
+          "panel": "#141414",
+          "panel2": "#080808",
+          "border": "#808038",
+          "accent": "#FFFF00",
+          "accentText": "#080808",
+          "text": "#FFFF00",
+          "textDim": "#C6C67B",
+          "incoming": "#181818",
+          "outgoing": "#202020",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#FFFF00",
+          "headerBg": "#0D0D0D",
+          "tileEnd": "#141414"
+        },
+        "hermes": {
+          "bg": "#10151B",
+          "panel": "#1B242E",
+          "panel2": "#111A23",
+          "border": "#455463",
+          "accent": "#FFFF00",
+          "accentText": "#080808",
+          "text": "#E7EDF3",
+          "textDim": "#AAB7C4",
+          "incoming": "#202C37",
+          "outgoing": "#293B48",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#86D99B",
+          "headerBg": "#151F29",
+          "tileEnd": "#1B242E"
+        }
+      }
+    },
+    {
+      "id": "theme.white",
+      "name": "Белый",
+      "legacyIndex": 1,
+      "variants": {
+        "matrix": {
+          "bg": "#0D0D0D",
+          "panel": "#141414",
+          "panel2": "#080808",
+          "border": "#808080",
+          "accent": "#FFFFFF",
+          "accentText": "#080808",
+          "text": "#FFFFFF",
+          "textDim": "#BDBDBD",
+          "incoming": "#181818",
+          "outgoing": "#202020",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#FFFFFF",
+          "headerBg": "#0D0D0D",
+          "tileEnd": "#141414"
+        },
+        "hermes": {
+          "bg": "#10151B",
+          "panel": "#1B242E",
+          "panel2": "#111A23",
+          "border": "#455463",
+          "accent": "#FFFFFF",
+          "accentText": "#080808",
+          "text": "#E7EDF3",
+          "textDim": "#AAB7C4",
+          "incoming": "#202C37",
+          "outgoing": "#293B48",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#86D99B",
+          "headerBg": "#151F29",
+          "tileEnd": "#1B242E"
+        }
+      }
+    },
+    {
+      "id": "theme.red",
+      "name": "Красный",
+      "legacyIndex": 2,
+      "variants": {
+        "matrix": {
+          "bg": "#0D0D0D",
+          "panel": "#141414",
+          "panel2": "#080808",
+          "border": "#944646",
+          "accent": "#FF5959",
+          "accentText": "#080808",
+          "text": "#FF5959",
+          "textDim": "#ECA3A3",
+          "incoming": "#181818",
+          "outgoing": "#202020",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#FF5959",
+          "headerBg": "#0D0D0D",
+          "tileEnd": "#141414"
+        },
+        "hermes": {
+          "bg": "#10151B",
+          "panel": "#1B242E",
+          "panel2": "#111A23",
+          "border": "#455463",
+          "accent": "#FF5959",
+          "accentText": "#080808",
+          "text": "#E7EDF3",
+          "textDim": "#AAB7C4",
+          "incoming": "#202C37",
+          "outgoing": "#293B48",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#86D99B",
+          "headerBg": "#151F29",
+          "tileEnd": "#1B242E"
+        }
+      }
+    },
+    {
+      "id": "theme.steel",
+      "name": "Стальной",
+      "legacyIndex": 3,
+      "variants": {
+        "matrix": {
+          "bg": "#0D0D0D",
+          "panel": "#141414",
+          "panel2": "#080808",
+          "border": "#347480",
+          "accent": "#00E5FF",
+          "accentText": "#080808",
+          "text": "#00E5FF",
+          "textDim": "#83BCC7",
+          "incoming": "#181818",
+          "outgoing": "#202020",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#00E5FF",
+          "headerBg": "#0D0D0D",
+          "tileEnd": "#141414"
+        },
+        "hermes": {
+          "bg": "#10151B",
+          "panel": "#1B242E",
+          "panel2": "#111A23",
+          "border": "#455463",
+          "accent": "#00E5FF",
+          "accentText": "#080808",
+          "text": "#E7EDF3",
+          "textDim": "#AAB7C4",
+          "incoming": "#202C37",
+          "outgoing": "#293B48",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#86D99B",
+          "headerBg": "#151F29",
+          "tileEnd": "#1B242E"
+        }
+      }
+    },
+    {
+      "id": "theme.green",
+      "name": "Зелёный",
+      "legacyIndex": 4,
+      "variants": {
+        "matrix": {
+          "bg": "#0D0D0D",
+          "panel": "#141414",
+          "panel2": "#080808",
+          "border": "#276937",
+          "accent": "#00FF41",
+          "accentText": "#080808",
+          "text": "#00FF41",
+          "textDim": "#76B986",
+          "incoming": "#181818",
+          "outgoing": "#202020",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#00FF41",
+          "headerBg": "#0D0D0D",
+          "tileEnd": "#141414"
+        },
+        "hermes": {
+          "bg": "#10151B",
+          "panel": "#1B242E",
+          "panel2": "#111A23",
+          "border": "#455463",
+          "accent": "#00FF41",
+          "accentText": "#080808",
+          "text": "#E7EDF3",
+          "textDim": "#AAB7C4",
+          "incoming": "#202C37",
+          "outgoing": "#293B48",
+          "danger": "#AD3434",
+          "dangerText": "#FFFFFF",
+          "dangerFg": "#FFAAAA",
+          "ok": "#86D99B",
+          "headerBg": "#151F29",
+          "tileEnd": "#1B242E"
+        }
+      }
+    }
+  ],
+  "dossier": {
+    "defaults": {
+      "callsign": "Новичок",
+      "characterName": "",
+      "rankId": "rank.0",
+      "groupId": "group.0"
+    },
+    "rankOptions": [
+      {
+        "id": "rank.0",
+        "label": "Рядовой",
+        "legacyIndex": 0
+      },
+      {
+        "id": "rank.1",
+        "label": "Сержант",
+        "legacyIndex": 1
+      },
+      {
+        "id": "rank.2",
+        "label": "Офицер",
+        "legacyIndex": 2
+      },
+      {
+        "id": "rank.3",
+        "label": "Командир",
+        "legacyIndex": 3
+      }
+    ],
+    "groupOptions": [
+      {
+        "id": "group.0",
+        "label": "Штаб",
+        "tag": "ШТБ",
+        "legacyIndex": 0
+      },
+      {
+        "id": "group.1",
+        "label": "1-я рота",
+        "tag": "1Р",
+        "legacyIndex": 1
+      },
+      {
+        "id": "group.2",
+        "label": "2-я рота",
+        "tag": "2Р",
+        "legacyIndex": 2
+      },
+      {
+        "id": "group.3",
+        "label": "Разведка",
+        "tag": "РЗВ",
+        "legacyIndex": 3
+      },
+      {
+        "id": "group.4",
+        "label": "Снайперы",
+        "tag": "СНП",
+        "legacyIndex": 4
+      },
+      {
+        "id": "group.5",
+        "label": "Штурмовая",
+        "tag": "ШТМ",
+        "legacyIndex": 5
+      },
+      {
+        "id": "group.6",
+        "label": "Сапёры",
+        "tag": "СПР",
+        "legacyIndex": 6
+      },
+      {
+        "id": "group.7",
+        "label": "Связь",
+        "tag": "СВЗ",
+        "legacyIndex": 7
+      },
+      {
+        "id": "group.8",
+        "label": "Медики",
+        "tag": "МЕД",
+        "legacyIndex": 8
+      },
+      {
+        "id": "group.9",
+        "label": "Резерв",
+        "tag": "РЕЗ",
+        "legacyIndex": 9
+      }
+    ],
+    "accessProfiles": [
+      {
+        "id": "access.rank.0",
+        "name": "Рядовой",
+        "legacyRankIndex": 0,
+        "permissions": [],
+        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+      },
+      {
+        "id": "access.rank.1",
+        "name": "Сержант",
+        "legacyRankIndex": 1,
+        "permissions": [],
+        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+      },
+      {
+        "id": "access.rank.2",
+        "name": "Офицер",
+        "legacyRankIndex": 2,
+        "permissions": [],
+        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+      },
+      {
+        "id": "access.rank.3",
+        "name": "Командир",
+        "legacyRankIndex": 3,
+        "permissions": [],
+        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+      }
+    ],
+    "permissionMigration": "not-audited"
+  },
+  "boot": {
+    "profileName": "ПТК «Гермес»",
+    "subtitle": "Полевой тактический комплекс",
+    "logoAsset": null,
+    "backgroundColor": "#0D0D0D"
+  },
+  "network": {
+    "initialSetup": {
+      "regionCode": 0,
+      "hopLimit": 3,
+      "txEnabled": null,
+      "nodeRoleCode": 0
+    },
+    "channels": [],
+    "chatChannelAssignments": {
+      "general": 0,
+      "group": 1,
+      "announcements": 2
+    }
+  },
+  "assets": []
+}

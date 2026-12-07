@@ -25,6 +25,14 @@ class ProfileStoreTests(unittest.TestCase):
   with self.assertRaises(ProfileError): validate_profile(bad)
   bad=json.loads(json.dumps(self.profile)); bad["dossier"]["defaults"]["groupId"]="group.missing"
   with self.assertRaises(ProfileError): validate_profile(bad)
+ def test_builtin_dossier_defaults_match_profile_options(self):
+  for profile in self.profiles:
+   dossier=profile["dossier"]; defaults=dossier["defaults"]
+   self.assertIn(defaults["rankId"],{item["id"] for item in dossier["rankOptions"]})
+   self.assertIn(defaults["groupId"],{item["id"] for item in dossier["groupOptions"]})
+   self.assertLessEqual(len(defaults["callsign"]),39)
+   self.assertLessEqual(len(defaults["characterName"]),39)
+
  def test_dossier_default_text_is_bounded(self):
   bad=json.loads(json.dumps(self.profile)); bad["dossier"]["defaults"]["callsign"]="x"*40
   with self.assertRaises(ProfileError): validate_profile(bad)

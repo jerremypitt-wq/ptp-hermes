@@ -699,6 +699,8 @@ class App(tk.Tk):
         window.rowconfigure(0, weight=1)
         notebook = ttk.Notebook(window)
         notebook.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
+        window._profile_dossier_notebook = notebook
+        self._profile_dossier_editor_window = window
         pages = {}
         for kind, title in (("rank", "Звания"), ("group", "Подразделения")):
             frame = ttk.Frame(notebook, padding=12)

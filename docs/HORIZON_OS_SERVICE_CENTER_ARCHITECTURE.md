@@ -207,3 +207,11 @@ The Service Center now has a shared worker/event base and a shared serial-port r
 The transport implementation is not yet fully unified: the firmware worker still delegates to flasher and data_update, while Map Studio delegates to editor_data.upload_project. A higher-level DeviceService facade for these operation adapters remains the next task.
 
 Windows host/Tk and frozen package tests passed on run 47883288678 at commit e3d066b891a73d18cae7c20b9755c453fd227c31. Follow-up regression coverage for VID propagation is running in 47883584610. No physical device operation is claimed.
+
+
+### 2026-12-07 — Validation update
+
+- Windows run 47883584610 completed successfully: VID propagation regression, host/Tk tests, frozen GUI build and CLI smoke all passed at commit 5431b8184d9edd54cee6af010b621a0370ec3f47.
+- Final GUI branding and map-project dialog cleanup is being checked on run 47884173161 at commit 79c4668c0147354fedf7e14fba11417a8a9c2f98.
+- Firmware matrix run 47883941770 was cancelled before Panel 35/50 compilation completed. The last successful Panel 35/50 build remains 47874627931. A fresh non-cancelled matrix is still required; Panel 70 remains excluded.
+- No physical PDA flashing, map upload or storage-preservation test is claimed.

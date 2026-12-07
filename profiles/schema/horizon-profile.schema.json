@@ -5,91 +5,603 @@
   "description": "Portable user/game configuration. It intentionally contains no display diagonal or board binding.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "profileId", "name", "profileState", "ui", "themes", "dossier", "boot", "network"],
+  "required": [
+    "schemaVersion",
+    "profileId",
+    "name",
+    "profileState",
+    "ui",
+    "themes",
+    "dossier",
+    "boot",
+    "network"
+  ],
   "properties": {
-    "$schema": {"type": "string"},
-    "schemaVersion": {"const": 1},
-    "profileId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,95}$"},
-    "name": {"type": "string", "minLength": 1, "maxLength": 80},
-    "description": {"type": "string", "maxLength": 500},
-    "profileState": {"enum": ["baseline", "draft", "ready"]},
-    "source": {"type": "object", "additionalProperties": false, "properties": {
-      "repository": {"type": "string"}, "ref": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}
-    }},
-    "ui": {"type": "object", "additionalProperties": false, "required": ["homeSections", "fixedOsSection"], "properties": {
-      "homeSections": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"$ref": "#/$defs/menuSection"}, "uniqueItems": true},
-      "fixedOsSection": {"const": {"id": "os.settings", "label": "Настройки ОС", "editable": false, "removable": false, "position": 6}},
-      "defaultThemeId": {"type": "string"},
-      "defaultThemeVariant": {"type": "string"},
-      "branding": {"type": "object", "additionalProperties": false, "properties": {
-        "brandId": {"type": "string"}, "brandName": {"type": "string"}, "appTitle": {"type": "string"}, "subtitle": {"type": "string"}
-      }}
-    }},
-    "themes": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/theme"}},
-    "dossier": {"type": "object", "additionalProperties": false, "required": ["defaults", "rankOptions", "groupOptions", "accessProfiles", "permissionMigration"], "properties": {
-      "defaults": {"type": "object", "additionalProperties": false, "required": ["callsign", "characterName"], "properties": {
-        "callsign": {"type": "string", "maxLength": 39}, "characterName": {"type": "string", "maxLength": 39},
-        "rankId": {"type": "string"}, "groupId": {"type": "string"}
-      }},
-      "rankOptions": {"type": "array", "items": {"$ref": "#/$defs/labelOption"}},
-      "groupOptions": {"type": "array", "items": {"$ref": "#/$defs/groupOption"}},
-      "accessProfiles": {"type": "array", "items": {"$ref": "#/$defs/accessProfile"}},
-      "permissionMigration": {"enum": ["not-audited", "mapped", "customized"]}
-    }},
-    "boot": {"type": "object", "additionalProperties": false, "required": ["profileName", "logoAsset"], "properties": {
-      "profileName": {"type": "string", "maxLength": 80}, "subtitle": {"type": "string", "maxLength": 120},
-      "logoAsset": {"type": ["string", "null"]}, "backgroundColor": {"$ref": "#/$defs/color"}
-    }},
-    "network": {"type": "object", "additionalProperties": false, "required": ["initialSetup", "channels", "chatChannelAssignments"], "properties": {
-      "initialSetup": {"type": "object", "additionalProperties": false, "required": ["regionCode", "hopLimit", "txEnabled", "nodeRoleCode"], "properties": {
-        "regionCode": {"type": ["integer", "null"], "minimum": 0, "maximum": 255},
-        "hopLimit": {"type": ["integer", "null"], "minimum": 1, "maximum": 7},
-        "txEnabled": {"type": ["boolean", "null"]},
-        "nodeRoleCode": {"type": ["integer", "null"], "minimum": 0, "maximum": 255}
-      }},
-      "channels": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/channel"}},
-      "chatChannelAssignments": {"type": "object", "additionalProperties": false, "required": ["general", "group", "announcements"], "properties": {
-        "general": {"type": "integer", "minimum": 0, "maximum": 7}, "group": {"type": "integer", "minimum": 0, "maximum": 7}, "announcements": {"type": "integer", "minimum": 0, "maximum": 7}
-      }}
-    }},
-    "assets": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "path", "mediaType"], "properties": {
-      "id": {"type": "string"}, "path": {"type": "string"}, "mediaType": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}
-    }}}
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "profileId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,95}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "profileState": {
+      "enum": [
+        "baseline",
+        "draft",
+        "ready"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "homeSections",
+        "fixedOsSection"
+      ],
+      "properties": {
+        "homeSections": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/menuSection"
+          },
+          "uniqueItems": true
+        },
+        "fixedOsSection": {
+          "const": {
+            "id": "os.settings",
+            "label": "Настройки",
+            "editable": false,
+            "removable": false,
+            "position": 6
+          }
+        },
+        "defaultThemeId": {
+          "type": "string"
+        },
+        "defaultThemeVariant": {
+          "type": "string"
+        },
+        "branding": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "brandId": {
+              "type": "string"
+            },
+            "brandName": {
+              "type": "string"
+            },
+            "appTitle": {
+              "type": "string"
+            },
+            "subtitle": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "themes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/$defs/theme"
+      }
+    },
+    "dossier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "defaults",
+        "rankOptions",
+        "groupOptions",
+        "accessProfiles",
+        "permissionMigration"
+      ],
+      "properties": {
+        "defaults": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "callsign",
+            "characterName"
+          ],
+          "properties": {
+            "callsign": {
+              "type": "string",
+              "maxLength": 39
+            },
+            "characterName": {
+              "type": "string",
+              "maxLength": 39
+            },
+            "rankId": {
+              "type": "string"
+            },
+            "groupId": {
+              "type": "string"
+            }
+          }
+        },
+        "rankOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/labelOption"
+          }
+        },
+        "groupOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/groupOption"
+          }
+        },
+        "accessProfiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/accessProfile"
+          }
+        },
+        "permissionMigration": {
+          "enum": [
+            "not-audited",
+            "mapped",
+            "customized"
+          ]
+        }
+      }
+    },
+    "boot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profileName",
+        "logoAsset"
+      ],
+      "properties": {
+        "profileName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "logoAsset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "backgroundColor": {
+          "$ref": "#/$defs/color"
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "initialSetup",
+        "channels",
+        "chatChannelAssignments"
+      ],
+      "properties": {
+        "initialSetup": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "regionCode",
+            "hopLimit",
+            "txEnabled",
+            "nodeRoleCode"
+          ],
+          "properties": {
+            "regionCode": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 255
+            },
+            "hopLimit": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 7
+            },
+            "txEnabled": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "nodeRoleCode": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        "channels": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/channel"
+          }
+        },
+        "chatChannelAssignments": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "general",
+            "group",
+            "announcements"
+          ],
+          "properties": {
+            "general": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            },
+            "group": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            },
+            "announcements": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            }
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "path",
+          "mediaType"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          }
+        }
+      }
+    }
   },
   "$defs": {
-    "menuSection": {"type": "object", "additionalProperties": false, "required": ["id", "label", "icon", "position"], "properties": {
-      "id": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{1,63}$"}, "label": {"type": "string", "minLength": 1, "maxLength": 48},
-      "icon": {"type": "string", "maxLength": 48}, "position": {"type": "integer", "minimum": 0, "maximum": 31}, "enabled": {"type": "boolean", "default": true}
-    }},
-    "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
-    "theme": {"type": "object", "additionalProperties": false, "required": ["id", "name", "variants"], "properties": {
-      "id": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{1,63}$"}, "name": {"type": "string", "minLength": 1, "maxLength": 48},
-      "legacyIndex": {"type": ["integer", "null"], "minimum": 0}, "variants": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/palette"}},
-      "defaultVariant": {"type": "string"}
-    }},
-    "palette": {"type": "object", "additionalProperties": false, "required": ["bg", "panel", "panel2", "border", "accent", "accentText", "text", "textDim", "incoming", "outgoing", "danger", "ok", "headerBg", "tileEnd"], "properties": {
-      "bg": {"$ref": "#/$defs/color"}, "panel": {"$ref": "#/$defs/color"}, "panel2": {"$ref": "#/$defs/color"}, "border": {"$ref": "#/$defs/color"},
-      "accent": {"$ref": "#/$defs/color"}, "accentText": {"$ref": "#/$defs/color"}, "text": {"$ref": "#/$defs/color"}, "textDim": {"$ref": "#/$defs/color"},
-      "incoming": {"$ref": "#/$defs/color"}, "outgoing": {"$ref": "#/$defs/color"}, "danger": {"$ref": "#/$defs/color"},
-      "dangerText": {"$ref": "#/$defs/color"}, "dangerFg": {"$ref": "#/$defs/color"}, "ok": {"$ref": "#/$defs/color"},
-      "headerBg": {"$ref": "#/$defs/color"}, "tileEnd": {"$ref": "#/$defs/color"}
-    }},
-    "labelOption": {"type": "object", "additionalProperties": false, "required": ["id", "label", "legacyIndex"], "properties": {
-      "id": {"type": "string"}, "label": {"type": "string", "maxLength": 48}, "legacyIndex": {"type": "integer", "minimum": 0, "maximum": 255}
-    }},
-    "groupOption": {"type": "object", "additionalProperties": false, "required": ["id", "label", "tag", "legacyIndex"], "properties": {
-      "id": {"type": "string"}, "label": {"type": "string", "maxLength": 48}, "tag": {"type": "string", "maxLength": 12}, "legacyIndex": {"type": "integer", "minimum": 0, "maximum": 255}
-    }},
-    "accessProfile": {"type": "object", "additionalProperties": false, "required": ["id", "name", "legacyRankIndex", "permissions"], "properties": {
-      "id": {"type": "string"}, "name": {"type": "string", "maxLength": 48}, "legacyRankIndex": {"type": "integer", "minimum": 0, "maximum": 255},
-      "permissions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{1,95}$"}},
-      "migrationNote": {"type": "string", "maxLength": 300}
-    }},
-    "channel": {"type": "object", "additionalProperties": false, "required": ["index", "name", "role", "keyMode"], "properties": {
-      "index": {"type": "integer", "minimum": 0, "maximum": 7}, "name": {"type": "string", "maxLength": 31},
-      "role": {"enum": ["primary", "secondary", "disabled"]}, "keyMode": {"enum": ["none", "default", "simple", "custom", "preserve-device"]},
-      "simpleKeyIndex": {"type": "integer", "minimum": 0, "maximum": 11},
-      "secretRef": {"type": "string", "description": "Reference to separately protected key material; never inline plaintext by default."}
-    }}
+    "menuSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "icon",
+        "position"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]{1,63}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "variants"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]{1,63}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "legacyIndex": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "variants": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/palette"
+          }
+        },
+        "defaultVariant": {
+          "type": "string"
+        }
+      }
+    },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bg",
+        "panel",
+        "panel2",
+        "border",
+        "accent",
+        "accentText",
+        "text",
+        "textDim",
+        "incoming",
+        "outgoing",
+        "danger",
+        "ok",
+        "headerBg",
+        "tileEnd"
+      ],
+      "properties": {
+        "bg": {
+          "$ref": "#/$defs/color"
+        },
+        "panel": {
+          "$ref": "#/$defs/color"
+        },
+        "panel2": {
+          "$ref": "#/$defs/color"
+        },
+        "border": {
+          "$ref": "#/$defs/color"
+        },
+        "accent": {
+          "$ref": "#/$defs/color"
+        },
+        "accentText": {
+          "$ref": "#/$defs/color"
+        },
+        "text": {
+          "$ref": "#/$defs/color"
+        },
+        "textDim": {
+          "$ref": "#/$defs/color"
+        },
+        "incoming": {
+          "$ref": "#/$defs/color"
+        },
+        "outgoing": {
+          "$ref": "#/$defs/color"
+        },
+        "danger": {
+          "$ref": "#/$defs/color"
+        },
+        "dangerText": {
+          "$ref": "#/$defs/color"
+        },
+        "dangerFg": {
+          "$ref": "#/$defs/color"
+        },
+        "ok": {
+          "$ref": "#/$defs/color"
+        },
+        "headerBg": {
+          "$ref": "#/$defs/color"
+        },
+        "tileEnd": {
+          "$ref": "#/$defs/color"
+        }
+      }
+    },
+    "labelOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "legacyIndex"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "legacyIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "groupOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "tag",
+        "legacyIndex"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "legacyIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "accessProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "legacyRankIndex",
+        "permissions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "legacyRankIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "permissions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9._-]{1,95}$"
+          }
+        },
+        "migrationNote": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "channel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "name",
+        "role",
+        "keyMode"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 31
+        },
+        "role": {
+          "enum": [
+            "primary",
+            "secondary",
+            "disabled"
+          ]
+        },
+        "keyMode": {
+          "enum": [
+            "none",
+            "default",
+            "simple",
+            "custom",
+            "preserve-device"
+          ]
+        },
+        "simpleKeyIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "secretRef": {
+          "type": "string",
+          "description": "Reference to separately protected key material; never inline plaintext by default."
+        }
+      }
+    }
   }
 }

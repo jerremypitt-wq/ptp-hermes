@@ -82,9 +82,10 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - [x] Add a background map-upload worker and block concurrent firmware/map writes.
 - [x] Protect unsaved map edits when the main Service Center window is closed.
 - [x] Build and frozen self-test the one-GUI-executable package on commit `03320d6c184a1866be758d4d69e97819dfc6e0ae`.
-- [ ] Consolidate the firmware and map upload workers behind one shared device-service abstraction; they currently use separate worker implementations.
-- [ ] Re-run the final Windows package after the unsaved-close guard and small log formatting fix.
-- **Exit:** one desktop application opens Map Studio, uses one device/port service, and has verified packaged deployment behavior.
+- [x] Consolidate stdout/stderr capture, thread lifecycle, exception reporting and GUI completion events into shared `DeviceWorker`/`QueueWriter` in `tools/service_center/device_service.py`.
+- [ ] Unify serial-port resolution and the actual firmware/map transport adapters behind the same device-service API; operation-specific `go()` methods still call their existing transport modules.
+- [x] Re-run the final Windows package after the unsaved-close guard and log formatting fix: host/Tk tests, one-file builds, frozen GUI self-test and CLI smoke all passed on commit `3e25b4c20b0489890797867327f8e723994406bf`.
+- **Exit:** one desktop application opens Map Studio, uses one unified device/port/transport service, and has verified packaged deployment behavior.
 
 ### Map Stage M5 — Upload parity and regression
 - Verify LittleFS is mounted without formatting.
@@ -128,3 +129,12 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - `build_exe.bat` now produces `HorizonServiceCenter.exe` and the optional console recovery utility `HorizonServiceCenter-CLI.exe`. The legacy `map_editor_app.py` remains only as a developer entrypoint and is not included in the product package.
 - Windows host tests, real Tk widget tests and frozen EXE self-test passed on commit `03320d6c184a1866be758d4d69e97819dfc6e0ae`; the unsaved-close guard host/Tk tests passed on `12676b63d8ae4614d2ff85316567b1852652c366`. A further Windows run for the final log-format fix is pending.
 - Firmware build matrix: Panel 35 and Panel 50 both passed on workflow run [47874627931](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47874627931). The 7-inch target remains excluded. These are CI builds, not hardware tests.
+
+
+### 2026-12-07 — Shared device worker foundation
+
+- Added `tools/service_center/device_service.py` with common `DeviceWorker` and `QueueWriter`.
+- Both `FlashWorker` and `MapUploadWorker` now inherit the same worker lifecycle, stdout/stderr bridge, exception logging, completion event and queue protocol. Completion is queued only after stdout/stderr are restored, preventing the UI from starting a second write while the previous worker still owns the global stream redirect.
+- The Service Center keeps a single active worker and shares the selected COM port/baud and GUI log/progress.
+- Windows host tests and real Tk tests passed; the frozen GUI and CLI were built and smoke-tested successfully on commit `3e25b4c20b0489890797867327f8e723994406bf`.
+- **Still outstanding:** consolidate port resolution and transport calls into one higher-level service API. Current firmware and map operations still invoke their respective existing flasher/data-update and editor upload functions.

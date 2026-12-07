@@ -46,6 +46,12 @@ class ProfileStoreTests(unittest.TestCase):
   bad=json.loads(json.dumps(self.profile)); bad["dossier"]["accessProfiles"][0]["permissions"]=[{}]
   with self.assertRaises(ProfileError): validate_profile(bad)
 
+ def test_theme_default_variant_and_palette_are_validated(self):
+  bad=json.loads(json.dumps(self.profile)); bad["ui"]["defaultThemeVariant"]="missing"
+  with self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["themes"][0]["variants"]["broken"]={"bg":"not-a-color"}
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
  def test_asset_metadata_paths_and_hashes_are_validated(self):
   bad=json.loads(json.dumps(self.profile)); bad["assets"]=[{"id":"logo","path":"../outside","mediaType":"image/png"}]
   with self.assertRaises(ProfileError): validate_profile(bad)

@@ -181,9 +181,9 @@ def validate_profile(profile: object) -> dict:
             raise ProfileError("Некорректный или повторяющийся индекс радиоканала")
         if not isinstance(name,str) or len(name)>31:
             raise ProfileError("Некорректное имя радиоканала")
-        if role not in {"primary","secondary","disabled"}:
+        if not isinstance(role,str) or role not in {"primary","secondary","disabled"}:
             raise ProfileError("Некорректная роль радиоканала")
-        if key_mode not in {"none","default","simple","custom","preserve-device"}:
+        if not isinstance(key_mode,str) or key_mode not in {"none","default","simple","custom","preserve-device"}:
             raise ProfileError("Некорректный режим ключа радиоканала")
         simple_index=channel.get("simpleKeyIndex")
         if simple_index is not None and (

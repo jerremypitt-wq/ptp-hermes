@@ -36,6 +36,24 @@ class ProfileStoreTests(unittest.TestCase):
    self.assertLessEqual(len(defaults["callsign"]),39)
    self.assertLessEqual(len(defaults["characterName"]),39)
 
+ def test_dossier_option_ids_labels_and_legacy_indices_are_unique(self):
+  bad=json.loads(json.dumps(self.profile)); bad["dossier"]["rankOptions"][1]["id"]=bad["dossier"]["rankOptions"][0]["id"]
+  with self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["dossier"]["groupOptions"][1]["tag"]=bad["dossier"]["groupOptions"][0]["tag"]
+  with self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["dossier"]["accessProfiles"][0]["legacyRankIndex"]=99
+  with self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["dossier"]["accessProfiles"][0]["permissions"]=[{}]
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
+ def test_asset_metadata_paths_and_hashes_are_validated(self):
+  bad=json.loads(json.dumps(self.profile)); bad["assets"]=[{"id":"logo","path":"../outside","mediaType":"image/png"}]
+  with self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["assets"]=[{"id":"logo","path":"logo.png","mediaType":"image/png","sha256":"not-a-hash"}]
+  with self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["assets"]=[{"id":"logo","path":"logo.png","mediaType":"image/png"},{"id":"logo","path":"other.png","mediaType":"image/png"}]
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
  def test_dossier_default_text_is_bounded(self):
   bad=json.loads(json.dumps(self.profile)); bad["dossier"]["defaults"]["callsign"]="x"*40
   with self.assertRaises(ProfileError): validate_profile(bad)

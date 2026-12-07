@@ -4,10 +4,10 @@
 
 Запуск из исходников (любой Python 3.10+ с tkinter + requirements.txt):
   python flasher_gui.py
-Полевая сборка: build_exe.bat -> dist/GermesFlasher.exe.
+Сборка продукта: build_exe.bat -> dist/HorizonServiceCenter.exe.
 
-Ядро прошивки переиспользуется из flasher.py (манифест, порты, esptool),
-ZIP-пакет - из package.py. Сама запись идёт в фоновом потоке, окно живое.
+Прошивальщик и Map Studio работают в одном процессе и используют общий
+порт, журнал, очередь событий и базовый поток операций устройства.
 """
 import os
 import queue
@@ -123,7 +123,7 @@ class FlashWorker(DeviceWorker):
         if self.erase_all and not self.write_layout:
             self.fail("Полное стирание требует явного разрешения переписать загрузчик и таблицу разделов")
             return
-        print(f"{flasher.APP}: прошивка ПДА «Гермес»")
+        print(f"{flasher.APP}: прошивка ПДА")
         print(f"Пакет: {m.get('name', '?')}")
         print(f"Прошивка: v{m.get('fw_version', '?')}")
         print(f"Плата: {flasher.panel_label(m)}")

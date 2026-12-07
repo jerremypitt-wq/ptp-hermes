@@ -135,3 +135,16 @@ Horizon Service Center is a multi-function configuration and maintenance applica
 - Ported Horizon's WGS84 anchor editing workflow into the current Hermes editor, preserving the Hermes map-set model, stable point IDs, map tabs and preview controls.
 - Added real Tk smoke coverage for anchor creation, project save/reopen and exclusion from PDA deployment output.
 - **Status:** implementation committed; Windows GUI smoke and packaging checks pending.
+
+
+### 2026-12-07 — Service Center single-app checkpoint
+
+**Map migration:** M2 and M3 completed. Legacy Horizon v2, Hermes v2 and single-map archives load into canonical v3; WGS84 anchors persist in desktop projects only. Real Tk smoke tests cover anchor editing, save/reopen and exclusion from PDA data packages.
+
+**Service Center integration:** M4 is in progress. Map Studio is now launched from the Service Center in the same process, uses the shared COM/baud selection and main log/progress queue, and is no longer a separate packaged GUI. The official GUI artifact is `HorizonServiceCenter.exe`; `HorizonServiceCenter-CLI.exe` is an optional console recovery tool. Firmware and map writes are mutually exclusive. Remaining M4 work: consolidate their worker/transport logic behind one shared device service and rerun the latest frozen package after the final close/log fixes.
+
+**Verification**
+- Windows host tests, real Tk UI, frozen GUI self-test and packaging passed on [run 47880309478](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47880309478).
+- Unsaved Map Studio exit guard passed host/Tk tests on commit `12676b63d8ae4614d2ff85316567b1852652c366`.
+- Panel 35 and Panel 50 firmware build/package jobs passed on [run 47874627931](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47874627931); 7-inch target was not built.
+- No physical PDA flash, map upload or storage-preservation test is claimed.

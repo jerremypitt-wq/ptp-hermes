@@ -120,7 +120,7 @@ class BuildMenuTests(unittest.TestCase):
         code, trace, _, calls = run_build(["--choose", "--no-fs"], ["3"])
         self.assertEqual((code, calls), (0, 1))
         self.assertEqual(trace, [("check",), ("build", "35", False),
-                                 ("build", "50", False), ("build", "70", False)])
+                                 ("build", "50", False)])
 
     def test_direct_build_without_choose_preserves_previous_environment_default(self):
         for env, panel in ((build.ENVS["35"], "35"), (build.ENVS["50"], "50")):

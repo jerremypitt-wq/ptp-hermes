@@ -164,6 +164,7 @@
         },
         "groupOptions": {
           "type": "array",
+          "maxItems": 15,
           "items": {
             "$ref": "#/$defs/groupOption"
           }

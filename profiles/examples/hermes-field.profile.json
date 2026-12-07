@@ -276,13 +276,15 @@
         "id": "private",
         "label": "Рядовой",
         "level": 0,
-        "permissions": []
+        "permissions": [],
+        "wireCode": 0
       },
       {
         "id": "sergeant",
         "label": "Сержант",
         "level": 1,
-        "permissions": []
+        "permissions": [],
+        "wireCode": 1
       },
       {
         "id": "officer",
@@ -291,7 +293,8 @@
         "permissions": [
           "announcement.publish",
           "map.poi.create_shared"
-        ]
+        ],
+        "wireCode": 2
       },
       {
         "id": "commander",
@@ -301,81 +304,97 @@
           "announcement.publish",
           "map.poi.create_shared",
           "map.poi.delete_any"
-        ]
+        ],
+        "wireCode": 3
       }
     ],
     "groups": [
       {
         "id": "staff",
         "name": "Штаб",
-        "networkTag": "ШТБ"
+        "networkTag": "ШТБ",
+        "wireCode": 0
       },
       {
         "id": "company_1",
         "name": "1-я рота",
-        "networkTag": "1Р"
+        "networkTag": "1Р",
+        "wireCode": 1
       },
       {
         "id": "company_2",
         "name": "2-я рота",
-        "networkTag": "2Р"
+        "networkTag": "2Р",
+        "wireCode": 2
       },
       {
         "id": "recon",
         "name": "Разведка",
-        "networkTag": "РЗВ"
+        "networkTag": "РЗВ",
+        "wireCode": 3
       },
       {
         "id": "snipers",
         "name": "Снайперы",
-        "networkTag": "СНП"
+        "networkTag": "СНП",
+        "wireCode": 4
       },
       {
         "id": "assault",
         "name": "Штурмовая",
-        "networkTag": "ШТМ"
+        "networkTag": "ШТМ",
+        "wireCode": 5
       },
       {
         "id": "engineers",
         "name": "Сапёры",
-        "networkTag": "СПР"
+        "networkTag": "СПР",
+        "wireCode": 6
       },
       {
         "id": "signals",
         "name": "Связь",
-        "networkTag": "СВЗ"
+        "networkTag": "СВЗ",
+        "wireCode": 7
       },
       {
         "id": "medics",
         "name": "Медики",
-        "networkTag": "МЕД"
+        "networkTag": "МЕД",
+        "wireCode": 8
       },
       {
         "id": "reserve",
         "name": "Резерв",
-        "networkTag": "РЕЗ"
+        "networkTag": "РЕЗ",
+        "wireCode": 9
       }
     ],
     "poiTypes": [
       {
         "id": "point",
-        "label": "Точка интереса"
+        "label": "Точка интереса",
+        "wireCode": 0
       },
       {
         "id": "command_post",
-        "label": "КП"
+        "label": "КП",
+        "wireCode": 1
       },
       {
         "id": "firing_position",
-        "label": "Огневая точка"
+        "label": "Огневая точка",
+        "wireCode": 2
       },
       {
         "id": "mine",
-        "label": "Мина/растяжка"
+        "label": "Мина/растяжка",
+        "wireCode": 3
       },
       {
         "id": "vehicle",
-        "label": "Техника"
+        "label": "Техника",
+        "wireCode": 4
       }
     ],
     "defaultPlayer": {

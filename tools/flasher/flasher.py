@@ -380,7 +380,8 @@ def reset_modes_for_port(port, vid_hint=None):
                     vid = p.vid
                     break
             if found is not None:
-                print(f"USB-интерфейс: {describe(found)}")
+                suffix = f"; VID={vid:04X}" if vid is not None else "; VID/PID не определены"
+                print(f"USB-интерфейс: {describe(found)}{suffix}")
             else:
                 print(f"USB-интерфейс: {port}; VID/PID не удалось определить")
         else:

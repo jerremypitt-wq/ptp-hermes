@@ -1262,7 +1262,7 @@ def main():
     ap.add_argument("--force", action="store_true", help="игнорировать несовпадение пина device-ui")
     ap.add_argument("--no-bootpatch", action="store_true", help="не трогать libdeps (boot-заливка)")
     ap.add_argument("--panel", choices=("35", "50"), default=None,
-                    help="активная панель: 35 (3.5\\") или 50 (5.0\\"); 7.0\\\" временно отключена")
+                    help="активная панель: 35 (3.5\") или 50 (5.0\"); 7.0\" временно отключена")
     ap.add_argument("--env", default="",
                     help="env Meshtastic, под которым собран/будет собран образ "
                          "(нужен для boot-патча; по умолчанию - из таблицы панели)")
@@ -1288,7 +1288,7 @@ def main():
                     break
         if not panel:
             panel = PANEL
-            print(f"Панель не определена - безопасный профиль по умолчанию: {PANEL} (3.5\\").")
+            print(f"Панель не определена - безопасный профиль по умолчанию: {PANEL} (3.5\").")
     variant = VARIANTS[panel]
     ENV = args.env or ENVS[panel]
     ENVS[panel] = ENV

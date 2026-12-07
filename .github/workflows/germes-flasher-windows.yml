@@ -47,6 +47,12 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest desktop build for this branch/PR; old queued builds
+# should not delay verification of the current commit.
+concurrency:
+  group: horizon-service-center-windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   flasher:
     runs-on: windows-latest

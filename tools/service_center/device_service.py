@@ -14,6 +14,7 @@ class QueueWriter:
 
     def __init__(self, events):
         self.events = events
+        self.q = events
 
     def write(self, text):
         if text:

@@ -273,11 +273,14 @@ def list_serial_ports():
 
 
 def describe(p):
-    s = p.device or "?"
-    if p.vid is not None:
-        s += f" [{p.vid:04X}:{(p.pid or 0):04X}]"
-    if p.description:
-        s += f" {p.description}"
+    s = getattr(p, "device", None) or "?"
+    vid = getattr(p, "vid", None)
+    if vid is not None:
+        pid = getattr(p, "pid", None) or 0
+        s += f" [{vid:04X}:{pid:04X}]"
+    description = getattr(p, "description", None)
+    if description:
+        s += f" {description}"
     return s
 
 

@@ -704,6 +704,8 @@ def main(argv=None):
             print(f"ОШИБКА: стирание не удалось: {err or f'esptool код {code}'}")
             pause_if_needed(args)
             return 1
+        # erase-flash deliberately leaves the chip in ROM download mode.
+        initial_no_reset = True
 
     print("Записываю прошивку...")
     code, err = run_esptool(build_write_argv(

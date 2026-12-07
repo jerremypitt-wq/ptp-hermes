@@ -32,10 +32,10 @@ int main()
     Sink sink;
     uint32_t timestamp = 50;
     const char text[] = "hello";
-    GmMeshtasticRx::text(sink, 1, 2, 3, text, timestamp, true);
+    GmMeshtasticRx::text(sink, 1, 2, 3, text, timestamp, true, {});
     assert(sink.texts == 1 && sink.from == 1 && sink.to == 2 && sink.channel == 3 && sink.text == text);
     assert(sink.restored && timestamp == 57);
-    GmMeshtasticRx::text(sink, 4, 5, 6, nullptr, timestamp, false);
+    GmMeshtasticRx::text(sink, 4, 5, 6, nullptr, timestamp, false, {});
     assert(sink.texts == 2 && !sink.restored && sink.text == nullptr && timestamp == 64);
 
     meshtastic_MeshPacket p;

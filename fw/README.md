@@ -300,8 +300,11 @@ ESP_ERR_INVALID_STATE. Поэтому тест «нет влияния бесш�
 Это не MESHTASTIC_MINIMIZE_BUILD: PKI, Admin, сообщения, позиции и базовая
 DeviceTelemetry остаются. На RGB отключён штатный I2C-сканер Meshtastic,
 но GT911/STC/RTC Hermes работают через LGFX; MicroSD не поддерживается в
-радиопрофиле общего слота. Внешний MAX17048 только по явному build flag
-`GERMES_EXTERNAL_MAX17048=1`, по умолчанию чип не опрашивается.
+радиопрофиле общего слота. Для профиля 3.5″ MAX17048 на J13 включён
+безусловно в firmware target header (и продублирован build flag в
+`fw/germes_envs.ini`); сборка не должна молча исключать его из бинарника.
+На 5″/7″ датчик остаётся опциональным и включается через
+`GERMES_EXTERNAL_MAX17048=1`.
 Архитектура, список исключений, риски и проверка ELF:
 [docs/FIRMWARE_ARCHITECTURE.md](../docs/FIRMWARE_ARCHITECTURE.md).
 Прямая сборка старого базового upstream-env не равна этому профилю.

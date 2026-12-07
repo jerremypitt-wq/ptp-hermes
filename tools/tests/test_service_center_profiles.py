@@ -1,6 +1,7 @@
-import hashlib, json, tempfile, unittest, zipfile
+import hashlib, json, queue, sys, tempfile, unittest, zipfile
 from pathlib import Path
 from tools.service_center.horizon_profiles import ProfileError,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,save_profile,validate_profile
+from tools.service_center.device_service import DeviceWorker,QueueWriter,resolve_serial_port
 class ProfileStoreTests(unittest.TestCase):
  def setUp(self):
   self.profiles=builtin_profiles(); self.profile=self.profiles[0]
@@ -50,4 +51,54 @@ class ProfileStoreTests(unittest.TestCase):
    package=Path(tmp)/"bad.hprofile"
    with zipfile.ZipFile(package,"w") as z: z.writestr("../escape","bad")
    with self.assertRaises(ProfileError): import_profile(package,Path(tmp)/"out")
+
+class DeviceServiceTests(unittest.TestCase):
+ def test_queue_writer_forwards_text(self):
+  events=queue.Queue(); writer=QueueWriter(events)
+  self.assertEqual(writer.write("device log"),10)
+  self.assertEqual(events.get_nowait(),("log","device log"))
+
+ def test_worker_restores_process_streams_before_done(self):
+  events=queue.Queue(); original_stdout=sys.stdout; original_stderr=sys.stderr
+  class Worker(DeviceWorker):
+   def go(self):
+    self.events.put(("stage","running"))
+    print("worker output")
+    return True,"ok"
+  worker=Worker(events); worker.start(); worker.join(timeout=5)
+  self.assertFalse(worker.is_alive())
+  self.assertIs(sys.stdout,original_stdout); self.assertIs(sys.stderr,original_stderr)
+  result=[]
+  while not events.empty(): result.append(events.get_nowait())
+  self.assertEqual(result[0],("stage","running"))
+  self.assertIn(("log","worker output"),result)
+  self.assertEqual(result[-1],("done",True,"ok"))
+
+ def test_worker_exception_reports_failure_and_restores_streams(self):
+  events=queue.Queue(); original_stdout=sys.stdout; original_stderr=sys.stderr
+  class Worker(DeviceWorker):
+   def go(self): raise ValueError("device rejected operation")
+  worker=Worker(events); worker.start(); worker.join(timeout=5)
+  self.assertFalse(worker.is_alive())
+  self.assertIs(sys.stdout,original_stdout); self.assertIs(sys.stderr,original_stderr)
+  result=[]
+  while not events.empty(): result.append(events.get_nowait())
+  self.assertTrue(any(event[0]=="log" and "ValueError" in event[1] for event in result))
+  self.assertEqual(result[-1],("done",False,"device rejected operation"))
+
+ def test_shared_port_resolver_preserves_vid(self):
+  ports=[type("Port",(),{"device":"COM8","vid":0x303A})()]
+  port,vid,note=resolve_serial_port(
+   "Авто","Авто",lambda:(ports,None),lambda found:(found[0].device,"auto"),
+   lambda _choice:None)
+  self.assertEqual((port,vid,note),("COM8",0x303A,"auto"))
+  port,vid,note=resolve_serial_port(
+   "COM9 [1A86:7523]","Авто",lambda:([],None),lambda _found:(None,"unused"),
+   lambda _choice:0x1A86)
+  self.assertEqual((port,vid,note),("COM9",0x1A86,""))
+  with self.assertRaises(ValueError):
+   resolve_serial_port("Авто","Авто",lambda:([],None),lambda _found:(None,"none"),lambda _choice:None)
+  with self.assertRaises(ValueError):
+   resolve_serial_port("Авто","Авто",lambda:(None,"enumeration failed"),lambda _found:(None,""),lambda _choice:None)
+
 if __name__=="__main__": unittest.main()

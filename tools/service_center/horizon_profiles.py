@@ -40,6 +40,24 @@ def validate_profile(profile: object) -> dict:
     if len(theme_ids)!=len(themes) or len(set(theme_ids))!=len(theme_ids): raise ProfileError("Некорректные или повторяющиеся ID тем")
     default_theme=ui.get("defaultThemeId")
     if default_theme and default_theme not in theme_ids: raise ProfileError("Тема по умолчанию отсутствует в списке тем")
+    dossier=profile.get("dossier")
+    if not isinstance(dossier,dict): raise ProfileError("Некорректное досье профиля")
+    defaults=dossier.get("defaults")
+    if not isinstance(defaults,dict): raise ProfileError("Отсутствуют значения досье по умолчанию")
+    for key in ("callsign","characterName"):
+        value=defaults.get(key)
+        if not isinstance(value,str) or len(value)>39:
+            raise ProfileError(f"dossier.defaults.{key} должен быть строкой не длиннее 39 символов")
+    rank_options=dossier.get("rankOptions")
+    group_options=dossier.get("groupOptions")
+    if not isinstance(rank_options,list) or not isinstance(group_options,list):
+        raise ProfileError("Списки званий и подразделений должны быть массивами")
+    rank_ids={item.get("id") for item in rank_options if isinstance(item,dict)}
+    group_ids={item.get("id") for item in group_options if isinstance(item,dict)}
+    if defaults.get("rankId") and defaults["rankId"] not in rank_ids:
+        raise ProfileError("Звание по умолчанию отсутствует в списке званий")
+    if defaults.get("groupId") and defaults["groupId"] not in group_ids:
+        raise ProfileError("Подразделение по умолчанию отсутствует в списке подразделений")
     network=profile.get("network")
     if not isinstance(network,dict) or not isinstance(network.get("initialSetup"),dict): raise ProfileError("Некорректные начальные сетевые настройки")
     initial=network["initialSetup"]

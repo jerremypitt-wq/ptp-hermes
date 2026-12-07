@@ -511,10 +511,10 @@ def export_project(project, partitions, destination):
         return data_update.export_data_zip(manifest, tmp, destination)
 
 
-def upload_project(project, port, baud, progress=None, backup_dir=None):
+def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint=None):
     """Без ZIP прошивки: узнать раздел с ПДА, затем использовать штатный безопасный путь."""
     project = project.snapshot()  # неизменяемая копия на время долгой записи
-    base = flasher.global_argv({"chip": "esp32s3"}, port, baud)
+    base = flasher.global_argv({"chip": "esp32s3"}, port, baud, vid_hint=vid_hint)
     first = base[:-2] + ["--after", "no-reset"]
     with tempfile.TemporaryDirectory(prefix="hz-editor-") as tmp:
         part = Path(tmp) / "partitions.bin"
@@ -532,4 +532,4 @@ def upload_project(project, port, baud, progress=None, backup_dir=None):
         # алгоритм: повторная сверка раздела, backup, patch, запись, readback.
         return data_update.update_device(m, Path(tmp) / "data", {"map", "points"},
                                          port, baud, progress=progress, backup_dir=backup_dir,
-                                         initial_no_reset=True)
+                                         initial_no_reset=True, vid_hint=vid_hint)

@@ -181,8 +181,9 @@ Package checks must cover profile schema version, core/service-protocol compatib
 - **Exit:** one codebase builds with Horizon STALKER and Hermes Field data profiles; shared regression tests pass.
 
 ### Stage 3 — Board matrix
-- Make 3.5-inch the first integration target.
-- Add/verify 5-inch and 7-inch hardware manifests and builds from the same source base.
+- Make the CrowPanel Advance 3.5-inch ESP32-S3 the first integration target.
+- Add/verify the older 5-inch and 7-inch ESP32-S3 manifests and builds from the same source base; the 5-inch target requires selecting the correct SX1262 pinout revision.
+- Treat newer ESP32-P4 Advance panels as separate board families and add them only as separate targets after the P4 firmware/display/radio stack is ported.
 - **Exit:** each board has explicit identity, partition compatibility, tested UI metrics, and a known-good artifact.
 
 ### Stage 4 — Profile runtime and device protocol
@@ -209,7 +210,10 @@ Package checks must cover profile schema version, core/service-protocol compatib
 
 - A dedicated integration branch has been created: `feature/horizon-os-config-center`.
 - Stage 0 profile contract is implemented: JSON Schema v1, two source-derived baseline profiles, bundled Horizon boot logo, semantic validator, and GitHub Actions validation workflow.
+- Initial board manifest contract and a source-audited CrowPanel Advance 3.5-inch ESP32-S3 manifest are added. The board validator explicitly requires manual selection in ROM mode, treats USB VID/PID as hints only, and blocks flashing until the build and hardware are verified.
+- Existing Hermes sources confirm three older ESP32-S3 panel variants (3.5-inch SPI 480×320; 5/7-inch RGB 800×480). The 5-inch source contains multiple SX1262 CS/BUSY pinout variants, so it must not be auto-flashed from the diagonal alone.
+- Newer ESP32-P4 Advance 5/7-inch models are distinct targets; the newer 7-inch P4 panel is 1024×600 MIPI-DSI, unlike the older ESP32-S3 7-inch 800×480 RGB target.
 - Profiles now have stable IDs and unique one-byte `wireCode` values for rank profiles, groups, and POI types. Labels can be edited without changing on-air identity.
 - The profile validator checks reserved Settings navigation, theme and entity IDs, cross-references, channel slots, PSK base64, asset-path safety, bundled asset existence, optional SHA-256 integrity, and wire-code uniqueness/range.
-- Latest code-bearing CI run: both example profiles validated and all 12 host regression tests passed (7 December 2026).
-- No firmware source modules have yet been consolidated; runtime profile loading, migration from legacy settings, permission-gate conversion, the new wire protocol, board manifests, the desktop GUI, and real-device testing remain pending.
+- Latest profile-only code-bearing CI run: both example profiles validated and all 12 profile host regression tests passed (7 December 2026). Board-manifest validation and tests have since been added to the same workflow; their combined run is pending.
+- No firmware source modules have yet been consolidated; runtime profile loading, migration from legacy settings, permission-gate conversion, the new wire protocol, 5/7-inch board manifests, the desktop GUI, and real-device testing remain pending.

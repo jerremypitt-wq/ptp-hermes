@@ -28,11 +28,17 @@ struct meshtastic_User {
 };
 #define meshtastic_User_init_default {}
 struct meshtastic_MeshPacket {
-    uint32_t from = 0, to = 0, channel = 0, rx_time = 0;
+    uint32_t from = 0, to = 0, channel = 0, rx_time = 0, id = 0;
     int which_payload_variant = 0;
     bool pki_encrypted = false;
+    bool xeddsa_signed = false;
     struct {
         meshtastic_PortNum portnum = meshtastic_PortNum_TEXT_MESSAGE_APP;
         struct { size_t size = 0; uint8_t bytes[16]{}; } payload;
     } decoded;
+};
+
+struct meshtastic_NodeInfoLite_public_key_t {
+    size_t size = 0;
+    uint8_t bytes[32]{};
 };

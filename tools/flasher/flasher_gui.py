@@ -10,6 +10,7 @@
 порт, журнал, очередь событий и базовый поток операций устройства.
 """
 import copy
+import faulthandler
 import os
 import queue
 import re
@@ -1234,13 +1235,21 @@ def main():
         # Developer/CI smoke test of the frozen GUI. It opens real widgets and
         # checks packaged data without scanning ports or writing to hardware.
         if sys.argv[1:] == ["--self-test"]:
+            import tempfile
             original_list_ports = flasher.list_serial_ports
             flasher.list_serial_ports = lambda: ([], None)
             app = None
+            trace_fd, trace_path = tempfile.mkstemp(prefix="hzflash-selftest-", suffix=".txt")
             try:
-                app = App()
-                import gui_smoke
-                gui_smoke.run(app)
+                with os.fdopen(trace_fd, "w", encoding="utf-8") as trace:
+                    faulthandler.dump_traceback_later(35, file=trace)
+                    try:
+                        app = App()
+                        import gui_smoke
+                        gui_smoke.run(app)
+                    finally:
+                        faulthandler.cancel_dump_traceback_later()
+                        trace.write(f"Self-test completed or raised; diagnostic file: {trace_path}\\n")
             finally:
                 flasher.list_serial_ports = original_list_ports
                 if app is not None:

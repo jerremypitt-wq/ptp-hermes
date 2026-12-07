@@ -21,7 +21,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  host-tests:
+    name: Host regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run build and packaging regression tests
+        run: |
+          python -m unittest \
+            tools.tests.test_firmware_build_envs \
+            tools.tests.test_build_menu \
+            tools.tests.test_build_auto_package
+
   firmware:
+    needs: host-tests
     name: Panel ${{ matrix.panel }}
     runs-on: ubuntu-latest
     timeout-minutes: 60

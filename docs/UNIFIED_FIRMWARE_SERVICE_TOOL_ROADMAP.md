@@ -247,3 +247,11 @@ Still in progress:
 - GUI smoke now uses an isolated temporary custom-profile directory; it imports a package containing a binary asset, checks the installed bytes, exports it again, and verifies a second import round-trip. This avoids polluting the developer's Documents folder or making the test depend on previous runs.
 - Updated Service Center README with the actual implemented scope and explicit non-goals: no device profile deployment, no NVS/LittleFS formatting, no claim of signed game rights, and no claim that arbitrary logo assets are already rendered by firmware.
 - CI note: the last completed Windows frozen-GUI run (`47894217903`) exposed the missing bundled profile directory. The correction and expanded tests are committed; the subsequent Actions runs have remained queued/startup-failed without creating runner jobs. The latest source revision therefore still requires a successful Windows rerun before the EXE can be called verified. The last successful firmware matrix (`47894204068`) built 3.5″ and 5″ before this profile-only checkpoint.
+
+### 2026-12-07 — Final package-size and filesystem safety pass
+
+- Added hard bounds for theme variant counts, dossier option/access-profile counts, permission counts, profile JSON size, expanded package size and archive entry count.
+- `.hprofile` export now builds into a temporary sibling file and atomically replaces the destination only after ZIP close and fsync. It refuses to overwrite a source asset if the selected export path points at that asset.
+- ZIP import now converts encrypted/unsupported/truncated archive errors into a normal profile validation error instead of leaking low-level exceptions to the GUI.
+- Added regression tests for export/source collision and profile JSON size limits, in addition to the prior path, traversal, hash, and atomic-destination tests.
+- The current branch head contains all code and documentation changes. GitHub Actions has not produced a runner job for the latest Windows/firmware checks yet; several earlier runs remain queued or report startup_failure. No green result is claimed for this checkpoint. The last verified 3.5″/5″ matrix remains run `47894204068` at its earlier commit.

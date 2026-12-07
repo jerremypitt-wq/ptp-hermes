@@ -92,5 +92,15 @@ def run(app):
                          "desktop-only georeference leaked into PDA package")
         # Verify the ESP32-S3 stub is actually bundled, without opening a port.
         _require(bool(StubFlasher(ESP32S3ROM).text), "esptool ESP32-S3 stub missing")
+        original_ask = messagebox.askyesno
+        try:
+            messagebox.askyesno = lambda *_args, **_kwargs: False
+            editor.dirty = True
+            app.on_close()
+            _require(app.winfo_exists() and editor.winfo_exists(),
+                     "Service Center closed while Map Studio had unsaved changes")
+        finally:
+            editor.dirty = False
+            messagebox.askyesno = original_ask
     finally:
         messagebox.showerror = original_dialog

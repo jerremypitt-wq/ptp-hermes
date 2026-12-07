@@ -171,3 +171,11 @@ Still in progress:
 - Move the operation-specific firmware and map transport calls behind one higher-level DeviceService API. The current workers still delegate to the legacy operation modules.
 - Latest completed Windows run 47883288678 passed host/Tk tests and frozen GUI/CLI packaging at commit e3d066b891a73d18cae7c20b9755c453fd227c31. Follow-up validation for VID propagation is running in 47883584610.
 - Panel 35 and Panel 50 firmware builds were previously verified on run 47874627931; no firmware-source change was made in this Service Center slice. Panel 70 remains excluded.
+
+
+### 2026-12-07 — Validation update
+
+- Windows run 47883584610 completed successfully: VID propagation regression, host/Tk tests, frozen GUI build and CLI smoke all passed at commit 5431b8184d9edd54cee6af010b621a0370ec3f47.
+- Final GUI branding and map-project dialog cleanup is being checked on run 47884173161 at commit 79c4668c0147354fedf7e14fba11417a8a9c2f98.
+- Firmware matrix run 47883941770 was cancelled before Panel 35/50 compilation completed. The last successful Panel 35/50 build remains 47874627931. A fresh non-cancelled matrix is still required; Panel 70 remains excluded.
+- No physical PDA flashing, map upload or storage-preservation test is claimed.

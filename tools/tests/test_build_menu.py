@@ -130,6 +130,13 @@ class BuildMenuTests(unittest.TestCase):
                 self.assertEqual(trace[-1], ("build", panel, True))
                 self.assertIn(f"package.bat --panel {panel}", output)
 
+    def test_dormant_7_inch_environment_is_rejected_before_build(self):
+        code, trace, output, calls = run_build([], default_env="elecrow-adv-70-germes")
+        self.assertEqual(code, 1)
+        self.assertEqual(trace, [])
+        self.assertEqual(calls, 0)
+        self.assertIn("7.0 временно отключена", output)
+
     def test_conflicting_selectors_fail_before_prompt_or_work(self):
         for args in (["--choose", "--all", "--panel", "35"],
                      ["--choose", "35", "--all"],

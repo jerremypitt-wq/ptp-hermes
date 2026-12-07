@@ -35,11 +35,38 @@ def validate_profile(profile: object) -> dict:
         if not isinstance(section.get("label"),str) or not section["label"].strip(): raise ProfileError(f"У раздела {sid} нет названия")
         ids.add(sid); positions.add(pos)
     themes=profile.get("themes")
-    if not isinstance(themes,list) or not themes: raise ProfileError("Профиль должен содержать хотя бы одну тему")
-    theme_ids=[t.get("id") for t in themes if isinstance(t,dict)]
-    if len(theme_ids)!=len(themes) or len(set(theme_ids))!=len(theme_ids): raise ProfileError("Некорректные или повторяющиеся ID тем")
+    if not isinstance(themes,list) or not themes or len(themes)>64:
+        raise ProfileError("Профиль должен содержать от одной до 64 тем")
+    theme_ids=[]
+    required_colors={"bg","panel","panel2","border","accent","accentText","text","textDim",
+                     "incoming","outgoing","danger","ok","headerBg","tileEnd"}
+    for theme in themes:
+        if not isinstance(theme,dict): raise ProfileError("Некорректная запись темы")
+        tid,name,variants=theme.get("id"),theme.get("name"),theme.get("variants")
+        if not isinstance(tid,str) or not re.fullmatch(r"[a-z][a-z0-9._-]{1,63}",tid):
+            raise ProfileError("Некорректный ID темы")
+        if not isinstance(name,str) or not name.strip() or len(name)>48:
+            raise ProfileError("Некорректное название темы")
+        if tid in theme_ids: raise ProfileError("Повторяется ID темы")
+        if not isinstance(variants,dict) or not variants:
+            raise ProfileError(f"У темы {tid} нет вариантов палитры")
+        for variant_name,palette in variants.items():
+            if not isinstance(variant_name,str) or not isinstance(palette,dict) or not required_colors.issubset(palette):
+                raise ProfileError(f"Некорректная палитра {tid}/{variant_name}")
+            for color_name,color in palette.items():
+                if color_name in required_colors or color_name in {"dangerText","dangerFg"}:
+                    if not isinstance(color,str) or not re.fullmatch(r"#[0-9a-fA-F]{6}",color):
+                        raise ProfileError(f"Некорректный цвет {tid}/{variant_name}/{color_name}")
+        if theme.get("defaultVariant") is not None and theme["defaultVariant"] not in variants:
+            raise ProfileError(f"Вариант темы по умолчанию отсутствует: {tid}")
+        theme_ids.append(tid)
     default_theme=ui.get("defaultThemeId")
     if default_theme and default_theme not in theme_ids: raise ProfileError("Тема по умолчанию отсутствует в списке тем")
+    if default_theme:
+        selected_theme=next(theme for theme in themes if theme["id"]==default_theme)
+        default_variant=ui.get("defaultThemeVariant")
+        if default_variant and default_variant not in selected_theme["variants"]:
+            raise ProfileError("Вариант темы по умолчанию отсутствует в выбранной теме")
     dossier=profile.get("dossier")
     if not isinstance(dossier,dict): raise ProfileError("Некорректное досье профиля")
     defaults=dossier.get("defaults")

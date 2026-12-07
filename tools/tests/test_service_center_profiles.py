@@ -134,6 +134,18 @@ class ProfileStoreTests(unittest.TestCase):
    with self.assertRaises(ProfileError): import_profile(package,destination)
    self.assertEqual(sentinel.read_text(),"keep")
 
+ def test_export_never_overwrites_source_asset(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp); source=root/"same.hprofile"; source.write_bytes(b"asset-source")
+   profile=json.loads(json.dumps(self.profile)); profile["assets"]=[{"id":"same","path":"same.hprofile","mediaType":"application/octet-stream","sha256":hashlib.sha256(b"asset-source").hexdigest()}]
+   with self.assertRaises(ProfileError): export_profile(profile,source,root)
+   self.assertEqual(source.read_bytes(),b"asset-source")
+
+ def test_custom_profile_save_enforces_profile_file_size(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   large=json.loads(json.dumps(self.profile)); large["metadata"]="x"*(2*1024*1024)
+   with self.assertRaises(ProfileError): save_profile(large,Path(tmp)/"large.json")
+
  def test_asset_hash_roundtrip(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp); src=root/"src"; (src/"logos").mkdir(parents=True); data=b"logo-bytes"; (src/"logos/logo.bin").write_bytes(data)

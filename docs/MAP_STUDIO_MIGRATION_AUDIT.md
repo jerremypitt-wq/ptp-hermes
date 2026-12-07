@@ -1,6 +1,6 @@
 # Map Studio migration audit
 
-**Status:** Stage A (source audit) — map-tool comparison completed; safe integration design prepared.  
+**Status:** Stage A (source audit) completed; Map Stage M2 implementation started. Legacy Horizon importer and canonical format v3 are committed; CI verification is pending.  
 **Date:** 2026-12-07  
 **Canonical repository:** `jerremypitt-wq/ptp-hermes`  
 **Scope:** existing Horizon Map Studio versus the current Hermes map editor/data model. This document records source inspection; it does not claim that the Horizon UI has already been ported.
@@ -59,12 +59,14 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - **Evidence:** this audit; source files inspected in both repositories.
 - **Exit:** a documented compatibility plan exists; no source files replaced.
 
-### Map Stage M2 — Canonical model and legacy import (next)
-- Add explicit archive detection and a Horizon multi-map importer.
-- Add optional anchors to Hermes `MapSetProject` and a new archive version.
-- Keep old Hermes single-map and multi-map projects readable.
-- Add fixture tests for all three archive types, invalid archives, anchor bounds, duplicate IDs and round-trip preservation.
-- **Exit:** Horizon project can be imported, saved canonically and reopened with all map/point/anchor data intact.
+### Map Stage M2 — Canonical model and legacy import (in progress)
+- [x] Add explicit archive detection and a Horizon multi-map importer.
+- [x] Add optional anchors to Hermes `MapSetProject` and canonical archive format v3.
+- [x] Keep old Hermes single-map and multi-map projects readable in the loader.
+- [x] Add fixtures for Horizon legacy multi-map and Hermes v2 migration, including anchor round-trip.
+- [ ] Run host tests and fix any migration regressions.
+- [ ] Add further malformed-anchor/archive tests and confirm desktop-only metadata is excluded from upload.
+- **Exit:** Horizon project can be imported, saved canonically and reopened with all map/point/anchor data intact; all migration tests pass.
 
 ### Map Stage M3 — Unified editor features
 - Port georeference editing mode to the Hermes editor without replacing existing tab, preview, stable-ID and point-editing behavior.
@@ -90,3 +92,11 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - The Horizon archive importer and canonical format extension are not yet implemented.
 - No actual PDA upload or hardware test has been performed as part of this audit.
 - This work does not include 7-inch firmware builds; that target remains deferred by product decision.
+
+
+## Implementation checkpoint — 2026-12-07
+
+- Commit `7799cdf714095dee415488a6e15e84bf1b97627d`: `MapSetProject` now writes canonical `.hzmap` format 3, carries optional per-tab WGS84 anchors, and reads Horizon legacy format-2 archives by archive layout/manifest shape rather than the colliding numeric format value.
+- Commit `1ff3179281d457452b8db25527e0534904782a43`: added migration tests for Horizon legacy multi-map import with georeference round-trip and Hermes format-2 stable-ID compatibility.
+- The legacy importer deterministically assigns point IDs because Horizon's old archive did not persist the Hermes stable point IDs. It reserves all map IDs below Horizon's `next_id` to avoid reusing removed IDs.
+- These changes are committed but **not yet marked verified**; the Windows host regression workflow for the newest code must complete successfully.

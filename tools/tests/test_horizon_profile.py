@@ -2,6 +2,7 @@
 from copy import deepcopy
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,6 +65,21 @@ class HorizonProfileValidation(unittest.TestCase):
              "pskBase64": "not base64!", "editableOnDevice": True}
         ]
         self.assertTrue(any("not valid base64" in e for e in validator.validate_profile(profile)))
+
+    def test_horizon_profile_references_existing_logo_asset(self):
+        path = EXAMPLES / "horizon-stalker.profile.json"
+        self.assertEqual([], validator.load_and_validate(path))
+        profile = self.load("horizon-stalker.profile.json")
+        self.assertEqual("assets/horizon-logo.png", profile["startup"]["logo"]["path"])
+
+    def test_missing_logo_asset_is_rejected(self):
+        import json
+        profile = self.load("horizon-stalker.profile.json")
+        profile["startup"]["logo"]["path"] = "assets/missing.png"
+        with tempfile.TemporaryDirectory() as folder:
+            temp = Path(folder) / "missing.profile.json"
+            temp.write_text(json.dumps(profile), encoding="utf-8")
+            self.assertTrue(any("asset is missing" in e for e in validator.load_and_validate(temp)))
 
     def test_logo_path_traversal_is_rejected(self):
         profile = self.load("horizon-stalker.profile.json")

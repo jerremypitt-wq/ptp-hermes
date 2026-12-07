@@ -266,3 +266,13 @@ Still in progress:
 - Added backend operations with regression tests for stable indices, duplicate validation, default references and access-profile references. UI selection refreshes the starter-dossier selectors after changes.
 - Access-profile authorization remains metadata only. This editor does not grant network authority and does not replace the planned organizer-signed rights protocol.
 - **Verification:** source changes are committed; Windows host/Tk/frozen GUI checks and Panel 35/50 build matrix must complete on the resulting commit before this checkpoint is marked CI-green. No hardware testing is claimed.
+
+
+### 2026-12-07 — Stable dossier identity and fifteen-group cap
+
+- The portable profile's immutable option `id` is designated as the canonical internal key; labels and short tags are presentation-only. `legacyIndex` is explicitly local compatibility metadata and is not a network identity.
+- Built-in rank keys `rank.0`..`rank.3` are shared across Hermes/Horizon to map the four tier equivalents (Horizon Новичок ↔ Hermes Рядовой, etc.). Built-in group keys are namespaced because the same legacy index has different faction meanings in the two catalogs.
+- Profile validator and JSON Schema now cap group lists at 15. The Service Center editor refuses a 16th group; generated group keys are profile-scoped and remain unchanged when labels are renamed. Existing default and permission references are protected.
+- Added regression coverage for exactly 15 groups, refusal of group 16, profile key isolation and shared rank key equivalence.
+- New contract: `docs/PROFILE_ROLE_IDENTITIES.md`. Runtime packet migration is not yet activated: current firmware still emits legacy numeric dossier beacons. The key-based versioned beacon, canonical-key storage and unknown-key fallback must land together before mixed-profile operation can be claimed complete.
+- Offline one-file release requirements are captured in `docs/OFFLINE_SERVICE_CENTER_RELEASE.md`. Current CI artifacts are panel-specific flash ZIPs and the one-file EXE still uses an external ZIP picker; firmware packages are not yet embedded in the EXE. The "download one EXE and flash offline" release milestone remains open.

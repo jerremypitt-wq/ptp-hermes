@@ -1,7 +1,7 @@
-"""Real Tk/editor smoke test when a display is available (no serial device).
+"""Real Tk/Service Center smoke test when a display is available (no serial device).
 
 Set GERMES_REQUIRE_TK=1 in graphical CI to treat missing Tk/display as failure.
-The same checks run inside the frozen GUI with --self-test.
+The same checks run inside the frozen Service Center with --self-test.
 """
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tools/flasher"))
 
 
 class TkSmoke(unittest.TestCase):
-    def test_flasher_and_multi_map_editor_widgets(self):
+    def test_service_center_and_embedded_map_studio_widgets(self):
         try:
             import tkinter as tk
         except ImportError as exc:
@@ -35,8 +35,6 @@ class TkSmoke(unittest.TestCase):
             app.update_idletasks()
             self.assertTrue(hasattr(app, "open_map_editor"))
             self.assertEqual(app.log.cget("background"), "#080c09")
-        finally:
-            app.destroy()
             editor = app.open_map_editor()
             self.assertEqual(editor.listbox.cget("background"), "#080c09")
             gui_smoke.run(app)

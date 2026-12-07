@@ -492,6 +492,7 @@ class App(tk.Tk):
             self.layout_chk.grid()
             self.flash_btn.config(text="ПРОШИТЬ")
         self.zip_var.set(path)
+        self.overview_package.set(f"Выбран пакет: {os.path.basename(path)}")
         self.pkg_info.config(text=pkg.summary())
         try:
             self.pkg_baud = int(pkg.manifest.get("baud", 921600))
@@ -525,6 +526,7 @@ class App(tk.Tk):
         if err:
             self.port_combo.config(values=[AUTO_PORT])
             self.port_combo.set(AUTO_PORT)
+            self.overview_port.set(f"Порт недоступен: {err}")
             self.status_var.set(f"Порты: {err}")
             return
         devs = [p for p in (ports or []) if p.device]
@@ -533,8 +535,10 @@ class App(tk.Tk):
         self.port_combo.config(values=values)
         self.port_combo.set(cur if cur in values else AUTO_PORT)
         if not devs:
+            self.overview_port.set("Порт: устройство не обнаружено")
             self.status_var.set("Порты: ничего не найдено (подключи USB платы кабелем с данными и жми Обновить).")
         else:
+            self.overview_port.set(f"Порт: найдено {len(devs)} · выбран {self.port_combo.get()}")
             self.status_var.set(f"Порты: найдено {len(devs)} шт.")
 
     # --- прошивка ---
@@ -689,6 +693,10 @@ class App(tk.Tk):
                     self._set_busy(False)
                     self.worker = None
                     self.status_var.set(msg)
+                    self.overview_package.set(msg)
+                    self.header_status.configure(
+                        text="●  ОПЕРАЦИЯ ЗАВЕРШЕНА" if ok else "●  ТРЕБУЕТСЯ ВНИМАНИЕ",
+                        foreground="#69c7a8" if ok else "#e6b86b")
                     self.log_line(msg + "\n")
                     if ok:
                         messagebox.showinfo("Готово", msg, parent=self)
@@ -700,6 +708,9 @@ class App(tk.Tk):
         self.after(100, self.poll)
 
     def _set_busy(self, busy):
+        self.header_status.configure(
+            text="●  ВЫПОЛНЯЕТСЯ ОПЕРАЦИЯ" if busy else "●  ГОТОВ К РАБОТЕ",
+            foreground="#e6b86b" if busy else "#69c7a8")
         st = tk.DISABLED if busy else tk.NORMAL
         self.browse_btn.config(state=st)
         self.refresh_btn.config(state=st)

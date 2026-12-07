@@ -116,6 +116,23 @@ class FirmwareSafety(unittest.TestCase):
         self.assertNotIn("partitions.bin", names)
         self.assertNotIn("littlefs.bin", names)
 
+    def test_layout_images_are_written_only_with_explicit_flag(self):
+        result, output = self.cli()
+        self.assertEqual(result, 0, output)
+        write = self.calls[-1]
+        self.assertIn("boot_app0.bin", " ".join(write))
+        self.assertNotIn("bootloader.bin", " ".join(write))
+        self.assertNotIn("partitions.bin", " ".join(write))
+
+        self.calls.clear()
+        result, output = self.cli("--write-layout")
+        self.assertEqual(result, 0, output)
+        write = self.calls[-1]
+        self.assertIn("bootloader.bin", " ".join(write))
+        self.assertIn("partitions.bin", " ".join(write))
+        self.assertIn("boot_app0.bin", " ".join(write))
+        self.assertNotIn("littlefs.bin", " ".join(write))
+
     def test_simulated_write_does_not_modify_fs_or_nvs(self):
         flash = bytearray(b"\xff" * 0x1000000)
         flash[0x8000:0x9000] = self.device_table

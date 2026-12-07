@@ -77,7 +77,7 @@ def save_profile(profile:dict,path:str|Path)->Path:
     profile=validate_profile(profile); path=Path(path)
     if path.suffix.lower()!=".json": path=path.with_suffix(".json")
     path.parent.mkdir(parents=True,exist_ok=True)
-    data=(json.dumps(profile,ensure_ascii=False,indent=2,sort_keys=True)+"\\n").encode("utf-8")
+    data=(json.dumps(profile,ensure_ascii=False,indent=2,sort_keys=True)+"\n").encode("utf-8")
     fd,tmp=tempfile.mkstemp(prefix=path.name+".",suffix=".tmp",dir=path.parent)
     try:
         with os.fdopen(fd,"wb") as stream:

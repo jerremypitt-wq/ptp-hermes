@@ -25,9 +25,11 @@ if _HERE not in sys.path:
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
+import editor_data  # noqa: E402
+from map_editor import MapEditor  # noqa: E402
 from desktop_theme import apply_dark, PANEL  # noqa: E402
 
-APP_TITLE = "GermesFlasher — прошивка ПДА «Гермес»"
+APP_TITLE = "Сервисный Центр Горизонт — обслуживание ПДА Horizon OS"
 AUTO_PORT = "Авто"
 PCT_RE = re.compile(r"\(\s*(\d{1,3})\s*%\)")
 LOG_LINE_CAP = 5000
@@ -204,6 +206,34 @@ class FlashWorker(threading.Thread):
         self.q.put(("done", True, "ГОТОВО: прошивка записана, устройство перезапущено."))
 
 
+class MapUploadWorker(threading.Thread):
+    """Upload a desktop map project using the main Service Center queue."""
+
+    def __init__(self, q, project, port, baud):
+        super().__init__(daemon=True)
+        self.q = q
+        self.project = project
+        self.port = port
+        self.baud = baud
+
+    def run(self):
+        old_out, old_err = sys.stdout, sys.stderr
+        sys.stdout = sys.stderr = QueueWriter(self.q)
+        try:
+            self.q.put(("stage", "Подготовка проекта карт..."))
+            backup = editor_data.upload_project(
+                self.project, self.port, self.baud,
+                progress=lambda text: self.q.put(("stage", text)),
+            )
+            self.q.put(("progress", 100))
+            self.q.put(("done", True, f"Карты и точки записаны. Резервная копия: {backup}"))
+        except Exception as error:  # noqa: BLE001 - report the device error in the shared log
+            self.q.put(("log", traceback.format_exc()))
+            self.q.put(("done", False, str(error)))
+        finally:
+            sys.stdout, sys.stderr = old_out, old_err
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -218,6 +248,7 @@ class App(tk.Tk):
         self.pkg = None
         self.pkg_baud = 921600
         self.worker = None
+        self.map_editor_window = None
         self.write_stage = False
         self._build()
         self.refresh_ports()
@@ -290,6 +321,9 @@ class App(tk.Tk):
         )
         self.flash_btn.grid(row=7, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0),
                             ipady=6)
+        self.map_editor_btn = ttk.Button(root, text="ОТКРЫТЬ MAP STUDIO",
+                                         command=self.open_map_editor)
+        self.map_editor_btn.grid(row=8, column=0, columnspan=3, sticky=tk.EW, pady=(6, 0))
 
         self.bar = ttk.Progressbar(root, mode="determinate", maximum=100, value=0)
         self.bar.grid(row=9, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0))
@@ -457,6 +491,61 @@ class App(tk.Tk):
         )
         self.worker.start()
 
+    def open_map_editor(self):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        if self.map_editor_window is not None:
+            try:
+                if self.map_editor_window.winfo_exists():
+                    self.map_editor_window.deiconify()
+                    self.map_editor_window.lift()
+                    return self.map_editor_window
+            except tk.TclError:
+                self.map_editor_window = None
+        editor = MapEditor(self, self.start_map_upload)
+        editor.bind("<Destroy>", self._map_editor_destroyed, add="+")
+        self.map_editor_window = editor
+        return editor
+
+    def _map_editor_destroyed(self, event):
+        if event.widget is self.map_editor_window:
+            self.map_editor_window = None
+
+    def start_map_upload(self, project):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        choice = self.port_combo.get()
+        if choice == AUTO_PORT:
+            ports, error = flasher.list_serial_ports()
+            if error:
+                messagebox.showerror("Порт ПДА", error, parent=self.map_editor_window or self)
+                return
+            port, note = auto_pick(ports)
+            if not port:
+                messagebox.showerror("Порт ПДА", note, parent=self.map_editor_window or self)
+                return
+            self.log_line(note + "\\n")
+        else:
+            port = choice.split(" ", 1)[0].strip()
+        if not port:
+            messagebox.showerror("Порт ПДА", "Выбери COM-порт в главном окне.", parent=self.map_editor_window or self)
+            return
+        try:
+            baud = int(self.baud_value() or self.pkg_baud or 921600)
+        except (TypeError, ValueError):
+            messagebox.showerror("Скорость", "Выбрана неверная скорость USB.", parent=self.map_editor_window or self)
+            return
+        if self.map_editor_window is not None:
+            self.map_editor_window.set_busy(True)
+        self._set_busy(True)
+        self.bar.stop()
+        self.bar.config(mode="indeterminate")
+        self.bar.start(20)
+        self.status_var.set("Подготовка карт и резервного копирования...")
+        self.log_line(f"\n--- Прямая запись проекта карт на {port} ({baud}) ---\\n")
+        self.worker = MapUploadWorker(self.q, project.snapshot(), port, baud)
+        self.worker.start()
+
     def poll(self):
         try:
             while True:
@@ -488,6 +577,13 @@ class App(tk.Tk):
                     if ok:
                         self.bar["value"] = 100
                     self._set_busy(False)
+                    if self.map_editor_window is not None:
+                        try:
+                            if self.map_editor_window.winfo_exists():
+                                self.map_editor_window.set_busy(False)
+                        except tk.TclError:
+                            self.map_editor_window = None
+                    self.worker = None
                     self.status_var.set(msg)
                     self.log_line(msg + "\n")
                     if ok:
@@ -511,6 +607,7 @@ class App(tk.Tk):
         self.map_chk.config(state=st)
         self.points_chk.config(state=st)
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)
+        self.map_editor_btn.config(state=st)
 
     # --- лог и выход ---
 

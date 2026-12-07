@@ -64,6 +64,13 @@ class ProfileStoreTests(unittest.TestCase):
   bad=json.loads(json.dumps(self.profile)); bad["dossier"]["accessProfiles"][0]["permissions"]=[{}]
   with self.assertRaises(ProfileError): validate_profile(bad)
 
+ def test_schema_state_and_migration_enum_types_are_checked(self):
+  for field,value in (("schemaVersion",True),("profileState",[])):
+   bad=json.loads(json.dumps(self.profile)); bad[field]=value
+   with self.subTest(field=field), self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["dossier"]["permissionMigration"]=[]
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
  def test_malformed_nested_types_raise_profile_error_not_type_error(self):
   mutations=[
    lambda p:p["dossier"]["defaults"].update(rankId=[]),

@@ -7,7 +7,7 @@
   "profileState": "baseline",
   "source": {
     "repository": "jerremypitt-wq/pda-horizon",
-    "ref": "master",
+    "ref": "5cd3fcbba45924c12eabe6c2f344db992b60a2ff",
     "files": [
       "src/horizon/HorizonConfig.h",
       "src/horizon/HorizonStrings.cpp",

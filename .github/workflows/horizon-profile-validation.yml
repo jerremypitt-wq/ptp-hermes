@@ -1,0 +1,32 @@
+name: Horizon OS profile validation
+
+on:
+  push:
+    branches:
+      - feature/horizon-os-config-center
+  pull_request:
+    paths:
+      - "profiles/**"
+      - "tools/profile/**"
+      - "tools/tests/test_horizon_profile.py"
+      - ".github/workflows/horizon-profile-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-profiles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate built-in product profiles
+        run: |
+          python tools/profile/validate_profile.py \
+            profiles/examples/horizon-stalker.profile.json \
+            profiles/examples/hermes-field.profile.json
+      - name: Run profile regression tests
+        run: python tools/tests/test_horizon_profile.py

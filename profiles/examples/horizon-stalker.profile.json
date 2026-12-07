@@ -196,13 +196,15 @@
         "id": "rookie",
         "label": "Новичок",
         "level": 0,
-        "permissions": []
+        "permissions": [],
+        "wireCode": 0
       },
       {
         "id": "experienced",
         "label": "Опытный",
         "level": 1,
-        "permissions": []
+        "permissions": [],
+        "wireCode": 1
       },
       {
         "id": "veteran",
@@ -210,7 +212,8 @@
         "level": 2,
         "permissions": [
           "announcement.publish"
-        ]
+        ],
+        "wireCode": 2
       },
       {
         "id": "master",
@@ -218,81 +221,97 @@
         "level": 3,
         "permissions": [
           "announcement.publish"
-        ]
+        ],
+        "wireCode": 3
       }
     ],
     "groups": [
       {
         "id": "loners",
         "name": "Одиночки",
-        "networkTag": "ОДН"
+        "networkTag": "ОДН",
+        "wireCode": 0
       },
       {
         "id": "duty",
         "name": "Долг",
-        "networkTag": "ДОЛГ"
+        "networkTag": "ДОЛГ",
+        "wireCode": 1
       },
       {
         "id": "freedom",
         "name": "Свобода",
-        "networkTag": "СВБ"
+        "networkTag": "СВБ",
+        "wireCode": 2
       },
       {
         "id": "mercenaries",
         "name": "Наёмники",
-        "networkTag": "НАЁМ"
+        "networkTag": "НАЁМ",
+        "wireCode": 3
       },
       {
         "id": "scientists",
         "name": "Учёные",
-        "networkTag": "УЧН"
+        "networkTag": "УЧН",
+        "wireCode": 4
       },
       {
         "id": "bandits",
         "name": "Бандиты",
-        "networkTag": "БНД"
+        "networkTag": "БНД",
+        "wireCode": 5
       },
       {
         "id": "monolith",
         "name": "Монолит",
-        "networkTag": "МНЛ"
+        "networkTag": "МНЛ",
+        "wireCode": 6
       },
       {
         "id": "sin",
         "name": "Грех",
-        "networkTag": "ГРЕХ"
+        "networkTag": "ГРЕХ",
+        "wireCode": 7
       },
       {
         "id": "military",
         "name": "Военные",
-        "networkTag": "ВС"
+        "networkTag": "ВС",
+        "wireCode": 8
       },
       {
         "id": "clear_sky",
         "name": "Чистое небо",
-        "networkTag": "ЧН"
+        "networkTag": "ЧН",
+        "wireCode": 9
       }
     ],
     "poiTypes": [
       {
         "id": "point",
-        "label": "Точка интереса"
+        "label": "Точка интереса",
+        "wireCode": 0
       },
       {
         "id": "base",
-        "label": "База"
+        "label": "База",
+        "wireCode": 1
       },
       {
         "id": "danger",
-        "label": "Опасность"
+        "label": "Опасность",
+        "wireCode": 2
       },
       {
         "id": "anomaly",
-        "label": "Аномалия"
+        "label": "Аномалия",
+        "wireCode": 3
       },
       {
         "id": "cache",
-        "label": "Схрон"
+        "label": "Схрон",
+        "wireCode": 4
       }
     ],
     "defaultPlayer": {

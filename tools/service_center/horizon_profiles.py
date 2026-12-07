@@ -44,7 +44,7 @@ def validate_profile(profile: object) -> dict:
     if not isinstance(network,dict) or not isinstance(network.get("initialSetup"),dict): raise ProfileError("Некорректные начальные сетевые настройки")
     for key in ("regionCode","hopLimit","txEnabled","nodeRoleCode"):
         if key not in network["initialSetup"]: raise ProfileError(f"В initialSetup отсутствует {key}")
-    forbidden={"board","boardId","diagonal","displayDiagonal","panel"}
+    forbidden={"board","boardId","diagonal","displayDiagonal","panelId","targetBoard"}
     def scan(value,path="$"):
         if isinstance(value,dict):
             for key,child in value.items():
@@ -102,6 +102,7 @@ def import_profile(package:str|Path,destination:str|Path)->dict:
             for info in infos:
                 name=_safe_asset_name(info.filename)
                 if name in payloads: raise ProfileError(f"В архиве повторяется файл: {name}")
+                if name=="profile.json" and info.file_size>MAX_PROFILE_BYTES: raise ProfileError("Файл профиля слишком большой")
                 if info.file_size>MAX_ASSET_BYTES and name!="profile.json": raise ProfileError(f"Ресурс слишком большой: {name}")
                 if name!="profile.json" and not name.startswith("assets/"): raise ProfileError(f"Неизвестный файл в архиве: {name}")
                 payloads[name]=z.read(info)

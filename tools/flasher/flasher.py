@@ -356,7 +356,7 @@ def global_argv(m, port, baud):
     ]
 
 
-LAYOUT_IMAGES = frozenset(("bootloader.bin", "partitions.bin", "boot_app0.bin"))
+LAYOUT_IMAGES = frozenset(("bootloader.bin", "partitions.bin"))
 
 
 def is_layout_image(part):
@@ -381,9 +381,9 @@ def validate_application_image(parts, entries):
 def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False):
     """Preflight before any erase/write; return whether ESP is left in download mode.
 
-    The default update changes ONLY the application. Bootloader, partition table,
-    OTA selector and LittleFS are preserved so Horizon and Hermes can be swapped
-    without changing persistent storage or boot metadata.
+    The default update writes the application and boot_app0 OTA selector only.
+    Bootloader, partition table, NVS and LittleFS are preserved so Horizon and
+    Hermes can be swapped without changing the persistent data layout.
     """
     package_entries, _ = validate_firmware_layout(m)
     if not skip_fs and not any(p["tag"] == "fs" for p in m["parts"]):
@@ -443,7 +443,7 @@ def build_write_argv(m, port, baud, skip_fs, write_layout=False, initial_no_rese
             print(f"  пропуск (данные LittleFS сохраняем): {name}")
             continue
         if not write_layout and is_layout_image(p):
-            print(f"  пропуск (загрузчик, таблицу разделов и OTA сохраняем): {name}")
+            print(f"  пропуск (загрузчик и таблицу разделов сохраняем): {name}")
             continue
         argv += [hex(p["offset"]), p["file"]]
     return argv

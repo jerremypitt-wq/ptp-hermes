@@ -106,6 +106,16 @@ class ProfileStoreTests(unittest.TestCase):
     loaded=builtin_profiles()
    self.assertEqual({p["profileId"] for p in loaded},{"builtin.hermes","builtin.horizon"})
 
+ def test_asset_paths_reject_windows_reserved_and_control_names(self):
+  for path in ("CON/logo.png","folder./logo.png","bad\x00name.png","bad?.png"):
+   bad=json.loads(json.dumps(self.profile)); bad["assets"]=[{"id":"logo","path":path,"mediaType":"image/png"}]
+   with self.subTest(path=repr(path)), self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["assets"]=[
+   {"id":"a","path":"Logo.png","mediaType":"image/png"},
+   {"id":"b","path":"logo.PNG","mediaType":"image/png"},
+  ]
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
  def test_package_roundtrip(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp); out=export_profile(self.profile,root/"profile"); got=import_profile(out,root/"imported")

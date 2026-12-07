@@ -1,5 +1,6 @@
 import hashlib, json, queue, sys, tempfile, unittest, zipfile
 from pathlib import Path
+from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from tools.service_center.horizon_profiles import ProfileError,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,save_profile,validate_profile
@@ -41,10 +42,27 @@ class ProfileStoreTests(unittest.TestCase):
   bad=json.loads(json.dumps(self.profile)); bad["dossier"]["defaults"]["characterName"]="x"*40
   with self.assertRaises(ProfileError): validate_profile(bad)
 
+ def test_builtin_profiles_resolve_from_frozen_bundle_root(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp); target=root/"profiles/builtin"; target.mkdir(parents=True)
+   source=Path(__file__).resolve().parents[2]/"profiles/builtin"
+   for name in ("hermes.json","horizon.json"):
+    (target/name).write_bytes((source/name).read_bytes())
+   with patch("tools.service_center.horizon_profiles.sys._MEIPASS",str(root),create=True):
+    loaded=builtin_profiles()
+   self.assertEqual({p["profileId"] for p in loaded},{"builtin.hermes","builtin.horizon"})
+
  def test_package_roundtrip(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp); out=export_profile(self.profile,root/"profile"); got=import_profile(out,root/"imported")
    self.assertEqual(got["profileId"],self.profile["profileId"]); self.assertTrue((root/"imported/profile.json").exists())
+ def test_import_refuses_existing_destination_without_mutation(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp); package=export_profile(self.profile,root/"profile")
+   destination=root/"existing"; destination.mkdir(); sentinel=destination/"keep.txt"; sentinel.write_text("keep")
+   with self.assertRaises(ProfileError): import_profile(package,destination)
+   self.assertEqual(sentinel.read_text(),"keep")
+
  def test_asset_hash_roundtrip(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp); src=root/"src"; (src/"logos").mkdir(parents=True); data=b"logo-bytes"; (src/"logos/logo.bin").write_bytes(data)

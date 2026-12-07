@@ -67,6 +67,10 @@ jobs:
           # the nested IDF/Arduino build and fails with FortranCommon missing.
           python -m venv "$HOME/.platformio/penv"
           "$HOME/.platformio/penv/bin/python" -m pip install 'pioarduino==6.1.19'
+      - name: Verify build target selection and packet authentication bridge
+        run: |
+          python tools/tests/test_build_menu.py
+          python tools/tests/test_meshtastic_auth_context.py
       - name: Build and package firmware and LittleFS
         shell: bash
         run: |

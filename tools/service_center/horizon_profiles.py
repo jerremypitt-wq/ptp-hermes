@@ -212,13 +212,14 @@ def validate_profile(profile: object) -> dict:
             raise ProfileError("Некорректная контрольная сумма ресурса")
         asset_ids.add(aid); asset_paths.add(safe_path)
     forbidden={"board","boardId","diagonal","displayDiagonal","panelId","targetBoard"}
-    def scan(value,path="$"):
+    def scan(value,path="$",depth=0):
+        if depth>64: raise ProfileError("Слишком глубокая вложенность профиля")
         if isinstance(value,dict):
             for key,child in value.items():
                 if key in forbidden: raise ProfileError(f"Профиль не должен зависеть от оборудования: {path}.{key}")
-                scan(child,f"{path}.{key}")
+                scan(child,f"{path}.{key}",depth+1)
         elif isinstance(value,list):
-            for i,child in enumerate(value): scan(child,f"{path}[{i}]")
+            for i,child in enumerate(value): scan(child,f"{path}[{i}]",depth+1)
     scan(profile)
     return copy.deepcopy(profile)
 def load_profile(path: str|Path)->dict:
@@ -226,7 +227,7 @@ def load_profile(path: str|Path)->dict:
         raw=Path(path).read_bytes()
         if len(raw)>MAX_PROFILE_BYTES: raise ProfileError("Файл профиля слишком большой")
         data=json.loads(raw.decode("utf-8"))
-    except (OSError,UnicodeError,json.JSONDecodeError) as exc: raise ProfileError(f"Не удалось прочитать профиль: {exc}") from exc
+    except (OSError,UnicodeError,json.JSONDecodeError,RecursionError) as exc: raise ProfileError(f"Не удалось прочитать профиль: {exc}") from exc
     return validate_profile(data)
 def builtin_profiles(repo_root: str|Path|None=None)->list[dict]:
     if repo_root is not None:
@@ -321,7 +322,7 @@ def import_profile(package:str|Path,destination:str|Path)->dict:
     except (OSError,zipfile.BadZipFile) as exc: raise ProfileError(f"Не удалось открыть пакет профиля: {exc}") from exc
     if "profile.json" not in payloads: raise ProfileError("В архиве отсутствует profile.json")
     try: profile=validate_profile(json.loads(payloads["profile.json"].decode("utf-8")))
-    except (UnicodeError,json.JSONDecodeError) as exc: raise ProfileError(f"Некорректный profile.json: {exc}") from exc
+    except (UnicodeError,json.JSONDecodeError,RecursionError) as exc: raise ProfileError(f"Некорректный profile.json: {exc}") from exc
     declared={"assets/"+_safe_asset_name(a["path"]):a for a in profile.get("assets",[])}
     if set(payloads)-{"profile.json"}!=set(declared): raise ProfileError("Состав ресурсов архива не совпадает с профилем")
     for name,asset in declared.items():

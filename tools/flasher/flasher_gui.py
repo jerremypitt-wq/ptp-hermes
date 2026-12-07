@@ -112,6 +112,7 @@ class FlashWorker(DeviceWorker):
             backup = data_update.update_device(
                 m, self.pkgdir, self.selected, port, baud,
                 progress=lambda text: self.q.put(("stage", text)),
+                vid_hint=port_vid,
             )
             self.q.put(("progress", 100))
             return True, "ГОТОВО: карта/точки обновлены без прошивки. " + f"Резервная копия: {backup}"

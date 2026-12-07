@@ -26,7 +26,6 @@ import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
 import editor_data  # noqa: E402
-from map_editor import MapEditor  # noqa: E402
 from desktop_theme import apply_dark, PANEL  # noqa: E402
 
 APP_TITLE = "Сервисный Центр Горизонт — обслуживание ПДА Horizon OS"
@@ -504,6 +503,9 @@ class App(tk.Tk):
                     return self.map_editor_window
             except tk.TclError:
                 self.map_editor_window = None
+        # Import Tk-heavy editor lazily so headless CLI/safety tests can
+        # import the flasher core without constructing optional Tk widgets.
+        from map_editor import MapEditor
         editor = MapEditor(self, self.start_map_upload)
         editor.bind("<Destroy>", self._map_editor_destroyed, add="+")
         self.map_editor_window = editor

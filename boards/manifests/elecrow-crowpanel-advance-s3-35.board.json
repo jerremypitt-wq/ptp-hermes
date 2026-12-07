@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "id": "elecrow.crowpanel-advance.s3.35",
+  "displayName": "Elecrow CrowPanel Advance 3.5″ (ESP32-S3)",
+  "hardwareFamily": "esp32s3",
+  "revision": null,
+  "soc": {
+    "chip": "ESP32-S3",
+    "platformioBoard": "elecrow-adv-s3"
+  },
+  "memory": {
+    "flashBytes": 16777216,
+    "psramBytes": 8388608
+  },
+  "display": {
+    "diagonalInch": 3.5,
+    "width": 480,
+    "height": 320,
+    "controller": "ILI9488",
+    "bus": "spi",
+    "rotationModes": [
+      "landscape",
+      "portrait"
+    ],
+    "pins": {
+      "spiHost": 2,
+      "sck": 42,
+      "mosi": 39,
+      "miso": null,
+      "cs": 40,
+      "dc": 41,
+      "reset": 2,
+      "backlight": 38
+    }
+  },
+  "touch": {
+    "controller": "GT911",
+    "bus": "i2c",
+    "addressCandidates": [
+      20,
+      93
+    ],
+    "pins": {
+      "sda": 15,
+      "scl": 16,
+      "int": 47,
+      "reset": 48
+    },
+    "resetController": "ESP32-S3"
+  },
+  "radio": {
+    "controller": "SX1262",
+    "slotSelection": 1,
+    "pinoutVariants": [
+      {
+        "id": "crow-select-1",
+        "label": "CrowPanel Advance 3.5″ LoRa slot (CROW_SELECT=1)",
+        "pins": {
+          "cs": 0,
+          "sck": 10,
+          "miso": 9,
+          "mosi": 3,
+          "reset": 2,
+          "dio1": 1,
+          "busy": 46
+        },
+        "selectionRequired": false,
+        "notes": "Source-defined pinout in Hermes PlatformIO configuration. GPIO46/BUSY is a boot-strapping concern already observed during ROM download-mode entry; do not assume watchdog reset can replace the BOOT strap procedure."
+      }
+    ]
+  },
+  "partitions": {
+    "csv": "default_16MB.csv",
+    "requireDeviceReadback": true,
+    "otaStatus": "not-verified",
+    "requiredPersistentLabels": [
+      "otadata",
+      "nvs",
+      "spiffs"
+    ]
+  },
+  "build": {
+    "legacyEnvironments": [
+      "elecrow-adv-35-germes",
+      "elecrow-adv-35-horizon"
+    ],
+    "firstUnifiedTarget": true
+  },
+  "identification": {
+    "deviceReportedBoardId": "elecrow.crowpanel-advance.s3.35",
+    "usbIdsAreHintsOnly": true,
+    "manualSelectionInRom": true,
+    "usbIdHints": [
+      "303A:1001"
+    ]
+  },
+  "verification": {
+    "sourceAudited": true,
+    "buildVerified": false,
+    "hardwareVerified": false,
+    "flashEnabled": false,
+    "notes": "The source pinout and board manifest are audited, but this new unified target has not yet been built or flashed. Enable flashing only after the actual hardware revision, partition table, and new firmware target are validated.",
+    "sourceRefs": [
+      "variants/elecrow-adv-35/config.h",
+      "platformio.ini [env:elecrow-adv-35-germes]",
+      "boards/elecrow-adv-s3.json",
+      "docs/CROWPANEL-7.md"
+    ]
+  }
+}

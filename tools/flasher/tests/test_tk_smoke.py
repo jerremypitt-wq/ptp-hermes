@@ -23,7 +23,6 @@ class TkSmoke(unittest.TestCase):
             self.skipTest(f"Tk unavailable: {exc}")
         import flasher_gui
         import gui_smoke
-        import map_editor_app
         try:
             with patch.object(flasher_gui.flasher, "list_serial_ports", return_value=([], None)):
                 app = flasher_gui.App()
@@ -34,13 +33,12 @@ class TkSmoke(unittest.TestCase):
         try:
             app.withdraw()
             app.update_idletasks()
-            self.assertFalse(hasattr(app, "open_editor"))
+            self.assertTrue(hasattr(app, "open_map_editor"))
             self.assertEqual(app.log.cget("background"), "#080c09")
         finally:
             app.destroy()
-        app = map_editor_app.EditorApp(scan_ports=False)
-        try:
-            self.assertEqual(app.editor.listbox.cget("background"), "#080c09")
+            editor = app.open_map_editor()
+            self.assertEqual(editor.listbox.cget("background"), "#080c09")
             gui_smoke.run(app)
         finally:
             app.destroy()

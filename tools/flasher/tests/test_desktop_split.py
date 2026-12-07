@@ -30,6 +30,7 @@ class DesktopIntegration(unittest.TestCase):
         self.assertIn("class FlashWorker(DeviceWorker)", source)
         self.assertIn("resolve_serial_port", source)
         self.assertIn("vid_hint=self.vid_hint", source)
+        self.assertIn("vid_hint=port_vid", source)
         self.assertIn("Сервисный Центр Горизонт", source)
         editor_source = (APPS / "editor_data.py").read_text(encoding="utf-8")
         data_source = (APPS / "data_update.py").read_text(encoding="utf-8")

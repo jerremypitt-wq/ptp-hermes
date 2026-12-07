@@ -149,10 +149,10 @@ class FirmwareSafety(unittest.TestCase):
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG",
             "921600", False, True,
         )
-        with patch.object(flasher, "list_serial_ports", return_value=([], None)), \\
-             patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
-            worker.start()
-            worker.join(timeout=10)
+        with patch.object(flasher, "list_serial_ports", return_value=([], None)):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
         self.assertFalse(worker.is_alive())
         events = []
         while not q.empty():

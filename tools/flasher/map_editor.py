@@ -201,9 +201,9 @@ class MapEditor(tk.Toplevel):
             return
         if not self._commit_form():
             return
-        self.geo_mode = not self.geo_mode
+        self.geo_mode = not getattr(self, "geo_mode", False)
         self.geo_selected = self.geo_pending = None
-        if self.geo_mode:
+        if getattr(self, "geo_mode", False):
             self.points_panel.grid_remove()
             self.geo_panel.grid(row=0, column=1, sticky="nsew")
             self.geo_mode_btn.configure(text="Стартовые точки")
@@ -347,7 +347,7 @@ class MapEditor(tk.Toplevel):
                 self.comment.get("1.0", "end-1c") != point["comment"])
 
     def _discard_ok(self):
-        changed = self._geo_form_changed() if self.geo_mode else self._form_changed()
+        changed = self._geo_form_changed() if getattr(self, "geo_mode", False) else self._form_changed()
         return not (self.dirty or changed) or messagebox.askyesno(
             "Несохранённый проект", "Несохранённые изменения пропадут. Продолжить?", parent=self)
 
@@ -573,11 +573,11 @@ class MapEditor(tk.Toplevel):
             self.canvas.create_text(p["x"] * self.scale, p["y"] * self.scale - 17,
                                     text=p["name"], anchor="s", fill="white",
                                     font=("Courier New", 11, "bold"), tags="points")
-        if self.pending is not None and not self.geo_mode:
+        if self.pending is not None and not getattr(self, "geo_mode", False):
             sx, sy = (n * self.scale for n in self.pending)
             self.canvas.create_line(sx-9, sy, sx+9, sy, fill="white", width=2, tags="points")
             self.canvas.create_line(sx, sy-9, sx, sy+9, fill="white", width=2, tags="points")
-        if self.geo_mode and self.map_set:
+        if getattr(self, "geo_mode", False) and self.map_set:
             for i, anchor in enumerate(self.map_set.tab(self.tab_id).anchors):
                 sx, sy = anchor["x"] * self.scale, anchor["y"] * self.scale
                 radius = 11 if i == self.geo_selected else 8

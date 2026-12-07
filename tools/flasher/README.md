@@ -216,10 +216,10 @@ python tools\flasher\make_data_package.py --partitions firmware-hz\.pio\build\el
 Примеры:
 ```powershell
 HorizonServiceCenter-CLI.exe                                      # обычная прошивка, данные сохраняются
-GermesFlasher-CLI.exe --write-fs                            # явно заменить LittleFS
-GermesFlasher-CLI.exe --write-layout                        # явно переписать загрузчик и таблицу
-GermesFlasher-CLI.exe --erase-all --write-fs --write-layout # чистое новое устройство
-GermesFlasher-CLI.exe --port COM5 --baud 460800             # ручной режим
+HorizonServiceCenter-CLI.exe --write-fs                            # явно заменить LittleFS
+HorizonServiceCenter-CLI.exe --write-layout                        # явно переписать загрузчик и таблицу
+HorizonServiceCenter-CLI.exe --erase-all --write-fs --write-layout # чистое новое устройство
+HorizonServiceCenter-CLI.exe --port COM5 --baud 460800             # ручной режим
 ```
 
 ## Состав пакета (справка)

@@ -390,31 +390,31 @@
         "name": "Рядовой",
         "legacyRankIndex": 0,
         "permissions": [],
-        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+        "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
       },
       {
         "id": "access.rank.1",
         "name": "Сержант",
         "legacyRankIndex": 1,
         "permissions": [],
-        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+        "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
       },
       {
         "id": "access.rank.2",
         "name": "Офицер",
         "legacyRankIndex": 2,
-        "permissions": [],
-        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+        "permissions": ["chat.announcements.send","map.poi.publish.global"],
+        "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
       },
       {
         "id": "access.rank.3",
         "name": "Командир",
         "legacyRankIndex": 3,
-        "permissions": [],
-        "migrationNote": "Permission/capability mapping must be audited against the original firmware before this preset is activated."
+        "permissions": ["chat.announcements.send","map.poi.publish.global","map.poi.delete.any"],
+        "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
       }
     ],
-    "permissionMigration": "not-audited"
+    "permissionMigration": "mapped"
   },
   "boot": {
     "profileName": "ПТК «Гермес»",

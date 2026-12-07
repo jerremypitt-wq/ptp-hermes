@@ -13,7 +13,7 @@ The initial JSON Schema and the two built-in profile files live under `profiles/
 
 - `ui.homeSections`: stable section IDs and profile-visible labels/order. IDs are not derived from labels.
 - `themes`: editable semantic color palettes. The Hermes baseline retains the two original palette families (Matrix/Hermes) for each of its five color choices; Horizon retains its seven palettes.
-- `dossier`: callsign/name defaults, rank and group catalogs, and access-profile placeholders. Original permission semantics have not yet been mapped to stable capability IDs, so the built-in access presets are marked as requiring that audit and are not treated as finalized permissions.
+- `dossier`: callsign/name defaults, rank and group catalogs, and access profiles. The currently confirmed local capabilities are `chat.announcements.send`, `map.poi.publish.global`, and `map.poi.delete.any`; built-in rank presets map these to the original rank thresholds. These are local UI/action capabilities only: network dossier ranks are self-asserted and are not authenticated by a game authority.
 - `boot`: profile name/subtitle and optional logo asset reference.
 - `network.initialSetup`: region, hop limit, transmit enabled, node role. A null value means “leave the current device value unchanged / not configured by this baseline.”
 - `network.channels`: optional channel entries. The baseline intentionally contains no fabricated channel names or keys; configured channels can be added in Profile Designer. Channel secret material is referenced separately rather than embedded in a normal export.
@@ -24,3 +24,12 @@ The initial JSON Schema and the two built-in profile files live under `profiles/
 Baseline menu labels, rank/group lists, default dossier strings, theme palettes, region/role codes and current chat-channel indices are taken from the existing firmware sources listed in each profile's `source` block. The permission mapping and actual radio-channel contents are not inferred: they require a separate source audit and/or explicit configuration before a profile can be marked ready for deployment.
 
 Schema validation is the first deliverable. Runtime loading, profile migration, atomic deployment and Service Center UI are subsequent implementation stages.
+
+
+## Confirmed capability IDs
+
+- `chat.announcements.send`: send to the announcements channel; source threshold is rank index 2.
+- `map.poi.publish.global`: publish a map point to the general channel; source threshold is rank index 2. Publishing to a group or sharing directly with a contact is separate.
+- `map.poi.delete.any`: local UI permission to delete another author's map point; source threshold is rank index 3. The current network delete protocol trusts the peer's self-asserted dossier rank and must not be treated as secure authorization.
+
+Ownership checks for editing/deleting one's own map points remain object-level rules, not profile capabilities. PIN-protected editing of one's own dossier is an OS-level local gate, not a rank capability.

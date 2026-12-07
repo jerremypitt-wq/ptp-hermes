@@ -1,6 +1,6 @@
 import hashlib, json, tempfile, unittest, zipfile
 from pathlib import Path
-from tools.service_center.horizon_profiles import ProfileError,builtin_profiles,export_profile,import_profile,validate_profile
+from tools.service_center.horizon_profiles import ProfileError,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,save_profile,validate_profile
 class ProfileStoreTests(unittest.TestCase):
  def setUp(self):
   self.profiles=builtin_profiles(); self.profile=self.profiles[0]
@@ -31,6 +31,17 @@ class ProfileStoreTests(unittest.TestCase):
    root=Path(tmp); (root/"src").mkdir(); (root/"src/logo").write_bytes(b"bad")
    p=json.loads(json.dumps(self.profile)); p["assets"]=[{"id":"logo","path":"logo","mediaType":"application/octet-stream","sha256":"0"*64}]
    with self.assertRaises(ProfileError): export_profile(p,root/"profile",root/"src")
+ def test_custom_profile_save_list_delete(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp)/"custom"; path=save_profile(self.profile,root/"my-profile")
+   self.assertEqual(len(list_custom_profiles(root)),1)
+   delete_custom_profile(path,root)
+   self.assertEqual(list_custom_profiles(root),[])
+ def test_cannot_delete_outside_custom_directory(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp)/"custom"; root.mkdir()
+   outside=Path(tmp)/"outside.json"; outside.write_text("{}")
+   with self.assertRaises(ProfileError): delete_custom_profile(outside,root)
  def test_zip_slip(self):
   with tempfile.TemporaryDirectory() as tmp:
    package=Path(tmp)/"bad.hprofile"

@@ -356,7 +356,8 @@ def import_profile(package:str|Path,destination:str|Path)->dict:
                 if name!="profile.json" and not name.startswith("assets/"): raise ProfileError(f"Неизвестный файл в архиве: {name}")
                 payloads[name]=z.read(info)
                 folded_names.add(name.casefold())
-    except (OSError,zipfile.BadZipFile) as exc: raise ProfileError(f"Не удалось открыть пакет профиля: {exc}") from exc
+    except (OSError,zipfile.BadZipFile,RuntimeError,EOFError,NotImplementedError) as exc:
+        raise ProfileError(f"Не удалось открыть пакет профиля: {exc}") from exc
     if "profile.json" not in payloads: raise ProfileError("В архиве отсутствует profile.json")
     try: profile=validate_profile(json.loads(payloads["profile.json"].decode("utf-8")))
     except (UnicodeError,json.JSONDecodeError,RecursionError) as exc: raise ProfileError(f"Некорректный profile.json: {exc}") from exc

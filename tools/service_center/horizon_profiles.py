@@ -42,8 +42,28 @@ def validate_profile(profile: object) -> dict:
     if default_theme and default_theme not in theme_ids: raise ProfileError("Тема по умолчанию отсутствует в списке тем")
     network=profile.get("network")
     if not isinstance(network,dict) or not isinstance(network.get("initialSetup"),dict): raise ProfileError("Некорректные начальные сетевые настройки")
+    initial=network["initialSetup"]
     for key in ("regionCode","hopLimit","txEnabled","nodeRoleCode"):
-        if key not in network["initialSetup"]: raise ProfileError(f"В initialSetup отсутствует {key}")
+        if key not in initial: raise ProfileError(f"В initialSetup отсутствует {key}")
+    region, hops, tx, role = (initial[k] for k in ("regionCode","hopLimit","txEnabled","nodeRoleCode"))
+    if region is not None and (not isinstance(region,int) or isinstance(region,bool) or not 0 <= region <= 255):
+        raise ProfileError("regionCode должен быть числом 0..255 или null")
+    if hops is not None and (not isinstance(hops,int) or isinstance(hops,bool) or not 1 <= hops <= 7):
+        raise ProfileError("hopLimit должен быть числом 1..7 или null")
+    if tx is not None and not isinstance(tx,bool):
+        raise ProfileError("txEnabled должен быть boolean или null")
+    if role is not None and (not isinstance(role,int) or isinstance(role,bool) or not 0 <= role <= 255):
+        raise ProfileError("nodeRoleCode должен быть числом 0..255 или null")
+    assignments=network.get("chatChannelAssignments")
+    if not isinstance(assignments,dict):
+        raise ProfileError("Отсутствуют назначения каналов чатов")
+    for key in ("general","group","announcements"):
+        value=assignments.get(key)
+        if not isinstance(value,int) or isinstance(value,bool) or not 0 <= value <= 7:
+            raise ProfileError(f"Некорректный индекс канала: {key}")
+    channels=network.get("channels")
+    if not isinstance(channels,list) or len(channels)>8:
+        raise ProfileError("Список каналов должен содержать не более восьми записей")
     forbidden={"board","boardId","diagonal","displayDiagonal","panelId","targetBoard"}
     def scan(value,path="$"):
         if isinstance(value,dict):
@@ -147,6 +167,12 @@ def import_profile(package:str|Path,destination:str|Path)->dict:
         digest=hashlib.sha256(payloads[name]).hexdigest()
         if asset.get("sha256") and asset["sha256"].lower()!=digest: raise ProfileError(f"SHA-256 ресурса не совпадает: {name}")
     destination=Path(destination); destination.mkdir(parents=True,exist_ok=True)
+    root=destination.resolve()
     for name,data in payloads.items():
-        target=destination/name; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(data)
+        target=destination/name
+        target.parent.mkdir(parents=True,exist_ok=True)
+        resolved=target.resolve()
+        if root not in resolved.parents:
+            raise ProfileError(f"Путь импорта выходит за пределы каталога: {name}")
+        target.write_bytes(data)
     return profile

@@ -13,6 +13,7 @@ import copy
 import faulthandler
 import os
 import queue
+import shutil
 import re
 import sys
 import tkinter as tk
@@ -28,7 +29,7 @@ if _TOOLS not in sys.path:
 
 from service_center.device_service import DeviceWorker, resolve_serial_port  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
-    ProfileError, builtin_profiles, export_profile, list_custom_profiles, save_profile,
+    ProfileError, builtin_profiles, export_profile, import_profile, list_custom_profiles, save_profile,
 )
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
@@ -560,6 +561,8 @@ class App(tk.Tk):
 
         footer = ttk.Frame(editor)
         footer.grid(row=12, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        ttk.Button(footer, text="Импорт .hprofile",
+                   command=self._profile_import).pack(side=tk.LEFT, padx=(0, 8))
         ttk.Button(footer, text="Сохранить профиль…", style="Primary.TButton",
                    command=self._profile_save).pack(side=tk.LEFT, padx=(0, 8))
         ttk.Button(footer, text="Экспорт .hprofile",
@@ -889,6 +892,57 @@ class App(tk.Tk):
         except (OSError, ProfileError) as error:
             messagebox.showerror("Сохранение профиля", str(error), parent=self)
 
+    def _profile_import(self):
+        package_path = filedialog.askopenfilename(
+            parent=self, title="Импорт переносимого профиля",
+            filetypes=[("Профиль Horizon", "*.hprofile"), ("Все файлы", "*.*")])
+        if not package_path:
+            return
+        staging_root = None
+        installed_assets = None
+        try:
+            import tempfile
+            with tempfile.TemporaryDirectory(prefix="horizon-profile-import-") as temporary:
+                staging_root = os.path.join(temporary, "unpacked")
+                profile = import_profile(package_path, staging_root)
+                original_id = profile["profileId"]
+                base = original_id
+                if base.startswith("builtin."):
+                    base = "custom." + base.removeprefix("builtin.")
+                os.makedirs(self.profile_custom_dir, exist_ok=True)
+                existing = {p["profileId"] for p in list_custom_profiles(self.profile_custom_dir)}
+                candidate, suffix = base, 2
+                while (candidate in existing or
+                       os.path.exists(os.path.join(self.profile_custom_dir, candidate + ".json")) or
+                       os.path.exists(os.path.join(self.profile_custom_dir, candidate))):
+                    candidate = f"{base}.{suffix}"
+                    suffix += 1
+                profile["profileId"] = candidate
+                profile_path = os.path.join(self.profile_custom_dir, candidate + ".json")
+                staged_assets = os.path.join(staging_root, "assets")
+                if os.path.isdir(staged_assets):
+                    installed_assets = os.path.join(self.profile_custom_dir, candidate, "assets")
+                    os.makedirs(os.path.dirname(installed_assets), exist_ok=False)
+                    shutil.copytree(staged_assets, installed_assets)
+                try:
+                    save_profile(profile, profile_path)
+                except Exception:
+                    if installed_assets:
+                        shutil.rmtree(os.path.dirname(installed_assets), ignore_errors=True)
+                    raise
+            self._profile_refresh_sources(candidate)
+            self.status_var.set(f"Импортирован профиль: {profile['name']}")
+            messagebox.showinfo("Импорт профиля",
+                                f"Профиль «{profile['name']}» импортирован.\n{profile_path}",
+                                parent=self)
+        except (OSError, ProfileError, ValueError) as error:
+            if installed_assets:
+                profile_parent = os.path.dirname(installed_assets)
+                profile_json = os.path.join(self.profile_custom_dir, os.path.basename(profile_parent) + ".json")
+                if not os.path.exists(profile_json):
+                    shutil.rmtree(profile_parent, ignore_errors=True)
+            messagebox.showerror("Импорт профиля", str(error), parent=self)
+
     def _profile_export(self):
         try:
             profile = self._profile_prepare_for_save()
@@ -899,9 +953,8 @@ class App(tk.Tk):
                 filetypes=[("Профиль Horizon", "*.hprofile")])
             if not path:
                 return
-            if profile.get("assets"):
-                raise ProfileError("У этого профиля есть внешние ресурсы. Сначала сохраните ресурсы в каталог и выполните экспорт из каталога профиля.")
-            exported = export_profile(profile, path)
+            asset_root = os.path.join(self.profile_custom_dir, profile["profileId"], "assets")
+            exported = export_profile(profile, path, asset_root if profile.get("assets") else None)
             self.status_var.set(f"Профиль экспортирован: {exported}")
             messagebox.showinfo("Экспорт профиля", f"Пакет создан:\n{exported}", parent=self)
         except (OSError, ProfileError) as error:

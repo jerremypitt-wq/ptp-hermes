@@ -232,18 +232,36 @@ print("== ZipPackage ==")
 
 def write_pkg(root):
     os.makedirs(root, exist_ok=True)
-    rec = struct.pack("<HBBII16sI", 0x50AA, 1, 0x82, 0xC90000, 0x360000, b"spiffs", 0)
-    partition = rec + b"\xff" * (0x1000 - len(rec))
-    for fn, body in (("bootloader.bin", b"B" * 100), ("firmware.bin", b"F" * 2000),
-                     ("littlefs.bin", b"L" * 0x360000), ("partitions.bin", partition)):
+    def part(typ, subtype, offset, size, label):
+        return struct.pack("<HBBII16sI", 0x50AA, typ, subtype, offset, size,
+                           label.encode("ascii").ljust(16, b"\0"), 0)
+    entries = [
+        part(1, 2, 0x9000, 0x5000, "nvs"),
+        part(1, 0, 0xE000, 0x2000, "otadata"),
+        part(0, 0x10, 0x10000, 0x640000, "app0"),
+        part(0, 0x11, 0x650000, 0x640000, "app1"),
+        part(1, 0x82, 0xC90000, 0x360000, "spiffs"),
+        part(1, 3, 0xFF0000, 0x10000, "coredump"),
+    ]
+    table_data = b"".join(entries)
+    partition = table_data + b"\xff" * (0x1000 - len(table_data))
+    files = (
+        ("bootloader.bin", b"B" * 100),
+        ("partitions.bin", partition),
+        ("boot_app0.bin", b"O" * 0x2000),
+        ("firmware.bin", b"F" * 2000),
+        ("littlefs.bin", b"L" * 0x360000),
+    )
+    for fn, body in files:
         with open(os.path.join(root, fn), "wb") as f:
             f.write(body)
     m = {"name": "germes-1.7.0-test", "chip": "esp32s3", "flash_mode": "qio",
          "flash_freq": "80m", "flash_size": "16MB", "baud": 921600,
          "parts": [{"offset": "0x0", "file": "bootloader.bin"},
+                   {"offset": "0x8000", "file": "partitions.bin"},
+                   {"offset": "0xe000", "file": "boot_app0.bin"},
                    {"offset": "0x10000", "file": "firmware.bin"},
-                   {"offset": "0xc90000", "file": "littlefs.bin", "tag": "fs"},
-                   {"offset": "0x8000", "file": "partitions.bin"}]}
+                   {"offset": "0xc90000", "file": "littlefs.bin", "tag": "fs"}]}
     with open(os.path.join(root, "flash.json"), "w", encoding="utf-8") as f:
         json.dump(m, f)
     return root
@@ -267,8 +285,9 @@ with zpkg.ZipPackage(z1) as p:
     check("zip-nested-ok", p.ok, p.error or "")
     check("zip-summary", "germes-1.7.0-test" in p.summary() and "0x010000" in p.summary()
           and "[FS]" in p.summary() and "Прошивка: v?" in p.summary(), p.summary())
-    check("zip-manifest-parts", len(p.manifest["parts"]) == 4
-          and p.manifest["parts"][1]["offset"] == 0x10000)
+    check("zip-manifest-parts", len(p.manifest["parts"]) == 5
+          and p.manifest["parts"][3]["offset"] == 0x10000
+          and p.manifest["parts"][2]["offset"] == 0xE000)
     tmpdir = p.tmp.name
 check("zip-cleanup", not os.path.exists(tmpdir))
 

@@ -662,13 +662,8 @@ def main():
             app = None
             try:
                 app = App()
-                app.withdraw()
-                app.update_idletasks()
-                assert not hasattr(app, "open_editor")
-                assert app.log.cget("background") == "#080c09"
-                from esptool.loader import StubFlasher
-                from esptool.targets.esp32s3 import ESP32S3ROM
-                assert StubFlasher(ESP32S3ROM).text
+                import gui_smoke
+                gui_smoke.run(app)
             finally:
                 flasher.list_serial_ports = original_list_ports
                 if app is not None:

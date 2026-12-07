@@ -243,7 +243,7 @@
       "callsign": "Новичок",
       "characterName": "Сталкер",
       "rankId": "rank.0",
-      "groupId": "group.0"
+      "groupId": "group.horizon.0"
     },
     "rankOptions": [
       {
@@ -269,61 +269,61 @@
     ],
     "groupOptions": [
       {
-        "id": "group.0",
+        "id": "group.horizon.0",
         "label": "Одиночки",
         "tag": "ОДН",
         "legacyIndex": 0
       },
       {
-        "id": "group.1",
+        "id": "group.horizon.1",
         "label": "Долг",
         "tag": "ДОЛГ",
         "legacyIndex": 1
       },
       {
-        "id": "group.2",
+        "id": "group.horizon.2",
         "label": "Свобода",
         "tag": "СВБ",
         "legacyIndex": 2
       },
       {
-        "id": "group.3",
+        "id": "group.horizon.3",
         "label": "Наёмники",
         "tag": "НАЁМ",
         "legacyIndex": 3
       },
       {
-        "id": "group.4",
+        "id": "group.horizon.4",
         "label": "Учёные",
         "tag": "УЧН",
         "legacyIndex": 4
       },
       {
-        "id": "group.5",
+        "id": "group.horizon.5",
         "label": "Бандиты",
         "tag": "БНД",
         "legacyIndex": 5
       },
       {
-        "id": "group.6",
+        "id": "group.horizon.6",
         "label": "Монолит",
         "tag": "МНЛ",
         "legacyIndex": 6
       },
       {
-        "id": "group.7",
+        "id": "group.horizon.7",
         "label": "Грех",
         "tag": "ГРЕХ",
         "legacyIndex": 7
       },
       {
-        "id": "group.8",
+        "id": "group.horizon.8",
         "label": "Военные",
         "tag": "ВС",
         "legacyIndex": 8
       },
       {
-        "id": "group.9",
+        "id": "group.horizon.9",
         "label": "Чистое небо",
         "tag": "ЧН",
         "legacyIndex": 9
@@ -348,14 +348,21 @@
         "id": "access.rank.2",
         "name": "Ветеран",
         "legacyRankIndex": 2,
-        "permissions": ["chat.announcements.send","map.poi.publish.global"],
+        "permissions": [
+          "chat.announcements.send",
+          "map.poi.publish.global"
+        ],
         "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
       },
       {
         "id": "access.rank.3",
         "name": "Мастер",
         "legacyRankIndex": 3,
-        "permissions": ["chat.announcements.send","map.poi.publish.global","map.poi.delete.any"],
+        "permissions": [
+          "chat.announcements.send",
+          "map.poi.publish.global",
+          "map.poi.delete.any"
+        ],
         "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
       }
     ],

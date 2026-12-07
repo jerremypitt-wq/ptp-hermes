@@ -138,3 +138,13 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - The Service Center keeps a single active worker and shares the selected COM port/baud and GUI log/progress.
 - Windows host tests and real Tk tests passed; the frozen GUI and CLI were built and smoke-tested successfully on commit `3e25b4c20b0489890797867327f8e723994406bf`.
 - **Still outstanding:** consolidate port resolution and transport calls into one higher-level service API. Current firmware and map operations still invoke their respective existing flasher/data-update and editor upload functions.
+
+
+### 2026-12-07 — M4 shared operation infrastructure
+
+- FlashWorker and MapUploadWorker now use the same DeviceWorker lifecycle and QueueWriter event bridge.
+- Firmware and map operations use the same serial-port resolver, including auto-detection and VID extraction from an explicitly selected COMx [VID:PID] entry.
+- The USB VID is now carried through direct map upload and the packaged map-data update path into flasher.global_argv. This preserves the existing ESP32-S3 USB Serial/JTAG reset-mode selection rather than rediscovering the port later and potentially choosing the wrong reset sequence.
+- Host/Tk tests and the frozen GUI/CLI package passed on run 47883288678 at commit e3d066b891a73d18cae7c20b9755c453fd227c31. The follow-up run for the VID-path regression assertion and final GUI metadata is pending: 47883584610.
+- The actual operation adapters are not yet fully moved into the shared service layer; firmware flashing still uses flasher/data_update, and map upload uses editor_data.
+- No physical PDA flashing or map upload was performed.

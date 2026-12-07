@@ -7,7 +7,7 @@
   "profileState": "baseline",
   "source": {
     "repository": "jerremypitt-wq/ptp-hermes",
-    "ref": "fix/35-portrait-menu-channels",
+    "ref": "9bd9b650ccbec34991b38b61c4bf32706c639bd9",
     "files": [
       "src/germes/GermesConfig.h",
       "src/germes/GermesStrings.cpp",

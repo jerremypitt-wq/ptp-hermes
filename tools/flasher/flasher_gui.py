@@ -583,6 +583,33 @@ class App(tk.Tk):
         self.profile_preview_subtitle.pack(fill=tk.X, pady=(0, 12))
         self.profile_preview_tiles = tk.Frame(self.profile_preview, bg="#0D0F0C")
         self.profile_preview_tiles.pack(fill=tk.BOTH, expand=True)
+
+        dossier_card = ttk.Frame(preview, style="Card.TFrame", padding=10)
+        dossier_card.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        ttk.Label(dossier_card, text="СТАРТОВОЕ ДОСЬЕ", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 8))
+        self.profile_callsign_var = tk.StringVar()
+        self.profile_character_var = tk.StringVar()
+        self.profile_rank_var = tk.StringVar()
+        self.profile_group_var = tk.StringVar()
+        ttk.Label(dossier_card, text="Позывной").grid(row=1, column=0, sticky="w", padx=(0, 6))
+        ttk.Entry(dossier_card, textvariable=self.profile_callsign_var, width=16).grid(
+            row=1, column=1, sticky="ew", padx=(0, 10))
+        ttk.Label(dossier_card, text="Имя персонажа").grid(row=1, column=2, sticky="w", padx=(0, 6))
+        ttk.Entry(dossier_card, textvariable=self.profile_character_var, width=16).grid(
+            row=1, column=3, sticky="ew")
+        ttk.Label(dossier_card, text="Звание").grid(row=2, column=0, sticky="w", pady=(8, 0), padx=(0, 6))
+        self.profile_rank_combo = ttk.Combobox(dossier_card, textvariable=self.profile_rank_var,
+                                               state="readonly", width=16)
+        self.profile_rank_combo.grid(row=2, column=1, sticky="ew", pady=(8, 0), padx=(0, 10))
+        ttk.Label(dossier_card, text="Подразделение").grid(
+            row=2, column=2, sticky="w", pady=(8, 0), padx=(0, 6))
+        self.profile_group_combo = ttk.Combobox(dossier_card, textvariable=self.profile_group_var,
+                                                state="readonly", width=16)
+        self.profile_group_combo.grid(row=2, column=3, sticky="ew", pady=(8, 0))
+        for column in (1, 3):
+            dossier_card.columnconfigure(column, weight=1)
+
         self.profile_model = None
         self.profile_sources = {}
         self.profile_source_ids = {}
@@ -619,6 +646,22 @@ class App(tk.Tk):
         profile, is_builtin = self.profile_sources[source]
         self.profile_model = copy.deepcopy(profile)
         self.profile_is_builtin = is_builtin
+        dossier = self.profile_model.get("dossier", {})
+        defaults = dossier.get("defaults", {})
+        self.profile_callsign_var.set(defaults.get("callsign", ""))
+        self.profile_character_var.set(defaults.get("characterName", ""))
+        rank_options = dossier.get("rankOptions", [])
+        group_options = dossier.get("groupOptions", [])
+        self.profile_rank_ids = {item["label"]: item["id"] for item in rank_options}
+        self.profile_group_ids = {item["label"]: item["id"] for item in group_options}
+        rank_label = next((item["label"] for item in rank_options
+                           if item["id"] == defaults.get("rankId")), "")
+        group_label = next((item["label"] for item in group_options
+                            if item["id"] == defaults.get("groupId")), "")
+        self.profile_rank_combo.configure(values=list(self.profile_rank_ids))
+        self.profile_group_combo.configure(values=list(self.profile_group_ids))
+        self.profile_rank_var.set(rank_label)
+        self.profile_group_var.set(group_label)
         self.profile_name_var.set(profile.get("name", ""))
         branding = profile.get("ui", {}).get("branding", {})
         self.profile_brand_var.set(branding.get("appTitle", profile.get("boot", {}).get("profileName", "")))
@@ -802,6 +845,11 @@ class App(tk.Tk):
         if not profile["name"]:
             raise ProfileError("Название профиля не может быть пустым")
         profile["profileState"] = "draft"
+        defaults = profile.setdefault("dossier", {}).setdefault("defaults", {})
+        defaults["callsign"] = self.profile_callsign_var.get().strip()
+        defaults["characterName"] = self.profile_character_var.get().strip()
+        defaults["rankId"] = self.profile_rank_ids.get(self.profile_rank_var.get(), "")
+        defaults["groupId"] = self.profile_group_ids.get(self.profile_group_var.get(), "")
         branding = profile.setdefault("ui", {}).setdefault("branding", {})
         branding["appTitle"] = self.profile_brand_var.get().strip() or profile["name"]
         branding["brandName"] = branding["appTitle"]

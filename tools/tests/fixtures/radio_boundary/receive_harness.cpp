@@ -2,6 +2,7 @@
 // Нет реального контроллера, файловой системы, шифрования или радио.
 #include "germes/GermesMeshtasticRx.h"
 #include "germes/GermesTimeSync.h"
+#include "germes/HzPendingTextAuth.h"
 #include "germes/IHzNodeWriter.h"
 #include <cassert>
 #include <cstdint>
@@ -122,8 +123,18 @@ struct FakeGroups {
     int calls = 0;
     bool observe(uint32_t, uint8_t, bool decoded) { ++calls; return decoded; }
 };
+struct FakeNodeDB {
+    bool copyPublicKeyAuthoritative(uint32_t, meshtastic_NodeInfoLite_public_key_t &out) const {
+        out.size = 32;
+        for (size_t i = 0; i < 32; ++i) out.bytes[i] = static_cast<uint8_t>(i + 1);
+        return true;
+    }
+    bool isVerifiedSignerForKey(uint32_t, const uint8_t *) const { return true; }
+};
 struct MeshtasticView {
     int basePackets = 0;
+    FakeNodeDB fakeNodeDB;
+    FakeNodeDB *nodeDB = &fakeNodeDB;
     void packetReceived(const meshtastic_MeshPacket &) { ++basePackets; }
 };
 class GermesView : public MeshtasticView, public IHzRadioRx {
@@ -133,6 +144,7 @@ public:
     FakeNodes nodeStore;
     IHzNodeWriter *nodeWriter = &nodeStore;
     FakeGroups groupContacts;
+    HzPendingTextAuth pendingTextAuth;
     uint32_t ownNode = 7, now = kTimeSyncMinEpoch, curtime = 321;
     int battery = -1;
     bool nodesDirty = false, msgsDirty = false, timeStale = false;
@@ -205,7 +217,7 @@ int main()
     // Нейтральное событие можно передать независимо от protobuf; его метка
     // тоже должна быть скорректирована и возвращена источнику.
     IHzRadioRx &rx = view;
-    HzRxText dm{43, view.ownNode, 2, "personal", 1, false};
+    HzRxText dm{43, view.ownNode, 2, "personal", 1, false, {}};
     rx.onRadioText(dm);
     assert(dm.timestamp == view.now && view.store.messages.size() == 2);
     assert(sound.played.size() == 2 && sound.played.back() == GermesSound::DIRECT);

@@ -1,6 +1,6 @@
 # Horizon OS + Horizon Service Center — product architecture
 
-**Decision direction:** one Horizon OS codebase; Hermes and Horizon become distributable configuration profiles, not separate firmware forks. The desktop application is **Horizon Service Center** (working product name; supersedes the earlier “Horizon Service Tool”).
+**Confirmed direction:** one Horizon OS codebase; Hermes and Horizon become built-in, editable, distributable configuration profiles, not separate firmware forks. The desktop application is **Horizon Service Center**.
 
 ## Product model
 
@@ -29,16 +29,16 @@ Horizon OS (single firmware source tree)
 These are three independent concepts:
 
 - **Firmware build**: Horizon OS code/version and service-protocol compatibility.
-- **Board profile**: physical CrowPanel model/revision, display/touch, radio pinout, memory, supported hardware features and partition contract.
-- **User/game profile**: section labels/order, theme set, dossier presets and permission defaults, boot splash branding, network defaults, and references to map content.
+- **Board/build target**: physical CrowPanel model/revision, display/touch, radio pinout, memory, hardware features and partition contract. The target is selected independently when building/flashing.
+- **User/game profile**: section labels/order, theme set, dossier presets and permission defaults, boot splash branding, initial network-configuration values, and references to map content. A profile is not bound to a diagonal or board ID.
 
 Changing a user/game profile should normally not require rebuilding or reflashing the OS. The Service Center deploys a validated profile bundle to the device. Firmware updates remain a separate operation.
 
-Hermes and Horizon are migrated into two prebuilt profile bundles shipped with Horizon Service Center. They can then be edited, cloned, renamed, and exported. Existing settings are migrated carefully; their original values and permission semantics must be preserved.
+Hermes and Horizon are created immediately as two built-in profile bundles shipped with Horizon Service Center. Both are editable, clonable and exportable; custom profiles can also be imported/exported. Existing settings are migrated carefully; their original values and permission semantics must be preserved. Any profile can be applied to any supported diagonal (3.5, 5 or 7 inches) and supported board build; profile portability must not depend on preview geometry.
 
 ## Profile Designer
 
-A desktop window should resemble the device's actual UI. The central preview renders the current screen; a navigation tree allows the user to enter sections and select individual widgets or settings. An inspector panel edits the selected item. Preview dimensions can switch between supported board layouts.
+A desktop window should resemble the device's actual UI. The central preview renders the current screen; a navigation tree allows the user to enter sections and select individual widgets or settings. An inspector panel edits the selected item. Preview mode can switch independently between 3.5-inch portrait, 3.5-inch landscape, 5-inch and 7-inch layouts. This is only a visual preview of the same profile settings and does not bind or restrict the profile to that display.
 
 ### Profile-editable areas
 
@@ -46,7 +46,7 @@ A desktop window should resemble the device's actual UI. The central preview ren
 - **Themes:** add/clone/delete/edit named themes; background, surface, accent, primary/secondary text, status colors, and other supported semantic color tokens. Validate contrast and fall back safely for missing tokens. Built-in/system theme must remain available.
 - **Dossier:** add/edit/delete role/access presets, configure permission bits and labels, default callsign/name, and allow the device user to edit personal fields unless explicitly locked by policy. Permissions must be mapped by stable IDs, not display strings or array positions.
 - **Boot screen:** profile title, subtitle, optional logo/image, and layout. Validate asset dimensions, format, size, and display compatibility.
-- **Network:** region and preconfigured channel definitions/defaults. Applying a profile sets defaults but must not silently overwrite channels or user changes already made on the device. Provide explicit policy: “set defaults only” (normal) or “replace network configuration” (separate confirmed action).
+- **Initial network setup:** region, hop count, transmit/airtime setting, node type and channel configuration. These are configuration values for initial setup; channels remain editable on the device. Do not add hardware-capability or hardware-limit editors to this profile area.
 - **Map assets:** profile can reference a map package or map collection, but map authoring is a separate full-featured Map Studio.
 
 ### Live preview and editing model
@@ -71,9 +71,9 @@ The existing Hermes/Horizon map editing and multi-map tools should be audited an
 
 ## Network Profile Editor
 
-- Region selection constrained by supported radio configuration.
-- Channel list editor with names, roles, keys/settings where supported, order and default selection.
-- Validation against firmware/radio constraints.
+- Initial setup fields: region, hop count, transmit/airtime, node type and channel configuration.
+- Channel settings remain user-editable on the device after profile application.
+- Do not expose hardware restrictions or hardware-limit configuration in this editor.
 - Exportable network profile and clear preview of what will change.
 - Device-side channels remain editable; Service Center should distinguish “profile defaults” from “live device configuration.”
 - Secret/channel-key handling must avoid writing credentials to logs or unprotected profile exports. Ask for explicit inclusion when exporting secrets.
@@ -96,10 +96,10 @@ The 3.5/5/7 model should be automatically identified by a firmware handshake and
 ## Configuration and data safety
 
 - Use stable IDs for menu sections, permission capabilities, theme tokens, channels and map assets; labels are localization/profile data only.
-- Profile bundle includes schema version, profile ID, human-readable name, minimum OS version, supported board IDs, required capabilities, content hashes and migration metadata.
+- Profile bundle includes schema version, stable profile ID, human-readable name, minimum compatible OS/schema version, content hashes and migration metadata. Do not embed a diagonal/board binding as a profile requirement.
 - Apply profiles atomically: stage → validate → backup current configuration → commit → confirm; revert if validation or activation fails.
 - Profile changes do not erase NVS/LittleFS. Firmware updates preserve user data. Destructive reset/format is a separate explicit maintenance command.
-- Separate immutable OS defaults, profile defaults and user overrides. Precedence: OS safety constraints → profile defaults → user-editable overrides (except explicitly locked policy fields).
+- Separate immutable OS defaults, profile defaults and user overrides. Precedence: OS-required validity rules → profile defaults → user-editable overrides (except explicitly locked policy fields). Board selection remains a separate build/flash decision, not a profile restriction.
 - Include a profile backup before applying and a “restore previous profile” action.
 
 ## Implementation stages
@@ -135,15 +135,23 @@ The 3.5/5/7 model should be automatically identified by a firmware handshake and
 - Add full project workflow, validation and map package deployment.
 
 ### Stage G — Board expansion and release
-- Test 3.5-inch target first; then add 5-inch and 7-inch manifests/builds as hardware availability permits.
+- Test 3.5-inch target first; then add 5-inch and 7-inch manifests/builds as hardware availability permits. The same portable profile must be usable across all supported diagonals; the selected build target is independent
 - Regression tests for profile switching, data preservation, OTA interruption/rollback, map compatibility and channel behavior.
 - Package Service Center for Windows; keep offline package install and recovery.
+
+## Confirmed product decisions
+
+1. Profiles are portable/exportable and are not tied to diagonal or board selection.
+2. Initial built-in profiles: **Hermes** and **Horizon**; both are editable and exportable, and custom profiles can be created.
+3. Profile Designer preview modes: 3.5-inch portrait, 3.5-inch landscape, 5-inch and 7-inch. Preview is visual only.
+4. Initial network setup fields only: region, hop count, transmit/airtime, node type and channel configuration. Channels remain editable on-device. No hardware-limit configuration is exposed in profiles.
+5. The OS Settings section remains fixed and cannot be renamed or removed.
 
 ## First deliverables
 
 1. This product architecture document.
 2. A file-by-file migration/reuse report for existing Hermes and Horizon modules, including their map editors and flashers.
-3. Draft JSON schema and sample Hermes/Horizon profile bundles.
+3. Draft JSON schema and sample built-in, editable/exportable Hermes and Horizon profile bundles.
 4. Build/board matrix and regression checklist.
 
 No application source has been merged as part of this architecture commit. The next code change should be a small, testable foundation (metadata/schema and profile identification), not a wholesale directory copy.

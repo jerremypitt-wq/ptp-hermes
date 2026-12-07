@@ -148,3 +148,11 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 - Host/Tk tests and the frozen GUI/CLI package passed on run 47883288678 at commit e3d066b891a73d18cae7c20b9755c453fd227c31. The follow-up run for the VID-path regression assertion and final GUI metadata is pending: 47883584610.
 - The actual operation adapters are not yet fully moved into the shared service layer; firmware flashing still uses flasher/data_update, and map upload uses editor_data.
 - No physical PDA flashing or map upload was performed.
+
+
+### 2026-12-07 — Validation update
+
+- Windows run 47883584610 completed successfully: VID propagation regression, host/Tk tests, frozen GUI build and CLI smoke all passed at commit 5431b8184d9edd54cee6af010b621a0370ec3f47.
+- Final GUI branding and map-project dialog cleanup is being checked on run 47884173161 at commit 79c4668c0147354fedf7e14fba11417a8a9c2f98.
+- Firmware matrix run 47883941770 was cancelled before Panel 35/50 compilation completed. The last successful Panel 35/50 build remains 47874627931. A fresh non-cancelled matrix is still required; Panel 70 remains excluded.
+- No physical PDA flashing, map upload or storage-preservation test is claimed.

@@ -646,6 +646,14 @@ class App(tk.Tk):
                 "испортит прошивку). Дождись конца.",
             )
             return
+        if self.map_editor_window is not None:
+            try:
+                if self.map_editor_window.winfo_exists():
+                    self.map_editor_window.close_editor()
+                    if self.map_editor_window is not None and self.map_editor_window.winfo_exists():
+                        return
+            except tk.TclError:
+                self.map_editor_window = None
         self._close_pkg()
         self.destroy()
 

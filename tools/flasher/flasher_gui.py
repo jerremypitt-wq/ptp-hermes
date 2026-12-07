@@ -24,7 +24,7 @@ if _HERE not in sys.path:
 if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
-from service_center.device_service import DeviceWorker, QueueWriter, resolve_serial_port  # noqa: E402
+from service_center.device_service import DeviceWorker, resolve_serial_port  # noqa: E402
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402

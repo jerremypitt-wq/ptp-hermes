@@ -52,8 +52,8 @@ def run(app):
                  "dossier character name default did not load")
         app.profile_callsign_var.set("Smoke Ranger")
         app.profile_character_var.set("Test Character")
-        app.profile_rank_var.set(app.profile_rank_combo.cget("values")[1])
-        app.profile_group_var.set(app.profile_group_combo.cget("values")[1])
+        app.profile_rank_var.set(list(app.profile_rank_ids)[1])
+        app.profile_group_var.set(list(app.profile_group_ids)[1])
         edited = app._profile_prepare_for_save()
         _require(edited["dossier"]["defaults"]["callsign"] == "Smoke Ranger",
                  "dossier callsign was not included in the saved profile")

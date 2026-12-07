@@ -187,6 +187,8 @@ class FlashWorker(threading.Thread):
             if err or code != 0:
                 self.fail(flasher.fail_text("Стирание не удалось", code, err))
                 return
+            # erase-flash used --after no-reset and leaves the chip in ROM loader.
+            initial_no_reset = True
 
         self.q.put(("stage", "Запись прошивки..."))
         self.q.put(("progress", 0))

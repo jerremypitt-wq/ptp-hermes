@@ -1,5 +1,5 @@
 @echo off
-rem Сборка GermesFlasher, GermesMapEditor и CLI в одиночные .exe на домашнем ПК.
+rem Сборка единого «Сервисного Центра Горизонт» и консольной утилиты восстановления.
 chcp 65001 >nul
 cd /d "%~dp0"
 set "NOPAUSE="
@@ -11,16 +11,14 @@ py -3.13 --version >nul 2>&1 && set "PYCMD=py -3.13"
 if not defined PYCMD ( py --version >nul 2>&1 && set "PYCMD=py" )
 if not defined PYCMD set "PYCMD=python"
 echo Python: %PYCMD%
-echo [1/5] Установка зависимостей...
+echo [1/4] Установка зависимостей...
 %PYCMD% -m pip install --upgrade -r requirements.txt || (echo PIP FAILED & if not defined NOPAUSE pause & exit /b 1)
-echo [2/5] PyInstaller: оконный GermesFlasher (продукт для покупателя)...
-rem --collect-data esptool обязателен: в .exe должны попасть stub-загрузчики
-rem (esptool/targets/stub_flasher/*.json), без них запись невозможна.
-%PYCMD% -m PyInstaller --onefile --windowed --name GermesFlasher --collect-data esptool --collect-all littlefs --clean flasher_gui.py || (echo BUILD GUI FAILED & if not defined NOPAUSE pause & exit /b 1)
-echo [3/5] PyInstaller: консольный GermesFlasher-CLI...
-%PYCMD% -m PyInstaller --onefile --console --name GermesFlasher-CLI --collect-data esptool --collect-all littlefs --clean flasher.py || (echo BUILD CLI FAILED & if not defined NOPAUSE pause & exit /b 1)
-echo [4/5] PyInstaller: отдельный GermesMapEditor...
-%PYCMD% -m PyInstaller --onefile --windowed --name GermesMapEditor --collect-data esptool --collect-all littlefs --collect-all PIL --paths ..\build --clean map_editor_app.py || (echo BUILD EDITOR FAILED & if not defined NOPAUSE pause & exit /b 1)
-echo [5/5] Готово:
-dir dist\\GermesFlasher.exe dist\\GermesFlasher-CLI.exe dist\\GermesMapEditor.exe
+echo [2/4] PyInstaller: единый «Сервисный Центр Горизонт»...
+rem В приложение встроены прошивальщик и Map Studio. PIL и poi_pack нужны
+rem редактору карт; esptool stubs обязательны для записи ESP32-S3.
+%PYCMD% -m PyInstaller --onefile --windowed --name HorizonServiceCenter --collect-data esptool --collect-all littlefs --collect-all PIL --paths ..\build --clean flasher_gui.py || (echo BUILD SERVICE CENTER FAILED & if not defined NOPAUSE pause & exit /b 1)
+echo [3/4] PyInstaller: консольная утилита восстановления...
+%PYCMD% -m PyInstaller --onefile --console --name HorizonServiceCenter-CLI --collect-data esptool --collect-all littlefs --clean flasher.py || (echo BUILD CLI FAILED & if not defined NOPAUSE pause & exit /b 1)
+echo [4/4] Готово:
+dir dist\HorizonServiceCenter.exe dist\HorizonServiceCenter-CLI.exe
 if not defined NOPAUSE pause

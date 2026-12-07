@@ -24,9 +24,9 @@ TextMessageModule.cpp - БЕЗ правок platformio.ini и БЕЗ форка 
  9. Boot-заливка в установленном device-ui: зелёный -> чёрный (идемпотентно).
 
 Использование (Windows, PowerShell, из клона прошивки на теге v2.8.1):
-  pio pkg install -e elecrow-adv1-43-50-70-tft
-  python C:\\path\\to\\ptp-germes\\fw\\overlay.py --fw . --panel 35
-  pio run -e elecrow-adv1-43-50-70-tft
+  pio pkg install -e elecrow-adv-35-tft
+  python C:\\path\\to\\ptp-germes\\fw\\overlay.py --fw . --panel 35 --env elecrow-adv-35-tft
+  pio run -e elecrow-adv-35-tft
 
 Откат: overlay.py --fw . --revert
 """

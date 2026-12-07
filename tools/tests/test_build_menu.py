@@ -45,21 +45,20 @@ class BuildMenuTests(unittest.TestCase):
         options = {
             "1": (["35"], "--panel 35"),
             "2": (["50"], "--panel 50"),
-            "3": (["70"], "--panel 70"),
-            "4": (["35", "50", "70"], "--all"),
+            "3": (["35", "50"], "--all"),
         }
         for answer, (panels, package_args) in options.items():
             with self.subTest(answer=answer):
                 # The interactive choice must override a different GERMES_ENV.
                 code, trace, output, calls = run_build(
-                    ["--choose"], [answer], default_env=build.ENVS["70"])
+                    ["--choose"], [answer], default_env=build.ENVS["50"])
                 self.assertEqual(code, 0)
                 self.assertEqual(calls, 1)
                 self.assertEqual(trace, [("check",)] + [entry for panel in panels for entry in (
                     ("maps", panel, None), ("build", panel, True))])
                 self.assertIn(f"package.bat {package_args}", output)
                 self.assertIn(f"{package_args}.", output)
-                self.assertNotIn("35|50|70", output)
+                self.assertNotIn("70", output)
 
     def test_invalid_or_empty_choice_reprompts_and_never_defaults_to_seven(self):
         code, trace, output, calls = run_build(["--choose"], ["", "wrong", " 2 "])
@@ -82,11 +81,10 @@ class BuildMenuTests(unittest.TestCase):
         cases = [
             (["--choose", "--panel", "35"], ["35"], True, None),
             (["--choose", "--env", build.ENVS["50"], "--no-fs"], ["50"], False, None),
-            (["--choose", "--all", "--game", "map set/Карта"], ["35", "50", "70"], True,
+            (["--choose", "--all", "--game", "map set/Карта"], ["35", "50"], True,
              "map set/Карта"),
             (["--choose", "35", "--game", "map set/Карта"], ["35"], True, "map set/Карта"),
             (["--choose", "50", "--no-fs"], ["50"], False, None),
-            (["--choose", "70"], ["70"], True, None),
         ]
         for args, panels, with_fs, source in cases:
             with self.subTest(args=args):
@@ -120,7 +118,7 @@ class BuildMenuTests(unittest.TestCase):
                                  ("build", "50", False), ("build", "70", False)])
 
     def test_direct_build_without_choose_preserves_previous_environment_default(self):
-        for env, panel in ((build.ENVS["35"], "35"), (build.ENVS["70"], "70")):
+        for env, panel in ((build.ENVS["35"], "35"), (build.ENVS["50"], "50")):
             with self.subTest(env=env):
                 code, trace, output, calls = run_build([], default_env=env)
                 self.assertEqual((code, calls), (0, 0))

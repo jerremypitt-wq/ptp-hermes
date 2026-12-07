@@ -17,7 +17,7 @@ import shutil
 import tempfile
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 BUILTIN_DIR = ROOT / "profiles" / "examples"
@@ -98,9 +98,12 @@ def save_user_profile(profile: dict, source_path: Path | None = None,
             raise ProfileStoreError("Файл логотипа не найден.")
         asset_name = pending_logo.name
         rel = PurePosixPath("assets") / asset_name
-        dest = target_dir.joinpath(*rel.parts)
+        target_root = target_dir.resolve()
+        dest = target_dir.joinpath(*rel.parts).resolve()
+        if target_root not in dest.parents:
+            raise ProfileStoreError("Ресурс логотипа выходит за пределы пакета профиля.")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if pending_logo != dest.resolve():
+        if pending_logo != dest:
             shutil.copy2(pending_logo, dest)
         payload["startup"]["logo"] = {"path": rel.as_posix()}
         logo = payload["startup"]["logo"]

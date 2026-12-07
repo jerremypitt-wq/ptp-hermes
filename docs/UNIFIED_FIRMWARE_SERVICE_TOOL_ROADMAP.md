@@ -128,3 +128,10 @@ Horizon Service Center is a multi-function configuration and maintenance applica
 
 
 **Verification update — 2026-12-07:** The host regression test step passed on the map migration commit. This includes the new Horizon archive migration tests. Windows executable packaging and the full simulated radio/map job are still running; the 3.5/5 firmware matrix remains pending and is not inferred from host tests.
+
+
+### 2026-12-07 — Map Studio georeference UI started
+
+- Ported Horizon's WGS84 anchor editing workflow into the current Hermes editor, preserving the Hermes map-set model, stable point IDs, map tabs and preview controls.
+- Added real Tk smoke coverage for anchor creation, project save/reopen and exclusion from PDA deployment output.
+- **Status:** implementation committed; Windows GUI smoke and packaging checks pending.

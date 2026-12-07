@@ -93,9 +93,12 @@ jobs:
         shell: pwsh
         run: |
           $gui = Start-Process -FilePath 'tools\flasher\dist\HorizonServiceCenter.exe' -ArgumentList '--self-test' -PassThru
-          if (-not $gui.WaitForExit(120000)) {
+          if (-not $gui.WaitForExit(90000)) {
             $gui.Kill()
-            Write-Output '::error::Frozen GUI self-test timed out'
+            $log = Get-ChildItem -Path $env:TEMP -Filter 'hzflash-selftest-*.txt' -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            $details = if ($log) { Get-Content -LiteralPath $log.FullName -Raw } else { 'No self-test stack trace was produced.' }
+            $details = $details -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+            Write-Output "::error::Frozen GUI self-test timed out%0A$details"
             exit 1
           }
           if ($gui.ExitCode -ne 0) {

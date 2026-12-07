@@ -204,13 +204,13 @@ def validate_profile(profile: object) -> dict:
             raise ProfileError("Некорректный или повторяющийся ID ресурса")
         if not isinstance(path,str): raise ProfileError("У ресурса отсутствует относительный путь")
         safe_path=_safe_asset_name(path)
-        if safe_path in asset_paths: raise ProfileError("Повторяется путь ресурса")
+        if safe_path.casefold() in asset_paths: raise ProfileError("Повторяется путь ресурса")
         if not isinstance(media,str) or not media or len(media)>127:
             raise ProfileError("Некорректный mediaType ресурса")
         digest=asset.get("sha256")
         if digest is not None and (not isinstance(digest,str) or not re.fullmatch(r"[a-fA-F0-9]{64}",digest)):
             raise ProfileError("Некорректная контрольная сумма ресурса")
-        asset_ids.add(aid); asset_paths.add(safe_path)
+        asset_ids.add(aid); asset_paths.add(safe_path.casefold())
     forbidden={"board","boardId","diagonal","displayDiagonal","panelId","targetBoard"}
     def scan(value,path="$",depth=0):
         if depth>64: raise ProfileError("Слишком глубокая вложенность профиля")
@@ -273,9 +273,17 @@ def delete_custom_profile(path:str|Path,custom_directory:str|Path)->None:
     target.unlink()
 
 def _safe_asset_name(name: str)->str:
+    if not isinstance(name,str) or not name or len(name)>1024:
+        raise ProfileError("Некорректная длина пути ресурса")
     p=PurePosixPath(name)
-    if p.is_absolute() or not p.parts or any(x in {"",".",".."} for x in p.parts) or "\\" in name or ":" in name:
+    if p.is_absolute() or not p.parts or "\\" in name:
         raise ProfileError(f"Небезопасный путь ресурса: {name}")
+    reserved={"CON","PRN","AUX","NUL",*(f"COM{i}" for i in range(1,10)),*(f"LPT{i}" for i in range(1,10))}
+    for part in p.parts:
+        if (part in {"",".",".."} or part.endswith(("."," ")) or
+            any(ord(char)<32 or char in '<>:"|?*' for char in part) or
+            part.split(".",1)[0].upper() in reserved):
+            raise ProfileError(f"Небезопасный путь ресурса: {name}")
     return p.as_posix()
 def export_profile(profile:dict,output:str|Path,asset_root:str|Path|None=None)->Path:
     profile=validate_profile(profile); output=Path(output)
@@ -310,15 +318,17 @@ def import_profile(package:str|Path,destination:str|Path)->dict:
             if len(infos)>512: raise ProfileError("В архиве слишком много файлов")
             if sum(i.file_size for i in infos)>MAX_PACKAGE_BYTES: raise ProfileError("Архив профиля превышает допустимый размер")
             payloads={}
+            folded_names=set()
             for info in infos:
                 if info.is_dir():
                     continue
                 name=_safe_asset_name(info.filename)
-                if name in payloads: raise ProfileError(f"В архиве повторяется файл: {name}")
+                if name.casefold() in folded_names: raise ProfileError(f"В архиве повторяется файл с учётом регистра: {name}")
                 if name=="profile.json" and info.file_size>MAX_PROFILE_BYTES: raise ProfileError("Файл профиля слишком большой")
                 if info.file_size>MAX_ASSET_BYTES and name!="profile.json": raise ProfileError(f"Ресурс слишком большой: {name}")
                 if name!="profile.json" and not name.startswith("assets/"): raise ProfileError(f"Неизвестный файл в архиве: {name}")
                 payloads[name]=z.read(info)
+                folded_names.add(name.casefold())
     except (OSError,zipfile.BadZipFile) as exc: raise ProfileError(f"Не удалось открыть пакет профиля: {exc}") from exc
     if "profile.json" not in payloads: raise ProfileError("В архиве отсутствует profile.json")
     try: profile=validate_profile(json.loads(payloads["profile.json"].decode("utf-8")))

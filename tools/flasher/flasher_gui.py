@@ -59,6 +59,12 @@ def auto_pick(ports):
     return cands[0].device, note
 
 
+def selected_port_vid(choice):
+    """Recover VID from the visible 'COMx [VID:PID]' GUI entry."""
+    match = re.search(r"\\[([0-9A-Fa-f]{4}):[0-9A-Fa-f]{4}\\]", choice or "")
+    return int(match.group(1), 16) if match else None
+
+
 class QueueWriter:
     """Файлоподобный приёмник stdout/stderr -> очередь GUI."""
 
@@ -107,6 +113,7 @@ class FlashWorker(threading.Thread):
     def go(self):
         m = self.manifest
         self.q.put(("stage", "Подготовка..."))
+        port_vid = None
         if self.port_choice == AUTO_PORT:
             ports, err = flasher.list_serial_ports()
             if err:
@@ -119,9 +126,13 @@ class FlashWorker(threading.Thread):
                     "и драйвер USB-UART (CH340/CP210x), если он используется."
                 )
                 return
+            selected = next((p for p in (ports or []) if p.device == port), None)
+            if selected is not None:
+                port_vid = selected.vid
             print(note)
         else:
             port = self.port_choice.split(" ")[0]
+            port_vid = selected_port_vid(self.port_choice)
         try:
             baud = int(self.baud_choice) if self.baud_choice else int(m.get("baud", 921600))
         except ValueError:
@@ -160,7 +171,8 @@ class FlashWorker(threading.Thread):
                 self.q.put(("stage", "Проверка таблицы разделов ПДА..."))
                 self.q.put(("progress", "marquee"))
             initial_no_reset = flasher.prepare_firmware(
-                m, port, baud, self.skip_fs, self.write_layout, self.erase_all
+                m, port, baud, self.skip_fs, self.write_layout, self.erase_all,
+                port_vid=port_vid,
             )
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))

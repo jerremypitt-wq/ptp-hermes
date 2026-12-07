@@ -23,7 +23,7 @@ struct HzRxText {
     const char *text; // NUL-строка; принадлежит вызывающему до возврата
     uint32_t timestamp; // обработчик может уточнить для журнала транспорта
     bool restored; // из истории: без звука, уведомления и ответного маяка
-    HzRxPacketAuth transportAuth;
+    HzRxPacketAuth transportAuth{};
 };
 
 struct HzRxPrivatePayload {

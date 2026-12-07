@@ -3,17 +3,20 @@
 Used by the Windows CI test and by the frozen GUI's --self-test. This is a
 smoke test, not a visual inspection or a hardware/flash-write test.
 """
+import copy
+import hashlib
 import io
 from pathlib import Path
 import struct
 import tempfile
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
 from PIL import Image
 from esptool.loader import StubFlasher
 from esptool.targets.esp32s3 import ESP32S3ROM
 
 import editor_data
+from service_center.horizon_profiles import export_profile, import_profile
 import package
 
 
@@ -73,6 +76,41 @@ def run(app):
                  "Profile Designer could not remove a custom menu section")
         _require(app.profile_model["ui"]["fixedOsSection"] == fixed_section,
                  "fixed OS Settings section was modified")
+
+        # Import and export a profile with an actual binary asset. This verifies
+        # the GUI's on-disk layout matches the package backend's relative paths.
+        with tempfile.TemporaryDirectory(prefix="hz-profile-ui-") as directory:
+            root = Path(directory)
+            asset_source = root / "asset-source"
+            asset_source.mkdir()
+            logo = b"service-center-profile-logo-test"
+            (asset_source / "logo.bin").write_bytes(logo)
+            imported = copy.deepcopy(app.profile_model)
+            imported["profileId"] = "custom.import-check"
+            imported["assets"] = [{
+                "id": "logo.main", "path": "logo.bin",
+                "mediaType": "application/octet-stream",
+                "sha256": hashlib.sha256(logo).hexdigest(),
+            }]
+            package_path = export_profile(imported, root / "fixture.hprofile", asset_source)
+            with patch.object(filedialog, "askopenfilename", return_value=str(package_path)), \
+                 patch.object(messagebox, "showinfo", return_value=""):
+                app._profile_import()
+            imported_id = "custom.import-check"
+            _require(app.profile_model["profileId"] == imported_id,
+                     "GUI did not select the imported profile")
+            installed_asset = (Path(app.profile_custom_dir) / imported_id / "assets" / "logo.bin")
+            _require(installed_asset.read_bytes() == logo,
+                     "GUI import did not preserve the profile asset bytes")
+            exported_path = root / "roundtrip.hprofile"
+            with patch.object(filedialog, "asksaveasfilename", return_value=str(exported_path)), \
+                 patch.object(messagebox, "showinfo", return_value=""):
+                app._profile_export()
+            with tempfile.TemporaryDirectory(prefix="hz-profile-roundtrip-") as verify_dir:
+                restored = import_profile(exported_path, Path(verify_dir) / "restored")
+                restored_asset = Path(verify_dir) / "restored" / "assets" / "logo.bin"
+                _require(restored["profileId"] == imported_id and restored_asset.read_bytes() == logo,
+                         "GUI export did not preserve imported profile assets")
         app.show_page("overview")
         editor = app.open_map_editor()
         _require(editor is not None and editor.winfo_exists(), "editor did not open")

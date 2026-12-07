@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import binascii
 import json
 import re
@@ -218,14 +219,14 @@ def validate_profile(profile: object) -> list[str]:
         errors.append("startup.subtitle must be a string")
     logo = startup.get("logo")
     if logo is not None:
-        if not isinstance(logo, dict) or not isinstance(logo.get("path"), str) or not isinstance(logo.get("sha256"), str):
-            errors.append("startup.logo must be null or contain path and sha256")
+        if not isinstance(logo, dict) or not isinstance(logo.get("path"), str):
+            errors.append("startup.logo must be null or contain a relative asset path")
         else:
             path = PurePosixPath(logo["path"])
             if path.is_absolute() or ".." in path.parts or not path.parts:
                 errors.append("startup.logo.path must be a safe relative asset path")
-            if not re.fullmatch(r"[0-9a-f]{64}", logo["sha256"]):
-                errors.append("startup.logo.sha256 must be a lowercase SHA-256 digest")
+            if "sha256" in logo and not re.fullmatch(r"[0-9a-f]{64}", logo["sha256"]):
+                errors.append("startup.logo.sha256 must be a lowercase SHA-256 digest when supplied")
 
     return errors
 
@@ -237,7 +238,22 @@ def load_and_validate(path: Path) -> list[str]:
         return [f"cannot read {path}: {exc}"]
     except json.JSONDecodeError as exc:
         return [f"invalid JSON in {path}: {exc}"]
-    return validate_profile(profile)
+    errors = validate_profile(profile)
+    if errors:
+        return errors
+    logo = profile.get("startup", {}).get("logo")
+    if logo is not None:
+        root = path.parent.resolve()
+        target = (root / PurePosixPath(logo["path"])).resolve()
+        if root not in target.parents:
+            errors.append("startup.logo.path resolves outside the profile bundle")
+        elif not target.is_file():
+            errors.append(f"startup.logo asset is missing: {logo['path']}")
+        elif "sha256" in logo:
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            if digest != logo["sha256"]:
+                errors.append(f"startup.logo asset hash mismatch: {logo['path']}")
+    return errors
 
 
 def main(argv: list[str] | None = None) -> int:

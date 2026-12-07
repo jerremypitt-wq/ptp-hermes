@@ -630,7 +630,7 @@ class MapEditor(tk.Toplevel):
                                           self.project.width, self.project.height)
 
     def _commit_form(self, explicit=False):
-        if self.geo_mode:
+        if getattr(self, "geo_mode", False):
             return self._geo_commit(explicit)
         if self.busy or not self.project:
             return False
@@ -710,7 +710,7 @@ class MapEditor(tk.Toplevel):
         if self.busy:
             return
         xy = self._map_pos(event)
-        if self.geo_mode:
+        if getattr(self, "geo_mode", False):
             if not xy:
                 return
             anchors = self.map_set.tab(self.tab_id).anchors
@@ -739,7 +739,7 @@ class MapEditor(tk.Toplevel):
             self.set_status(f"Место: x{xy[0]}, y{xy[1]}. Заполни карточку и нажми «Добавить / сохранить». ")
 
     def motion(self, event):
-        if self.geo_mode:
+        if getattr(self, "geo_mode", False):
             return
         if self.busy or self.drag_index is None or not self.project:
             return
@@ -756,7 +756,7 @@ class MapEditor(tk.Toplevel):
             self._draw_points()
 
     def release(self, _event):
-        if self.geo_mode:
+        if getattr(self, "geo_mode", False):
             return
         if self.dragged:
             self._refresh_list()
@@ -766,7 +766,7 @@ class MapEditor(tk.Toplevel):
     def double_click(self, event):
         if self.busy:
             return
-        if self.geo_mode:
+        if getattr(self, "geo_mode", False):
             self.press(event)
             self.geo_lat_entry.focus_set()
             return

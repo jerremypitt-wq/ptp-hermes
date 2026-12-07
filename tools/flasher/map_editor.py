@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Окно отдельного GermesMapEditor: набор карт и стартовых точек."""
+"""Map Studio child window: multi-map projects, POIs and WGS84 anchors."""
 import io
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -15,7 +15,7 @@ class MapEditor(tk.Toplevel):
 
     def __init__(self, parent, on_upload):
         super().__init__(parent)
-        self.title("Гермес — редактор карты и стартовых точек")
+        self.title("Сервисный Центр Горизонт — Map Studio")
         width = max(900, min(1180, self.winfo_screenwidth() - 60))
         height = max(620, min(790, self.winfo_screenheight() - 100))
         self.geometry(f"{width}x{height}")
@@ -520,7 +520,7 @@ class MapEditor(tk.Toplevel):
         if self.busy or not self._discard_ok():
             return
         path = filedialog.askopenfilename(parent=self, title="Открой проект карты",
-                                          filetypes=[("Проект Гермеса", "*.hzmap"), ("Все файлы", "*.*")])
+                                          filetypes=[("Проект карты Horizon OS", "*.hzmap"), ("Все файлы", "*.*")])
         if path:
             try:
                 self._set_project(editor_data.MapSetProject.load(path), path)

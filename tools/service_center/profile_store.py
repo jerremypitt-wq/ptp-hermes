@@ -15,8 +15,11 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import tempfile
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 BUILTIN_DIR = ROOT / "profiles" / "examples"
 APP_DATA = Path(os.environ.get("APPDATA") or (Path.home() / ".local" / "share")) / "HorizonServiceCenter"
 USER_PROFILE_DIR = APP_DATA / "profiles"
@@ -104,7 +107,10 @@ def save_user_profile(profile: dict, source_path: Path | None = None,
 
     if logo is not None:
         rel = _safe_asset_path(logo.get("path"))
-        dest = target_dir.joinpath(*rel.parts)
+        target_root = target_dir.resolve()
+        dest = target_dir.joinpath(*rel.parts).resolve()
+        if target_root not in dest.parents:
+            raise ProfileStoreError("Ресурс профиля выходит за пределы пакета.")
         if not dest.is_file():
             if source_path is None:
                 raise ProfileStoreError(f"В профиле отсутствует ресурс: {rel.as_posix()}")

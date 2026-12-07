@@ -359,13 +359,32 @@ def run_esptool(argv):
     return 0, None
 
 
-def global_argv(m, port, baud):
+def reset_modes_for_port(port):
+    """Choose the ESP32-S3 reset sequence for the selected USB interface.
+
+    Native USB-Serial/JTAG (Espressif VID 303A, e.g. 303A:1001) does not use
+    the conventional DTR/RTS reset sequence. Use esptool's usb-reset to enter
+    ROM download mode and watchdog-reset to leave it after flashing. USB-UART
+    bridges such as CH340/CP210x keep default-reset/hard-reset.
+    """
+    ports, err = list_serial_ports()
+    if not err:
+        for p in ports or ():
+            if (p.device or "").casefold() == (port or "").casefold():
+                if p.vid == VID_ESP_JTAG:
+                    return "usb-reset", "watchdog-reset"
+                break
+    return "default-reset", "hard-reset"
+
+
+def global_argv(m, port, baud, after=None):
+    before, default_after = reset_modes_for_port(port)
     return [
         "--chip", str(m.get("chip", "esp32s3")),
         "--port", port,
         "--baud", str(baud),
-        "--before", "default-reset",
-        "--after", "hard-reset",
+        "--before", before,
+        "--after", after or default_after,
     ]
 
 
@@ -482,8 +501,9 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     print("Проверяю таблицу разделов ПДА перед записью...")
     read_baud = min(baud, PREFLIGHT_BAUD)
     print(f"Чтение таблицы: {read_baud} бод (запись выбрана: {baud}).")
-    base = global_argv(m, port, read_baud)
-    base[base.index("--after") + 1] = "no-reset"
+    # Read preflight on the native USB-Serial/JTAG port must use usb-reset,
+    # not DTR/RTS default-reset. Leave ROM download mode active for the write.
+    base = global_argv(m, port, read_baud, after="no-reset")
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
         path = os.path.join(tmp, "device-partitions.bin")
         code, err = run_esptool(base + ["read-flash", "0x8000", "0x1000", path])
@@ -648,7 +668,7 @@ def main(argv=None):
 
     if args.erase_all:
         print("Стираю весь чип...")
-        code, err = run_esptool(global_argv(m, port, baud) + ["erase-flash"])
+        code, err = run_esptool(global_argv(m, port, baud, after="no-reset") + ["erase-flash"])
         if err or code != 0:
             print(f"ОШИБКА: стирание не удалось: {err or f'esptool код {code}'}")
             pause_if_needed(args)

@@ -148,3 +148,13 @@ Horizon Service Center is a multi-function configuration and maintenance applica
 - Unsaved Map Studio exit guard passed host/Tk tests on commit `12676b63d8ae4614d2ff85316567b1852652c366`.
 - Panel 35 and Panel 50 firmware build/package jobs passed on [run 47874627931](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47874627931); 7-inch target was not built.
 - No physical PDA flash, map upload or storage-preservation test is claimed.
+
+
+### 2026-12-07 — Shared device worker implementation
+
+- Introduced `tools/service_center/device_service.py` as the common worker foundation.
+- Firmware flashing and map deployment now share one background-thread base, stdout/stderr-to-GUI queue bridge, exception logging, completion event format and exclusive-worker lifecycle.
+- The main app uses one worker slot and one COM/baud selection. The Map Studio child window cannot start a second operation while firmware/map writing is active.
+- Host regression tests, real Tk tests, PyInstaller builds, frozen GUI self-test and CLI smoke test passed on [run 47882023475](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47882023475).
+- Remaining: unify port resolution and the actual transport adapters into a single service API. This is not yet a full serial-service abstraction.
+- The 3.5/5 firmware matrix is rebuilding on the same commit in [run 47882012295](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47882012295); 7-inch remains deferred.

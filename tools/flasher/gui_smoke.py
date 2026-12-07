@@ -10,6 +10,7 @@ from pathlib import Path
 import struct
 import tempfile
 from tkinter import filedialog, messagebox
+from unittest.mock import patch
 
 from PIL import Image
 from esptool.loader import StubFlasher

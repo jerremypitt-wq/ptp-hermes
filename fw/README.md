@@ -47,7 +47,7 @@ v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (
 `setMyInfo`/`updateMetrics`, без `hasKnownNodeForPacket`, гард от затирания
 имени заглушкой «Meshtastic XXXX»).
 
-``.github/workflows/germes-firmware-build.yml` проверяет сборку и упаковку
+`.github/workflows/germes-firmware-build.yml` проверяет сборку и упаковку
 обеих активных панелей — 3.5″ и 5.0″ — в Linux CI с указанным коммитом Meshtastic. При успехе
 артефакты помечаются `CI-UNTESTED` и хранятся 14 дней. Успешная сборка не
 заменяет проверку прошивки, периферии и обновления данных на реальном ПДА.

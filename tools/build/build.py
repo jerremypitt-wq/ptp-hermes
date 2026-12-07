@@ -435,7 +435,7 @@ def choose_panel():
             return None
         if choice in choices:
             selected = choices[choice]
-            description = "все три панели" if selected == "all" else PANEL_NAMES[selected]
+            description = "обе активные панели" if selected == "all" else PANEL_NAMES[selected]
             print(f"Выбрано: {description}.")
             return selected
         print(f"Неверный выбор. Введите {allowed} или 0.")
@@ -486,7 +486,7 @@ def main(argv=None, root=None):
     elif args.panel:
         panels = [args.panel]
     elif args.env:
-        panels = [panel_of_env(args.env) or "70"]
+        panels = [panel_of_env(args.env)]
     else:
         default_panel = panel_of_env(ENV)
         if default_panel is None:
@@ -536,8 +536,8 @@ def main(argv=None, root=None):
         return 0
 
     print("\nШАГ 2: автоматическая упаковка выбранных панелей в ZIP...", flush=True)
-    # Упаковываем каждую явно: package.py --all допускает пропущенные панели,
-    # а здесь отсутствие любого из только что собранных образов - ошибка.
+    # Упаковываем каждую явно: --all в package.py также видит старые
+    # 7-дюймовые артефакты и не должен случайно включать их в новый комплект.
     for panel in panels:
         command = [sys.executable, os.path.join(HERE, "package.py"),
                    "--panel", panel, "--unique"]

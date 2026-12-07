@@ -565,7 +565,7 @@ void GermesView::refreshGroupContacts(void)
 
 void GermesView::packetReceived(const meshtastic_MeshPacket &p)
 {
-    // ViewController вызывает newMessage() синхронно ПОСЛЕ этого callback.
+    // ViewController вызывает текстовый callback синхронно после этого метода.
     // Связываем доверие только с тем же payload-буфером и тем же пакетом.
     pendingTextAuth.clear();
 #ifdef GERMES_PACKET_LINK

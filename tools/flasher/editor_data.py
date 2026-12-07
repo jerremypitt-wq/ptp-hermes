@@ -9,6 +9,7 @@
 import hashlib
 import io
 import json
+import math
 import os
 import sys
 import tempfile
@@ -144,21 +145,49 @@ class MapProject:
             raise ValueError(f"проект повреждён: {e}") from e
 
 
+def validate_anchors(anchors, width, height):
+    """Validate desktop-only WGS84 control points; these are never uploaded."""
+    if not isinstance(anchors, list) or len(anchors) > 20:
+        raise ValueError("не больше 20 геопривязок на одну карту")
+    result, pixels, coordinates = [], set(), set()
+    for anchor in anchors:
+        if not isinstance(anchor, dict) or set(anchor) != {"name", "x", "y", "lat", "lon"}:
+            raise ValueError("неверный формат геопривязки")
+        name, x, y = anchor["name"], anchor["x"], anchor["y"]
+        lat, lon = anchor["lat"], anchor["lon"]
+        if (not isinstance(name, str) or not name.strip() or len(name) > 30 or
+                any(ord(ch) < 32 or ord(ch) == 127 or ch == "|" for ch in name)):
+            raise ValueError("имя геопривязки: 1–30 символов без | и управляющих символов")
+        if type(x) is not int or type(y) is not int or not (0 <= x < width and 0 <= y < height):
+            raise ValueError("пиксели геопривязки должны находиться внутри JPG")
+        if (type(lat) not in (int, float) or type(lon) not in (int, float) or
+                not math.isfinite(lat) or not math.isfinite(lon) or
+                not -90 <= lat <= 90 or not -180 <= lon <= 180):
+            raise ValueError("широта должна быть −90…90, долгота −180…180")
+        if (x, y) in pixels or (lat, lon) in coordinates:
+            raise ValueError("геопривязки не могут совпадать по пикселям или координатам")
+        pixels.add((x, y))
+        coordinates.add((lat, lon))
+        result.append({"name": name.strip(), "x": x, "y": y, "lat": float(lat), "lon": float(lon)})
+    return result
+
+
 class MapTab:
     """Одна карта в наборе; point_ids параллелен списку точек проекта."""
 
-    def __init__(self, tab_id, name, project, point_ids, preview=False):
+    def __init__(self, tab_id, name, project, point_ids, preview=False, anchors=None):
         self.id = tab_id
         self.name = name
         self.project = project
         self.point_ids = list(point_ids)
         self.preview = preview
+        self.anchors = list(anchors or [])
 
 
 class MapSetProject:
     """Редактируемый набор. Удалённые номера точек и вкладок не выдаются вновь."""
 
-    FORMAT = 2
+    FORMAT = 3
     MAX_POINT_ID = 9_999_999
 
     def __init__(self, project, name="Карта", preview=False, panel="70"):
@@ -190,6 +219,7 @@ class MapSetProject:
                     type(tab.preview) is not bool or not isinstance(tab.project, MapProject) or
                     len(tab.point_ids) != len(tab.project.points)):
                 raise ValueError("неверная вкладка или повтор ID карты")
+            tab.anchors = validate_anchors(tab.anchors, tab.project.width, tab.project.height)
             width, height = validate_image(tab.project.image)
             if (width, height) != (tab.project.width, tab.project.height):
                 raise ValueError("размер изображения проекта изменился")
@@ -267,7 +297,7 @@ class MapSetProject:
     def snapshot(self):
         self.validate()
         out = object.__new__(MapSetProject)
-        out.tabs = [MapTab(t.id, t.name, t.project.snapshot(), t.point_ids, t.preview) for t in self.tabs]
+        out.tabs = [MapTab(t.id, t.name, t.project.snapshot(), t.point_ids, t.preview, t.anchors) for t in self.tabs]
         out.used_tab_ids = set(self.used_tab_ids)
         out.next_point_id = self.next_point_id
         out.panel = self.panel
@@ -278,7 +308,8 @@ class MapSetProject:
         tab_data = []
         for tab in self.tabs:
             points = [{"id": number, **point} for number, point in zip(tab.point_ids, tab.project.points)]
-            tab_data.append({"id": tab.id, "name": tab.name, "preview": tab.preview, "points": points})
+            tab_data.append({"id": tab.id, "name": tab.name, "preview": tab.preview, "points": points,
+                             "anchors": tab.anchors})
         raw = {"format": self.FORMAT, "panel": self.panel, "next_point_id": self.next_point_id,
                "used_tab_ids": sorted(self.used_tab_ids), "tabs": tab_data}
         body = json.dumps(raw, ensure_ascii=False).encode("utf-8")
@@ -300,7 +331,7 @@ class MapSetProject:
 
     @classmethod
     def load(cls, path):
-        """Включая старые однокарточные .hzmap без потери точек."""
+        """Load old single-map, Hermes v2/v3 and Horizon legacy v2 archives."""
         try:
             with zipfile.ZipFile(path) as zf:
                 names = zf.namelist()
@@ -312,11 +343,61 @@ class MapSetProject:
                         zf.getinfo("project.json").file_size > MAX_PROJECT_BYTES):
                     raise ValueError("неверный состав или размер проекта")
                 raw = json.loads(zf.read("project.json").decode("utf-8"))
-                if (not isinstance(raw, dict) or set(raw) != {"format", "panel", "next_point_id", "used_tab_ids", "tabs"} or
-                        type(raw["format"]) is not int or raw["format"] != cls.FORMAT or
-                        not isinstance(raw["tabs"], list) or not 1 <= len(raw["tabs"]) <= data_update.MAX_TABS or
+                if not isinstance(raw, dict) or type(raw.get("format")) is not int or raw["format"] != 2 and raw["format"] != cls.FORMAT:
+                    raise ValueError("неизвестная версия проекта")
+
+                # Horizon's legacy format 2 uses map<ID>.jpg and does not
+                # carry Hermes' stable point IDs, preview flags or used-ID set.
+                horizon_keys = ({"format", "tabs"}, {"format", "tabs", "next_id"})
+                is_horizon = (raw["format"] == 2 and set(raw) in horizon_keys and
+                              all(isinstance(item, dict) and
+                                  set(item) in ({"id", "name", "points"}, {"id", "name", "points", "anchors"})
+                                  for item in raw.get("tabs", [])))
+                if is_horizon:
+                    if not isinstance(raw["tabs"], list) or not 1 <= len(raw["tabs"]) <= data_update.MAX_TABS:
+                        raise ValueError("неверный список вкладок Horizon")
+                    tabs, expected, anchors, used_ids = [], {"project.json"}, {}, set()
+                    next_point_id = 1
+                    seen_tabs = set()
+                    for item in raw["tabs"]:
+                        tab_id = item["id"]
+                        if type(tab_id) is not int or not 0 <= tab_id <= 255 or tab_id in seen_tabs:
+                            raise ValueError("неверный или повторный ID вкладки Horizon")
+                        seen_tabs.add(tab_id)
+                        image_name = f"map{tab_id}.jpg"
+                        if image_name not in names or zf.getinfo(image_name).file_size > MAX_IMAGE_BYTES:
+                            raise ValueError("карта Horizon отсутствует или слишком велика")
+                        expected.add(image_name)
+                        points = item["points"]
+                        if not isinstance(points, list) or len(points) > poi_pack.MAX_POINTS:
+                            raise ValueError("неверный список точек Horizon")
+                        page = MapProject(zf.read(image_name), points)
+                        point_ids = list(range(next_point_id, next_point_id + len(page.points)))
+                        next_point_id += len(page.points)
+                        if next_point_id > cls.MAX_POINT_ID + 1:
+                            raise ValueError("исчерпан диапазон ID стартовых точек")
+                        anchors[tab_id] = validate_anchors(item.get("anchors", []), page.width, page.height)
+                        tabs.append(MapTab(tab_id, item["name"], page, point_ids, False, anchors[tab_id]))
+                    if set(names) != expected or sum(len(t.project.points) for t in tabs) > poi_pack.MAX_POINTS:
+                        raise ValueError("лишние файлы или больше 50 точек в проекте Horizon")
+                    legacy_next = raw.get("next_id", max(seen_tabs) + 1)
+                    if type(legacy_next) is not int or legacy_next <= max(seen_tabs) or legacy_next > 256:
+                        raise ValueError("неверный следующий ID вкладки Horizon")
+                    out = object.__new__(cls)
+                    out.tabs = tabs
+                    # Horizon remembers the next ID, not every removed ID.
+                    # Marking all lower IDs as used prevents accidental reuse.
+                    out.used_tab_ids = set(range(legacy_next))
+                    out.next_point_id = next_point_id
+                    out.panel = "70"
+                    return out.validate()
+
+                # Hermes v2/v3: maps/<id>.jpg, stable point IDs and used IDs.
+                required = {"format", "panel", "next_point_id", "used_tab_ids", "tabs"}
+                if (set(raw) != required or not isinstance(raw["tabs"], list) or
+                        not 1 <= len(raw["tabs"]) <= data_update.MAX_TABS or
                         not isinstance(raw["used_tab_ids"], list)):
-                    raise ValueError("неверная версия или структура проекта")
+                    raise ValueError("неверная структура проекта Hermes")
                 if (any(type(i) is not int or not 0 <= i <= 255 for i in raw["used_tab_ids"]) or
                         len(set(raw["used_tab_ids"])) != len(raw["used_tab_ids"])):
                     raise ValueError("неверный список занятых ID карт")
@@ -327,10 +408,12 @@ class MapSetProject:
                 out.panel = raw["panel"]
                 expected = {"project.json"}
                 for item in raw["tabs"]:
-                    if (not isinstance(item, dict) or set(item) != {"id", "name", "preview", "points"} or
+                    old_keys = {"id", "name", "preview", "points"}
+                    new_keys = old_keys | {"anchors"}
+                    if (not isinstance(item, dict) or set(item) not in (old_keys, new_keys) or
                             type(item["id"]) is not int or not 0 <= item["id"] <= 255 or
                             not isinstance(item["points"], list) or len(item["points"]) > poi_pack.MAX_POINTS):
-                        raise ValueError("неверная вкладка проекта")
+                        raise ValueError("неверная вкладка проекта Hermes")
                     image_name = f"maps/{item['id']}.jpg"
                     if image_name not in names or image_name in expected or zf.getinfo(image_name).file_size > MAX_IMAGE_BYTES:
                         raise ValueError("нет изображения, повтор ID или изображение слишком велико")
@@ -341,8 +424,10 @@ class MapSetProject:
                             raise ValueError("неверная точка проекта")
                         ids.append(point["id"])
                         points.append({k: v for k, v in point.items() if k != "id"})
-                    out.tabs.append(MapTab(item["id"], item["name"], MapProject(zf.read(image_name), points),
-                                           ids, item["preview"]))
+                    page = MapProject(zf.read(image_name), points)
+                    tab_anchors = validate_anchors(item.get("anchors", []), page.width, page.height)
+                    out.tabs.append(MapTab(item["id"], item["name"], page, ids,
+                                           item["preview"], tab_anchors))
                 if set(names) != expected:
                     raise ValueError("лишние файлы в проекте")
                 return out.validate()

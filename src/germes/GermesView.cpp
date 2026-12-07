@@ -3,7 +3,8 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesView.h"
-#ifdef GERMES_PACKET_LINK
+#ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
+#include "germes/HzPendingTextAuth.h"
 #include "mesh/NodeDB.h" // авторитетный ключ и signer-state после проверки Router
 #endif
 #include "germes/GermesMeshtasticRadio.h"
@@ -565,10 +566,10 @@ void GermesView::refreshGroupContacts(void)
 
 void GermesView::packetReceived(const meshtastic_MeshPacket &p)
 {
+#ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
     // ViewController вызывает текстовый callback синхронно после этого метода.
     // Связываем доверие только с тем же payload-буфером и тем же пакетом.
     pendingTextAuth.clear();
-#ifdef GERMES_PACKET_LINK
     if (p.which_payload_variant == meshtastic_MeshPacket_decoded_tag &&
         p.decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP && p.to == 0xFFFFFFFFu &&
         !p.pki_encrypted && p.xeddsa_signed && nodeDB) {
@@ -636,8 +637,12 @@ void GermesView::newMessage(uint32_t from, uint32_t to, uint8_t ch, const char *
 {
     // ViewController вызывает этот callback отдельно от packetReceived. Не
     // разбирать текст ещё и в packetReceived: были бы дубли истории и звука.
+#ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
     const HzRxPacketAuth transportAuth = pendingTextAuth.consume(from, to, ch, msg, restore);
     GmMeshtasticRx::text(*this, from, to, ch, msg, msgtime, restore, transportAuth);
+#else
+    GmMeshtasticRx::text(*this, from, to, ch, msg, msgtime, restore);
+#endif
 }
 
 void GermesView::onRadioText(HzRxText &message)

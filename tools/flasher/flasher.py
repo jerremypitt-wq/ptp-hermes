@@ -356,18 +356,45 @@ def global_argv(m, port, baud):
     ]
 
 
-def prepare_firmware(m, port, baud, skip_fs, erase_all=False):
-    """Preflight before any erase/write; return whether ESP is left in download mode."""
+LAYOUT_IMAGES = frozenset(("bootloader.bin", "partitions.bin", "boot_app0.bin"))
+
+
+def is_layout_image(part):
+    """Images that are not needed for a normal application switch."""
+    return os.path.basename(part["file"]).lower() in LAYOUT_IMAGES
+
+
+def validate_application_image(parts, entries):
+    """Require the app image to fit the factory app partition at 0x10000."""
+    apps = [p for p in parts
+            if os.path.basename(p["file"]).lower() == "firmware.bin" and
+            p["offset"] == 0x10000 and p["tag"] == ""]
+    if len(apps) != 1:
+        raise ValueError("пакет должен содержать один firmware.bin по адресу 0x10000")
+    app_parts = [e for e in entries if e[3] == 0 and e[0] == 0x10000]
+    if len(app_parts) != 1:
+        raise ValueError("в таблице нет единственного factory/app-раздела по адресу 0x10000")
+    if os.path.getsize(apps[0]["file"]) > app_parts[0][1]:
+        raise ValueError("firmware.bin больше factory/app-раздела")
+
+
+def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False):
+    """Preflight before any erase/write; return whether ESP is left in download mode.
+
+    The default update changes ONLY the application. Bootloader, partition table,
+    OTA selector and LittleFS are preserved so Horizon and Hermes can be swapped
+    without changing persistent storage or boot metadata.
+    """
     package_entries, _ = validate_firmware_layout(m)
     if not skip_fs and not any(p["tag"] == "fs" for p in m["parts"]):
         raise ValueError("в пакете нет ФС для полной очистки")
     if erase_all:
         if skip_fs:
             raise ValueError("полное стирание и сохранение ФС несовместимы")
-        return False  # a new device need not already have a partition table
+        if not write_layout:
+            raise ValueError("полное стирание требует --write-layout (загрузчик и таблица разделов)")
+        return False  # blank/new device: package layout is the source of truth
 
-    # Even when replacing the FS, an existing device must have compatible
-    # partitions so that the new image cannot overwrite unrelated data.
     print("Проверяю таблицу разделов ПДА перед записью...")
     read_baud = min(baud, PREFLIGHT_BAUD)
     print(f"Чтение таблицы: {read_baud} бод (запись выбрана: {baud}).")
@@ -386,21 +413,20 @@ def prepare_firmware(m, port, baud, skip_fs, erase_all=False):
             device_fs = find_data_partition(device_entries)
             if any(offset + size > 0x1000000 for offset, size, *_ in device_entries):
                 raise ValueError("раздел на ПДА выходит за границы flash 16 МБ")
-            # Data partitions on the device must remain at the same locations,
-            # with the same types and flags. New data partitions are OK only
-            # where they do not replace an existing one.
-            def data_entries(entries):
-                return {(off, size, label.lower(), typ, subtype, flags)
-                        for off, size, label, typ, subtype, flags in entries if typ != 0}
-            if not data_entries(device_entries) <= data_entries(package_entries):
-                raise ValueError("разделы данных ПДА не совпадают с пакетом")
+            normalize = lambda entries: {
+                (off, size, label.lower(), typ, subtype, flags)
+                for off, size, label, typ, subtype, flags in entries
+            }
+            if normalize(device_entries) != normalize(package_entries):
+                raise ValueError("таблица разделов устройства отличается от пакета; обычная перепрошивка запрещена")
             _validate_parts_against_table(m["parts"], device_entries, device_fs)
+            validate_application_image(m["parts"], device_entries)
         except (OSError, ValueError) as e:
             raise ValueError(f"{e}; запись запрещена. ПДА может оставаться в режиме прошивки — нажми RST") from e
     return True
 
 
-def build_write_argv(m, port, baud, skip_fs, initial_no_reset=False):
+def build_write_argv(m, port, baud, skip_fs, write_layout=False, initial_no_reset=False):
     base = global_argv(m, port, baud)
     if initial_no_reset:
         base[base.index("--before") + 1] = "no-reset"
@@ -412,8 +438,12 @@ def build_write_argv(m, port, baud, skip_fs, initial_no_reset=False):
         "--flash-size", str(m.get("flash_size", "16MB")),
     ]
     for p in m["parts"]:
+        name = os.path.basename(p["file"]).lower()
         if skip_fs and p["tag"] == "fs":
-            print(f"  пропуск (данные сохраняем): {os.path.basename(p['file'])}")
+            print(f"  пропуск (данные LittleFS сохраняем): {name}")
+            continue
+        if not write_layout and is_layout_image(p):
+            print(f"  пропуск (загрузчик, таблицу разделов и OTA сохраняем): {name}")
             continue
         argv += [hex(p["offset"]), p["file"]]
     return argv
@@ -441,9 +471,11 @@ def main(argv=None):
     ap.add_argument("--skip-fs", action="store_true",
                     help="устаревший ключ: ФС теперь сохраняется по умолчанию")
     ap.add_argument("--write-fs", action="store_true",
-                    help="ОПАСНО: заменить ФС из пакета и удалить пользовательские данные")
+                    help="ОПАСНО: заменить LittleFS из пакета и удалить пользовательские данные")
+    ap.add_argument("--write-layout", action="store_true",
+                    help="ОПАСНО: переписать загрузчик, таблицу разделов и OTA-метаданные")
     ap.add_argument("--erase-all", action="store_true",
-                    help="стереть весь чип перед записью (чистое устройство)")
+                    help="стереть весь чип перед записью (только чистая/восстанавливаемая плата)")
     ap.add_argument("--no-pause", action="store_true", help="не ждать Enter в конце (для скриптов)")
     args = ap.parse_args(argv)
 
@@ -479,8 +511,14 @@ def main(argv=None):
     if args.skip_fs and args.write_fs:
         print("ОШИБКА: --skip-fs и --write-fs несовместимы")
         return 1
+    if args.erase_all and not args.write_layout:
+        print("ОШИБКА: полное стирание требует --write-layout (загрузчик и таблица разделов)")
+        return 1
     if args.erase_all and not args.write_fs:
-        print("ОШИБКА: полное стирание удалит данные; укажи --write-fs явно")
+        print("ОШИБКА: полное стирание удалит пользовательские данные; укажи --write-fs явно")
+        return 1
+    if args.write_layout and not any(is_layout_image(p) for p in m["parts"]):
+        print("ОШИБКА: в пакете нет загрузчика/таблицы разделов")
         return 1
     if args.write_fs and not any(p["tag"] == "fs" for p in m["parts"]):
         print("ОШИБКА: в пакете нет ФС для полной очистки")
@@ -496,7 +534,9 @@ def main(argv=None):
         print(f"  {p['offset']:#08x}  {os.path.basename(p['file'])}{tag}")
 
     try:
-        initial_no_reset = prepare_firmware(m, port, baud, not args.write_fs, args.erase_all)
+        initial_no_reset = prepare_firmware(
+            m, port, baud, not args.write_fs, args.write_layout, args.erase_all
+        )
     except (OSError, ValueError, RuntimeError) as e:
         print(f"ОШИБКА: {e}")
         pause_if_needed(args)
@@ -511,7 +551,9 @@ def main(argv=None):
             return 1
 
     print("Записываю прошивку...")
-    code, err = run_esptool(build_write_argv(m, port, baud, not args.write_fs, initial_no_reset))
+    code, err = run_esptool(build_write_argv(
+        m, port, baud, not args.write_fs, args.write_layout, initial_no_reset
+    ))
     if err or code != 0:
         print(f"ОШИБКА: запись не удалась: {err or f'esptool код {code}'}")
         print("Подсказки: другой кабель/порт USB, --baud 460800, зажать BOOT на время старта.")

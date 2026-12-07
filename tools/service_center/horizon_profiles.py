@@ -1,0 +1,120 @@
+"""Portable Horizon OS profile storage for Horizon Service Center."""
+from __future__ import annotations
+import copy, hashlib, json, re, zipfile
+from pathlib import Path, PurePosixPath
+PROFILE_EXTENSION=".hprofile"
+MAX_PACKAGE_BYTES=32*1024*1024
+MAX_PROFILE_BYTES=2*1024*1024
+MAX_ASSET_BYTES=8*1024*1024
+FIXED_OS_SECTION={"id":"os.settings","label":"Настройки","editable":False,"removable":False,"position":6}
+PROFILE_ID_RE=re.compile(r"^[a-z0-9][a-z0-9._-]{2,95}$")
+class ProfileError(ValueError):
+    """Invalid or unsafe profile data."""
+def validate_profile(profile: object) -> dict:
+    if not isinstance(profile,dict): raise ProfileError("Профиль должен быть JSON-объектом")
+    required={"schemaVersion","profileId","name","profileState","ui","themes","dossier","boot","network"}
+    missing=required-profile.keys()
+    if missing: raise ProfileError("Не хватает обязательных полей: "+", ".join(sorted(missing)))
+    if profile.get("schemaVersion")!=1: raise ProfileError("Неподдерживаемая версия схемы профиля")
+    pid=profile.get("profileId")
+    if not isinstance(pid,str) or not PROFILE_ID_RE.fullmatch(pid): raise ProfileError("Некорректный profileId")
+    if profile.get("profileState") not in {"baseline","draft","ready"}: raise ProfileError("Некорректное состояние профиля")
+    ui=profile.get("ui")
+    if not isinstance(ui,dict) or ui.get("fixedOsSection")!=FIXED_OS_SECTION:
+        raise ProfileError("Фиксированный раздел «Настройки» изменён или отсутствует")
+    sections=ui.get("homeSections")
+    if not isinstance(sections,list) or not sections: raise ProfileError("В профиле должен быть хотя бы один раздел главного меню")
+    ids,positions=set(),set()
+    for section in sections:
+        if not isinstance(section,dict): raise ProfileError("Некорректный раздел главного меню")
+        sid,pos=section.get("id"),section.get("position")
+        if not isinstance(sid,str) or sid=="os.settings": raise ProfileError("Системный раздел нельзя добавлять в редактируемое меню")
+        if sid in ids: raise ProfileError(f"Повторяется ID раздела: {sid}")
+        if not isinstance(pos,int) or isinstance(pos,bool) or not 0<=pos<=31: raise ProfileError(f"Некорректная позиция раздела {sid}")
+        if pos in positions: raise ProfileError(f"Повторяется позиция меню: {pos}")
+        if not isinstance(section.get("label"),str) or not section["label"].strip(): raise ProfileError(f"У раздела {sid} нет названия")
+        ids.add(sid); positions.add(pos)
+    themes=profile.get("themes")
+    if not isinstance(themes,list) or not themes: raise ProfileError("Профиль должен содержать хотя бы одну тему")
+    theme_ids=[t.get("id") for t in themes if isinstance(t,dict)]
+    if len(theme_ids)!=len(themes) or len(set(theme_ids))!=len(theme_ids): raise ProfileError("Некорректные или повторяющиеся ID тем")
+    default_theme=ui.get("defaultThemeId")
+    if default_theme and default_theme not in theme_ids: raise ProfileError("Тема по умолчанию отсутствует в списке тем")
+    network=profile.get("network")
+    if not isinstance(network,dict) or not isinstance(network.get("initialSetup"),dict): raise ProfileError("Некорректные начальные сетевые настройки")
+    for key in ("regionCode","hopLimit","txEnabled","nodeRoleCode"):
+        if key not in network["initialSetup"]: raise ProfileError(f"В initialSetup отсутствует {key}")
+    forbidden={"board","boardId","diagonal","displayDiagonal","panel"}
+    def scan(value,path="$"):
+        if isinstance(value,dict):
+            for key,child in value.items():
+                if key in forbidden: raise ProfileError(f"Профиль не должен зависеть от оборудования: {path}.{key}")
+                scan(child,f"{path}.{key}")
+        elif isinstance(value,list):
+            for i,child in enumerate(value): scan(child,f"{path}[{i}]")
+    scan(profile)
+    return copy.deepcopy(profile)
+def load_profile(path: str|Path)->dict:
+    try:
+        raw=Path(path).read_bytes()
+        if len(raw)>MAX_PROFILE_BYTES: raise ProfileError("Файл профиля слишком большой")
+        data=json.loads(raw.decode("utf-8"))
+    except (OSError,UnicodeError,json.JSONDecodeError) as exc: raise ProfileError(f"Не удалось прочитать профиль: {exc}") from exc
+    return validate_profile(data)
+def builtin_profiles(repo_root: str|Path|None=None)->list[dict]:
+    root=Path(repo_root) if repo_root else Path(__file__).resolve().parents[2]
+    profiles=[load_profile(p) for p in sorted((root/"profiles"/"builtin").glob("*.json"))]
+    if not {"builtin.hermes","builtin.horizon"}.issubset({p["profileId"] for p in profiles}):
+        raise ProfileError("Не найдены встроенные профили Hermes и Horizon")
+    return profiles
+def _safe_asset_name(name: str)->str:
+    p=PurePosixPath(name)
+    if p.is_absolute() or not p.parts or any(x in {"",".",".."} for x in p.parts) or "\\" in name or ":" in name:
+        raise ProfileError(f"Небезопасный путь ресурса: {name}")
+    return p.as_posix()
+def export_profile(profile:dict,output:str|Path,asset_root:str|Path|None=None)->Path:
+    profile=validate_profile(profile); output=Path(output)
+    if output.suffix.lower()!=PROFILE_EXTENSION: output=output.with_suffix(PROFILE_EXTENSION)
+    root=Path(asset_root).resolve() if asset_root else None
+    entries={"profile.json":(json.dumps(profile,ensure_ascii=False,indent=2,sort_keys=True)+"\n").encode("utf-8")}
+    for asset in profile.get("assets",[]):
+        rel=_safe_asset_name(asset["path"]); name="assets/"+rel
+        if name in entries: raise ProfileError(f"Повторяется ресурс: {rel}")
+        if root is None: raise ProfileError(f"Для экспорта ресурса {rel} не задан каталог ресурсов")
+        source=(root/rel).resolve()
+        if root not in source.parents: raise ProfileError(f"Ресурс выходит за пределы каталога: {rel}")
+        try: data=source.read_bytes()
+        except OSError as exc: raise ProfileError(f"Не удалось прочитать ресурс {rel}: {exc}") from exc
+        if len(data)>MAX_ASSET_BYTES: raise ProfileError(f"Ресурс слишком большой: {rel}")
+        digest=hashlib.sha256(data).hexdigest()
+        if asset.get("sha256") and asset["sha256"].lower()!=digest: raise ProfileError(f"SHA-256 ресурса не совпадает: {rel}")
+        entries[name]=data
+    output.parent.mkdir(parents=True,exist_ok=True)
+    with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        for name,data in entries.items(): z.writestr(name,data)
+    return output
+def import_profile(package:str|Path,destination:str|Path)->dict:
+    try:
+        with zipfile.ZipFile(package,"r") as z:
+            infos=z.infolist()
+            if sum(i.file_size for i in infos)>MAX_PACKAGE_BYTES: raise ProfileError("Архив профиля превышает допустимый размер")
+            payloads={}
+            for info in infos:
+                name=_safe_asset_name(info.filename)
+                if name in payloads: raise ProfileError(f"В архиве повторяется файл: {name}")
+                if info.file_size>MAX_ASSET_BYTES and name!="profile.json": raise ProfileError(f"Ресурс слишком большой: {name}")
+                if name!="profile.json" and not name.startswith("assets/"): raise ProfileError(f"Неизвестный файл в архиве: {name}")
+                payloads[name]=z.read(info)
+    except (OSError,zipfile.BadZipFile) as exc: raise ProfileError(f"Не удалось открыть пакет профиля: {exc}") from exc
+    if "profile.json" not in payloads: raise ProfileError("В архиве отсутствует profile.json")
+    try: profile=validate_profile(json.loads(payloads["profile.json"].decode("utf-8")))
+    except (UnicodeError,json.JSONDecodeError) as exc: raise ProfileError(f"Некорректный profile.json: {exc}") from exc
+    declared={"assets/"+_safe_asset_name(a["path"]):a for a in profile.get("assets",[])}
+    if set(payloads)-{"profile.json"}!=set(declared): raise ProfileError("Состав ресурсов архива не совпадает с профилем")
+    for name,asset in declared.items():
+        digest=hashlib.sha256(payloads[name]).hexdigest()
+        if asset.get("sha256") and asset["sha256"].lower()!=digest: raise ProfileError(f"SHA-256 ресурса не совпадает: {name}")
+    destination=Path(destination); destination.mkdir(parents=True,exist_ok=True)
+    for name,data in payloads.items():
+        target=destination/name; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(data)
+    return profile

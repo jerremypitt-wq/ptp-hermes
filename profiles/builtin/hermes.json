@@ -62,7 +62,7 @@
     ],
     "fixedOsSection": {
       "id": "os.settings",
-      "label": "Настройки ОС",
+      "label": "Настройки",
       "editable": false,
       "removable": false,
       "position": 6

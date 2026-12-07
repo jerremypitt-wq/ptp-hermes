@@ -14,7 +14,6 @@ class QueueWriter:
 
     def __init__(self, events):
         self.events = events
-        self.q = events
 
     def write(self, text):
         if text:
@@ -31,6 +30,7 @@ class DeviceWorker(threading.Thread):
     def __init__(self, events):
         super().__init__(daemon=True)
         self.events = events
+        self.q = events
 
     def go(self):
         raise NotImplementedError("device worker must implement go()")

@@ -156,10 +156,14 @@ build_flags = -D CROW_SELECT=2
             return trace
         self.assertEqual(execute(["--all", "--game", "my-maps"]), [
             ("pillow",), ("maps", "35", "my-maps"), ("build", "35", True),
-            ("maps", "50", "my-maps"), ("build", "50", True),
-            ("maps", "70", "my-maps"), ("build", "70", True)])
+            ("maps", "50", "my-maps"), ("build", "50", True)])
         self.assertEqual(execute(["--all", "--no-fs"]), [
-            ("build", "35", False), ("build", "50", False), ("build", "70", False)])
+            ("build", "35", False), ("build", "50", False)])
+
+    def test_only_35_and_50_are_exposed_by_build_wrapper(self):
+        self.assertEqual(build.PANEL_ORDER, ("35", "50"))
+        self.assertEqual(set(build.ENVS), {"35", "50"})
+        self.assertEqual(build.ENV, build.ENVS["35"])
 
     def test_overlay_boot_patch_targets_actual_custom_libdeps(self):
         calls = []

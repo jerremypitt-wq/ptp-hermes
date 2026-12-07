@@ -29,7 +29,12 @@ class DesktopIntegration(unittest.TestCase):
         self.assertIn("class MapUploadWorker(DeviceWorker)", source)
         self.assertIn("class FlashWorker(DeviceWorker)", source)
         self.assertIn("resolve_serial_port", source)
+        self.assertIn("vid_hint=self.vid_hint", source)
         self.assertIn("Сервисный Центр Горизонт", source)
+        editor_source = (APPS / "editor_data.py").read_text(encoding="utf-8")
+        data_source = (APPS / "data_update.py").read_text(encoding="utf-8")
+        self.assertIn("vid_hint=vid_hint", editor_source)
+        self.assertIn("global_argv(m, port, baud, vid_hint=vid_hint)", data_source)
 
         bat = (APPS / "build_exe.bat").read_text(encoding="utf-8")
         commands = [line for line in bat.splitlines() if "-m PyInstaller" in line]
@@ -61,11 +66,12 @@ class DesktopIntegration(unittest.TestCase):
         self.assertTrue(issubclass(scope["MapUploadWorker"], scope["DeviceWorker"]))
         project = object()
         events = queue.Queue()
-        worker = scope["MapUploadWorker"](events, project, "COM7", 921600)
+        worker = scope["MapUploadWorker"](events, project, "COM7", 921600, 0x303A)
         worker.start()
         worker.join(timeout=5)
         self.assertFalse(worker.is_alive())
         self.assertEqual(transport.upload_project.call_args.args, (project, "COM7", 921600))
+        self.assertEqual(transport.upload_project.call_args.kwargs["vid_hint"], 0x303A)
         success_events = []
         while not events.empty():
             success_events.append(events.get_nowait())

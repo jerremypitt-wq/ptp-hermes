@@ -168,3 +168,8 @@ No application source has been merged as part of this architecture commit. The n
 - **Not tested on hardware:** PDA service protocol, map upload, georeference behavior on actual devices and storage preservation during a real deployment.
 
 **Next implementation gate:** complete format-aware legacy map import and round-trip tests before changing the editor UI or uploader.
+
+
+### 2026-12-07 — Map migration implementation checkpoint
+
+The Map Studio audit has moved into implementation. The canonical Hermes map project now has a v3 archive writer and format-aware readers for old Hermes v2, original single-map projects, and legacy Horizon multi-map v2. WGS84 anchors are retained in the desktop project model only. Host migration tests have been added; they remain pending CI verification. The GUI georeference editor and Service Center shell integration are still outstanding.

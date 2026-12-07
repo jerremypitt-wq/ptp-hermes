@@ -591,7 +591,7 @@ class App(tk.Tk):
             os.path.expanduser("~"), "Documents", "Horizon Service Center", "Profiles")
         self._profile_refresh_sources()
 
-    def _profile_refresh_sources(self):
+    def _profile_refresh_sources(self, selected_id=None):
         sources = {}
         try:
             for profile in builtin_profiles():
@@ -602,9 +602,14 @@ class App(tk.Tk):
             messagebox.showerror("Профили", str(error), parent=self)
             return
         self.profile_sources = sources
-        self.profile_source_combo.configure(values=list(sources))
-        if sources:
-            self.profile_source_combo.current(0)
+        labels = list(sources)
+        self.profile_source_combo.configure(values=labels)
+        selected = next((label for label, (profile, _builtin) in sources.items()
+                         if selected_id and profile["profileId"] == selected_id), None)
+        if selected is None and labels:
+            selected = labels[0]
+        if selected is not None:
+            self.profile_source_var.set(selected)
             self._profile_load_selected()
 
     def _profile_load_selected(self):
@@ -829,7 +834,7 @@ class App(tk.Tk):
             saved = save_profile(profile, path)
             self.profile_model = profile
             self.profile_is_builtin = False
-            self._profile_refresh_sources()
+            self._profile_refresh_sources(profile["profileId"])
             self.status_var.set(f"Профиль сохранён: {saved}")
             messagebox.showinfo("Профиль сохранён", f"Профиль записан в файл:\n{saved}", parent=self)
         except (OSError, ProfileError) as error:

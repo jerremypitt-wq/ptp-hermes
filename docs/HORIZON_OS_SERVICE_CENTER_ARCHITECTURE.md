@@ -246,3 +246,11 @@ Real-Tk smoke coverage now includes Profile Designer construction, section add/r
 The desktop Profile Designer now edits the profile's initial dossier values (`callsign`, `characterName`, `rankId`, `groupId`). Rank and group selectors are populated from the selected profile's `rankOptions` and `groupOptions`; this preserves the independent Hermes/Horizon vocabularies. Validation bounds callsign and character name to 39 characters and rejects references to unknown rank/group IDs.
 
 This only defines defaults used when a new dossier is initialized. It does not rewrite existing device dossiers and is not an authorization mechanism. Legacy `accessProfiles.permissions` remain non-authoritative until organizer-signed grants are implemented and verified on-device.
+
+### Portable profile package lifecycle (2026-12-07)
+
+The Windows one-file Service Center bundles the built-in `profiles/` directory as application data. In frozen mode, the profile loader resolves that directory from PyInstaller's `_MEIPASS`; source mode continues to resolve it from the repository root. This keeps built-in Hermes/Horizon profiles available in both execution modes.
+
+`.hprofile` import validates the profile and every declared asset/hash before extraction. It extracts into a temporary sibling directory and atomically renames the completed directory into a destination that must not already exist. The desktop editor imports the validated profile into the custom profile store, preserving relative asset paths under `<Profiles>/<profileId>/assets/`; export uses that same asset root.
+
+Profile package operations do not apply a profile to a connected PDA. They only read/write desktop profile files. Applying profiles to devices remains a separate future service-protocol stage and must preserve NVS/LittleFS and device-side data.

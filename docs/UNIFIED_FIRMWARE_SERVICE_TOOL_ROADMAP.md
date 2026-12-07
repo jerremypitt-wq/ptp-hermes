@@ -158,3 +158,16 @@ Horizon Service Center is a multi-function configuration and maintenance applica
 - Host regression tests, real Tk tests, PyInstaller builds, frozen GUI self-test and CLI smoke test passed on [run 47882023475](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47882023475).
 - Remaining: unify port resolution and the actual transport adapters into a single service API. This is not yet a full serial-service abstraction.
 - The 3.5/5 firmware matrix is rebuilding on the same commit in [run 47882012295](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/47882012295); 7-inch remains deferred.
+
+
+### 2026-12-07 — Shared device-operation infrastructure
+
+Completed in this slice:
+- Common DeviceWorker lifecycle, stdout/stderr capture, queue event protocol and exception reporting.
+- Common serial-port resolver for firmware flashing and Map Studio.
+- VID preservation from GUI port selection through both direct map upload and packaged map-data update, retaining the ESP32-S3 USB Serial/JTAG reset-mode hint.
+
+Still in progress:
+- Move the operation-specific firmware and map transport calls behind one higher-level DeviceService API. The current workers still delegate to the legacy operation modules.
+- Latest completed Windows run 47883288678 passed host/Tk tests and frozen GUI/CLI packaging at commit e3d066b891a73d18cae7c20b9755c453fd227c31. Follow-up validation for VID propagation is running in 47883584610.
+- Panel 35 and Panel 50 firmware builds were previously verified on run 47874627931; no firmware-source change was made in this Service Center slice. Panel 70 remains excluded.

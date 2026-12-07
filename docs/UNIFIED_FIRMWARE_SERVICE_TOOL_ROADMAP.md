@@ -179,3 +179,11 @@ Still in progress:
 - Final GUI branding and map-project dialog cleanup is being checked on run 47884173161 at commit 79c4668c0147354fedf7e14fba11417a8a9c2f98.
 - Firmware matrix run 47883941770 was cancelled before Panel 35/50 compilation completed. The last successful Panel 35/50 build remains 47874627931. A fresh non-cancelled matrix is still required; Panel 70 remains excluded.
 - No physical PDA flashing, map upload or storage-preservation test is claimed.
+
+
+### 2026-12-07 — Shared device service regression tests and firmware matrix
+
+- Added host regression coverage for QueueWriter, DeviceWorker success/failure paths, restoration of process stdout/stderr before completion, and serial-port resolver VID handling.
+- Host regression job passed on firmware workflow run 47884572336 at commit edb2bf7cd6c880cca925947ddea5a5b9afcdcb4e.
+- Panel 35 and Panel 50 build/package jobs are now running on that same commit. Both passed target-selection/authentication preflight; actual firmware and LittleFS compilation is still in progress.
+- The 7-inch target remains intentionally excluded. CI results do not replace physical-device testing.

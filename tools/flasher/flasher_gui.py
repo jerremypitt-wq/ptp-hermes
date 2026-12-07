@@ -216,87 +216,241 @@ class App(tk.Tk):
     # --- построение окна ---
 
     def _build(self):
-        root = ttk.Frame(self, padding=10)
-        root.pack(fill=tk.BOTH, expand=True)
-        root.columnconfigure(1, weight=1)
+        self.style = ttk.Style(self)
+        self.style.configure("Title.TLabel", font=("Segoe UI", 22, "bold"), foreground="#f2f5f8")
+        self.style.configure("Subtitle.TLabel", font=("Segoe UI", 10), foreground="#8d9baa")
+        self.style.configure("Section.TLabel", font=("Segoe UI", 12, "bold"), foreground="#e7edf3")
+        self.style.configure("Muted.TLabel", foreground="#8d9baa")
+        self.style.configure("Primary.TButton", font=("Segoe UI", 10, "bold"),
+                             padding=(16, 10), background="#2b8c83", foreground="#ffffff")
+        self.style.map("Primary.TButton", background=[("active", "#36a69a"), ("disabled", "#34434b")],
+                       foreground=[("disabled", "#8d9baa")])
+        self.style.configure("Nav.TButton", anchor="w", padding=(14, 11),
+                             background="#18222b", foreground="#c6d0d9", borderwidth=0)
+        self.style.map("Nav.TButton", background=[("active", "#263640")],
+                       foreground=[("active", "#ffffff")])
+        self.style.configure("NavActive.TButton", anchor="w", padding=(14, 11),
+                             background="#234640", foreground="#8ee0d1", borderwidth=0)
+        self.style.map("NavActive.TButton", background=[("active", "#2b5b54")])
+        self.style.configure("Card.TFrame", background="#18222b")
+        self.style.configure("Surface.TFrame", background="#111920")
+        self.style.configure("TLabel", font=("Segoe UI", 10))
+        self.style.configure("TCheckbutton", padding=(2, 5))
+        self.style.configure("TEntry", padding=8)
+        self.style.configure("TCombobox", padding=7)
+        self.style.configure("TProgressbar", thickness=8, background="#42b8a8",
+                             troughcolor="#26343d", bordercolor="#26343d")
 
-        ttk.Label(root, text="ZIP прошивки / данных:").grid(row=0, column=0, sticky=tk.W)
-        self.zip_var = tk.StringVar(value="(не выбран)")
-        ttk.Entry(root, textvariable=self.zip_var, state="readonly").grid(
-            row=0, column=1, sticky=tk.EW, padx=(6, 6)
-        )
-        self.browse_btn = ttk.Button(root, text="Обзор...", command=self.browse_zip)
-        self.browse_btn.grid(row=0, column=2)
+        shell = ttk.Frame(self, padding=0)
+        shell.pack(fill=tk.BOTH, expand=True)
+        shell.columnconfigure(1, weight=1)
+        shell.rowconfigure(0, weight=1)
 
+        # Fixed navigation rail
+        rail = tk.Frame(shell, bg="#111920", width=218)
+        rail.grid(row=0, column=0, sticky="ns")
+        rail.grid_propagate(False)
+        brand = tk.Frame(rail, bg="#111920")
+        brand.pack(fill=tk.X, padx=20, pady=(24, 28))
+        tk.Label(brand, text="HORIZON", bg="#111920", fg="#f2f5f8",
+                 font=("Segoe UI", 17, "bold")).pack(anchor="w")
+        tk.Label(brand, text="SERVICE CENTER  /  ОС", bg="#111920", fg="#6f9c98",
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(3, 0))
+        tk.Frame(rail, bg="#293740", height=1).pack(fill=tk.X, padx=16, pady=(0, 14))
+
+        self.nav_buttons = {}
+        nav_items = [
+            ("overview", "⌂   Обзор"),
+            ("firmware", "▣   Прошивка"),
+            ("maps", "⌖   Редактор карт"),
+        ]
+        for key, label in nav_items:
+            button = ttk.Button(rail, text=label, style="Nav.TButton",
+                                command=lambda page=key: self.show_page(page))
+            button.pack(fill=tk.X, padx=10, pady=3)
+            self.nav_buttons[key] = button
+        tk.Frame(rail, bg="#293740", height=1).pack(fill=tk.X, padx=16, pady=16)
+        for label in ("Профили", "Диагностика"):
+            ttk.Button(rail, text="◌   " + label, style="Nav.TButton",
+                       state=tk.DISABLED).pack(fill=tk.X, padx=10, pady=3)
+        tk.Label(rail, text="HORIZON OS\nСервисная среда", justify=tk.LEFT,
+                 bg="#111920", fg="#657783", font=("Segoe UI", 8)).pack(
+                     side=tk.BOTTOM, anchor="w", padx=20, pady=20)
+
+        workspace = ttk.Frame(shell, padding=(28, 22, 28, 16))
+        workspace.grid(row=0, column=1, sticky="nsew")
+        workspace.columnconfigure(0, weight=1)
+        workspace.rowconfigure(1, weight=1)
+
+        header = ttk.Frame(workspace)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 20))
+        header.columnconfigure(0, weight=1)
+        self.page_title = ttk.Label(header, text="Обзор", style="Title.TLabel")
+        self.page_title.grid(row=0, column=0, sticky="w")
+        self.page_subtitle = ttk.Label(
+            header, text="Управление устройствами и обслуживание Horizon OS",
+            style="Subtitle.TLabel")
+        self.page_subtitle.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.header_status = ttk.Label(header, text="●  ГОТОВ К РАБОТЕ",
+                                       foreground="#69c7a8", font=("Segoe UI", 9, "bold"))
+        self.header_status.grid(row=0, column=1, rowspan=2, sticky="e", padx=(16, 0))
+
+        self.page_host = ttk.Frame(workspace)
+        self.page_host.grid(row=1, column=0, sticky="nsew")
+        self.page_host.rowconfigure(0, weight=1)
+        self.page_host.columnconfigure(0, weight=1)
+        self.pages = {}
+        self.pages["overview"] = ttk.Frame(self.page_host)
+        self.pages["firmware"] = ttk.Frame(self.page_host)
+        for page in self.pages.values():
+            page.grid(row=0, column=0, sticky="nsew")
+            page.grid_remove()
+
+        # Overview: device status and clear entry points
+        overview = self.pages["overview"]
+        overview.columnconfigure(0, weight=3)
+        overview.columnconfigure(1, weight=2)
+        device_card = tk.Frame(overview, bg="#18222b", padx=22, pady=20)
+        device_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        tk.Label(device_card, text="УСТРОЙСТВО", bg="#18222b", fg="#79aaa4",
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(device_card, text="ПДА Horizon OS", bg="#18222b", fg="#f2f5f8",
+                 font=("Segoe UI", 20, "bold")).pack(anchor="w", pady=(12, 4))
+        tk.Label(device_card, text="Подключи устройство по USB, чтобы начать обслуживание.",
+                 bg="#18222b", fg="#a6b4bf", font=("Segoe UI", 10),
+                 wraplength=420, justify="left").pack(anchor="w")
+        self.overview_port = tk.StringVar(value="Порт: проверка...")
+        tk.Label(device_card, textvariable=self.overview_port, bg="#18222b",
+                 fg="#d0d9df", font=("Segoe UI", 10)).pack(anchor="w", pady=(22, 0))
+        ttk.Button(device_card, text="Обновить список портов",
+                   command=self.refresh_ports).pack(anchor="w", pady=(12, 0))
+
+        actions = tk.Frame(overview, bg="#18222b", padx=20, pady=20)
+        actions.grid(row=0, column=1, sticky="nsew")
+        tk.Label(actions, text="БЫСТРЫЕ ДЕЙСТВИЯ", bg="#18222b", fg="#79aaa4",
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        ttk.Button(actions, text="Выбрать пакет прошивки",
+                   style="Primary.TButton", command=self.browse_zip).pack(fill=tk.X, pady=(18, 8))
+        ttk.Button(actions, text="Перейти к прошивке",
+                   command=lambda: self.show_page("firmware")).pack(fill=tk.X, pady=4)
+        ttk.Button(actions, text="Открыть редактор карт",
+                   command=self.open_map_editor).pack(fill=tk.X, pady=4)
+        self.overview_package = tk.StringVar(value="Пакет не выбран")
+        tk.Label(actions, textvariable=self.overview_package, bg="#18222b",
+                 fg="#8d9baa", font=("Segoe UI", 9), wraplength=230,
+                 justify="left").pack(anchor="w", pady=(18, 0))
+
+        # Firmware workspace
+        page = self.pages["firmware"]
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(2, weight=1)
+        package_card = ttk.Frame(page, style="Card.TFrame", padding=18)
+        package_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        package_card.columnconfigure(1, weight=1)
+        ttk.Label(package_card, text="ПАКЕТ ОБНОВЛЕНИЯ", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 12))
+        self.zip_var = tk.StringVar(value="Пакет не выбран")
+        ttk.Entry(package_card, textvariable=self.zip_var, state="readonly").grid(
+            row=1, column=0, columnspan=2, sticky="ew", padx=(0, 8))
+        self.browse_btn = ttk.Button(package_card, text="Обзор…", command=self.browse_zip)
+        self.browse_btn.grid(row=1, column=2, sticky="e")
         self.pkg_info = tk.Label(
-            root, text="Открой редактор карты без ZIP либо выбери готовый ZIP прошивки/данных.",
-            justify=tk.LEFT, anchor=tk.W, bg=PANEL, relief=tk.SUNKEN,
-            padx=6, pady=6, font=("Courier New", 10),
-        )
-        self.pkg_info.grid(row=1, column=0, columnspan=3, sticky=tk.EW, pady=(6, 0))
+            package_card, text="Выбери ZIP-пакет прошивки или данных карты.",
+            justify=tk.LEFT, anchor=tk.W, bg="#18222b", fg="#a6b4bf",
+            padx=0, pady=10, font=("Segoe UI", 9), wraplength=850)
+        self.pkg_info.grid(row=2, column=0, columnspan=3, sticky="ew")
 
-        ttk.Label(root, text="Порт:").grid(row=2, column=0, sticky=tk.W, pady=(8, 0))
-        self.port_combo = ttk.Combobox(root, state="readonly", values=[AUTO_PORT])
+        connection_card = ttk.Frame(page, style="Card.TFrame", padding=18)
+        connection_card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        connection_card.columnconfigure(1, weight=1)
+        ttk.Label(connection_card, text="ПОДКЛЮЧЕНИЕ", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
+        ttk.Label(connection_card, text="USB / COM-порт").grid(row=1, column=0, sticky="w")
+        self.port_combo = ttk.Combobox(connection_card, state="readonly", values=[AUTO_PORT])
         self.port_combo.set(AUTO_PORT)
-        self.port_combo.grid(row=2, column=1, sticky=tk.EW, padx=(6, 6), pady=(8, 0))
-        self.refresh_btn = ttk.Button(root, text="Обновить", command=self.refresh_ports)
-        self.refresh_btn.grid(row=2, column=2, pady=(8, 0))
-
-        ttk.Label(root, text="Скорость:").grid(row=3, column=0, sticky=tk.W, pady=(6, 0))
-        self.baud_combo = ttk.Combobox(root, state="readonly")
-        self.baud_combo.grid(row=3, column=1, sticky=tk.W, padx=(6, 0), pady=(6, 0))
+        self.port_combo.grid(row=1, column=1, sticky="ew", padx=10)
+        self.refresh_btn = ttk.Button(connection_card, text="Обновить", command=self.refresh_ports)
+        self.refresh_btn.grid(row=1, column=2)
+        ttk.Label(connection_card, text="Скорость").grid(row=2, column=0, sticky="w", pady=(10, 0))
+        self.baud_combo = ttk.Combobox(connection_card, state="readonly")
+        self.baud_combo.grid(row=2, column=1, sticky="w", padx=10, pady=(10, 0))
         self._update_bauds()
 
+        options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
+        options_card.grid(row=2, column=0, sticky="nsew", pady=(0, 12))
+        options_card.columnconfigure(0, weight=1)
+        ttk.Label(options_card, text="ПАРАМЕТРЫ ОПЕРАЦИИ", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
         self.erase_var = tk.BooleanVar(value=False)
         self.writefs_var = tk.BooleanVar(value=False)
         self.layout_var = tk.BooleanVar(value=False)
         self.map_var = tk.BooleanVar(value=True)
         self.points_var = tk.BooleanVar(value=True)
         self.erase_chk = ttk.Checkbutton(
-            root, text="Стереть весь чип перед записью (чистое устройство)",
-            variable=self.erase_var,
-        )
-        self.erase_chk.grid(row=4, column=0, columnspan=3, sticky=tk.W, pady=(6, 0))
+            options_card, text="Стереть весь чип перед записью (только чистая установка)",
+            variable=self.erase_var)
+        self.erase_chk.grid(row=1, column=0, sticky=tk.W, pady=1)
         self.writefs_chk = ttk.Checkbutton(
-            root, text="СТЕРЕТЬ данные: записать чистую файловую систему из пакета",
-            variable=self.writefs_var,
-        )
-        self.writefs_chk.grid(row=5, column=0, columnspan=3, sticky=tk.W)
+            options_card, text="Записать чистую файловую систему — УДАЛИТЬ пользовательские данные",
+            variable=self.writefs_var)
+        self.writefs_chk.grid(row=2, column=0, sticky=tk.W, pady=1)
         self.layout_chk = ttk.Checkbutton(
-            root, text="ОПАСНО: переписать загрузчик и таблицу разделов",
-            variable=self.layout_var,
-        )
-        self.layout_chk.grid(row=6, column=0, columnspan=3, sticky=tk.W)
-        self.map_chk = ttk.Checkbutton(root, text="Обновить карту", variable=self.map_var)
-        self.map_chk.grid(row=4, column=0, sticky=tk.W)
-        self.points_chk = ttk.Checkbutton(root, text="Обновить стартовые точки", variable=self.points_var)
-        self.points_chk.grid(row=5, column=0, columnspan=3, sticky=tk.W)
+            options_card, text="ОПАСНО: переписать загрузчик и таблицу разделов",
+            variable=self.layout_var)
+        self.layout_chk.grid(row=3, column=0, sticky=tk.W, pady=1)
+        self.map_chk = ttk.Checkbutton(options_card, text="Обновить карту", variable=self.map_var)
+        self.map_chk.grid(row=1, column=0, sticky=tk.W)
+        self.points_chk = ttk.Checkbutton(options_card, text="Обновить стартовые точки",
+                                          variable=self.points_var)
+        self.points_chk.grid(row=2, column=0, sticky=tk.W)
         self.map_chk.grid_remove()
         self.points_chk.grid_remove()
 
         self.flash_btn = ttk.Button(
-            root, text="ПРОШИТЬ", command=self.start_flash, state=tk.DISABLED
-        )
-        self.flash_btn.grid(row=7, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0),
-                            ipady=6)
-        self.map_editor_btn = ttk.Button(root, text="ОТКРЫТЬ MAP STUDIO",
-                                         command=self.open_map_editor)
-        self.map_editor_btn.grid(row=8, column=0, columnspan=3, sticky=tk.EW, pady=(6, 0))
+            options_card, text="НАЧАТЬ ПРОШИВКУ", style="Primary.TButton",
+            command=self.start_flash, state=tk.DISABLED)
+        self.flash_btn.grid(row=4, column=0, sticky="ew", pady=(14, 0))
+        self.map_editor_btn = ttk.Button(
+            options_card, text="Открыть Map Studio", command=self.open_map_editor)
+        self.map_editor_btn.grid(row=5, column=0, sticky="ew", pady=(8, 0))
 
-        self.bar = ttk.Progressbar(root, mode="determinate", maximum=100, value=0)
-        self.bar.grid(row=9, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0))
-        self.status_var = tk.StringVar(value="Ожидание.")
-        ttk.Label(root, textvariable=self.status_var).grid(
-            row=10, column=0, columnspan=3, sticky=tk.W
-        )
-
-        self.log = scrolledtext.ScrolledText(root, wrap=tk.WORD, state=tk.DISABLED,
-                                             height=16, font=("Courier New", 10))
-        self.log.grid(row=11, column=0, columnspan=3, sticky=tk.NSEW, pady=(6, 0))
-        root.rowconfigure(11, weight=1)
-        self.savelog_btn = ttk.Button(root, text="Сохранить лог...",
+        activity_card = ttk.Frame(page, style="Card.TFrame", padding=16)
+        activity_card.grid(row=3, column=0, sticky="nsew")
+        activity_card.columnconfigure(0, weight=1)
+        activity_card.rowconfigure(2, weight=1)
+        ttk.Label(activity_card, text="ХОД ОПЕРАЦИИ", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 8))
+        self.bar = ttk.Progressbar(activity_card, mode="determinate", maximum=100, value=0)
+        self.bar.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        self.status_var = tk.StringVar(value="Ожидание операции")
+        ttk.Label(activity_card, textvariable=self.status_var, style="Muted.TLabel").grid(
+            row=2, column=0, sticky="nw")
+        self.log = scrolledtext.ScrolledText(
+            activity_card, wrap=tk.WORD, state=tk.DISABLED, height=7,
+            font=("Consolas", 9), bg="#10171d", fg="#d2dedf",
+            insertbackground="#ffffff", relief="flat", padx=10, pady=8)
+        self.log.grid(row=3, column=0, sticky="nsew", pady=(10, 0))
+        self.savelog_btn = ttk.Button(activity_card, text="Сохранить журнал…",
                                       command=self.save_log)
-        self.savelog_btn.grid(row=12, column=2, sticky=tk.E, pady=(6, 0))
+        self.savelog_btn.grid(row=4, column=0, sticky="e", pady=(8, 0))
+
+        self.show_page("overview")
+
+    def show_page(self, page):
+        if page == "maps":
+            self.open_map_editor()
+            return
+        if page not in self.pages:
+            return
+        for frame in self.pages.values():
+            frame.grid_remove()
+        self.pages[page].grid()
+        self.page_title.configure(text="Обзор" if page == "overview" else "Прошивка")
+        self.page_subtitle.configure(
+            text=("Управление устройствами и обслуживание Horizon OS" if page == "overview"
+                  else "Установка обновлений, обслуживание прошивки и данных устройства"))
+        for key, button in self.nav_buttons.items():
+            button.configure(style="NavActive.TButton" if key == page else "Nav.TButton")
 
     # --- пакет ---
 

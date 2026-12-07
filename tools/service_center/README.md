@@ -1,41 +1,51 @@
-# Horizon Service Center — profile storage foundation
+# Horizon Service Center
 
-This is the first executable Service Center backend slice: portable profile validation, built-in profile discovery, custom-profile list/save/delete, and .hprofile import/export with optional SHA-256-verified assets.
+Единое настольное приложение для обслуживания ПДА Horizon OS. Текущая реализация состоит из оболочки приложения, прошивальщика, Map Studio и первого рабочего слоя редактора переносимых профилей.
 
-- Profiles are independent of board and display diagonal.
-- The fixed OS Settings section cannot be edited or removed.
-- Profile assets are bundled below assets/.
-- Imports write only to an explicit host directory and reject archive traversal, unexpected files, oversized content, and mismatched asset hashes.
-- Custom profile saves use an atomic file replacement; deletion is restricted to direct JSON children of the selected custom-profile folder.
-- This module never connects to a device, formats NVS/LittleFS, changes radio settings, or imports organizer signing keys / device grants.
-- Firmware target selection remains a separate service.
+## Профили
 
-Host test from repository root:
+Модуль `horizon_profiles.py` предоставляет:
+
+- проверку инвариантов профиля и встроенных Hermes/Horizon профилей;
+- список, атомарное сохранение и безопасное удаление пользовательских JSON-профилей;
+- экспорт и импорт `.hprofile` с SHA-256-проверкой объявленных ресурсов;
+- ограничение размера профиля/архива, числа файлов, глубины вложенности и безопасных относительных путей;
+- staged extraction: импорт сначала полностью проверяет пакет и записывает временный каталог, затем атомарно устанавливает его в новый путь назначения;
+- обнаружение встроенных профилей как из дерева исходников, так и из PyInstaller `_MEIPASS`.
+
+GUI Profile Designer позволяет редактировать меню, тему и стартовое досье (позывной, имя персонажа, звание, подразделение), импортировать и экспортировать `.hprofile` вместе с ресурсами. Встроенные профили открываются как копии; исходные JSON-файлы не изменяются.
+
+Ограничения текущего этапа:
+
+- это проверка критичных инвариантов, а не полный runtime-валидатор JSON Schema Draft 2020-12;
+- редактирование наборов званий/подразделений и криптографически подтверждённых прав ещё не реализовано;
+- профиль пока не применяется к PDA и не меняет NVS/LittleFS, радио или локальные данные;
+- импорт ресурсов не означает, что прошивка уже умеет отображать произвольный логотип/ресурс;
+- legacy `accessProfiles.permissions` — метаданные миграции, не доказательство полномочий в mesh-сети.
+
+Ресурсы импортированного пользовательского профиля хранятся отдельно от JSON:
+
+    Documents/Horizon Service Center/Profiles/<profileId>.json
+    Documents/Horizon Service Center/Profiles/<profileId>/assets/
+
+Пути ресурсов внутри профиля относительны к его каталогу `assets`. Экспорт повторно упаковывает именно эти файлы и проверяет SHA-256, если контрольная сумма указана.
+
+## Устройство и Map Studio
+
+`device_service.py` предоставляет общий `DeviceWorker`, `QueueWriter` и `resolve_serial_port()`. Прошивальщик и Map Studio используют общий жизненный цикл фоновой операции, очередь событий и определение VID.
+
+Операционные адаптеры пока делегируют существующим модулям:
+- прошивка и обновление данных — `flasher.py` / `data_update.py`;
+- загрузка карты — `editor_data.upload_project()`.
+
+Единый высокоуровневый transport facade и сервисный USB-протокол остаются следующими отдельными этапами. ROM/esptool recovery сохраняется как путь восстановления.
+
+## Сборка и тесты
+
+Из корня репозитория:
 
     python -m unittest tools.tests.test_service_center_profiles
 
-This foundation enforces critical editor invariants, but is not yet a full JSON Schema draft 2020-12 validator or the Profile Designer UI.
+Windows GUI/Tk/frozen-EXE проверки запускаются workflow `GermesFlasher Windows`. Firmware CI собирает только панели 3.5″ и 5″; 7″ исключена. Успешная CI-сборка не означает проверку на физическом устройстве.
 
-
-## Device worker foundation (2026-12-07)
-
-`device_service.py` provides the shared `DeviceWorker` and `QueueWriter` used by the firmware flasher and Map Studio. It standardizes thread lifecycle, output capture, exception reporting and the `log/stage/progress/done` event protocol. The application must keep one active worker at a time because stdout/stderr are redirected process-wide during a device operation.
-
-The operation-specific transport functions are not yet unified: firmware uses the existing flasher/data-update pipeline and Map Studio uses `editor_data.upload_project`. The next task is to put port resolution and both transport adapters behind one Service Center device API.
-
-
-## Shared serial/device operation checkpoint (2026-12-07)
-
-- Firmware and Map Studio workers inherit DeviceWorker; stdout/stderr capture and log/stage/progress/done events are common.
-- resolve_serial_port() is the common entry point for auto-detection and explicit COM selection.
-- VID hints are passed through to esptool for both editor_data.upload_project() and the packaged data_update.update_device() path. This avoids dropping the reset-mode hint on native USB Serial/JTAG ESP32-S3 ports.
-- Windows host/Tk and frozen GUI/CLI packaging passed on run 47883288678. Follow-up test run 47883584610 covers the final VID propagation change.
-- The higher-level transport facade is still outstanding; current operations still delegate to their legacy modules. No physical PDA upload has been tested.
-
-
-### 2026-12-07 — Validation update
-
-- Windows run 47883584610 completed successfully: VID propagation regression, host/Tk tests, frozen GUI build and CLI smoke all passed at commit 5431b8184d9edd54cee6af010b621a0370ec3f47.
-- Final GUI branding and map-project dialog cleanup is being checked on run 47884173161 at commit 79c4668c0147354fedf7e14fba11417a8a9c2f98.
-- Firmware matrix run 47883941770 was cancelled before Panel 35/50 compilation completed. The last successful Panel 35/50 build remains 47874627931. A fresh non-cancelled matrix is still required; Panel 70 remains excluded.
-- No physical PDA flashing, map upload or storage-preservation test is claimed.
+Никакая операция редактора профилей не должна форматировать NVS/LittleFS или удалять пользовательские данные. Применение профиля к устройству будет отдельной явно подтверждаемой операцией после реализации сервисного протокола и механизма сохранения/отката.

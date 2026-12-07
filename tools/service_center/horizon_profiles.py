@@ -1,6 +1,6 @@
 """Portable Horizon OS profile storage for Horizon Service Center."""
 from __future__ import annotations
-import copy, hashlib, json, re, zipfile
+import copy, hashlib, json, os, re, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 PROFILE_EXTENSION=".hprofile"
 MAX_PACKAGE_BYTES=32*1024*1024
@@ -67,6 +67,37 @@ def builtin_profiles(repo_root: str|Path|None=None)->list[dict]:
     if not {"builtin.hermes","builtin.horizon"}.issubset({p["profileId"] for p in profiles}):
         raise ProfileError("Не найдены встроенные профили Hermes и Horizon")
     return profiles
+def list_custom_profiles(directory: str|Path)->list[dict]:
+    root=Path(directory)
+    if not root.exists(): return []
+    return [load_profile(path) for path in sorted(root.glob("*.json")) if path.is_file()]
+
+def save_profile(profile:dict,path:str|Path)->Path:
+    """Atomically save an editable custom profile as JSON."""
+    profile=validate_profile(profile); path=Path(path)
+    if path.suffix.lower()!=".json": path=path.with_suffix(".json")
+    path.parent.mkdir(parents=True,exist_ok=True)
+    data=(json.dumps(profile,ensure_ascii=False,indent=2,sort_keys=True)+"\\n").encode("utf-8")
+    fd,tmp=tempfile.mkstemp(prefix=path.name+".",suffix=".tmp",dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as stream:
+            stream.write(data); stream.flush(); os.fsync(stream.fileno())
+        os.replace(tmp,path)
+    except Exception:
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
+    return path
+
+def delete_custom_profile(path:str|Path,custom_directory:str|Path)->None:
+    """Delete only a direct child of the explicitly selected custom-profile folder."""
+    root=Path(custom_directory).resolve()
+    target=Path(path).resolve()
+    if target.parent!=root or target.suffix.lower()!=".json":
+        raise ProfileError("Удалять можно только JSON-профили из каталога пользовательских профилей")
+    if not target.is_file(): raise ProfileError("Пользовательский профиль не найден")
+    target.unlink()
+
 def _safe_asset_name(name: str)->str:
     p=PurePosixPath(name)
     if p.is_absolute() or not p.parts or any(x in {"",".",".."} for x in p.parts) or "\\" in name or ":" in name:

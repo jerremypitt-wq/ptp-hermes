@@ -1,8 +1,10 @@
+> **Superseded architecture note (2026-12-07):** this was the initial, narrower plan to merge Hermes and Horizon as two firmware profiles. The project direction is now one data-driven **Horizon OS** with multiple installable product profiles and one **Horizon Service Center** application. Use [HORIZON_OS_CONFIG_CENTER.md](HORIZON_OS_CONFIG_CENTER.md) as the current source of truth. This document remains as the record of the first repository comparison.
+
 # Unified Firmware and Horizon Service Tool — roadmap
 
 **Status:** Stage 1 started; repository comparison in progress.  
 **Canonical development repository:** `jerremypitt-wq/ptp-hermes`  
-**Integration branch:** `feature/horizon-service-tool-unification`
+**Integration branch:** `feature/horizon-os-config-center`
 
 ## Goal
 

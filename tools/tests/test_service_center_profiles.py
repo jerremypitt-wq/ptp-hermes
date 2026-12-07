@@ -20,6 +20,17 @@ class ProfileStoreTests(unittest.TestCase):
  def test_no_board_binding(self):
   bad=json.loads(json.dumps(self.profile)); bad["ui"]["boardId"]="board"
   with self.assertRaises(ProfileError): validate_profile(bad)
+ def test_dossier_defaults_reference_known_rank_and_group(self):
+  bad=json.loads(json.dumps(self.profile)); bad["dossier"]["defaults"]["rankId"]="rank.missing"
+  with self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["dossier"]["defaults"]["groupId"]="group.missing"
+  with self.assertRaises(ProfileError): validate_profile(bad)
+ def test_dossier_default_text_is_bounded(self):
+  bad=json.loads(json.dumps(self.profile)); bad["dossier"]["defaults"]["callsign"]="x"*40
+  with self.assertRaises(ProfileError): validate_profile(bad)
+  bad=json.loads(json.dumps(self.profile)); bad["dossier"]["defaults"]["characterName"]="x"*40
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
  def test_package_roundtrip(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp); out=export_profile(self.profile,root/"profile"); got=import_profile(out,root/"imported")

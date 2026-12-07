@@ -15,12 +15,15 @@ def validate_profile(profile: object) -> dict:
     required={"schemaVersion","profileId","name","profileState","ui","themes","dossier","boot","network"}
     missing=required-profile.keys()
     if missing: raise ProfileError("Не хватает обязательных полей: "+", ".join(sorted(missing)))
-    if profile.get("schemaVersion")!=1: raise ProfileError("Неподдерживаемая версия схемы профиля")
+    if not isinstance(profile.get("schemaVersion"),int) or isinstance(profile.get("schemaVersion"),bool) or profile["schemaVersion"]!=1:
+        raise ProfileError("Неподдерживаемая версия схемы профиля")
     pid=profile.get("profileId")
     if not isinstance(pid,str) or not PROFILE_ID_RE.fullmatch(pid): raise ProfileError("Некорректный profileId")
     if not isinstance(profile.get("name"),str) or not profile["name"].strip() or len(profile["name"])>80:
         raise ProfileError("Название профиля должно содержать от 1 до 80 символов")
-    if profile.get("profileState") not in {"baseline","draft","ready"}: raise ProfileError("Некорректное состояние профиля")
+    state=profile.get("profileState")
+    if not isinstance(state,str) or state not in {"baseline","draft","ready"}:
+        raise ProfileError("Некорректное состояние профиля")
     ui=profile.get("ui")
     if not isinstance(ui,dict) or ui.get("fixedOsSection")!=FIXED_OS_SECTION:
         raise ProfileError("Фиксированный раздел «Настройки» изменён или отсутствует")
@@ -138,7 +141,8 @@ def validate_profile(profile: object) -> dict:
         if len(permissions)!=len(set(permissions)):
             raise ProfileError("Повторяется разрешение профиля доступа")
         access_ids.add(aid)
-    if dossier.get("permissionMigration") not in {"not-audited","mapped","customized"}:
+    migration=dossier.get("permissionMigration")
+    if not isinstance(migration,str) or migration not in {"not-audited","mapped","customized"}:
         raise ProfileError("Некорректный статус миграции разрешений")
     boot=profile.get("boot")
     if not isinstance(boot,dict) or not isinstance(boot.get("profileName"),str) or not boot["profileName"].strip():

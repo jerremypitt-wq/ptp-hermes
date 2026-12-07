@@ -1,4 +1,4 @@
-# Unified Firmware and Horizon Service Tool — roadmap
+# Horizon OS + Horizon Service Center — roadmap
 
 **Status:** Stage 1 started; repository comparison in progress.  
 **Canonical development repository:** `jerremypitt-wq/ptp-hermes`  
@@ -6,14 +6,14 @@
 
 ## Goal
 
-Maintain one firmware codebase with two selectable product profiles:
+Maintain one Horizon OS codebase with two built-in, editable and exportable configuration profiles:
 
 - **Hermes** — current Hermes labels, names, and profile-specific enumerations.
 - **Horizon** — current Horizon labels, names, and profile-specific enumerations.
 
-Core behavior, screens, radio stack, storage, diagnostics, and update mechanism must be shared. A fix to shared functionality is implemented once and shipped to both profiles. The profiles are not separate firmware forks.
+Core behavior, screens, radio stack, storage, diagnostics, and update mechanism are shared. Profiles contain configuration and presentation, not separate firmware logic. Profiles can be exported/imported and are not tied to a panel diagonal.
 
-The desktop maintenance application is named **Horizon Service Tool**. It discovers supported CrowPanel devices, identifies the board/display profile where possible, presents the installed firmware and diagnostics, and installs a selected Hermes or Horizon release.
+Horizon Service Center is a multi-function configuration and maintenance application: profile designer, map editor, network initial-setup editor, diagnostics and firmware flashing.
 
 ## Repository inventory — initial findings
 
@@ -30,8 +30,8 @@ The desktop maintenance application is named **Horizon Service Tool**. It discov
 1. **One source of truth:** Hermes repository becomes the integration home for the combined firmware and Service Tool. Preserve Horizon's identity as a build/runtime profile, not as a second source tree.
 2. **Profile boundary:** expose a small product-profile interface for names, section labels, menu captions, enumerations, branding, and profile defaults. Do not fork shared logic behind profile macros.
 3. **Board boundary:** describe each hardware revision/diagonal in a board manifest (display/touch, radio pin map, memory, filesystem/partition contract, supported features). Profile selection and board selection are independent.
-4. **Build identity:** every binary embeds product profile, board ID, semantic firmware version, build commit, and service-protocol version.
-5. **Compatibility:** Hermes and Horizon packages use the same partition layout and service/update protocol. Normal update preserves NVS and LittleFS; destructive format is a separately confirmed maintenance action.
+4. **Build identity:** every binary embeds OS version, selected board/build target ID, semantic firmware version, build commit, and service-protocol version. The applied user profile is runtime configuration and must not restrict the build target.
+5. **Compatibility:** Horizon OS builds use a common service/update protocol. The same portable profile can be applied to any supported diagonal; board/diagonal selection is separate at build/flash time. Normal update preserves NVS and LittleFS.
 6. **Updater safety:** use application OTA into the inactive slot when the existing firmware and partition table support it. Keep the ROM/esptool path as recovery, with explicit board selection if firmware cannot identify the hardware.
 7. **No silent downgrade or cross-board flash:** validate board ID, chip family, image size, protocol compatibility, and package hash before writing.
 
@@ -61,11 +61,11 @@ The desktop maintenance application is named **Horizon Service Tool**. It discov
 - Keep diagnostic/log traffic separate from binary transfer frames.
 - **Exit:** protocol tests and host simulator; both profiles implement the same contract.
 
-### Stage 5 — Horizon Service Tool MVP
+### Stage 5 — Horizon Service Center MVP
 - Windows desktop app first, packaged as a standalone executable.
 - Automatic port discovery and reconnect after reboot/USB re-enumeration.
 - Device identity, installed OS/profile, board/display, firmware version, radio/storage/voltage diagnostics.
-- Select Hermes or Horizon; select a release/channel; compatibility preflight; progress and recoverable error handling.
+- Select firmware release/build target independently from the applied configuration profile; compatibility preflight; progress and recoverable error handling.
 - **Exit:** can identify a running supported device and perform a safe profile update without manual esptool commands.
 
 ### Stage 6 — Recovery and expanded board support
@@ -85,8 +85,11 @@ The desktop maintenance application is named **Horizon Service Tool**. It discov
 - Do not report a hardware test as passed unless it was performed on the actual board.
 - Keep the existing known-good firmware artifacts available until the unified builds have been field-tested.
 
-## Questions to resolve before the first firmware migration
+## Confirmed product decisions
 
-1. **Initial hardware scope:** start with the currently tested 3.5-inch CrowPanel Advance only, then add 5/7-inch targets; or include all three in the first unified build?
-2. **Firmware distribution:** should Service Tool download signed releases from GitHub automatically, or initially install firmware packages bundled/local to the application?
-3. **Profile switch semantics:** when switching Hermes ↔ Horizon, should user data remain shared (same NVS/LittleFS), or should each profile have isolated settings/chat/map storage? The safe default is preserve existing data and avoid automatic formatting.
+1. **Built-in profile library:** create Hermes and Horizon as the two initial built-in profiles. Each is editable, clonable and exportable; custom profiles can be imported/exported.
+2. **Profile portability:** a profile is not linked to 3.5/5/7-inch diagonal or board target. Select the target independently during build/flash; the same profile can be installed on any supported diagonal.
+3. **Preview modes:** Profile Designer offers 3.5-inch portrait, 3.5-inch landscape, 5-inch and 7-inch previews. These modes only show how the configuration will look and do not alter profile portability.
+4. **Network profile scope:** initial setup values only — region, hop count, transmit/airtime, node type and channel configuration. Channels remain editable on the device. Do not include hardware restrictions or hardware-limit settings.
+5. **Fixed OS section:** OS Settings remains a reserved section and cannot be renamed or removed.
+6. **Preservation:** profile application must not format NVS/LittleFS or silently destroy device-side user changes.

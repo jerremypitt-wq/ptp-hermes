@@ -24,6 +24,30 @@ class QueueWriter:
         pass
 
 
+def resolve_serial_port(choice, auto_value, list_ports, auto_pick, parse_vid):
+    """Resolve the selected GUI port once for every device operation.
+
+    Returns (device, vid, note). Raises ValueError before any worker is started
+    when the selection is invalid or automatic discovery cannot find a port.
+    """
+    if choice == auto_value:
+        ports, error = list_ports()
+        if error:
+            raise ValueError(error)
+        port, note = auto_pick(ports)
+        if not port:
+            raise ValueError(
+                "Не найдено COM-портов. Проверь USB-C платы, кабель с данными "
+                "и драйвер USB-UART (CH340/CP210x), если он используется."
+            )
+        selected = next((item for item in (ports or []) if item.device == port), None)
+        return port, selected.vid if selected is not None else None, note
+    port = (choice or "").split(" ", 1)[0].strip()
+    if not port:
+        raise ValueError("Выбери COM-порт в главном окне.")
+    return port, parse_vid(choice), ""
+
+
 class DeviceWorker(threading.Thread):
     """Common worker lifecycle for one exclusive device operation."""
 

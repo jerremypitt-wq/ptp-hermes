@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone GermesMapEditor. Never imports or launches the flasher GUI."""
+"""Legacy standalone developer entrypoint. The product GUI embeds MapEditor via flasher_gui.py."""
 import contextlib
 import queue
 import sys

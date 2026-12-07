@@ -17,6 +17,9 @@ on:
       - tools/tests/test_build_menu.py
       - tools/tests/test_build_bat_windows.py
       - tools/tests/test_map_editor_handlers.py
+      - tools/tests/test_service_center_profiles.py
+      - tools/service_center/**
+      - profiles/**
       - .github/workflows/germes-flasher-windows.yml
   push:
     branches: [main, fix/35-portrait-menu-channels]

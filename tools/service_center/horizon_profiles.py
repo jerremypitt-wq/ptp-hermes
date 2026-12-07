@@ -10,6 +10,81 @@ FIXED_OS_SECTION={"id":"os.settings","label":"Настройки","editable":Fal
 PROFILE_ID_RE=re.compile(r"^[a-z0-9][a-z0-9._-]{2,95}$")
 class ProfileError(ValueError):
     """Invalid or unsafe profile data."""
+def _dossier_option_key(kind: str) -> str:
+    if kind not in {"rank", "group"}:
+        raise ProfileError("Неизвестный тип справочника")
+    return "rankOptions" if kind == "rank" else "groupOptions"
+
+def add_dossier_option(profile: object, kind: str, label: str, tag: str | None = None) -> dict:
+    """Append an option using a never-reused legacy index; preserve all existing IDs."""
+    data = validate_profile(copy.deepcopy(profile))
+    options = data["dossier"][_dossier_option_key(kind)]
+    label = label.strip()
+    if not label or len(label) > 48:
+        raise ProfileError("Название должно содержать от 1 до 48 символов")
+    if any(item["label"].casefold() == label.casefold() for item in options):
+        raise ProfileError("Такое название уже существует")
+    used_ids = {item["id"] for item in options}
+    base = "rank.custom" if kind == "rank" else "group.custom"
+    number = 1
+    while f"{base}.{number}" in used_ids:
+        number += 1
+    used_indices = {item["legacyIndex"] for item in options}
+    next_index = max(used_indices, default=-1) + 1
+    if next_index > 255:
+        raise ProfileError("Достигнут предел legacyIndex (255); нельзя перенумеровывать старые записи")
+    option = {"id": f"{base}.{number}", "label": label, "legacyIndex": next_index}
+    if kind == "group":
+        tag = (tag or label[:12]).strip()
+        if not tag or len(tag) > 12:
+            raise ProfileError("Тег подразделения должен содержать 1–12 символов")
+        if any(item.get("tag", "").casefold() == tag.casefold() for item in options):
+            raise ProfileError("Такой тег подразделения уже существует")
+        option["tag"] = tag
+    options.append(option)
+    return validate_profile(data)
+
+def rename_dossier_option(profile: object, kind: str, option_id: str,
+                          label: str, tag: str | None = None) -> dict:
+    """Rename an option in place; ID and legacyIndex are deliberately immutable."""
+    data = validate_profile(copy.deepcopy(profile))
+    options = data["dossier"][_dossier_option_key(kind)]
+    item = next((entry for entry in options if entry["id"] == option_id), None)
+    if item is None:
+        raise ProfileError("Запись справочника не найдена")
+    label = label.strip()
+    if not label or len(label) > 48:
+        raise ProfileError("Название должно содержать от 1 до 48 символов")
+    if any(entry is not item and entry["label"].casefold() == label.casefold() for entry in options):
+        raise ProfileError("Такое название уже существует")
+    item["label"] = label
+    if kind == "group":
+        tag = (tag if tag is not None else item.get("tag", "")).strip()
+        if not tag or len(tag) > 12:
+            raise ProfileError("Тег подразделения должен содержать 1–12 символов")
+        if any(entry is not item and entry.get("tag", "").casefold() == tag.casefold()
+               for entry in options):
+            raise ProfileError("Такой тег подразделения уже существует")
+        item["tag"] = tag
+    return validate_profile(data)
+
+def remove_dossier_option(profile: object, kind: str, option_id: str) -> dict:
+    """Remove only unreferenced options; never rewrite IDs or legacy indexes."""
+    data = validate_profile(copy.deepcopy(profile))
+    options = data["dossier"][_dossier_option_key(kind)]
+    item = next((entry for entry in options if entry["id"] == option_id), None)
+    if item is None:
+        raise ProfileError("Запись справочника не найдена")
+    defaults = data["dossier"]["defaults"]
+    reference = "rankId" if kind == "rank" else "groupId"
+    if defaults.get(reference) == option_id:
+        raise ProfileError("Запись используется в стартовом досье. Сначала измените значение по умолчанию")
+    if kind == "rank" and any(access["legacyRankIndex"] == item["legacyIndex"]
+                               for access in data["dossier"]["accessProfiles"]):
+        raise ProfileError("Звание используется профилем доступа. Удаление заблокировано")
+    options.remove(item)
+    return validate_profile(data)
+
 def validate_profile(profile: object) -> dict:
     if not isinstance(profile,dict): raise ProfileError("Профиль должен быть JSON-объектом")
     required={"schemaVersion","profileId","name","profileState","ui","themes","dossier","boot","network"}

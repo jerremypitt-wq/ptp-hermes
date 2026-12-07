@@ -143,8 +143,24 @@ class FirmwareSafety(unittest.TestCase):
         fs.format()
         fs.mount()
         fs.makedirs("/chats", exist_ok=True)
-        with fs.open("/chats/saved.txt", "wb") as f:
-            f.write(b"saved conversation")
+        fs.makedirs("/hzmap", exist_ok=True)
+        fs.makedirs("/gmmap", exist_ok=True)
+        markers = {
+            "/chats/saved.txt": b"saved conversation",
+            "/horizon.cfg": b"marker-horizon-config",
+            "/horizon.msg": b"marker-horizon-messages",
+            "/horizon.dos": b"marker-horizon-dossier",
+            "/horizon.battery": b"marker-horizon-battery",
+            "/hzmap/my.csv": b"marker-horizon-map",
+            "/germes.cfg": b"marker-germes-config",
+            "/germes.msg": b"marker-germes-messages",
+            "/germes.dos": b"marker-germes-dossier",
+            "/germes.battery": b"marker-germes-battery",
+            "/gmmap/my.csv": b"marker-germes-map",
+        }
+        for path, marker in markers.items():
+            with fs.open(path, "wb") as f:
+                f.write(marker)
         fs.unmount()
         flash[FS_OFFSET:FS_OFFSET + FS_SIZE] = bytes(ctx.buffer)
         expected_fs = bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE])
@@ -180,10 +196,24 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(flash[0x10000:0x13000], b"F" * 0x3000)
         check, _ = package.data_update.mount_existing(actual_fs, FS_SIZE)
         try:
-            with check.open("/chats/saved.txt", "rb") as f:
-                self.assertEqual(f.read(), b"saved conversation")
+            for path, marker in markers.items():
+                with check.open(path, "rb") as f:
+                    self.assertEqual(f.read(), marker, path)
         finally:
             check.unmount()
+
+        # Switch the application a second time (Horizon -> Hermes or reverse):
+        # the same data partition and NVS must remain byte-identical.
+        (self.root / "firmware.bin").write_bytes(b"H" * 0x3000)
+        self.calls.clear()
+        with patch.object(flasher, "run_esptool", side_effect=bus), redirect_stdout(io.StringIO()) as out:
+            result = flasher.main(["--package", str(self.root), "--port", "COM8", "--no-pause"])
+        self.assertEqual(result, 0, out.getvalue())
+        self.assertEqual(flash[0x10000:0x13000], b"H" * 0x3000)
+        self.assertEqual(bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE]), expected_fs)
+        self.assertEqual(bytes(flash[0x9000:0xE000]), expected_nvs)
+        self.assertEqual(bytes(flash[0x8000:0x9000]), expected_table)
+        self.assertEqual(bytes(flash[:0x1000]), expected_bootloader)
 
     def test_firmware_only_package_still_checks_device(self):
         self.spec["parts"] = self.spec["parts"][:-1]

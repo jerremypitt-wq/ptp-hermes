@@ -22,3 +22,12 @@ This foundation enforces critical editor invariants, but is not yet a full JSON 
 `device_service.py` provides the shared `DeviceWorker` and `QueueWriter` used by the firmware flasher and Map Studio. It standardizes thread lifecycle, output capture, exception reporting and the `log/stage/progress/done` event protocol. The application must keep one active worker at a time because stdout/stderr are redirected process-wide during a device operation.
 
 The operation-specific transport functions are not yet unified: firmware uses the existing flasher/data-update pipeline and Map Studio uses `editor_data.upload_project`. The next task is to put port resolution and both transport adapters behind one Service Center device API.
+
+
+## Shared serial/device operation checkpoint (2026-12-07)
+
+- Firmware and Map Studio workers inherit DeviceWorker; stdout/stderr capture and log/stage/progress/done events are common.
+- resolve_serial_port() is the common entry point for auto-detection and explicit COM selection.
+- VID hints are passed through to esptool for both editor_data.upload_project() and the packaged data_update.update_device() path. This avoids dropping the reset-mode hint on native USB Serial/JTAG ESP32-S3 ports.
+- Windows host/Tk and frozen GUI/CLI packaging passed on run 47883288678. Follow-up test run 47883584610 covers the final VID propagation change.
+- The higher-level transport facade is still outstanding; current operations still delegate to their legacy modules. No physical PDA upload has been tested.

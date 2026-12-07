@@ -32,6 +32,12 @@ class ProfileStoreTests(unittest.TestCase):
  def test_network_hop_limit_is_bounded(self):
   bad=json.loads(json.dumps(self.profile)); bad["network"]["initialSetup"]["hopLimit"]=99
   with self.assertRaises(ProfileError): validate_profile(bad)
+ def test_profile_nesting_is_bounded(self):
+  bad=json.loads(json.dumps(self.profile)); nested={}; cursor=nested
+  for _ in range(70): cursor["next"]={}; cursor=cursor["next"]
+  bad["metadata"] = nested
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
  def test_no_board_binding(self):
   bad=json.loads(json.dumps(self.profile)); bad["ui"]["boardId"]="board"
   with self.assertRaises(ProfileError): validate_profile(bad)

@@ -244,7 +244,7 @@ class WindowsBuildBatTests(unittest.TestCase):
     def test_seven_inch_target_is_rejected(self):
         result, trace = self.invoke(("--panel", "70"))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIsNone(trace)
+        self.assertEqual(trace, [])
         self.assertIn("invalid choice", result.stderr.lower())
 
     def test_manual_package_shortcut_preserves_no_fs_and_other_flags(self):

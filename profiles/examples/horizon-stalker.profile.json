@@ -326,6 +326,8 @@
   "startup": {
     "title": "ПДА «ГОРИЗОНТ»",
     "subtitle": "MESH-СВЯЗЬ // STALKER NET",
-    "logo": null
+    "logo": {
+      "path": "assets/horizon-logo.png"
+    }
   }
 }

@@ -85,7 +85,7 @@ PKI (X25519 + AES-CCM) обеспечивает аутентифицирован
 
 ## 5. Что ещё требуется до реализации
 
-1. Проверить в фактическом build-конфиге, что `MESHTASTIC_EXCLUDE_XEDDSA` и `MESHTASTIC_EXCLUDE_PKI` не включены для 3.5″ env.
+1. Статическая проверка build-конфига уже выполнена: `fw/germes_envs.ini` не задаёт `MESHTASTIC_MINIMIZE_BUILD`, `MESHTASTIC_EXCLUDE_PKI` или `MESHTASTIC_EXCLUDE_XEDDSA`; общий ESP32 build config также не включает `MESHTASTIC_MINIMIZE_BUILD`. В `src/configuration.h` PKI исключается только внутри этого minimize-режима. Это указывает, что XEdDSA/PKI не отключены для 3.5″ env, но окончательное подтверждение — фактический compile/build log целевого env; сборка пока не запускалась.
 2. Проверить реальный максимальный размер `GM:DOSSIER` / `GM:POID` и будущих команд с 64-байтовой подписью; длинные данные должны дробиться на отдельные подписанные части с общим transaction ID и защитой от подмены/повтора.
 3. Добавить в нейтральное событие `HzRxText` признак `authenticatedByMeshtastic` и, при необходимости, fingerprint/32-байтовый ключ. Заполнять их только из синхронного `packetReceived(p)` → `newMessage(...)` пути. Восстановленные из истории сообщения всегда считать неподтверждёнными.
 4. Перевести `GM:DOSSIER` в display-only: ранг из него не может повышать права. Новый grant и подписанная команда — отдельные форматы.

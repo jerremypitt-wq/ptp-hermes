@@ -94,7 +94,7 @@ calls = []
 # These tests isolate GUI worker behavior with fake paths. Real layout and
 # preflight integration are exercised by test_firmware_safety.py.
 real_prepare = flasher.prepare_firmware
-flasher.prepare_firmware = lambda *_args: False
+flasher.prepare_firmware = lambda *_args, **_kwargs: False
 DEVICE_TABLE = None
 
 

@@ -15,6 +15,7 @@
 #include "germes/GermesConfig.h"
 #include "germes/GermesGroupContacts.h"
 #include "germes/HzDossierBeaconGate.h"
+#include "germes/HzPendingTextAuth.h"
 #include "germes/GermesMap.h"
 #include "germes/GermesStore.h"
 #ifdef GERMES_PACKET_LINK
@@ -321,6 +322,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     IHzNodeWriter *nodeWriter = nullptr;
     GermesStore store;
     GermesGroupContacts groupContacts;
+    HzPendingTextAuth pendingTextAuth;
     void syncGroupContacts(void);
 
     meshtastic_Channel radioCh[c_max_channels];

@@ -127,11 +127,46 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("read-flash", read)
         self.assertEqual(read[read.index("--before") + 1], "usb-reset")
         self.assertEqual(read[read.index("--after") + 1], "no-reset")
+        self.assertIn("VID=303A", output)
+        self.assertIn("--before usb-reset", output)
 
         self.assertIn("write-flash", write)
         # Preflight already left the chip in ROM download mode.
         self.assertEqual(write[write.index("--before") + 1], "no-reset")
         self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
+
+    def test_gui_manual_port_label_preserves_native_usb_vid(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        self.assertEqual(
+            flasher_gui.selected_port_vid("COM8 [303A:1001] USB Serial/JTAG"),
+            0x303A,
+        )
+        self.assertIsNone(flasher_gui.selected_port_vid("COM8"))
+
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(
+            q, manifest, "COM8 [303A:1001] USB Serial/JTAG",
+            "921600", False, True,
+        )
+        with patch.object(flasher, "list_serial_ports", return_value=([], None)), \\
+             patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+            worker.start()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
+        self.assertEqual(len(self.calls), 2)
+        read, write = self.calls
+        self.assertEqual(read[read.index("--before") + 1], "usb-reset")
+        self.assertEqual(read[read.index("--after") + 1], "no-reset")
+        self.assertEqual(write[write.index("--before") + 1], "no-reset")
+        self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
+        logs = "".join(item[1] for item in events if item[0] == "log")
+        self.assertIn("VID=303A", logs)
+        self.assertIn("--before usb-reset", logs)
 
     def test_normal_update_reads_layout_before_writing_and_skips_fs(self):
         # Same 0xC00-byte table produced from the pinned CrowPanel 16 MB CSV.

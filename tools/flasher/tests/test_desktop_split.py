@@ -22,10 +22,12 @@ class DesktopIntegration(unittest.TestCase):
                     for alias in node.names]
         self.assertIn("map_editor", imports)
         self.assertIn("editor_data", imports)
+        self.assertIn("service_center.device_service", imports)
         self.assertNotIn("map_editor_app", imports)
         self.assertIn("def open_map_editor", source)
         self.assertIn("def start_map_upload", source)
-        self.assertIn("class MapUploadWorker", source)
+        self.assertIn("class MapUploadWorker(DeviceWorker)", source)
+        self.assertIn("class FlashWorker(DeviceWorker)", source)
         self.assertIn("Сервисный Центр Горизонт", source)
 
         bat = (APPS / "build_exe.bat").read_text(encoding="utf-8")
@@ -40,9 +42,12 @@ class DesktopIntegration(unittest.TestCase):
                             for line in commands))
 
     def test_map_upload_worker_success_and_failure(self):
-        tree = ast.parse((APPS / "flasher_gui.py").read_text(encoding="utf-8"))
-        classes = [node for node in tree.body if isinstance(node, ast.ClassDef)
-                   and node.name in ("QueueWriter", "MapUploadWorker")]
+        service_tree = ast.parse((ROOT / "tools/service_center/device_service.py").read_text(encoding="utf-8"))
+        service_classes = [node for node in service_tree.body if isinstance(node, ast.ClassDef)
+                           and node.name in ("QueueWriter", "DeviceWorker")]
+        gui_tree = ast.parse((APPS / "flasher_gui.py").read_text(encoding="utf-8"))
+        map_class = [node for node in gui_tree.body if isinstance(node, ast.ClassDef)
+                     and node.name == "MapUploadWorker"]
         transport = SimpleNamespace(upload_project=Mock(return_value="backup.bin"))
         scope = {
             "threading": threading,
@@ -50,7 +55,9 @@ class DesktopIntegration(unittest.TestCase):
             "traceback": traceback,
             "editor_data": transport,
         }
-        exec(compile(ast.Module(body=classes, type_ignores=[]), "<actual map upload worker>", "exec"), scope)
+        exec(compile(ast.Module(body=service_classes + map_class, type_ignores=[]),
+                     "<actual shared device worker>", "exec"), scope)
+        self.assertTrue(issubclass(scope["MapUploadWorker"], scope["DeviceWorker"]))
         project = object()
         events = queue.Queue()
         worker = scope["MapUploadWorker"](events, project, "COM7", 921600)

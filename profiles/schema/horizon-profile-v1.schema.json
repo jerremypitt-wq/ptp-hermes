@@ -1,0 +1,570 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Horizon OS product profile",
+  "description": "Data-only product profile. Hardware/board selection is deliberately defined by a separate board manifest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "revision",
+    "branding",
+    "navigation",
+    "themes",
+    "activeThemeId",
+    "dossier",
+    "network",
+    "startup"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+      "maxLength": 64
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "branding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "displayName",
+        "subtitle"
+      ],
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "locale": {
+          "type": "string",
+          "enum": [
+            "ru-RU",
+            "en-US",
+            "uk-UA"
+          ]
+        },
+        "footer": {
+          "type": "string",
+          "maxLength": 80
+        }
+      }
+    },
+    "navigation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "settingsPosition",
+        "sections"
+      ],
+      "properties": {
+        "settingsPosition": {
+          "const": 6,
+          "description": "Reserved by Horizon OS. Settings is always shown by the OS and cannot be renamed or removed."
+        },
+        "sections": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "iconId"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "general_chat",
+                  "group_chat",
+                  "announcements",
+                  "contacts",
+                  "open_chats",
+                  "dossier",
+                  "map"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              },
+              "iconId": {
+                "type": "string",
+                "enum": [
+                  "general_chat",
+                  "group_chat",
+                  "announcements",
+                  "contacts",
+                  "open_chats",
+                  "dossier",
+                  "map"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "themes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "colors"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{1,47}$",
+            "maxLength": 48
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "colors": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "bg",
+              "panel",
+              "panel2",
+              "border",
+              "accent",
+              "accentText",
+              "text",
+              "textDim",
+              "incoming",
+              "outgoing",
+              "danger",
+              "ok",
+              "headerBg",
+              "tileEnd"
+            ],
+            "properties": {
+              "bg": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "panel": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "panel2": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "border": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "accent": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "accentText": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "textDim": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "incoming": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "outgoing": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "danger": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "dangerText": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "dangerFg": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "ok": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "headerBg": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "tileEnd": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "activeThemeId": {
+      "type": "string",
+      "maxLength": 48
+    },
+    "dossier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rankProfiles",
+        "groups",
+        "poiTypes",
+        "defaultPlayer"
+      ],
+      "properties": {
+        "rankProfiles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "level",
+              "permissions"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{1,31}$",
+                "maxLength": 32
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              },
+              "level": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7
+              },
+              "permissions": {
+                "type": "array",
+                "maxItems": 32,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_]*)+$",
+                  "maxLength": 48
+                }
+              }
+            }
+          }
+        },
+        "groups": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "networkTag"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{1,31}$",
+                "maxLength": 32
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              },
+              "networkTag": {
+                "type": "string",
+                "maxLength": 8
+              }
+            }
+          }
+        },
+        "poiTypes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{1,31}$",
+                "maxLength": 32
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              }
+            }
+          }
+        },
+        "defaultPlayer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "characterName",
+            "callsign",
+            "rankProfileId",
+            "groupId",
+            "editableOnDevice"
+          ],
+          "properties": {
+            "characterName": {
+              "type": "string",
+              "maxLength": 39
+            },
+            "callsign": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 39
+            },
+            "rankProfileId": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "groupId": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "editableOnDevice": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "characterName",
+                "callsign",
+                "rankProfile",
+                "group"
+              ],
+              "properties": {
+                "characterName": {
+                  "type": "boolean"
+                },
+                "callsign": {
+                  "type": "boolean"
+                },
+                "rankProfile": {
+                  "type": "boolean"
+                },
+                "group": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "regionCode",
+        "modemPresetCode",
+        "channelBindings",
+        "channels",
+        "editableOnDevice"
+      ],
+      "properties": {
+        "regionCode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "modemPresetCode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "channelBindings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "general",
+            "group",
+            "announcements"
+          ],
+          "properties": {
+            "general": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            },
+            "group": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            },
+            "announcements": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            }
+          }
+        },
+        "channels": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "name",
+              "role",
+              "editableOnDevice"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "disabled",
+                  "primary",
+                  "secondary"
+                ]
+              },
+              "pskBase64": {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              },
+              "editableOnDevice": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "editableOnDevice": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "region",
+            "modemPreset",
+            "channelBindings"
+          ],
+          "properties": {
+            "region": {
+              "type": "boolean"
+            },
+            "modemPreset": {
+              "type": "boolean"
+            },
+            "channelBindings": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "startup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "subtitle",
+        "logo"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "logo": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "sha256"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "pattern": "^(?!/)(?!.*\\.\\.)([A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+$"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "mapProjectId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "requiredCoreCapabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "maxLength": 48
+      }
+    }
+  }
+}

@@ -125,3 +125,6 @@ Horizon Service Center is a multi-function configuration and maintenance applica
 - Added deterministic point-ID assignment for Horizon imports because that legacy format did not store stable point IDs; reserved tab IDs below Horizon's `next_id` to prevent accidental reuse.
 - Added host fixtures for Horizon import/anchor round-trip and Hermes v2 stable-ID preservation.
 - **Verification pending:** no success claim until the Windows host workflow for the latest commit completes.
+
+
+**Verification update — 2026-12-07:** The host regression test step passed on the map migration commit. This includes the new Horizon archive migration tests. Windows executable packaging and the full simulated radio/map job are still running; the 3.5/5 firmware matrix remains pending and is not inferred from host tests.

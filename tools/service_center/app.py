@@ -464,6 +464,32 @@ class HorizonServiceCenter(tk.Tk):
         self._build_dossier_table(nb, "groups", "Группы", ("id","name","wireCode","networkTag"))
         self._build_dossier_table(nb, "poiTypes", "Типы точек", ("id","label","wireCode"))
 
+        defaults = ttk.LabelFrame(self.dossier_tab, text="Профиль игрока по умолчанию", padding=10)
+        defaults.pack(fill="x", pady=(10,0))
+        for key,label in [("characterName","Имя персонажа"),("callsign","Позывной")]:
+            var=tk.StringVar()
+            var.trace_add("write",self._on_form_change)
+            self.player_vars[key]=var
+            ttk.Label(defaults,text=label,width=19).grid(row=0 if key=="characterName" else 1,column=0,sticky="w",pady=4)
+            ttk.Entry(defaults,textvariable=var,width=28).grid(row=0 if key=="characterName" else 1,column=1,sticky="ew",pady=4)
+        self.player_vars["rankProfileId"]=tk.StringVar()
+        self.player_vars["groupId"]=tk.StringVar()
+        for row,key,label in [(0,"rankProfileId","Профиль доступа"),(1,"groupId","Группа")]:
+            ttk.Label(defaults,text=label,width=19).grid(row=row,column=2,sticky="w",padx=(16,0),pady=4)
+            combo=ttk.Combobox(defaults,textvariable=self.player_vars[key],state="readonly",width=22)
+            combo.grid(row=row,column=3,sticky="ew",pady=4)
+            combo.bind("<<ComboboxSelected>>",self._on_form_change)
+            self.player_vars[key+"_widget"]=combo
+        editable=ttk.Frame(defaults)
+        editable.grid(row=2,column=0,columnspan=4,sticky="w",pady=(8,0))
+        for key,label in [("characterName","Имя"),("callsign","Позывной"),("rankProfile","Профиль доступа"),("group","Группа")]:
+            var=tk.BooleanVar(value=True)
+            var.trace_add("write",self._on_form_change)
+            self.player_vars["editable."+key]=var
+            ttk.Checkbutton(editable,text="Можно менять: "+label,variable=var).pack(side="left",padx=(0,12))
+        defaults.columnconfigure(1,weight=1)
+        defaults.columnconfigure(3,weight=1)
+
     def _build_dossier_table(self, parent, collection, title, columns):
         frame = ttk.Frame(parent, padding=8)
         parent.add(frame, text=title)
@@ -494,6 +520,30 @@ class HorizonServiceCenter(tk.Tk):
                         value = ", ".join(value)
                     values.append(value)
                 tree.insert("", "end", iid=str(i), values=values)
+        self._refresh_player_defaults()
+
+    def _refresh_player_defaults(self):
+        if not self.profile or not self.player_vars:
+            return
+        defaults=self.profile["dossier"]["defaultPlayer"]
+        for key in ("characterName","callsign","rankProfileId","groupId"):
+            self.player_vars[key].set(str(defaults.get(key,"")))
+        ranks=self.profile["dossier"].get("rankProfiles",[])
+        groups=self.profile["dossier"].get("groups",[])
+        self.player_vars["rankProfileId_widget"]["values"]=[x["id"] for x in ranks]
+        self.player_vars["groupId_widget"]["values"]=[x["id"] for x in groups]
+        editable=defaults.get("editableOnDevice",{})
+        for key in ("characterName","callsign","rankProfile","group"):
+            self.player_vars["editable."+key].set(bool(editable.get(key,True)))
+
+    def _collect_player_defaults(self):
+        defaults=self.profile["dossier"]["defaultPlayer"]
+        for key in ("characterName","callsign","rankProfileId","groupId"):
+            defaults[key]=self.player_vars[key].get().strip()
+        defaults["editableOnDevice"]={
+            key:self.player_vars["editable."+key].get()
+            for key in ("characterName","callsign","rankProfile","group")
+        }
 
     def _dossier_fields(self, collection):
         if collection == "rankProfiles":
@@ -617,12 +667,14 @@ class HorizonServiceCenter(tk.Tk):
         for row, (key, label) in enumerate(fields):
             ttk.Label(form, text=label, width=25).grid(row=row, column=0, sticky="w", pady=4)
             var = tk.StringVar()
+            var.trace_add("write", self._on_form_change)
             self.network_vars[key] = var
             ttk.Entry(form, textvariable=var, width=12).grid(row=row, column=1, sticky="w", pady=4)
         editable = ttk.LabelFrame(self.network_tab, text="Разрешить изменение на ПДА", padding=8)
         editable.pack(fill="x", pady=10)
         for key, label in [("region","Регион"),("modemPreset","Modem preset"),("channelBindings","Привязки каналов")]:
             var = tk.BooleanVar(value=True)
+            var.trace_add("write", self._on_form_change)
             self.network_vars["editable."+key] = var
             ttk.Checkbutton(editable, text=label, variable=var).pack(side="left", padx=8)
 
@@ -749,6 +801,8 @@ class HorizonServiceCenter(tk.Tk):
         ttk.Label(self.startup_tab,text="ЗАСТАВКА И БРЕНДИНГ",style="Title.TLabel").pack(anchor="w",pady=(0,10))
         form=ttk.Frame(self.startup_tab);form.pack(fill="x")
         self.startup_vars={k:tk.StringVar() for k in ("displayName","subtitle","title","startupSubtitle","logo")}
+        for var in self.startup_vars.values():
+            var.trace_add("write",self._on_form_change)
         rows=[("displayName","Название профиля"),("subtitle","Подзаголовок"),("title","Заголовок заставки"),("startupSubtitle","Строка заставки")]
         for row,(key,label) in enumerate(rows):
             ttk.Label(form,text=label,width=25).grid(row=row,column=0,sticky="w",pady=6)
@@ -835,14 +889,23 @@ class HorizonServiceCenter(tk.Tk):
         self.profile_title.configure(text=f'{self.profile["branding"]["displayName"]}  ·  {self.profile["id"]}')
         self.status_var.set(f'Профиль загружен · revision {self.profile.get("revision",1)}')
         self.selected_section_id=None
+        self._loading=True
         self._refresh_profile_list()
         self._render_screen()
         self._refresh_theme_editor()
         self._refresh_dossier()
         self._refresh_network()
         self._refresh_startup()
+        self._loading=False
+        self.dirty=False
+        self.status_var.set(f'Профиль загружен · revision {self.profile.get("revision",1)}')
+
+    def _on_form_change(self,*_args):
+        self._set_dirty()
 
     def _set_dirty(self):
+        if self._loading:
+            return
         self.dirty=True
         self.status_var.set("Есть несохранённые изменения")
         if self.profile:
@@ -851,8 +914,13 @@ class HorizonServiceCenter(tk.Tk):
     def validate_current(self):
         if not self.profile:
             return
-        self._collect_network()
-        self._collect_startup()
+        try:
+            self._collect_network()
+            self._collect_player_defaults()
+            self._collect_startup()
+        except ValueError as exc:
+            messagebox.showerror("Параметры профиля",str(exc),parent=self)
+            return
         errors=validate_profile(self.profile)
         if errors:
             messagebox.showerror("Профиль не прошёл проверку","\n".join(errors),parent=self)
@@ -864,8 +932,9 @@ class HorizonServiceCenter(tk.Tk):
             return False
         try:
             self._collect_network()
+            self._collect_player_defaults()
             self._collect_startup()
-            if self.profile_path and USER_PROFILE_MARKER in str(self.profile_path):
+            if self.profile_path and USER_PROFILE_DIR.resolve() in self.profile_path.resolve().parents:
                 self.profile["revision"]=int(self.profile.get("revision",1))+1
             path=save_user_profile(self.profile,source_path=self.profile_path,pending_logo=self.pending_logo)
             self._load_profile(path)
@@ -907,9 +976,6 @@ class HorizonServiceCenter(tk.Tk):
             self._refresh_profile_list();self._load_profile(path)
         except Exception as exc:
             messagebox.showerror("Не удалось создать копию",str(exc),parent=self)
-
-
-USER_PROFILE_MARKER = "HorizonServiceCenter"
 
 
 def main():

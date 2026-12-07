@@ -173,3 +173,8 @@ No application source has been merged as part of this architecture commit. The n
 ### 2026-12-07 — Map migration implementation checkpoint
 
 The Map Studio audit has moved into implementation. The canonical Hermes map project now has a v3 archive writer and format-aware readers for old Hermes v2, original single-map projects, and legacy Horizon multi-map v2. WGS84 anchors are retained in the desktop project model only. Host migration tests have been added; the Windows host regression test step passed on the migration commit. Windows packaging and simulated radio/map checks remain in progress. The GUI georeference editor and Service Center shell integration are still outstanding.
+
+
+### 2026-12-07 — Map Studio georeference editor
+
+The existing Hermes map editor now has a dedicated WGS84 georeference mode. Anchors are stored with the desktop map project and are intentionally excluded from PDA deployment packages. The real-Tk smoke test now exercises anchor creation and persistence. CI verification of this UI change is pending; it is not yet a full Service Center shell integration.

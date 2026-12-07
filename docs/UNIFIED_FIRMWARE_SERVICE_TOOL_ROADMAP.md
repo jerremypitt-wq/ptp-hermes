@@ -1,8 +1,8 @@
 # Horizon OS + Horizon Service Center — roadmap
 
-**Status:** Stage 1 started; repository comparison in progress.  
+**Status:** Stage 1 baseline substantially documented; profile-storage backend implemented; Map Studio compatibility audit completed. Stage 2 profile-runtime work and Map Studio M2 are not complete.  
 **Canonical development repository:** `jerremypitt-wq/ptp-hermes`  
-**Integration branch:** `feature/horizon-service-tool-unification`
+**Active integration branch:** `fix/35-portrait-menu-channels`
 
 ## Goal
 
@@ -93,3 +93,26 @@ Horizon Service Center is a multi-function configuration and maintenance applica
 4. **Network profile scope:** initial setup values only — region, hop count, transmit/airtime, node type and channel configuration. Channels remain editable on the device. Do not include hardware restrictions or hardware-limit settings.
 5. **Fixed OS section:** OS Settings remains a reserved section and cannot be renamed or removed.
 6. **Preservation:** profile application must not format NVS/LittleFS or silently destroy device-side user changes.
+
+
+## Development log
+
+### 2026-12-07 — Checkpoint 1: profile storage and map-tool audit
+
+**Completed**
+- Added the first Service Center profile-storage backend under `tools/service_center/`: built-in profile discovery, validation of core invariants, custom profile save/list/delete, `.hprofile` import/export, asset SHA-256 checks and bounded ZIP/path handling.
+- Added host tests for built-in profiles, fixed OS Settings section, portable profile constraints, package round-trip, hash mismatch, archive path traversal and custom profile lifecycle.
+- Windows Service Center packaging/regression workflow passed on commit `f653cdf6c0477adfbb77589153ee8e1618878269`.
+- Radio-boundary host/sanitizer workflow passed on the same commit.
+- Added [Map Studio migration audit](MAP_STUDIO_MIGRATION_AUDIT.md). Confirmed that the two multi-map `.hzmap` format-2 archives are structurally incompatible despite sharing the same numeric version. The migration plan preserves Hermes stable point IDs and imports Horizon-only georeference anchors as desktop-only metadata.
+
+**In progress / pending verification**
+- Firmware build workflow run `47874627931` was still compiling Panel 35 and Panel 50 when this checkpoint was recorded. Do not treat either build as passed until the workflow reports success.
+- Horizon multi-map import, canonical anchor storage, georeference UI integration and Service Center Map Studio shell integration have not yet been implemented.
+- No physical PDA upload or hardware test is claimed.
+
+**Next**
+1. Implement canonical map project format v3 with a format-aware importer for legacy single-map, Horizon multi-map v2 and Hermes multi-map v2 archives.
+2. Add fixture-driven tests proving point IDs, map IDs, previews and WGS84 anchors survive import/save/reopen.
+3. Port the georeference workflow into the current Hermes editor without replacing its data model.
+4. Continue profile designer and Service Center shell work after the map data boundary is stable.

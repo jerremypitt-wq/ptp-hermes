@@ -29,7 +29,7 @@ if _TOOLS not in sys.path:
 
 from service_center.device_service import DeviceWorker, resolve_serial_port  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
-    ProfileError, builtin_profiles, export_profile, import_profile, list_custom_profiles, save_profile,
+    ProfileError, add_dossier_option, builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option, remove_dossier_option, save_profile,
 )
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
@@ -613,6 +613,9 @@ class App(tk.Tk):
         self.profile_group_combo.grid(row=2, column=3, sticky="ew", pady=(8, 0))
         for column in (1, 3):
             dossier_card.columnconfigure(column, weight=1)
+        ttk.Button(dossier_card, text="Редактировать звания и подразделения…",
+                   command=self._profile_open_dossier_editor).grid(
+                       row=3, column=0, columnspan=4, sticky="ew", pady=(10, 0))
 
         self.profile_model = None
         self.profile_sources = {}
@@ -684,6 +687,121 @@ class App(tk.Tk):
             self.profile_accent_var.set(variants[self.profile_variant_var.get()].get("accent", "#2b8c83"))
         self._profile_refresh_sections()
         self._refresh_profile_preview()
+
+    def _profile_open_dossier_editor(self):
+        if not self.profile_model:
+            return
+        window = tk.Toplevel(self)
+        window.title("Справочники досье — Horizon OS")
+        window.geometry("720x470")
+        window.transient(self)
+        window.columnconfigure(0, weight=1)
+        window.rowconfigure(0, weight=1)
+        notebook = ttk.Notebook(window)
+        notebook.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
+        pages = {}
+        for kind, title in (("rank", "Звания"), ("group", "Подразделения")):
+            frame = ttk.Frame(notebook, padding=12)
+            frame.columnconfigure(0, weight=1)
+            frame.rowconfigure(0, weight=1)
+            notebook.add(frame, text=title)
+            listing = tk.Listbox(frame, height=12, exportselection=False,
+                                 bg="#10171d", fg="#e7edf3",
+                                 selectbackground="#285b56", relief="flat")
+            listing.grid(row=0, column=0, columnspan=3, sticky="nsew")
+            label_var, tag_var = tk.StringVar(), tk.StringVar()
+            ttk.Label(frame, text="Название").grid(row=1, column=0, sticky="w", pady=(10, 0))
+            ttk.Entry(frame, textvariable=label_var).grid(row=1, column=1, columnspan=2,
+                                                         sticky="ew", pady=(10, 0))
+            ttk.Label(frame, text="Короткий тег (для подразделения)").grid(
+                row=2, column=0, sticky="w", pady=(6, 0))
+            ttk.Entry(frame, textvariable=tag_var, width=14).grid(
+                row=2, column=1, sticky="w", pady=(6, 0))
+            status = ttk.Label(frame, text="ID и legacyIndex остаются стабильными.",
+                               style="Muted.TLabel")
+            status.grid(row=3, column=0, columnspan=3, sticky="w", pady=(8, 0))
+            pages[kind] = {"list": listing, "label": label_var, "tag": tag_var, "status": status}
+
+        def options(kind):
+            key = "rankOptions" if kind == "rank" else "groupOptions"
+            return self.profile_model["dossier"][key]
+
+        def refresh(kind, select_id=None):
+            widgets = pages[kind]
+            listing = widgets["list"]
+            listing.delete(0, tk.END)
+            values = options(kind)
+            for item in values:
+                listing.insert(tk.END, f'{item["label"]}  ·  #{item["legacyIndex"]}')
+            index = next((i for i, item in enumerate(values) if item["id"] == select_id), 0)
+            if values:
+                listing.selection_set(index)
+                listing.activate(index)
+                selected(kind)
+            else:
+                widgets["label"].set("")
+                widgets["tag"].set("")
+
+        def selected(kind):
+            widgets = pages[kind]
+            selection = widgets["list"].curselection()
+            if not selection:
+                return
+            item = options(kind)[selection[0]]
+            widgets["label"].set(item["label"])
+            widgets["tag"].set(item.get("tag", ""))
+
+        def edit(kind, action):
+            widgets = pages[kind]
+            selection = widgets["list"].curselection()
+            try:
+                if action == "add":
+                    updated = add_dossier_option(
+                        self.profile_model, kind, widgets["label"].get(),
+                        widgets["tag"].get() if kind == "group" else None)
+                    target = updated["dossier"]["rankOptions" if kind == "rank" else "groupOptions"][-1]["id"]
+                else:
+                    if not selection:
+                        raise ProfileError("Сначала выберите запись")
+                    item = options(kind)[selection[0]]
+                    if action == "rename":
+                        updated = rename_dossier_option(
+                            self.profile_model, kind, item["id"], widgets["label"].get(),
+                            widgets["tag"].get() if kind == "group" else None)
+                        target = item["id"]
+                    else:
+                        updated = remove_dossier_option(self.profile_model, kind, item["id"])
+                        target = None
+                self.profile_model = updated
+                refresh(kind, target)
+                rank_options = self.profile_model["dossier"]["rankOptions"]
+                group_options = self.profile_model["dossier"]["groupOptions"]
+                self.profile_rank_ids = {item["label"]: item["id"] for item in rank_options}
+                self.profile_group_ids = {item["label"]: item["id"] for item in group_options}
+                defaults = self.profile_model["dossier"]["defaults"]
+                self.profile_rank_combo.configure(values=list(self.profile_rank_ids))
+                self.profile_group_combo.configure(values=list(self.profile_group_ids))
+                self.profile_rank_var.set(next((label for label, oid in self.profile_rank_ids.items()
+                                               if oid == defaults.get("rankId")), ""))
+                self.profile_group_var.set(next((label for label, oid in self.profile_group_ids.items()
+                                                if oid == defaults.get("groupId")), ""))
+                self._refresh_profile_preview()
+                self.status_var.set("Справочник изменён; сохраните профиль, чтобы записать изменения.")
+            except ProfileError as error:
+                messagebox.showerror("Справочник досье", str(error), parent=window)
+
+        for kind, widgets in pages.items():
+            widgets["list"].bind("<<ListboxSelect>>", lambda _event, k=kind: selected(k))
+            actions = ttk.Frame(widgets["list"].master)
+            actions.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(12, 0))
+            for label, action in (("Добавить", "add"), ("Переименовать", "rename"),
+                                  ("Удалить", "delete")):
+                ttk.Button(actions, text=label,
+                           command=lambda k=kind, a=action: edit(k, a)).pack(
+                               side=tk.LEFT, padx=(0, 8))
+            refresh(kind)
+        ttk.Label(window, text="Удаление заблокировано, если запись используется в стартовом досье или профиле доступа.",
+                  style="Muted.TLabel").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 12))
 
     def _profile_current_theme(self):
         if not self.profile_model:

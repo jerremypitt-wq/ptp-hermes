@@ -443,6 +443,12 @@ def validate_cross_flash_layout(parts, package_entries, device_entries):
     if package_fs != device_fs:
         raise ValueError("раздел LittleFS на устройстве отличается от пакета "
                          "(адрес, размер или метка); файловую систему нельзя безопасно сохранить")
+    package_fs_entry = next(e for e in package_entries
+                            if e[0] == package_fs[0] and e[2].lower() == package_fs[2].lower())
+    device_fs_entry = next(e for e in device_entries
+                           if e[0] == device_fs[0] and e[2].lower() == device_fs[2].lower())
+    if package_fs_entry != device_fs_entry:
+        raise ValueError("тип/подтип/флаги раздела LittleFS отличаются; файловую систему нельзя безопасно сохранить")
 
 
 def validate_layout_images(parts):

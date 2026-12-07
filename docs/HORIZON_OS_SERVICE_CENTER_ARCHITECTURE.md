@@ -198,3 +198,12 @@ Both firmware flashing and Map Studio deployment now inherit the same `DeviceWor
 This is a worker/lifecycle consolidation, not yet a complete transport consolidation: firmware flashing still calls the existing `flasher`/ `data_update` APIs, while direct map deployment calls `editor_data.upload_project`. Unifying port resolution and transport adapters is the next M4 task.
 
 Windows host/Tk tests, one-file GUI and CLI builds, frozen self-test and CLI smoke test passed on run 47882023475. Firmware build jobs for Panel 35 and Panel 50 are running on the same source commit; 7-inch remains deferred.
+
+
+### 2026-12-07 — Shared device-operation infrastructure
+
+The Service Center now has a shared worker/event base and a shared serial-port resolver. Both firmware flashing and Map Studio use the same worker lifecycle, GUI queue protocol, exception reporting and port selection. The selected USB VID is propagated into esptool arguments for both direct map upload and packaged map-data updates; this preserves the existing ESP32-S3 USB Serial/JTAG reset-mode choice.
+
+The transport implementation is not yet fully unified: the firmware worker still delegates to flasher and data_update, while Map Studio delegates to editor_data.upload_project. A higher-level DeviceService facade for these operation adapters remains the next task.
+
+Windows host/Tk and frozen package tests passed on run 47883288678 at commit e3d066b891a73d18cae7c20b9755c453fd227c31. Follow-up regression coverage for VID propagation is running in 47883584610. No physical device operation is claimed.

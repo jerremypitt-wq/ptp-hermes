@@ -9,7 +9,7 @@ import io
 from pathlib import Path
 import struct
 import tempfile
-from tkinter import filedialog, messagebox, simpledialog
+from tkinter import filedialog, messagebox
 from unittest.mock import patch
 
 from PIL import Image
@@ -18,7 +18,6 @@ from esptool.targets.esp32s3 import ESP32S3ROM
 
 import editor_data
 from service_center.horizon_profiles import export_profile, import_profile
-from service_center.game_authority import decode_grant, load_authority
 import package
 from firmware_catalog import load_catalog
 
@@ -42,56 +41,39 @@ def run(app):
         panels = {entry["panel"] for entry in bundled}
         _require(not bundled or panels <= {"35", "50"},
                  "embedded catalog contains an unsupported panel target")
-        _require(hasattr(app, "embedded_btn"), "embedded firmware picker was not constructed")
-        _require(set(("overview", "firmware", "profiles", "authority")) <= set(app.pages),
-                 "overview, firmware and profile designer pages were not constructed")
+        _require(not hasattr(app, "embedded_btn") and not hasattr(app, "browse_btn"),
+                 "manual firmware/package pickers must not be present")
+        _require(set(("overview", "firmware", "profiles", "maps")) == set(app.pages),
+                 "the four main Service Center pages were not constructed")
+        _require("authority" not in app.pages,
+                 "obsolete organizer-key and device-grant workflow is still visible")
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",
                  "firmware navigation did not activate its page")
+        _require(hasattr(app, "flash_btn") and hasattr(app, "first_install_check"),
+                 "one-click firmware controls were not constructed")
+        _require(app.flash_btn.cget("text") == "УСТАНОВИТЬ ПРОШИВКУ",
+                 "firmware action is not the single install action")
         app.show_page("overview")
         _require(app.pages["overview"].winfo_manager() == "grid",
                  "overview navigation did not activate its page")
-        app.show_page("authority")
-        _require(app.pages["authority"].winfo_manager() == "grid",
-                 "game authority page did not activate")
-        _require(app.game_authority is None and hasattr(app, "_authority_issue"),
-                 "game authority controls were not constructed")
-        with tempfile.TemporaryDirectory(prefix="hz-game-authority-ui-") as directory:
-            key_path = Path(directory) / "organizer.hzkey"
-            grant_path = Path(directory) / "device.hzga"
-            with patch.object(simpledialog, "askstring",
-                              side_effect=["smoke-test-authority-passphrase", "smoke-test-authority-passphrase"]), \
-                 patch.object(filedialog, "asksaveasfilename", return_value=str(key_path)), \
-                 patch.object(messagebox, "showinfo", return_value=""):
-                app._authority_create()
-            _require(app.game_authority is not None and key_path.is_file(),
-                     "Service Center did not create and open an organizer key")
-            _require(b"ENCRYPTED PRIVATE KEY" in key_path.read_bytes(),
-                     "organizer private key was not encrypted at rest")
-            app.authority_node_var.set("!12345678")
-            app.authority_device_key_var.set("11" * 32)
-            app.authority_rank_var.set("rank.3")
-            app.authority_group_var.set("group.hermes.1")
-            app.authority_serial_var.set("1")
-            app.authority_days_var.set("7")
-            app.authority_capability_vars["chat.announcements.send"].set(True)
-            with patch.object(filedialog, "asksaveasfilename", return_value=str(grant_path)), \
-                 patch.object(messagebox, "showinfo", return_value=""):
-                app._authority_issue()
-            _require(grant_path.is_file(), "Service Center did not export the signed grant")
-            grant = decode_grant(grant_path.read_bytes())
-            _require(grant.subject_node_id == 0x12345678 and grant.serial == 1 and
-                     grant.rank_id == "rank.3" and grant.group_id == "group.hermes.1",
-                     "exported grant does not contain the selected device/dossier identity")
-            _require(grant.capabilities == ("chat.announcements.send",),
-                     "exported grant does not contain the selected capability")
-            loaded = load_authority(key_path, "smoke-test-authority-passphrase")
-            _require(loaded.issuer_key_id == app.game_authority.issuer_key_id,
-                     "saved authority cannot be reopened with its password")
         app.show_page("profiles")
         _require(app.pages["profiles"].winfo_manager() == "grid",
                  "profile designer navigation did not activate its page")
         _require(app.profile_model is not None and app.profile_sections_list.size() > 0,
+        _require(set(app.profile_permission_vars) == {
+            "chat.announcements.send", "map.poi.publish.global",
+            "map.poi.edit.any", "map.poi.delete.any"
+        }, "rank permissions are not the simplified four-action set")
+        commander = next(item for item in app.profile_model["dossier"]["rankOptions"]
+                         if item["legacyIndex"] == 3)
+        app.profile_rights_rank_var.set(commander["label"])
+        app._profile_load_rank_permissions()
+        for variable in app.profile_permission_vars.values():
+            variable.set(True)
+        app._profile_apply_rank_permissions()
+        _require(app._profile_rank_permission_masks()[3] == 15,
+                 "commander rank permissions did not produce the expected firmware mask")
                  "built-in profile did not load in Profile Designer")
         _require(len(app.profile_editor_notebook.tabs()) == 4 and
                  app.profile_preview_canvas.winfo_exists(),

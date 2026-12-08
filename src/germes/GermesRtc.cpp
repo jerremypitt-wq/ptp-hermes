@@ -207,13 +207,20 @@ void GermesRtc::tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs)
 {
     if (epoch == 0)
         return;
+    bool timeInvalid = vl;
+    if (lastWritten != 0 && epoch == lastWritten) {
+        // Refresh the status bit even when the game clock has not changed;
+        // the RTC may have lost backup power since the previous write.
+        const uint32_t current = getEpoch();
+        timeInvalid = (current == 0 || vl);
+        if (!timeInvalid)
+            return; // same valid time, nothing to do
+    }
     // Keep retrying discovery after an I2C recovery; don't permanently stop
     // RTC writes just because a previous read failed.
     if (!found && !begin())
         return;
-    const bool timeInvalid = vl;
-    if (lastWritten != 0 && epoch == lastWritten && !timeInvalid)
-        return; // same valid time, nothing to do
+    timeInvalid = timeInvalid || vl;
     // VL=1 means the RTC lost its time. Re-sync immediately even inside the
     // ordinary write interval, including when the epoch equals lastWritten.
     if (!timeInvalid && lastWriteMs != 0 &&

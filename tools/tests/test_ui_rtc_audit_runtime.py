@@ -43,7 +43,7 @@ struct GermesRtc {
     uint8_t regs[7]={};
     unsigned begins=0;
     uint32_t lastWritten=0, lastWriteMs=0;
-    bool begin() { ++begins; found=beginOk; return found; }
+    bool begin() { ++begins; found=beginOk; if(found) vl=(regs[0]&0x80)!=0; return found; }
     bool readRegs(uint8_t, uint8_t *out, uint8_t size) const {
         if (!readOk)
             return false;
@@ -115,11 +115,11 @@ int main() {
     rtc.writeOk=false;assert(!rtc.setEpoch(1709164860));
     assert(!rtc.setEpoch(0));
     // A VL flag overrides both the unchanged-epoch and normal write-interval guards.
-    rtc.writeOk=true;rtc.found=true;rtc.vl=true;rtc.lastWritten=1709164800;rtc.lastWriteMs=1000;
+    rtc.writeOk=true;rtc.found=true;rtc.vl=true;rtc.regs[0]|=0x80;rtc.lastWritten=1709164800;rtc.lastWriteMs=1000;
     rtc.tick(1500,1709164800,10000);
     assert(!rtc.vl && rtc.lastWriteMs==1500 && rtc.getEpoch()==1709164800);
     // Tick also retries device discovery after a bus/read failure.
-    rtc.found=false;rtc.beginOk=true;rtc.vl=true;rtc.begins=0;rtc.lastWriteMs=2000;
+    rtc.found=false;rtc.beginOk=true;rtc.vl=true;rtc.regs[0]|=0x80;rtc.begins=0;rtc.lastWriteMs=2000;
     rtc.tick(2500,1709164800,10000);
     assert(rtc.found && rtc.begins==1 && !rtc.vl && rtc.lastWriteMs==2500);
     GermesUI ui;Object object;lv_event_t e{&ui,&object};

@@ -828,7 +828,7 @@ class App(tk.Tk):
             self.profile_model["dossier"]["rankOptions"],
             key=lambda item: item["legacyIndex"])
         rank_labels = {
-            f'{item["label"]}  ·  #{item["legacyIndex']}': item
+            f'{item["label"]}  ·  #{item["legacyIndex"]}': item
             for item in rank_options
         }
         rank_var = tk.StringVar(value=next(iter(rank_labels), ""))

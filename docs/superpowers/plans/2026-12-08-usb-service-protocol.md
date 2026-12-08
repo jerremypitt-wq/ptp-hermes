@@ -67,7 +67,7 @@
 - [ ] Step 2: Run `python tools/tests/test_usb_service_protocol.py`.
   Expected: FAIL because the firmware codec/parser does not yet exist.
 - [ ] Step 3: Implement the C++ codec with the same constants and CRC coverage as `protocol_v2.py`; keep a fixed-size receive buffer and no heap allocation per byte.
-- [ ] Step 4: Run the new native test.
+- [ ] Step 4: Run `python tools/tests/test_usb_service_protocol.py`.
   Expected: PASS with no compiler warnings under the test's `-Wall -Wextra -Werror` flags.
 - [ ] Step 5: Add a firmware build check for `elecrow-adv-35-germes` and `elecrow-adv-50-germes`.
   Expected: both compile; no HZSC/2 command is sent by the host yet.
@@ -108,12 +108,12 @@
 - Transfer metadata contains schema version, byte length, SHA-256 and profile ID; chunks contain explicit offset and byte count.
 
 - [ ] Step 1: Create `tools/tests/test_service_profile_transfer.py` with `test_complete_transfer_commits`, `test_duplicate_chunk_is_idempotent`, `test_missing_chunk_prevents_commit`, `test_out_of_order_chunk_is_rejected`, `test_bad_hash_prevents_commit`, `test_invalid_profile_prevents_commit`, `test_storage_full_preserves_active_profile`, `test_disconnect_before_commit_preserves_active_profile` and `test_retry_after_commit_reports_existing_result`.
-- [ ] Step 2: Run the focused host/native tests.
+- [ ] Step 2: Run `python tools/tests/test_service_profile_transfer.py` and `python tools/tests/test_usb_service_protocol.py`.
   Expected: FAIL for unimplemented transaction states.
 - [ ] Step 3: Implement staging-file writes with strict size/offset bounds, full-bundle validation and SHA-256 verification.
 - [ ] Step 4: Activate only after complete validation using the filesystem's safe replacement semantics; retain the previous profile until commit succeeds.
 - [ ] Step 5: Add failure-injection tests proving the active profile and unrelated files remain unchanged after every pre-commit failure.
-- [ ] Step 6: Run `python tools/tests/run_all.py`, native protocol tests and 3.5/5 builds.
+- [ ] Step 6: Run `python tools/tests/run_all.py`, `python tools/tests/test_service_profile_transfer.py`, `python tools/tests/test_usb_service_protocol.py` and 3.5/5 builds.
   Expected: PASS; no erase or format call appears in the profile path.
 - [ ] Step 7: Commit `feat(service): apply profiles transactionally over USB`.
 
@@ -130,7 +130,7 @@
 - `probe_device_info` and `apply_rank_permissions` HZSC/1-specific calls are replaced by negotiated identify/profile operations; rank rights travel as part of the complete profile bundle, not a separate RIGHTS command.
 
 - [ ] Step 1: Add tests that reject old/malformed HZSC/1 service traffic and prevent a host from sending mutation commands before HELLO succeeds.
-- [ ] Step 2: Run focused host tests and firmware native tests.
+- [ ] Step 2: Run `python -m unittest tools.tests.test_device_service_usb -v`, `python tools/tests/test_usb_service_protocol.py` and the firmware native test.
   Expected: FAIL until the cutover is implemented.
 - [ ] Step 3: Remove the HZSC/1-only INFO/RIGHTS/BOOT flow after HZSC/2 host and firmware are both available in the same release candidate.
 - [ ] Step 4: Verify ROM download transition acknowledges and flushes before reboot; keep esptool reset policy separate.

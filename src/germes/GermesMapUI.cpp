@@ -169,6 +169,7 @@ struct GmMapUi {
     lv_obj_t *formVis = nullptr;      // Публичная/Частная
     lv_obj_t *formDestRow = nullptr;  // строка списка назначения
     lv_obj_t *formDest = nullptr;     // Общая/Подразделение (кому видна)
+    uint8_t formDestFirst = 1; // 1 если доступно только подразделение, иначе 0
     lv_obj_t *formPeerRow = nullptr;  // строка выбора контакта
     lv_obj_t *formPeerLabel = nullptr;
     bool destRowShown = true;
@@ -219,7 +220,7 @@ namespace {
 uint8_t mapFormDestination(lv_obj_t *dropdown)
 {
     const GermesConfig &cfg = GermesConfig::instance();
-    uint8_t first = cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiCreateGlobal) ? 0 : 1;
+    const uint8_t first = mapUi ? mapUi->formDestFirst : 1;
     return dropdown ? (uint8_t)lv_dropdown_get_selected(dropdown) + first : first;
 }
 
@@ -1321,8 +1322,13 @@ void GermesUI::buildMapForm(void)
         vDest = 0;
     const bool canCreateGlobal = cfg.hasRankPermission(
         cfg.rank, GermesConfig::kPermPoiCreateGlobal);
-    if (!canCreateGlobal && vDest == 0)
-        vDest = 1; // ранее созданная общая точка при отсутствии права
+    const bool canEditAny = cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny);
+    const bool canKeepThisGlobal = cur && cur->shared &&
+                                   (st.isMine(cur->id) || canEditAny);
+    const bool canSelectGlobal = canCreateGlobal || canKeepThisGlobal;
+    m->formDestFirst = canSelectGlobal ? 0 : 1;
+    if (!canSelectGlobal && vDest == 0)
+        vDest = 1; // общая точка остаётся недоступна без права создания/редактирования
 
     lv_obj_t *body = lv_obj_create(scr);
     lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
@@ -1401,9 +1407,9 @@ void GermesUI::buildMapForm(void)
     sectionLabel(m->formDestRow, "Кому видна точка");
     m->formDest = lv_dropdown_create(m->formDestRow);
     GermesTheme::styleField(m->formDest);
-    lv_dropdown_set_options(m->formDest, canCreateGlobal ? "Общая\nПодразделение"
+    lv_dropdown_set_options(m->formDest, canSelectGlobal ? "Общая\nПодразделение"
                                                          : "Подразделение");
-    lv_dropdown_set_selected(m->formDest, vDest - (canCreateGlobal ? 0 : 1));
+    lv_dropdown_set_selected(m->formDest, vDest - (canSelectGlobal ? 0 : 1));
     lv_obj_set_width(m->formDest, lv_pct(100));
     styleDropdownListLocal(m->formDest);
 

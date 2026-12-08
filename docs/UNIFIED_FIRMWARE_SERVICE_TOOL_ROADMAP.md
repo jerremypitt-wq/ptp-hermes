@@ -350,3 +350,11 @@ Still in progress:
 - Added a separate firmware target selector (3.5-inch SPI / 5.0-inch RGB) on the firmware page. A successful device handshake overrides and locks this selector to the detected panel; without a handshake, the user explicitly chooses the target for first installation.
 - Profile preview changes now affect only the preview renderer and never the firmware package. 7-inch remains a preview-only mode and is not offered as a firmware target.
 - Added real-Tk smoke assertions that the 7-inch preview cannot change a selected 5-inch firmware target.
+
+
+### 2026-12-08 — Built-in firmware catalog supports multiple releases
+
+- Replaced the previous one-package-per-panel assumption. The firmware page now has a version selector populated only from the embedded, SHA-256-validated catalog; it is not a file/package picker.
+- When several validated releases exist for the detected/selected panel, versions are sorted numerically and the newest is selected by default. The user can switch between bundled releases without browsing for ZIP files.
+- Catalog validation is cached for the app session to avoid re-hashing every large firmware ZIP whenever the user changes the target panel or returns to the firmware page.
+- Empty catalog remains explicit: no version is fabricated and installation stays disabled. This repository still has no firmware ZIP packages staged, so release build remains gated until actual 3.5″/5″ packages are built.

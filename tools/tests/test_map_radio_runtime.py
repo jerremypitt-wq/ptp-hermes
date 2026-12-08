@@ -139,7 +139,7 @@ public:
     bool mapSendPoint(const GmPoi &, uint32_t to = 0xffffffffu);
     void purgePoiRx(uint32_t);
     void handlePoiBeacon(uint32_t, uint32_t, uint8_t, const char *, bool);
-    void handlePoiDelete(uint32_t, uint32_t, const char *, bool);
+    void handlePoiDelete(uint32_t, uint32_t, uint8_t, const char *, bool);
 };
 '''
 
@@ -229,11 +229,11 @@ int main() {
     mixed.handlePoiBeacon(42, 0xffffffffu, 1, "GM:POI2:42-8|1|1|0|X|0|0|A|200|C", false);
     assert(mixed.mapStore.find("42-8")->tab == 200); // absent tab remains persisted
     // No uint32 wrapping, signs, whitespace or garbage in delete authorization.
-    mixed.handlePoiDelete(42, 0xffffffffu, "GM:POID:42-8|4294967338|0", false);
-    mixed.handlePoiDelete(42, 0xffffffffu, "GM:POID:42-8|+42|0", false);
-    mixed.handlePoiDelete(42, 0xffffffffu, "GM:POID:42-8|42|3\rforged", false);
+    mixed.handlePoiDelete(42, 0xffffffffu, 0, "GM:POID:42-8|4294967338|0", false);
+    mixed.handlePoiDelete(42, 0xffffffffu, 0, "GM:POID:42-8|+42|0", false);
+    mixed.handlePoiDelete(42, 0xffffffffu, 0, "GM:POID:42-8|42|3\rforged", false);
     assert(mixed.mapStore.find("42-8"));
-    mixed.handlePoiDelete(42, 0xffffffffu, "GM:POID:42-8|42|3\\r\\n", false);
+    mixed.handlePoiDelete(42, 0xffffffffu, 0, "GM:POID:42-8|42|3\\r\\n", false);
     assert(mixed.mapStore.find("42-8")); // self-claimed rank is never authority
 
     tx.sent.clear(); p.tab = 0; p.comment = "old";

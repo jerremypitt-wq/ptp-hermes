@@ -665,7 +665,7 @@ void GermesView::onRadioText(HzRxText &message)
     // ВАЖНО: POID проверять раньше POI («GM:POI:» - префикс «GM:POID:»).
     if (!strncmp(msg, kPoiDelPrefix, kPoiDelPrefixLen)) {
         // Удаление точки: в историю/тосты не идёт (тост - только по факту).
-        handlePoiDelete(from, to, msg, !restore);
+        handlePoiDelete(from, to, ch, msg, !restore);
         return;
     }
     if (!strncmp(msg, kPoiPrefix, kPoiPrefixLen) || !strncmp(msg, kPoi2Prefix, kPoi2PrefixLen)) {
@@ -1265,12 +1265,14 @@ bool GermesView::mapSendDelete(const char *id, uint8_t ch)
     if (!radioConnected() || !id || !*id)
         return false;
     GermesConfig &cfg = GermesConfig::instance();
+    const uint8_t sendCh = ch > 7 ? cfg.generalCh : ch;
     if (gmPoiAuthorNode(id) != ownNode &&
-        !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiDeleteAny))
+        (sendCh != cfg.generalCh ||
+         !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiDeleteAny)))
         return false;
     char buf[64];
     snprintf(buf, sizeof(buf), "%s%s|%u|%u", kPoiDelPrefix, id, (unsigned)ownNode, (unsigned)cfg.rank);
-    if (sendChannelRaw(ch > 7 ? cfg.generalCh : ch, buf) == HzTxResult::Rejected)
+    if (sendChannelRaw(sendCh, buf) == HzTxResult::Rejected)
         return false;
     ILOG_INFO("Germes: POID '%s' sent", id);
     return true;
@@ -1313,8 +1315,7 @@ bool GermesView::mapSendDeleteDm(const char *id, uint32_t peer)
     if (!radioConnected() || !id || !*id || !peer || peer == 0xFFFFFFFFu)
         return false;
     GermesConfig &cfg = GermesConfig::instance();
-    if (gmPoiAuthorNode(id) != ownNode &&
-        !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiDeleteAny))
+    if (gmPoiAuthorNode(id) != ownNode)
         return false;
     char buf[64];
     snprintf(buf, sizeof(buf), "%s%s|%u|%u", kPoiDelPrefix, id, (unsigned)ownNode, (unsigned)cfg.rank);
@@ -1334,8 +1335,9 @@ bool GermesView::mapDeletePoint(const char *id)
     bool imported = p->sourceId[0] != '\0';
     uint32_t peer = p->dmPeer;
     if (shared && !imported && gmPoiAuthorNode(id) != ownNode &&
-        !GermesConfig::instance().hasRankPermission(
-            GermesConfig::instance().rank, GermesConfig::kPermPoiDeleteAny)) {
+        (p->ch != GermesConfig::instance().generalCh ||
+         !GermesConfig::instance().hasRankPermission(
+             GermesConfig::instance().rank, GermesConfig::kPermPoiDeleteAny))) {
         if (ui)
             ui->toast("Недостаточно прав для удаления общей точки");
         return false;
@@ -1513,7 +1515,7 @@ void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const c
     }
 }
 
-void GermesView::handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bool canNotify)
+void GermesView::handlePoiDelete(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify)
 {
     // Удаление общей точки рассылается только в общий канал. DM-сообщение
     // не должно удалять общую точку или личные копии на других устройствах.
@@ -1562,8 +1564,10 @@ void GermesView::handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bo
     if (!existing)
         return;
     const bool owner = gmPoiAuthorNode(id) == from;
-    const bool authorized = owner || GermesConfig::instance().hasRankPermission(
-        (uint8_t)claimedRank, GermesConfig::kPermPoiDeleteAny);
+    const bool authorized = owner ||
+        (ch == GermesConfig::instance().generalCh &&
+         GermesConfig::instance().hasRankPermission(
+             (uint8_t)claimedRank, GermesConfig::kPermPoiDeleteAny));
     if (!authorized) {
         ILOG_INFO("Germes: rank %u cannot delete shared POI '%s' from %08x",
                   (unsigned)claimedRank, id, (unsigned)from);

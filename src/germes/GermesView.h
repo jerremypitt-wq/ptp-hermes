@@ -395,7 +395,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     };
     std::vector<GmPoiRx> poiRx_;
     void handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify);
-    void handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bool canNotify);
+    void handlePoiDelete(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify);
     void purgePoiRx(uint32_t now); // выкинуть несобранные старше таймаута
     bool handleTimeSync(const meshtastic_MeshPacket &p); // адаптер PRIVATE_APP, true = съеден
     bool handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len); // GMT1

@@ -93,6 +93,35 @@ def run(app):
                  "profile designer navigation did not activate its page")
         _require(app.profile_model is not None and app.profile_sections_list.size() > 0,
                  "built-in profile did not load in Profile Designer")
+        _require(len(app.profile_editor_notebook.tabs()) == 4 and
+                 app.profile_preview_canvas.winfo_exists(),
+                 "Profile Designer tabs or device preview were not constructed")
+        _require(set(app.profile_device_combo.cget("values")) ==
+                 {"3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная"},
+                 "device-specific preview choices are incomplete")
+        app.profile_device_var.set("5″ · альбомная")
+        app.profile_editor_notebook.select(1)
+        app.update_idletasks()
+        _require(app._profile_preview_mode() == "themes",
+                 "theme editor did not select the chat/menu preview")
+        app.profile_editor_notebook.select(3)
+        app.update_idletasks()
+        _require(app._profile_preview_mode() == "rights",
+                 "rights editor did not select the dossier preview")
+        app.profile_editor_notebook.select(0)
+        app.profile_device_var.set("3.5″ · книжная")
+        app._profile_add_theme()
+        _require(len(app.profile_model["themes"]) >= 2,
+                 "Profile Designer could not add a theme")
+        app._profile_delete_theme = app._profile_delete_theme
+        added_theme = app.profile_model["themes"][-1]
+        app.profile_model = __import__("service_center.horizon_profiles", fromlist=["remove_theme"]).remove_theme(
+            app.profile_model, added_theme["id"])
+        app._profile_refresh_theme_controls()
+        app.profile_font_var.set("consolas")
+        app._profile_change_font()
+        _require(app.profile_model["ui"]["typography"]["fontFamily"] == "consolas",
+                 "font choice was not written to the profile")
         app._profile_open_dossier_editor()
         dossier_window = app._profile_dossier_editor_window
         _require(dossier_window.winfo_exists() and

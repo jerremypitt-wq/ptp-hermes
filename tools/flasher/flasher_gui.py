@@ -35,7 +35,10 @@ from service_center.game_authority import (  # noqa: E402
 )
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
-    ProfileError, ACCESS_PERMISSION_LABELS, add_dossier_option, builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option, remove_dossier_option, save_profile, update_access_profile,
+    ProfileError, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
+    builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option,
+    rename_theme, remove_dossier_option, remove_theme, save_profile, update_access_profile,
+    update_theme_palette,
 )
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
@@ -681,156 +684,238 @@ class App(tk.Tk):
 
     def _build_profile_page(self):
         page = self.pages["profiles"]
-        page.columnconfigure(0, weight=3)
-        page.columnconfigure(1, weight=2)
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=1)
         page.rowconfigure(1, weight=1)
 
-        source = ttk.Frame(page, style="Card.TFrame", padding=14)
+        source = ttk.Frame(page, style="Card.TFrame", padding=12)
         source.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         source.columnconfigure(1, weight=1)
-        ttk.Label(source, text="ИСХОДНЫЙ ПРОФИЛЬ", style="Section.TLabel").grid(
-            row=0, column=0, sticky="w", padx=(0, 12))
+        ttk.Label(source, text="ПРОФИЛЬ", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 10))
         self.profile_source_var = tk.StringVar()
-        self.profile_source_combo = ttk.Combobox(source, textvariable=self.profile_source_var,
-                                                 state="readonly")
+        self.profile_source_combo = ttk.Combobox(
+            source, textvariable=self.profile_source_var, state="readonly")
         self.profile_source_combo.grid(row=0, column=1, sticky="ew")
-        self.profile_source_combo.bind("<<ComboboxSelected>>",
-                                       lambda _event: self._profile_load_selected())
-        ttk.Label(source, text="Встроенные профили открываются как копии — исходники не перезаписываются.",
-                  style="Muted.TLabel").grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self.profile_source_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._profile_load_selected())
+        ttk.Button(source, text="Импорт", command=self._profile_import).grid(
+            row=0, column=2, padx=(8, 0))
+        ttk.Button(source, text="Сохранить", style="Primary.TButton",
+                   command=self._profile_save).grid(row=0, column=3, padx=(8, 0))
+        ttk.Button(source, text="Экспорт", command=self._profile_export).grid(
+            row=0, column=4, padx=(8, 0))
+        ttk.Label(
+            source,
+            text="Встроенные профили открываются как копии. Изменения сохраняются в пользовательский профиль.",
+            style="Muted.TLabel"
+        ).grid(row=1, column=0, columnspan=5, sticky="w", pady=(7, 0))
 
-        editor = ttk.Frame(page, style="Card.TFrame", padding=16)
-        editor.grid(row=1, column=0, sticky="nsew", padx=(0, 12))
-        editor.columnconfigure(1, weight=1)
-        editor.rowconfigure(9, weight=1)
-        ttk.Label(editor, text="ПАРАМЕТРЫ ПРОФИЛЯ", style="Section.TLabel").grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
+        editor = ttk.Frame(page, style="Card.TFrame", padding=12)
+        editor.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
+        editor.columnconfigure(0, weight=1)
+        editor.rowconfigure(0, weight=1)
+        self.profile_editor_notebook = ttk.Notebook(editor)
+        self.profile_editor_notebook.grid(row=0, column=0, sticky="nsew")
+        self.profile_editor_notebook.bind(
+            "<<NotebookTabChanged>>", lambda _event: self._refresh_profile_preview())
+
+        profile_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
+        profile_tab.columnconfigure(1, weight=1)
+        self.profile_editor_notebook.add(profile_tab, text="Параметры профиля")
+        ttk.Label(profile_tab, text="ИДЕНТИФИКАЦИЯ УСТРОЙСТВА",
+                  style="Section.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 14))
         self.profile_name_var = tk.StringVar()
         self.profile_brand_var = tk.StringVar()
         self.profile_subtitle_var = tk.StringVar()
         for row, label, var in (
             (1, "Название профиля", self.profile_name_var),
-            (2, "Название на экране ПДА", self.profile_brand_var),
+            (2, "Заголовок на экране", self.profile_brand_var),
             (3, "Подзаголовок", self.profile_subtitle_var),
         ):
-            ttk.Label(editor, text=label).grid(row=row, column=0, sticky="w", padx=(0, 10), pady=4)
-            entry = ttk.Entry(editor, textvariable=var)
-            entry.grid(row=row, column=1, sticky="ew", pady=4)
+            ttk.Label(profile_tab, text=label).grid(
+                row=row, column=0, sticky="w", padx=(0, 12), pady=8)
+            ttk.Entry(profile_tab, textvariable=var).grid(
+                row=row, column=1, sticky="ew", pady=8)
             var.trace_add("write", lambda *_args: self._refresh_profile_preview())
+        ttk.Label(
+            profile_tab,
+            text="На этой странице предпросмотр показывает загрузочный экран ПДА: название, подпись и индикатор запуска.",
+            style="Muted.TLabel", wraplength=420, justify="left"
+        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(20, 0))
 
-        ttk.Label(editor, text="ТЕМА И ЦВЕТ", style="Section.TLabel").grid(
-            row=4, column=0, columnspan=2, sticky="w", pady=(14, 6))
+        themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
+        themes_tab.columnconfigure(0, weight=1)
+        self.profile_editor_notebook.add(themes_tab, text="Темы")
+        ttk.Label(themes_tab, text="НАБОРЫ ОФОРМЛЕНИЯ",
+                  style="Section.TLabel").grid(row=0, column=0, sticky="w")
         self.profile_theme_var = tk.StringVar()
+        self.profile_theme_name_var = tk.StringVar()
         self.profile_variant_var = tk.StringVar()
         self.profile_accent_var = tk.StringVar()
-        ttk.Label(editor, text="Тема").grid(row=5, column=0, sticky="w", padx=(0, 10), pady=3)
-        self.profile_theme_combo = ttk.Combobox(editor, textvariable=self.profile_theme_var,
-                                                state="readonly")
-        self.profile_theme_combo.grid(row=5, column=1, sticky="ew", pady=3)
-        self.profile_theme_combo.bind("<<ComboboxSelected>>",
-                                      lambda _event: self._profile_theme_changed())
-        ttk.Label(editor, text="Вариант").grid(row=6, column=0, sticky="w", padx=(0, 10), pady=3)
-        self.profile_variant_combo = ttk.Combobox(editor, textvariable=self.profile_variant_var,
-                                                  state="readonly", width=14)
-        self.profile_variant_combo.grid(row=6, column=1, sticky="ew", pady=3)
-        self.profile_variant_combo.bind("<<ComboboxSelected>>",
-                                        lambda _event: self._profile_theme_changed())
-        accent_row = ttk.Frame(editor)
-        accent_row.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(3, 10))
-        accent_row.columnconfigure(0, weight=1)
-        ttk.Entry(accent_row, textvariable=self.profile_accent_var, width=12).grid(
-            row=0, column=0, sticky="w")
-        ttk.Button(accent_row, text="Применить цвет", command=self._profile_apply_accent).grid(
-            row=0, column=1, padx=(8, 0))
+        self.profile_bg_var = tk.StringVar()
+        self.profile_text_color_var = tk.StringVar()
+        self.profile_theme_combo = ttk.Combobox(
+            themes_tab, textvariable=self.profile_theme_var, state="readonly")
+        self.profile_theme_combo.grid(row=1, column=0, sticky="ew", pady=(7, 5))
+        self.profile_theme_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._profile_theme_changed())
+        theme_actions = ttk.Frame(themes_tab)
+        theme_actions.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        ttk.Button(theme_actions, text="＋ Новая тема",
+                   command=self._profile_add_theme).pack(side=tk.LEFT)
+        ttk.Button(theme_actions, text="Удалить",
+                   command=self._profile_delete_theme).pack(side=tk.LEFT, padx=(7, 0))
+        ttk.Label(themes_tab, text="Название выбранной темы").grid(
+            row=3, column=0, sticky="w", pady=(4, 3))
+        theme_name_row = ttk.Frame(themes_tab)
+        theme_name_row.grid(row=4, column=0, sticky="ew")
+        theme_name_row.columnconfigure(0, weight=1)
+        ttk.Entry(theme_name_row, textvariable=self.profile_theme_name_var).grid(
+            row=0, column=0, sticky="ew")
+        ttk.Button(theme_name_row, text="Переименовать",
+                   command=self._profile_rename_theme).grid(row=0, column=1, padx=(7, 0))
+        ttk.Label(themes_tab, text="Вариант оформления").grid(
+            row=5, column=0, sticky="w", pady=(12, 3))
+        self.profile_variant_combo = ttk.Combobox(
+            themes_tab, textvariable=self.profile_variant_var, state="readonly")
+        self.profile_variant_combo.grid(row=6, column=0, sticky="ew")
+        self.profile_variant_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._profile_theme_changed())
 
-        ttk.Label(editor, text="РАЗДЕЛЫ ГЛАВНОГО МЕНЮ", style="Section.TLabel").grid(
-            row=8, column=0, columnspan=2, sticky="w", pady=(8, 6))
+        ttk.Label(themes_tab, text="ПАЛИТРА", style="Section.TLabel").grid(
+            row=7, column=0, sticky="w", pady=(18, 8))
+        for row, label, key, var in (
+            (8, "Фон", "bg", self.profile_bg_var),
+            (9, "Акцент", "accent", self.profile_accent_var),
+            (10, "Основной текст", "text", self.profile_text_color_var),
+        ):
+            color_row = ttk.Frame(themes_tab)
+            color_row.grid(row=row, column=0, sticky="ew", pady=3)
+            color_row.columnconfigure(1, weight=1)
+            ttk.Label(color_row, text=label).grid(row=0, column=0, sticky="w", padx=(0, 10))
+            ttk.Label(color_row, textvariable=var, width=10).grid(
+                row=0, column=1, sticky="e", padx=(0, 8))
+            ttk.Button(color_row, text="Выбрать…",
+                       command=lambda color_key=key: self._profile_choose_color(color_key)).grid(
+                row=0, column=2, sticky="e")
+        ttk.Label(themes_tab, text="ШРИФТ ИНТЕРФЕЙСА",
+                  style="Section.TLabel").grid(row=11, column=0, sticky="w", pady=(18, 7))
+        self.profile_font_var = tk.StringVar(value="dejavu-sans-mono")
+        self.profile_font_combo = ttk.Combobox(
+            themes_tab, textvariable=self.profile_font_var, state="readonly",
+            values=list(PROFILE_FONT_FAMILIES))
+        self.profile_font_combo.grid(row=12, column=0, sticky="ew")
+        self.profile_font_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._profile_change_font())
+        self.profile_font_hint = ttk.Label(
+            themes_tab,
+            text="Технические гарнитуры с поддержкой кириллицы. Шрифт сохраняется в профиле.",
+            style="Muted.TLabel", wraplength=420, justify="left")
+        self.profile_font_hint.grid(row=13, column=0, sticky="w", pady=(6, 0))
+
+        sections_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
+        sections_tab.columnconfigure(0, weight=1)
+        sections_tab.rowconfigure(1, weight=1)
+        self.profile_editor_notebook.add(sections_tab, text="Разделы")
+        ttk.Label(sections_tab, text="ГЛАВНОЕ МЕНЮ ПДА",
+                  style="Section.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 10))
         self.profile_sections_list = tk.Listbox(
-            editor, height=8, exportselection=False, relief="flat",
+            sections_tab, height=12, exportselection=False, relief="flat",
             bg="#10171d", fg="#e7edf3", selectbackground="#285b56",
             selectforeground="#ffffff", highlightthickness=1,
             highlightbackground="#2a3943", activestyle="none")
-        self.profile_sections_list.grid(row=9, column=0, columnspan=2, sticky="nsew")
-        self.profile_sections_list.bind("<<ListboxSelect>>",
-                                        lambda _event: self._profile_section_selected())
-        section_edit = ttk.Frame(editor)
-        section_edit.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(8, 4))
-        section_edit.columnconfigure(0, weight=1)
+        self.profile_sections_list.grid(row=1, column=0, sticky="nsew")
+        self.profile_sections_list.bind(
+            "<<ListboxSelect>>", lambda _event: self._profile_section_selected())
         self.profile_section_label_var = tk.StringVar()
+        ttk.Label(sections_tab, text="Название выбранного раздела").grid(
+            row=2, column=0, sticky="w", pady=(12, 4))
+        section_edit = ttk.Frame(sections_tab)
+        section_edit.grid(row=3, column=0, sticky="ew")
+        section_edit.columnconfigure(0, weight=1)
         ttk.Entry(section_edit, textvariable=self.profile_section_label_var).grid(
             row=0, column=0, sticky="ew")
-        ttk.Button(section_edit, text="Изменить название",
-                   command=self._profile_apply_section_label).grid(row=0, column=1, padx=(8, 0))
-        section_actions = ttk.Frame(editor)
-        section_actions.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(4, 0))
-        for text, command in (
+        ttk.Button(section_edit, text="Применить",
+                   command=self._profile_apply_section_label).grid(row=0, column=1, padx=(7, 0))
+        section_actions = ttk.Frame(sections_tab)
+        section_actions.grid(row=4, column=0, sticky="ew", pady=(10, 0))
+        for label, command in (
             ("Добавить", self._profile_add_section),
             ("Удалить", self._profile_remove_section),
             ("↑", lambda: self._profile_move_section(-1)),
             ("↓", lambda: self._profile_move_section(1)),
         ):
-            ttk.Button(section_actions, text=text, command=command).pack(side=tk.LEFT, padx=(0, 6))
+            ttk.Button(section_actions, text=label, command=command).pack(
+                side=tk.LEFT, padx=(0, 6))
+        ttk.Label(
+            sections_tab,
+            text="Системный раздел «Настройки» закреплён и не может быть удалён.",
+            style="Muted.TLabel", wraplength=420, justify="left"
+        ).grid(row=5, column=0, sticky="w", pady=(12, 0))
 
-        footer = ttk.Frame(editor)
-        footer.grid(row=12, column=0, columnspan=2, sticky="ew", pady=(14, 0))
-        ttk.Button(footer, text="Импорт .hprofile",
-                   command=self._profile_import).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(footer, text="Сохранить профиль…", style="Primary.TButton",
-                   command=self._profile_save).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(footer, text="Экспорт .hprofile",
-                   command=self._profile_export).pack(side=tk.LEFT)
-
-        preview = ttk.Frame(page, style="Card.TFrame", padding=16)
-        preview.grid(row=1, column=1, sticky="nsew")
-        preview.columnconfigure(0, weight=1)
-        ttk.Label(preview, text="ПРЕДПРОСМОТР", style="Section.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, 12))
-        self.profile_preview = tk.Frame(preview, bg="#0D0F0C", padx=14, pady=14,
-                                        highlightthickness=1, highlightbackground="#455463")
-        self.profile_preview.grid(row=1, column=0, sticky="nsew")
-        preview.rowconfigure(1, weight=1)
-        self.profile_preview_title = tk.Label(
-            self.profile_preview, text="ПДА «ГОРИЗОНТ»", bg="#0D0F0C",
-            fg="#E8E0C8", font=("Segoe UI", 13, "bold"), anchor="w")
-        self.profile_preview_title.pack(fill=tk.X, pady=(0, 3))
-        self.profile_preview_subtitle = tk.Label(
-            self.profile_preview, text="", bg="#0D0F0C", fg="#B8B09C",
-            font=("Segoe UI", 8), anchor="w")
-        self.profile_preview_subtitle.pack(fill=tk.X, pady=(0, 12))
-        self.profile_preview_tiles = tk.Frame(self.profile_preview, bg="#0D0F0C")
-        self.profile_preview_tiles.pack(fill=tk.BOTH, expand=True)
-
-        dossier_card = ttk.Frame(preview, style="Card.TFrame", padding=10)
-        dossier_card.grid(row=2, column=0, sticky="ew", pady=(10, 0))
-        ttk.Label(dossier_card, text="СТАРТОВОЕ ДОСЬЕ", style="Section.TLabel").grid(
-            row=0, column=0, columnspan=4, sticky="w", pady=(0, 8))
+        rights_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
+        rights_tab.columnconfigure(1, weight=1)
+        rights_tab.columnconfigure(3, weight=1)
+        self.profile_editor_notebook.add(rights_tab, text="Права")
+        ttk.Label(rights_tab, text="СТАРТОВОЕ ДОСЬЕ",
+                  style="Section.TLabel").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 12))
         self.profile_callsign_var = tk.StringVar()
         self.profile_character_var = tk.StringVar()
         self.profile_rank_var = tk.StringVar()
         self.profile_group_var = tk.StringVar()
-        ttk.Label(dossier_card, text="Позывной").grid(row=1, column=0, sticky="w", padx=(0, 6))
-        ttk.Entry(dossier_card, textvariable=self.profile_callsign_var, width=16).grid(
-            row=1, column=1, sticky="ew", padx=(0, 10))
-        ttk.Label(dossier_card, text="Имя персонажа").grid(row=1, column=2, sticky="w", padx=(0, 6))
-        ttk.Entry(dossier_card, textvariable=self.profile_character_var, width=16).grid(
-            row=1, column=3, sticky="ew")
-        ttk.Label(dossier_card, text="Звание").grid(row=2, column=0, sticky="w", pady=(8, 0), padx=(0, 6))
-        self.profile_rank_combo = ttk.Combobox(dossier_card, textvariable=self.profile_rank_var,
-                                               state="readonly", width=16)
-        self.profile_rank_combo.grid(row=2, column=1, sticky="ew", pady=(8, 0), padx=(0, 10))
-        ttk.Label(dossier_card, text="Подразделение").grid(
-            row=2, column=2, sticky="w", pady=(8, 0), padx=(0, 6))
-        self.profile_group_combo = ttk.Combobox(dossier_card, textvariable=self.profile_group_var,
-                                                state="readonly", width=16)
-        self.profile_group_combo.grid(row=2, column=3, sticky="ew", pady=(8, 0))
-        for column in (1, 3):
-            dossier_card.columnconfigure(column, weight=1)
-        ttk.Button(dossier_card, text="Редактировать звания и подразделения…",
+        ttk.Label(rights_tab, text="Позывной").grid(row=1, column=0, sticky="w", padx=(0, 7), pady=6)
+        ttk.Entry(rights_tab, textvariable=self.profile_callsign_var).grid(
+            row=1, column=1, sticky="ew", pady=6)
+        ttk.Label(rights_tab, text="Персонаж").grid(row=1, column=2, sticky="w", padx=(12, 7), pady=6)
+        ttk.Entry(rights_tab, textvariable=self.profile_character_var).grid(
+            row=1, column=3, sticky="ew", pady=6)
+        ttk.Label(rights_tab, text="Звание").grid(row=2, column=0, sticky="w", padx=(0, 7), pady=6)
+        self.profile_rank_combo = ttk.Combobox(
+            rights_tab, textvariable=self.profile_rank_var, state="readonly")
+        self.profile_rank_combo.grid(row=2, column=1, sticky="ew", pady=6)
+        ttk.Label(rights_tab, text="Подразделение").grid(
+            row=2, column=2, sticky="w", padx=(12, 7), pady=6)
+        self.profile_group_combo = ttk.Combobox(
+            rights_tab, textvariable=self.profile_group_var, state="readonly")
+        self.profile_group_combo.grid(row=2, column=3, sticky="ew", pady=6)
+        ttk.Button(rights_tab, text="Редактировать звания и подразделения…",
                    command=self._profile_open_dossier_editor).grid(
-                       row=3, column=0, columnspan=4, sticky="ew", pady=(10, 0))
-        ttk.Button(dossier_card, text="Настроить права доступа…",
+            row=4, column=0, columnspan=4, sticky="ew", pady=(20, 7))
+        ttk.Button(rights_tab, text="Настроить права доступа…",
                    command=self._profile_open_access_editor).grid(
-                       row=4, column=0, columnspan=4, sticky="ew", pady=(6, 0))
+            row=5, column=0, columnspan=4, sticky="ew")
+        ttk.Label(
+            rights_tab,
+            text="Здесь настраиваются стартовое досье и локальные пресеты прав. "
+                 "Это не заменяет подписанные полномочия организатора.",
+            style="Muted.TLabel", wraplength=420, justify="left"
+        ).grid(row=6, column=0, columnspan=4, sticky="w", pady=(16, 0))
+
+        preview = ttk.Frame(page, style="Card.TFrame", padding=12)
+        preview.grid(row=1, column=1, sticky="nsew")
+        preview.columnconfigure(0, weight=1)
+        preview.rowconfigure(1, weight=1)
+        preview_header = ttk.Frame(preview)
+        preview_header.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        preview_header.columnconfigure(1, weight=1)
+        ttk.Label(preview_header, text="ПРЕДПРОСМОТР УСТРОЙСТВА",
+                  style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        self.profile_device_var = tk.StringVar(value="3.5″ · книжная")
+        self.profile_device_combo = ttk.Combobox(
+            preview_header, textvariable=self.profile_device_var, state="readonly",
+            values=("3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная"), width=19)
+        self.profile_device_combo.grid(row=0, column=1, sticky="e", padx=(8, 0))
+        self.profile_device_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._refresh_profile_preview())
+        self.profile_preview_canvas = tk.Canvas(
+            preview, bg="#0b1116", highlightthickness=0, bd=0)
+        self.profile_preview_canvas.grid(row=1, column=0, sticky="nsew")
+        self.profile_preview_canvas.bind(
+            "<Configure>", lambda _event: self._refresh_profile_preview())
+        self.profile_preview_tiles = self.profile_preview_canvas
 
         self.profile_model = None
         self.profile_sources = {}
@@ -888,18 +973,11 @@ class App(tk.Tk):
         branding = profile.get("ui", {}).get("branding", {})
         self.profile_brand_var.set(branding.get("appTitle", profile.get("boot", {}).get("profileName", "")))
         self.profile_subtitle_var.set(branding.get("subtitle", ""))
-        themes = profile.get("themes", [])
-        self.profile_theme_ids = {theme["name"]: theme["id"] for theme in themes}
-        self.profile_theme_combo.configure(values=list(self.profile_theme_ids))
         selected_id = profile.get("ui", {}).get("defaultThemeId")
-        selected_theme = next((t for t in themes if t["id"] == selected_id), themes[0] if themes else None)
-        if selected_theme:
-            self.profile_theme_var.set(selected_theme["name"])
-            variants = selected_theme.get("variants", {})
-            self.profile_variant_combo.configure(values=list(variants))
-            selected_variant = profile.get("ui", {}).get("defaultThemeVariant")
-            self.profile_variant_var.set(selected_variant if selected_variant in variants else next(iter(variants)))
-            self.profile_accent_var.set(variants[self.profile_variant_var.get()].get("accent", "#2b8c83"))
+        self._profile_refresh_theme_controls(selected_id)
+        typography = profile.get("ui", {}).get("typography", {})
+        font_id = typography.get("fontFamily", "dejavu-sans-mono")
+        self.profile_font_var.set(font_id if font_id in PROFILE_FONT_FAMILIES else "dejavu-sans-mono")
         self._profile_refresh_sections()
         self._refresh_profile_preview()
 
@@ -1153,25 +1231,119 @@ class App(tk.Tk):
         variant = theme.get("variants", {}).get(self.profile_variant_var.get())
         return theme, variant
 
+    def _profile_refresh_theme_controls(self, selected_id=None):
+        themes = self.profile_model.get("themes", []) if self.profile_model else []
+        self.profile_theme_ids = {item["name"]: item["id"] for item in themes}
+        labels = list(self.profile_theme_ids)
+        self.profile_theme_combo.configure(values=labels)
+        if not labels:
+            self.profile_theme_var.set("")
+            return
+        wanted = selected_id or self.profile_model.get("ui", {}).get("defaultThemeId")
+        selected = next((item["name"] for item in themes if item["id"] == wanted), labels[0])
+        self.profile_theme_var.set(selected)
+        self._profile_theme_changed()
+
+    def _profile_current_theme(self):
+        if not self.profile_model:
+            return None, None
+        theme_id = self.profile_theme_ids.get(self.profile_theme_var.get())
+        theme = next((item for item in self.profile_model["themes"] if item["id"] == theme_id), None)
+        if theme is None:
+            return None, None
+        variant = theme.get("variants", {}).get(self.profile_variant_var.get())
+        return theme, variant
+
     def _profile_theme_changed(self):
         theme, _variant = self._profile_current_theme()
         if theme is None:
             return
-        self.profile_variant_combo.configure(values=list(theme.get("variants", {})))
-        if self.profile_variant_var.get() not in theme.get("variants", {}):
-            self.profile_variant_var.set(next(iter(theme["variants"])))
-        _theme, variant = self._profile_current_theme()
-        if variant:
-            self.profile_accent_var.set(variant.get("accent", "#2b8c83"))
+        self.profile_theme_name_var.set(theme.get("name", ""))
+        variants = theme.get("variants", {})
+        self.profile_variant_combo.configure(values=list(variants))
+        if self.profile_variant_var.get() not in variants:
+            selected = self.profile_model.get("ui", {}).get("defaultThemeVariant")
+            self.profile_variant_var.set(selected if selected in variants else next(iter(variants)))
+        _theme, palette = self._profile_current_theme()
+        if palette:
+            self.profile_bg_var.set(palette.get("bg", "#10151B"))
+            self.profile_accent_var.set(palette.get("accent", "#2b8c83"))
+            self.profile_text_color_var.set(palette.get("text", "#E7EDF3"))
         self._refresh_profile_preview()
 
-    def _profile_apply_accent(self):
-        theme, variant = self._profile_current_theme()
-        color = self.profile_accent_var.get().strip()
-        if variant is None or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-            messagebox.showerror("Цвет темы", "Укажи цвет в формате #RRGGBB.", parent=self)
+    def _profile_add_theme(self):
+        if not self.profile_model:
             return
-        variant["accent"] = color.upper()
+        try:
+            current, _palette = self._profile_current_theme()
+            self.profile_model = add_theme(
+                self.profile_model, "Новая тема", current["id"] if current else None)
+            created = self.profile_model["themes"][-1]
+            self._profile_refresh_theme_controls(created["id"])
+            self.status_var.set("Добавлена новая тема")
+        except ProfileError as error:
+            messagebox.showerror("Темы", str(error), parent=self)
+
+    def _profile_delete_theme(self):
+        theme, _palette = self._profile_current_theme()
+        if theme is None:
+            return
+        if not messagebox.askyesno(
+            "Удаление темы", f"Удалить тему «{theme['name']}» из профиля?", parent=self
+        ):
+            return
+        try:
+            self.profile_model = remove_theme(self.profile_model, theme["id"])
+            self._profile_refresh_theme_controls()
+            self.status_var.set(f"Тема «{theme['name']}» удалена")
+        except ProfileError as error:
+            messagebox.showerror("Темы", str(error), parent=self)
+
+    def _profile_rename_theme(self):
+        theme, _palette = self._profile_current_theme()
+        if theme is None:
+            return
+        try:
+            self.profile_model = rename_theme(
+                self.profile_model, theme["id"], self.profile_theme_name_var.get())
+            selected_id = theme["id"]
+            self._profile_refresh_theme_controls(selected_id)
+            self.status_var.set("Название темы обновлено")
+        except ProfileError as error:
+            messagebox.showerror("Темы", str(error), parent=self)
+
+    def _profile_choose_color(self, color_key):
+        theme, palette = self._profile_current_theme()
+        if theme is None or palette is None:
+            return
+        from tkinter import colorchooser
+        current = palette.get(color_key, "#FFFFFF")
+        chosen = colorchooser.askcolor(
+            color=current, parent=self, title="Выбор цвета темы")
+        if not chosen or not chosen[1]:
+            return
+        self._profile_set_palette_color(color_key, chosen[1])
+
+    def _profile_set_palette_color(self, color_key, color):
+        theme, _palette = self._profile_current_theme()
+        if theme is None:
+            return
+        try:
+            self.profile_model = update_theme_palette(
+                self.profile_model, theme["id"], self.profile_variant_var.get(),
+                {color_key: color})
+            self._profile_theme_changed()
+        except ProfileError as error:
+            messagebox.showerror("Палитра", str(error), parent=self)
+
+    def _profile_apply_accent(self):
+        self._profile_set_palette_color("accent", self.profile_accent_var.get().strip())
+
+    def _profile_change_font(self):
+        font_id = self.profile_font_var.get()
+        if font_id not in PROFILE_FONT_FAMILIES:
+            return
+        self.profile_model.setdefault("ui", {}).setdefault("typography", {})["fontFamily"] = font_id
         self._refresh_profile_preview()
 
     def _profile_refresh_sections(self, selected=0):
@@ -1264,40 +1436,218 @@ class App(tk.Tk):
         self._profile_reindex_sections()
         self._profile_refresh_sections(target)
 
+    def _profile_preview_mode(self):
+        if not hasattr(self, "profile_editor_notebook"):
+            return "profile"
+        selected = self.profile_editor_notebook.select()
+        if not selected:
+            return "profile"
+        label = self.profile_editor_notebook.tab(selected, "text")
+        return {
+            "Параметры профиля": "profile",
+            "Темы": "themes",
+            "Разделы": "sections",
+            "Права": "rights",
+        }.get(label, "profile")
+
     def _refresh_profile_preview(self):
-        if not getattr(self, "profile_model", None) or not hasattr(self, "profile_preview_tiles"):
+        canvas = getattr(self, "profile_preview_canvas", None)
+        if canvas is None or not getattr(self, "profile_model", None):
             return
-        theme, variant = self._profile_current_theme()
-        if variant is None:
+        width, height = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
+        if width < 100 or height < 100:
             return
-        bg = variant.get("bg", "#10151B")
-        panel = variant.get("panel", "#1B242E")
-        text = variant.get("text", "#E7EDF3")
-        dim = variant.get("textDim", "#AAB7C4")
-        accent = variant.get("accent", "#2b8c83")
-        for widget in self.profile_preview_tiles.winfo_children():
-            widget.destroy()
-        self.profile_preview.configure(bg=bg)
-        self.profile_preview_title.configure(
-            text=self.profile_brand_var.get() or self.profile_name_var.get(),
-            bg=bg, fg=text)
-        self.profile_preview_subtitle.configure(
-            text=self.profile_subtitle_var.get(), bg=bg, fg=dim)
-        self.profile_preview_tiles.configure(bg=bg)
-        sections = list(self.profile_model["ui"]["homeSections"])
-        sections.append(copy.deepcopy(self.profile_model["ui"]["fixedOsSection"]))
-        sections.sort(key=lambda item: item["position"])
-        for section in sections:
-            fixed = section["id"] == "os.settings"
-            tile = tk.Frame(self.profile_preview_tiles, bg=panel, padx=9, pady=8,
-                            highlightthickness=1, highlightbackground=accent if fixed else bg)
-            tile.pack(fill=tk.X, pady=3)
-            tk.Label(tile, text=section["label"] + ("  ·  СИСТЕМНЫЙ" if fixed else ""),
-                     bg=panel, fg=accent if fixed else text,
-                     font=("Segoe UI", 9, "bold" if fixed else "normal"),
-                     anchor="w").pack(fill=tk.X)
-        tk.Label(self.profile_preview, text="Предпросмотр условный · не привязан к диагонали",
-                 bg=bg, fg=dim, font=("Segoe UI", 8)).pack(anchor="w", pady=(10, 0))
+        device = self.profile_device_var.get()
+        if device == "3.5″ · альбомная":
+            logical_w, logical_h = 480, 320
+        elif device == "5″ · альбомная":
+            logical_w, logical_h = 800, 480
+        else:
+            logical_w, logical_h = 320, 480
+        scale = min((width - 34) / logical_w, (height - 34) / logical_h)
+        if scale <= 0:
+            return
+        ox = (width - logical_w * scale) / 2
+        oy = (height - logical_h * scale) / 2
+        def px(value):
+            return value * scale
+        def rect(x, y, w, h, fill, outline=None, radius=0):
+            x1, y1 = ox + px(x), oy + px(y)
+            x2, y2 = ox + px(x + w), oy + px(y + h)
+            canvas.create_rectangle(
+                x1, y1, x2, y2, fill=fill,
+                outline=outline or fill, width=max(1, px(1)))
+        font_id = self.profile_model.get("ui", {}).get("typography", {}).get(
+            "fontFamily", "dejavu-sans-mono")
+        font_family = PROFILE_FONT_FAMILIES.get(font_id, "DejaVu Sans Mono")
+        def label(x, y, value, color, size=12, bold=False, anchor="nw", width_chars=None):
+            canvas.create_text(
+                ox + px(x), oy + px(y), text=str(value), fill=color, anchor=anchor,
+                font=(font_family, max(5, int(px(size))), "bold" if bold else "normal"),
+                width=px(width_chars) if width_chars else 0)
+        theme, palette = self._profile_current_theme()
+        palette = palette or {}
+        bg = palette.get("bg", "#10151B")
+        panel = palette.get("panel", "#1B242E")
+        panel2 = palette.get("panel2", "#111A23")
+        border = palette.get("border", "#455463")
+        accent = palette.get("accent", "#2b8c83")
+        text_color = palette.get("text", "#E7EDF3")
+        dim = palette.get("textDim", "#AAB7C4")
+        canvas.delete("all")
+        canvas.create_rectangle(
+            ox - px(8), oy - px(8), ox + px(logical_w + 8), oy + px(logical_h + 8),
+            fill="#202a33", outline="#647481", width=2)
+        mode = self._profile_preview_mode()
+        if mode == "profile":
+            boot_bg = self.profile_model.get("boot", {}).get("backgroundColor", bg)
+            rect(0, 0, logical_w, logical_h, boot_bg)
+            label(logical_w / 2, logical_h * 0.34,
+                  self.profile_brand_var.get() or self.profile_name_var.get(),
+                  text_color, 21 if logical_w > 400 else 17, True, "center")
+            label(logical_w / 2, logical_h * 0.34 + 34,
+                  self.profile_subtitle_var.get() or "ПОЛЕВОЙ ТАКТИЧЕСКИЙ КОМПЛЕКС",
+                  dim, 10, False, "center")
+            rect(logical_w * 0.2, logical_h * 0.66, logical_w * 0.6, 7, panel)
+            rect(logical_w * 0.2, logical_h * 0.66, logical_w * 0.38, 7, accent)
+            label(logical_w / 2, logical_h * 0.66 + 20, "ЗАПУСК СИСТЕМЫ",
+                  dim, 8, True, "center")
+            label(logical_w / 2, logical_h - 24, "HORIZON OS  ·  INITIALIZING",
+                  dim, 7, False, "center")
+            return
+
+        rect(0, 0, logical_w, logical_h, bg)
+        status_h = 22 if logical_w < 500 else 26
+        rect(0, 0, logical_w, status_h, panel2)
+        label(10, status_h / 2, "HORIZON  •  MESH", accent, 8, True, "w")
+        label(logical_w - 10, status_h / 2, "●  84%   12:45", dim, 8, False, "e")
+        header_h = 38 if logical_w < 500 else 48
+        rect(0, status_h, logical_w, header_h, panel)
+        label(12, status_h + header_h / 2,
+              self.profile_brand_var.get() or self.profile_name_var.get(),
+              text_color, 12 if logical_w < 500 else 16, True, "w")
+        label(logical_w - 12, status_h + header_h / 2, "СВЯЗЬ  •  ONLINE",
+              accent, 7, True, "e")
+        content_y = status_h + header_h
+        content_h = logical_h - content_y - 20
+        sections = sorted(
+            self.profile_model.get("ui", {}).get("homeSections", []),
+            key=lambda item: item.get("position", 0))
+        sections = sections + [copy.deepcopy(self.profile_model["ui"]["fixedOsSection"])]
+
+        if mode == "themes" and logical_w >= 700:
+            left_w = int(logical_w * 0.30)
+            rect(0, content_y, left_w, content_h, panel2, border)
+            label(12, content_y + 12, "МЕНЮ / ЧАТЫ", accent, 9, True)
+            menu_items = ["Главное меню", "Общий чат", "Подразделение",
+                          "Объявления", "Контакты", "Досье"]
+            item_y = content_y + 42
+            for index, item in enumerate(menu_items):
+                active = index == 1
+                rect(7, item_y - 4, left_w - 14, 42,
+                     panel if active else panel2, accent if active else border)
+                label(16, item_y + 16, item, accent if active else text_color,
+                      10, active, "w")
+                item_y += 48
+            right_x = left_w
+            right_w = logical_w - left_w
+            rect(right_x, content_y, right_w, content_h, bg, border)
+            rect(right_x, content_y, right_w, 40, panel)
+            label(right_x + 14, content_y + 20, "ОБЩИЙ ЧАТ", text_color, 12, True, "w")
+            label(logical_w - 14, content_y + 20, "КАНАЛ 0", dim, 8, False, "e")
+            bubble_w = int(right_w * 0.66)
+            rect(right_x + 12, content_y + 62, bubble_w, 58, panel, border)
+            label(right_x + 22, content_y + 72, "РАДИОУЗЕЛ 04", accent, 8, True)
+            label(right_x + 22, content_y + 94, "Группа вышла к точке сбора", text_color, 9)
+            rect(logical_w - bubble_w - 12, content_y + 138, bubble_w, 58,
+                 panel2, accent)
+            label(logical_w - bubble_w - 2, content_y + 148, "ВЫ", accent, 8, True)
+            label(logical_w - bubble_w - 2, content_y + 170, "Принял. На связи.", text_color, 9)
+            rect(right_x + 10, logical_h - 52, right_w - 20, 34, panel, border)
+            label(right_x + 22, logical_h - 35, "Сообщение…", dim, 9, False, "w")
+            return
+
+        if mode == "rights":
+            rect(0, content_y, logical_w, content_h, bg)
+            card_x, card_y = 12, content_y + 14
+            card_w = logical_w - 24
+            rect(card_x, card_y, card_w, min(content_h - 28, 240), panel, border)
+            label(card_x + 14, card_y + 16, "ЛИЧНОЕ ДОСЬЕ", accent, 9, True)
+            defaults = self.profile_model.get("dossier", {}).get("defaults", {})
+            rank = self.profile_rank_var.get() or "Не назначено"
+            group = self.profile_group_var.get() or "Не назначено"
+            rows = (
+                ("ПОЗЫВНОЙ", self.profile_callsign_var.get() or defaults.get("callsign", "—")),
+                ("ПЕРСОНАЖ", self.profile_character_var.get() or defaults.get("characterName", "—")),
+                ("ЗВАНИЕ", rank),
+                ("ПОДРАЗДЕЛЕНИЕ", group),
+            )
+            row_y = card_y + 52
+            for key, value in rows:
+                label(card_x + 14, row_y, key, dim, 7, True)
+                label(card_x + 14, row_y + 17, value, text_color, 11, True)
+                row_y += 44
+            access = self.profile_model.get("dossier", {}).get("accessProfiles", [])
+            permissions = sorted({p for item in access for p in item.get("permissions", [])})
+            rect(card_x, card_y + 252, card_w, max(54, content_h - 270), panel2, border)
+            label(card_x + 12, card_y + 264, "НАЗНАЧЕННЫЕ ВОЗМОЖНОСТИ", accent, 8, True)
+            for index, permission in enumerate(permissions[:4]):
+                label(card_x + 12, card_y + 284 + index * 20,
+                      "✓  " + permission, text_color, 7)
+            return
+
+        if mode == "themes" and logical_w < 700:
+            # Small displays use the real single-pane layout: the menu remains
+            # full-screen and a compact current-chat strip illustrates the theme.
+            self._draw_profile_home_preview(
+                logical_w, logical_h, content_y, content_h, sections,
+                bg, panel, panel2, border, accent, text_color, dim,
+                font_family, scale, ox, oy, show_chat=True)
+            return
+        self._draw_profile_home_preview(
+            logical_w, logical_h, content_y, content_h, sections,
+            bg, panel, panel2, border, accent, text_color, dim,
+            font_family, scale, ox, oy, show_chat=False)
+
+    def _draw_profile_home_preview(self, logical_w, logical_h, content_y, content_h,
+                                   sections, bg, panel, panel2, border, accent,
+                                   text_color, dim, font_family, scale, ox, oy,
+                                   show_chat=False):
+        canvas = self.profile_preview_canvas
+        def p(value):
+            return value * scale
+        cols = 2 if logical_w < 400 else 4
+        gap = 7 if logical_w < 500 else 10
+        x_margin = 9 if logical_w < 500 else 14
+        rows = (len(sections) + cols - 1) // cols
+        footer_h = 42 if show_chat else 18
+        available_h = max(50, content_h - footer_h - 10)
+        tile_h = max(34, min(76, (available_h - gap * (rows - 1)) / max(1, rows)))
+        tile_w = (logical_w - 2 * x_margin - gap * (cols - 1)) / cols
+        for index, section in enumerate(sections):
+            row, col = divmod(index, cols)
+            x = x_margin + col * (tile_w + gap)
+            y = content_y + 10 + row * (tile_h + gap)
+            fixed = section.get("id") == "os.settings"
+            canvas.create_rectangle(
+                ox + p(x), oy + p(y), ox + p(x + tile_w), oy + p(y + tile_h),
+                fill=panel, outline=accent if fixed else border, width=max(1, p(1)))
+            title = section.get("label", "Раздел")
+            canvas.create_text(
+                ox + p(x + tile_w / 2), oy + p(y + tile_h / 2),
+                text=title, fill=accent if fixed else text_color,
+                font=(font_family, max(6, int(p(9 if logical_w < 500 else 12))),
+                      "bold" if fixed else "normal"),
+                width=p(tile_w - 12), justify="center")
+        if show_chat:
+            y = logical_h - 54
+            canvas.create_rectangle(
+                ox + p(9), oy + p(y), ox + p(logical_w - 9), oy + p(y + 42),
+                fill=panel2, outline=border, width=max(1, p(1)))
+            canvas.create_text(
+                ox + p(18), oy + p(y + 21), text="ОБЩИЙ ЧАТ  ·  Последнее сообщение: На связи",
+                fill=accent, anchor="w",
+                font=(font_family, max(6, int(p(8))), "bold"))
 
     def _profile_prepare_for_save(self):
         if not self.profile_model:
@@ -1317,8 +1667,13 @@ class App(tk.Tk):
         branding["brandName"] = branding["appTitle"]
         branding["subtitle"] = self.profile_subtitle_var.get().strip()
         profile.setdefault("boot", {})["profileName"] = branding["appTitle"]
-        profile["ui"]["defaultThemeId"] = self.profile_theme_ids.get(self.profile_theme_var.get())
+        selected_theme_id = self.profile_theme_ids.get(self.profile_theme_var.get())
+        profile["ui"]["defaultThemeId"] = selected_theme_id
         profile["ui"]["defaultThemeVariant"] = self.profile_variant_var.get()
+        font_id = self.profile_font_var.get()
+        if font_id not in PROFILE_FONT_FAMILIES:
+            raise ProfileError("Выбран неизвестный шрифт")
+        profile["ui"].setdefault("typography", {})["fontFamily"] = font_id
         if self.profile_is_builtin:
             base = "custom." + profile["profileId"].removeprefix("builtin.")
             existing = {p["profileId"] for p in list_custom_profiles(self.profile_custom_dir)}

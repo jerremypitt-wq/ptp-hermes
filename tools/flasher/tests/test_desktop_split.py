@@ -24,7 +24,11 @@ class DesktopIntegration(unittest.TestCase):
         self.assertIn("editor_data", imports)
         self.assertIn("service_center.device_service", imports)
         self.assertNotIn("map_editor_app", imports)
-        self.assertIn("def open_map_editor", source)
+        # Map Studio is a permanently embedded page: no launch button, modal
+        # window or detached editor entry point in the firmware workspace.
+        self.assertNotIn("def open_map_editor", source)
+        self.assertIn('self.map_editor = MapEditor(page, self.start_map_upload)', source)
+        self.assertIn('("maps", "⌖   Карты")', source)
         self.assertIn("def start_map_upload", source)
         self.assertIn("class MapUploadWorker(DeviceWorker)", source)
         self.assertIn("class FlashWorker(DeviceWorker)", source)

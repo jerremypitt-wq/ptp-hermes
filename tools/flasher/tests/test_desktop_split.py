@@ -30,6 +30,13 @@ class DesktopIntegration(unittest.TestCase):
         self.assertIn('self.map_editor = MapEditor(page, self.start_map_upload)', source)
         self.assertIn('("maps", "⌖   Карты")', source)
         self.assertIn("def start_map_upload", source)
+        self.assertNotIn("tk.Toplevel(", source)
+        self.assertIn("def _firmware_target_panel", source)
+        self.assertIn("def _firmware_version_key", source)
+        self.assertIn("self.firmware_version_combo", source)
+        self.assertIn("selected_label = labels[-1]", source)
+        self.assertNotIn("def _profile_target_panel", source)
+        self.assertIn("Preview geometry is presentation only. It must never choose a flash target.", source)
         self.assertIn("class MapUploadWorker(DeviceWorker)", source)
         self.assertIn("class FlashWorker(DeviceWorker)", source)
         self.assertIn("resolve_serial_port", source)
@@ -55,10 +62,14 @@ class DesktopIntegration(unittest.TestCase):
     def test_preview_supports_all_panel_form_factors_and_tablet_chat(self):
         source = (APPS / "flasher_gui.py").read_text(encoding="utf-8")
         self.assertIn('"7″ · альбомная"', source)
-        self.assertIn('logical_w, logical_h = 1024, 600', source)
+        self.assertIn('logical_w, logical_h = 800, 480', source)
         self.assertIn('form in ("5″ · альбомная", "7″ · альбомная")', source)
         self.assertIn('if logical_w >= 700 and selected_screen == "Общий чат":', source)
-\n    def test_map_upload_worker_success_and_failure(self):
+        self.assertIn('glyph_dy = -16 if compact and portrait else (-12 if compact else -26)', source)
+        self.assertIn('12 if compact else 16, False, "center"', source)
+        self.assertIn('14 if compact else 20, True, "w"', source)
+
+    def test_map_upload_worker_success_and_failure(self):
         service_tree = ast.parse((ROOT / "tools/service_center/device_service.py").read_text(encoding="utf-8"))
         service_classes = [node for node in service_tree.body if isinstance(node, ast.ClassDef)
                            and node.name in ("QueueWriter", "DeviceWorker")]

@@ -50,6 +50,25 @@ def run(app):
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",
                  "firmware navigation did not activate its page")
+        _require(set(app.firmware_target_combo.cget("values")) ==
+                 {"3.5″ · SPI", "5.0″ · RGB"},
+                 "firmware target selector must be independent from profile preview")
+        _require(app._firmware_version_key("1.10.0") >
+                 app._firmware_version_key("1.9.9"),
+                 "firmware version ordering must compare numeric components")
+        _require(app.firmware_version_combo.winfo_exists(),
+                 "embedded firmware version catalog control was not constructed")
+        _require(len(app.firmware_version_combo.cget("values")) == 0,
+                 "empty repository catalog should not invent firmware versions")
+        app.firmware_target_var.set("5.0″ · RGB")
+        app._select_embedded_firmware()
+        _require("5.0″ · RGB · 800×480" in app.pkg_info.cget("text"),
+                 "firmware summary did not use the selected RGB target")
+        app.profile_device_var.set("7″ · альбомная")
+        app._profile_device_changed()
+        _require(app.firmware_target_var.get() == "5.0″ · RGB" and
+                 "5.0″ · RGB · 800×480" in app.pkg_info.cget("text"),
+                 "changing the 7-inch preview must not change the firmware target")
         if bundled:
             _require(app.pkg is not None,
                      "embedded firmware catalog was present but no panel package was selected")
@@ -95,16 +114,18 @@ def run(app):
             _require(bool(app.profile_preview_canvas.find_withtag("device-frame")) and
                      bool(app.profile_preview_canvas.find_withtag("device-screen")),
                      f"device-shaped screen preview failed for {form_factor}")
+        app.profile_editor_notebook.select(1)  # «Темы»: live screen renderer, not dossier preview
         app.profile_device_var.set("7″ · альбомная")
         app._profile_device_changed()
         app.update_idletasks()
-        _require(app.profile_preview_screen_var.get() == "Общий чат",
-                 "7-inch landscape preview did not select the chat workspace")
+        _require(app._profile_preview_mode() == "themes" and
+                 app.profile_preview_screen_var.get() == "Общий чат",
+                 "7-inch landscape preview did not select the live chat workspace")
         preview_7 = "\\n".join(
             app.profile_preview_canvas.itemcget(item, "text")
             for item in app.profile_preview_canvas.find_all()
             if app.profile_preview_canvas.type(item) == "text")
-        _require("Общий чат" in preview_7 and "Сообщение…" in preview_7,
+        _require("Общий чат" in preview_7 and "Сообщение..." in preview_7,
                  "7-inch preview is missing the tablet chat/input layout")
         app.profile_device_var.set("5″ · альбомная")
         app.profile_editor_notebook.select(1)
@@ -116,7 +137,7 @@ def run(app):
             app.profile_preview_canvas.itemcget(item, "text")
             for item in app.profile_preview_canvas.find_all()
             if app.profile_preview_canvas.type(item) == "text")
-        _require("Общий чат" in preview_text and "Сообщение…" in preview_text,
+        _require("Общий чат" in preview_text and "Сообщение..." in preview_text,
                  "5-inch preview is missing the actual split chat/input layout")
         app.profile_editor_notebook.select(3)
         app.update_idletasks()

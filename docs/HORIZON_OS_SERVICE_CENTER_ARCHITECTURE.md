@@ -254,3 +254,13 @@ The Windows one-file Service Center bundles the built-in `profiles/` directory a
 `.hprofile` import validates the profile and every declared asset/hash before extraction. It extracts into a temporary sibling directory and atomically renames the completed directory into a destination that must not already exist. The desktop editor imports the validated profile into the custom profile store, preserving relative asset paths under `<Profiles>/<profileId>/assets/`; export uses that same asset root.
 
 Profile package operations do not apply a profile to a connected PDA. They only read/write desktop profile files. Applying profiles to devices remains a separate future service-protocol stage and must preserve NVS/LittleFS and device-side data.
+
+
+## Implementation status — 2026-12-08
+
+- The Profile Designer, Map Studio and rank/group dictionary editor are hosted in the same Service Center window; the dictionary editor is a tab in Profile Designer, not a detached Toplevel window.
+- Preview logical framebuffers follow the firmware board metrics: 3.5-inch portrait 320×480, 3.5-inch landscape 480×320, and both 5-inch and 7-inch landscape 800×480. The 7-inch option is preview-only; the current firmware build/catalog intentionally supports 3.5-inch and 5-inch targets only.
+- Preview layout and typography are checked against GermesBoard::uiFor(), GermesUI menu/status/chat builders and GermesTheme font tiers. It remains a faithful desktop renderer, not a direct LVGL runtime; current interactive screen previews cover the main menu and chat, while other firmware screens still need dedicated renderers.
+- Firmware target selection is a separate control from Profile Designer preview. A live service handshake locks the target to the detected panel; for first installation without a handshake, the user selects 3.5-inch SPI or 5-inch RGB explicitly. Changing preview geometry cannot change the firmware package.
+- The firmware page reads a hash-validated embedded catalog and supports multiple bundled versions per panel, defaulting to the newest numeric version. The current repository catalog has no firmware ZIPs yet; a production offline release is gated until real 3.5-inch/5-inch packages are staged.
+- A one-file Windows EXE build and frozen GUI/CLI smoke have passed on an earlier UI-branch commit. The latest typography, target-selection and multi-version catalog changes are undergoing a fresh Windows CI run; no clean offline-VM or physical-device claim is made.

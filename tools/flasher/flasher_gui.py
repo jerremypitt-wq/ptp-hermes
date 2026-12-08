@@ -408,6 +408,19 @@ class App(tk.Tk):
             justify=tk.LEFT, anchor=tk.W, bg="#18222b", fg="#a6b4bf",
             padx=0, pady=4, font=("Segoe UI", 10), wraplength=900)
         self.pkg_info.grid(row=1, column=0, sticky="ew")
+        version_row = ttk.Frame(package_card)
+        version_row.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        version_row.columnconfigure(1, weight=1)
+        ttk.Label(version_row, text="Версия Horizon OS").grid(row=0, column=0, sticky="w")
+        self.firmware_version_var = tk.StringVar(value="")
+        self.firmware_version_combo = ttk.Combobox(
+            version_row, textvariable=self.firmware_version_var,
+            state="disabled", values=(), width=32)
+        self.firmware_version_combo.grid(row=0, column=1, sticky="ew", padx=(12, 0))
+        self.firmware_version_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._select_embedded_firmware())
+        self._firmware_catalog_cache = None
+        self._firmware_catalog_items = {}
 
         connection_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         connection_card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
@@ -423,13 +436,23 @@ class App(tk.Tk):
         self.refresh_btn = ttk.Button(connection_card, text="Обновить",
                                       command=self.refresh_ports)
         self.refresh_btn.grid(row=1, column=2)
+        ttk.Label(connection_card, text="Целевая панель").grid(
+            row=2, column=0, sticky="w", pady=(12, 0))
+        self.firmware_target_var = tk.StringVar(value="3.5″ · SPI")
+        self.firmware_target_combo = ttk.Combobox(
+            connection_card, textvariable=self.firmware_target_var,
+            state="readonly", values=("3.5″ · SPI", "5.0″ · RGB"), width=22)
+        self.firmware_target_combo.grid(
+            row=2, column=1, sticky="w", padx=10, pady=(12, 0))
+        self.firmware_target_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._select_embedded_firmware())
         self.first_install_var = tk.BooleanVar(value=False)
         self.first_install_check = ttk.Checkbutton(
             connection_card,
             text="Первичная установка на новое устройство (потребуется BOOT/RESET)",
             variable=self.first_install_var, command=self._update_firmware_summary)
         self.first_install_check.grid(
-            row=2, column=0, columnspan=3, sticky="w", pady=(12, 0))
+            row=3, column=0, columnspan=3, sticky="w", pady=(12, 0))
         options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         options_card.columnconfigure(0, weight=1)
@@ -1261,7 +1284,9 @@ class App(tk.Tk):
             logical_w, logical_h = 800, 480
             compact = False
         elif form == "7″ · альбомная":
-            logical_w, logical_h = 1024, 600
+            # Firmware board metrics use the same 800×480 RGB framebuffer
+            # for the 5-inch and 7-inch landscape panels.
+            logical_w, logical_h = 800, 480
             compact = False
         else:
             logical_w, logical_h = 320, 480
@@ -1408,16 +1433,17 @@ class App(tk.Tk):
         # Real status strip: time, mesh/network state and battery indicators.
         status_h = 22 if compact else 26
         box(0, 0, logical_w, status_h, palette.get("headerBg", panel2), border)
-        txt(8, status_h/2, "◉  ~19:34", text_color, 9 if compact else 10,
+        txt(8, status_h/2, "◉  ~19:34", text_color, 12 if compact else 16,
             False, "w")
         txt(logical_w*.50, status_h/2, "Сеть: 1", text_color,
-            9 if compact else 10, False, "center")
+            12 if compact else 16, False, "center")
         txt(logical_w-46, status_h/2, "65%", text_color,
-            9 if compact else 10, False, "e")
+            12 if compact else 16, False, "e")
         txt(logical_w-8, status_h/2, "MESH", dim,
-            7 if compact else 9, True, "e")
+            12 if compact else 16, True, "e")
 
         def menu_screen(y0=status_h):
+            pad = 6 if compact else 10
             title_h = 30 if compact else 44
             box(0, y0, logical_w, title_h, panel, border)
             d = self.profile_model.get("dossier", {})
@@ -1429,9 +1455,9 @@ class App(tk.Tk):
             rank = ranks.get(rank_id, self.profile_rank_var.get() or "Звание")
             group = groups.get(group_id, self.profile_group_var.get() or "Подразделение")
             dossier_line = f'"{callsign}"  //  {group}  //  {rank}'
-            txt(logical_w/2, y0+title_h/2, dossier_line, accent,
-                11 if compact else 14, True, "center", width=logical_w-14,
-                justify="center")
+            txt(pad, y0+title_h/2, dossier_line, accent,
+                14 if compact else 20, True, "w", width=logical_w-2*pad,
+                justify="left")
 
             fixed = copy.deepcopy(self.profile_model.get("ui", {}).get(
                 "fixedOsSection", {"id":"os.settings","label":"Настройки","position":6}))
@@ -1442,7 +1468,6 @@ class App(tk.Tk):
             cols = 2 if logical_w < 400 else 4
             rows = 4 if cols == 2 else 2
             gap = 4 if compact else 6
-            pad = 6 if compact else 10
             footer_h = 20 if compact else 26
             grid_y = y0 + title_h + gap
             grid_h = logical_h-grid_y-footer_h-gap
@@ -1466,16 +1491,19 @@ class App(tk.Tk):
                 else:
                     kind = next((token for token in kinds if token in kind), kinds[idx])
                 icon_size = 22 if compact else 34
-                icon(kind, x+cell_w/2, y+cell_h/2-(16 if compact else 26),
+                portrait = logical_h > logical_w
+                glyph_dy = -16 if compact and portrait else (-12 if compact else -26)
+                label_dy = 18 if compact and portrait else (14 if compact else 26)
+                icon(kind, x+cell_w/2, y+cell_h/2+glyph_dy,
                      icon_size, accent)
-                txt(x+cell_w/2, y+cell_h/2+(18 if compact else 26),
+                txt(x+cell_w/2, y+cell_h/2+label_dy,
                     item.get("label", default_labels[idx]), text_color,
-                    8 if compact else 12, False, "center",
+                    12 if compact else 16, False, "center",
                     width=cell_w-10, justify="center")
             footer = "ПДА «Горизонт»  v.1.15.8" if compact else "HORIZON OS  ·  СИСТЕМА ПОЛЕВОЙ СВЯЗИ"
             box(0, logical_h-footer_h, logical_w, footer_h, panel2, border)
             txt(logical_w/2, logical_h-footer_h/2, footer, dim,
-                8 if compact else 10, False, "center", width=logical_w-12,
+                12 if compact else 16, False, "center", width=logical_w-12,
                 justify="center")
 
         def chat_screen(split=False):
@@ -1484,11 +1512,11 @@ class App(tk.Tk):
             back_w = 64
             box(4, status_h+3, back_w-8, header_h-6, accent, accent)
             txt(back_w/2, status_h+header_h/2, "<", accent_text,
-                16 if compact else 22, True, "center")
+                20 if compact else 26, True, "center")
             txt(back_w+8, status_h+header_h*.38, "Общий чат",
-                text_color, 12 if compact else 16, True, "w")
+                text_color, 16 if compact else 20, True, "w")
             txt(back_w+8, status_h+header_h*.72, "GENERAL  ·  🔒",
-                dim, 8 if compact else 10, False, "w")
+                dim, 12 if compact else 16, False, "w")
             top = status_h+header_h+2
             input_h = 48 if compact else 52
             if split and not compact:
@@ -1502,28 +1530,28 @@ class App(tk.Tk):
                     selected=i==0
                     box(6,yy,split_w-12,42,accent if selected else panel,
                         accent if selected else border)
-                    txt(14,yy+12,tag,accent_text if selected else dim,8,True)
-                    txt(14,yy+27,label,accent_text if selected else text_color,9)
+                    txt(14,yy+12,tag,accent_text if selected else dim,16,True)
+                    txt(14,yy+27,label,accent_text if selected else text_color,16)
                 chat_x=split_w
                 box(chat_x,top,logical_w-chat_x,logical_h-top-input_h,bg,border)
                 txt(chat_x+(logical_w-chat_x)/2,top+55,
-                    "Пока тихо в эфире…",dim,14,False,"center")
+                    "Пока тихо в эфире…",dim,16,False,"center")
                 txt(chat_x+(logical_w-chat_x)/2,top+78,
-                    "Напиши первым.",dim,14,False,"center")
+                    "Напиши первым.",dim,16,False,"center")
             else:
                 box(0,top,logical_w,logical_h-top-input_h,bg,border)
                 txt(logical_w/2,top+30,"Пока тихо в эфире…",
-                    dim,12 if compact else 16,False,"center")
+                    dim,14 if compact else 16,False,"center")
                 txt(logical_w/2,top+52,"Напиши первым.",
-                    dim,12 if compact else 16,False,"center")
+                    dim,14 if compact else 16,False,"center")
             box(0,logical_h-input_h,logical_w,input_h,panel,border)
             field_w=logical_w-86
             box(6,logical_h-input_h+4,field_w,input_h-8,panel2,border)
-            txt(14,logical_h-input_h/2,"Сообщение…",dim,
-                9 if compact else 12,False,"w")
+            txt(14,logical_h-input_h/2,"Сообщение...",dim,
+                14 if compact else 16,False,"w")
             box(logical_w-78,logical_h-input_h+4,72,input_h-8,accent,accent)
             txt(logical_w-42,logical_h-input_h/2,">>",accent_text,
-                10 if compact else 14,True,"center")
+                14 if compact else 16,True,"center")
 
         if mode == "themes":
             selected_screen = getattr(self, "profile_preview_screen_var", None)
@@ -1712,8 +1740,8 @@ class App(tk.Tk):
 
     # --- встроенная прошивка ---
 
-    def _profile_target_panel(self):
-        return "50" if self.profile_device_var.get().startswith("5") else "35"
+    def _firmware_target_panel(self):
+        return "50" if self.firmware_target_var.get().startswith("5") else "35"
 
     def _profile_device_changed(self):
         if hasattr(self, "profile_preview_screen_var"):
@@ -1721,30 +1749,58 @@ class App(tk.Tk):
                 "Общий чат" if self.profile_device_var.get() in (
                     "5″ · альбомная", "7″ · альбомная")
                 else "Главное меню")
+        # Preview geometry is presentation only. It must never choose a flash target.
         self._refresh_profile_preview()
-        if not self.device_info:
-            self._select_embedded_firmware()
+
+    @staticmethod
+    def _firmware_version_key(version):
+        return tuple((0, int(part)) if part.isdigit() else (1, part.casefold())
+                     for part in re.split(r"([0-9]+)", str(version or "")) if part)
 
     def _select_embedded_firmware(self):
-        panel = (self.device_info or {}).get("panel") or self._profile_target_panel()
+        detected = (self.device_info or {}).get("panel")
+        if detected in {"35", "50"}:
+            panel = detected
+            self.firmware_target_var.set("5.0″ · RGB" if panel == "50" else "3.5″ · SPI")
+            self.firmware_target_combo.config(state=tk.DISABLED)
+        else:
+            panel = self._firmware_target_panel()
+            self.firmware_target_combo.config(state="readonly")
         try:
-            entries = load_catalog()
+            if self._firmware_catalog_cache is None:
+                self._firmware_catalog_cache = load_catalog()
+            entries = self._firmware_catalog_cache
         except CatalogError as error:
             self._close_pkg()
+            self.firmware_version_combo.configure(values=())
+            self.firmware_version_var.set("")
+            self.firmware_version_combo.config(state=tk.DISABLED)
             self.flash_btn.config(state=tk.DISABLED)
             self.pkg_info.config(text=f"Встроенный каталог прошивок недоступен: {error}")
             return
         matches = [item for item in entries if item.get("panel") == panel]
-        if len(matches) != 1:
+        matches.sort(key=lambda item: self._firmware_version_key(item.get("version")))
+        self._firmware_catalog_items = {item["label"]: item for item in matches}
+        labels = list(self._firmware_catalog_items)
+        self.firmware_version_combo.configure(values=labels)
+        if not labels:
+            self.firmware_version_var.set("")
+            self.firmware_version_combo.config(state=tk.DISABLED)
             self._close_pkg()
             self.flash_btn.config(state=tk.DISABLED)
-            panel_label = "5″" if panel == "50" else "3.5″"
+            panel_label = "5.0″ RGB" if panel == "50" else "3.5″ SPI"
             self.pkg_info.config(
                 text=f"Для панели {panel_label} в этот автономный выпуск не встроена прошивка. "
-                     "Нужен полный release Сервисного Центра с прошивками внутри.")
+                     "Нужен release Сервисного Центра с проверенными прошивками внутри.")
             self._update_firmware_summary()
             return
-        path = matches[0]["file"]
+        selected_label = self.firmware_version_var.get()
+        if selected_label not in self._firmware_catalog_items:
+            selected_label = labels[-1]  # latest validated version by numeric version key
+        self.firmware_version_var.set(selected_label)
+        self.firmware_version_combo.config(state="readonly" if len(labels) > 1 else "disabled")
+        selected = self._firmware_catalog_items[selected_label]
+        path = selected["file"]
         if self.pkg is not None and os.path.abspath(self.pkg.zippath) == os.path.abspath(path):
             self._update_firmware_summary()
             return
@@ -1761,16 +1817,15 @@ class App(tk.Tk):
         except (TypeError, ValueError):
             self.pkg_baud = 921600
         self.flash_btn.config(state=tk.NORMAL)
-        self.log_line(f"Автоматически выбрана встроенная прошивка: {matches[0]['filename']}\n")
+        self.log_line(f"Автоматически выбрана встроенная прошивка: {selected['filename']}\n")
         self._update_firmware_summary()
 
     def _update_firmware_summary(self):
         profile_name = self.profile_name_var.get().strip() if hasattr(self, "profile_name_var") else "—"
         panel = (self.device_info or {}).get("panel") or (
-            self._profile_target_panel() if hasattr(self, "profile_device_var") else "35")
-        panel_label = "5″ · альбомная" if panel == "50" else (
-            self.profile_device_var.get() if hasattr(self, "profile_device_var") else "3.5″")
-        device_line = "Устройство не опознано — будет использован выбранный форм-фактор профиля."
+            self._firmware_target_panel() if hasattr(self, "firmware_target_var") else "35")
+        panel_label = "5.0″ · RGB · 800×480" if panel == "50" else "3.5″ · SPI · 480×320"
+        device_line = "Устройство не опознано. Для первой установки используется выбранная целевая панель."
         if self.device_info:
             device_line = (f'Обнаружено устройство: {panel_label} · '
                            f'установленная версия {self.device_info.get("version", "неизвестна")}')

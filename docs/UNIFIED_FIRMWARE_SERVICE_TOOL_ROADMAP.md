@@ -319,3 +319,55 @@ Still in progress:
 - The 7-inch geometry and chat selection are implemented; validation remains pending on the latest Windows workflow.
 
 - Follow-up hardening: the embedded rank/group lists now refresh when the selected profile changes, so the persistent editor cannot retain stale entries from the previously selected profile.
+
+
+### 2026-12-08 — UI integration smoke alignment
+
+- Updated the outer real-Tk smoke assertion to expect the fifth embedded «Справочники» tab introduced in the Profile Designer. This was the exact remaining failure in Windows CI after the 7-inch preview assertion was corrected.
+- The UI branch is isolated as `work/ui-preview-and-tests`; no firmware or hardware target changes are included.
+
+
+### 2026-12-08 — 7-inch preview aligned to firmware framebuffer
+
+- Cross-checked `GermesChatUI.cpp` and `GermesBoard::ui()` geometry: both 5-inch and 7-inch landscape panels use an 800×480 logical framebuffer. Corrected the earlier desktop-only 1024×600 assumption; 7-inch preview now uses the firmware's actual 800×480 layout and tablet split-chat behavior.
+- Strengthened the Tk smoke test to explicitly select the Themes/live-screen preview before asserting the 7-inch chat and input widgets. This prevents a false failure from testing the dossier inspector preview instead of the device screen.
+- This is grounded in firmware source geometry, not a physical 7-inch board test. 7-inch firmware build/hardware validation remains deferred.
+
+- Chat input placeholder now matches the firmware string exactly (`Сообщение...`), rather than using a typographic ellipsis in the desktop preview.
+
+
+### 2026-12-08 — Preview typography and tile geometry matched to LVGL metrics
+
+- Compared the desktop renderer against GermesBoard::uiFor(), GermesUI::buildMenu(), GermesUI::addStatusBar(), GermesUI::addNavHeader() and GermesTheme font helpers.
+- Matched the exact compact landscape vs portrait icon/label vertical offsets; the old preview incorrectly used portrait offsets for the 3.5-inch landscape layout.
+- Matched logical font sizes to the firmware's fontSmall/fontNormal/fontMedium tiers: status strip, menu title, tile labels, footer, chat title/subtitle and message input. The home title is now left-aligned at the board's configured padding, as in LVGL.
+- This improves visual correspondence without changing firmware UI or board behavior. The real-Tk smoke and static geometry checks are rerun in CI.
+
+
+### 2026-12-08 — Firmware target decoupled from profile preview
+
+- Found a product-architecture bug: the firmware catalog target was inferred from the Profile Designer preview diagonal. Selecting the 7-inch preview could silently select the 3.5-inch firmware, and changing the preview also re-ran firmware selection.
+- Added a separate firmware target selector (3.5-inch SPI / 5.0-inch RGB) on the firmware page. A successful device handshake overrides and locks this selector to the detected panel; without a handshake, the user explicitly chooses the target for first installation.
+- Profile preview changes now affect only the preview renderer and never the firmware package. 7-inch remains a preview-only mode and is not offered as a firmware target.
+- Added real-Tk smoke assertions that the 7-inch preview cannot change a selected 5-inch firmware target.
+
+
+### 2026-12-08 — Built-in firmware catalog supports multiple releases
+
+- Replaced the previous one-package-per-panel assumption. The firmware page now has a version selector populated only from the embedded, SHA-256-validated catalog; it is not a file/package picker.
+- When several validated releases exist for the detected/selected panel, versions are sorted numerically and the newest is selected by default. The user can switch between bundled releases without browsing for ZIP files.
+- Catalog validation is cached for the app session to avoid re-hashing every large firmware ZIP whenever the user changes the target panel or returns to the firmware page.
+- Empty catalog remains explicit: no version is fabricated and installation stays disabled. This repository still has no firmware ZIP packages staged, so release build remains gated until actual 3.5″/5″ packages are built.
+
+
+## Parallel continuation checkpoints — 2026-12-08
+
+Work is intentionally split into independent review branches so Windows CI/package builds can run while other work continues:
+
+1. **PR #3 — `work/ui-preview-and-tests`**: single-window Profile Designer, firmware-derived preview geometry/typography, separate firmware target selection, multi-version embedded catalog UI. Merge this baseline first because the other branches' Tk smoke tests depend on the corrected preview behavior.
+2. **PR #4 — `work/device-transport-unification`**: shared `EspToolTransport` for firmware preflight/erase/write and Map Studio partition discovery/LittleFS update/readback. Keep live-device USB service protocol separate from ROM-loader operations. Merge/test after PR #3.
+3. **PR #5 — `work/offline-exe-verification`**: fail-closed release catalog staging, atomic replacement, duplicate/missing version rejection, both supported panels required, frozen resource-path checks, and isolated GUI/CLI EXE smoke. Merge after PR #3 and PR #4.
+
+After these branches are integrated, run `.github/workflows/horizon-os-offline-release.yml`. It builds the 3.5-inch and 5-inch packages from the pinned firmware source, embeds both in the one-file Windows EXE, and tests the EXEs from a directory containing only the two executables. The artifact remains explicitly CI-UNTESTED until physical panel validation.
+
+Next work after these merge checkpoints: complete the device service protocol (HELLO/IDENTIFY, diagnostics, partition/log reporting, profile apply, update/rollback), then perform clean offline Windows VM acceptance and hardware tests. Do not mark the 7-inch firmware target supported until its board/panel build and physical validation are completed.

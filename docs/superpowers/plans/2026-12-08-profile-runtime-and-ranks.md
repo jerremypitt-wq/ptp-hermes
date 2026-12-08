@@ -70,7 +70,6 @@
 - [ ] Step 1: Add `test_valid_profile_load`, `test_unsupported_schema_is_rejected`, `test_truncated_profile_is_rejected`, `test_invalid_rank_id_is_rejected`, `test_unknown_permission_is_neutral`, `test_profile_size_limit_is_enforced` and `test_corrupt_active_profile_keeps_last_good_copy` to `tools/tests/test_profile_runtime.py`.
 - [ ] Step 2: Run `python tools/tests/test_profile_runtime.py`.
   Expected: FAIL because the profile runtime does not exist.
-  Expected: FAIL because the profile runtime does not exist.
 - [ ] Step 3: Implement bounded parsing and validation using the existing profile schema contract; avoid allocating unbounded nested structures.
 - [ ] Step 4: Implement active-profile staging and last-known-good recovery; do not format the filesystem or overwrite user dossier data.
 - [ ] Step 5: Run `python tools/tests/test_profile_runtime.py` and `python tools/tests/test_firmware_profile.py`.
@@ -94,7 +93,6 @@
 
 - [ ] Step 1: Add `test_announcement_send_uses_rank_capability`, `test_global_map_publish_uses_rank_capability`, `test_edit_any_uses_rank_capability`, `test_delete_any_uses_rank_capability`, `test_custom_rank_uses_its_own_permissions`, `test_renamed_rank_keeps_permissions` and `test_unknown_rank_has_no_capabilities` to `tools/tests/test_rank_permissions_runtime.py`.
 - [ ] Step 2: Run `python tools/tests/test_rank_permissions_runtime.py`.
-  Expected: FAIL for the current hard-coded announcement threshold and fixed four-entry runtime mapping.
   Expected: FAIL for the current hard-coded announcement threshold and fixed four-entry runtime mapping.
 - [ ] Step 3: Route all relevant action checks through the common capability query; preserve own-object ownership rules and the current behavior of sharing directly with a contact.
 - [ ] Step 4: Verify that both the UI affordance and the final submit/delete handler enforce the same local permission.
@@ -121,7 +119,7 @@
   Expected: FAIL for custom rank round-trip and runtime profile lookup until implemented.
 - [ ] Step 3: Replace hard-coded rank dropdown options with active-profile options while preserving the existing dossier editor and Master-PIN gate.
 - [ ] Step 4: Save the stable rank ID, derive the local display label and permission mask from the profile, and retain neutral display for unknown IDs.
-- [ ] Step 5: Run `python tools/tests/test_dossier_identity_wire.py`, profile tests and both firmware builds.
+- [ ] Step 5: Run `python tools/tests/test_dossier_identity_wire.py`, `python -m unittest tools.tests.test_service_center_profiles -v`, `python tools/tests/test_firmware_profile.py` and both firmware builds.
   Expected: PASS; a rank chosen in the dossier is persisted and announced without changing Meshtastic transport.
 - [ ] Step 6: Commit `feat(dossier): select profile ranks on device`.
 
@@ -130,6 +128,7 @@
 **Files:**
 - Integrate with: HZSC/2 profile-transfer API from `2026-12-08-usb-service-protocol.md`.
 - Modify: `tools/tests/test_service_center_profiles.py`
+- Create: `tools/tests/test_profile_apply_transaction.py`.
 - Add: firmware/native storage transaction tests.
 
 **Interfaces:**

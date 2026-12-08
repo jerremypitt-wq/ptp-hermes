@@ -28,6 +28,7 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import DeviceWorker, resolve_serial_port  # noqa: E402
+from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, add_dossier_option, builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option, remove_dossier_option, save_profile,
 )
@@ -361,7 +362,7 @@ class App(tk.Tk):
             row=1, column=0, columnspan=2, sticky="ew", padx=(0, 8))
         self.browse_btn = ttk.Button(package_card, text="Обзор…", command=self.browse_zip)
         self.browse_btn.grid(row=1, column=2, sticky="e")
-        self.pkg_info = tk.Label(
+        self.embedded_btn = ttk.Button(package_card, text="В приложении",\n                                       command=self.browse_embedded_firmware)\n        self.embedded_btn.grid(row=1, column=3, sticky="e", padx=(8, 0))\n        self.pkg_info = tk.Label(
             package_card, text="Выбери ZIP-пакет прошивки или данных карты.",
             justify=tk.LEFT, anchor=tk.W, bg="#18222b", fg="#a6b4bf",
             padx=0, pady=10, font=("Segoe UI", 9), wraplength=850)
@@ -1087,8 +1088,51 @@ class App(tk.Tk):
             title="Выбери ZIP-пакет прошивки или данных",
             filetypes=[("ZIP-пакеты", "*.zip"), ("Все файлы", "*.*")],
         )
-        if not path:
+        if path:
+            self.load_zip_path(path)
+
+    def browse_embedded_firmware(self):
+        try:
+            entries = load_catalog()
+        except CatalogError as error:
+            messagebox.showerror("Встроенный каталог прошивок", str(error), parent=self)
             return
+        if not entries:
+            messagebox.showinfo(
+                "Каталог Horizon OS",
+                "В этот выпуск приложения пока не встроены пакеты прошивок. "
+                "Выбери ZIP вручную или скачай автономный release-пакет.",
+                parent=self)
+            return
+        window = tk.Toplevel(self)
+        window.title("Прошивки, встроенные в приложение")
+        window.transient(self)
+        window.grab_set()
+        window.geometry("640x330")
+        ttk.Label(window, text="Пакет прошивки · панель · версия",
+                  style="Section.TLabel").pack(anchor="w", padx=16, pady=(16, 8))
+        listing = tk.Listbox(window, exportselection=False, height=10,
+                             bg="#10171d", fg="#e7edf3",
+                             selectbackground="#285b56", activestyle="none")
+        listing.pack(fill=tk.BOTH, expand=True, padx=16, pady=4)
+        for entry in entries:
+            listing.insert(tk.END, f'{entry["label"]}  [{entry["panel"]}″]  ·  {entry["filename"]}')
+        listing.selection_set(0)
+        def select_package(_event=None):
+            selected = listing.curselection()
+            if not selected:
+                return
+            path = entries[selected[0]]["file"]
+            window.destroy()
+            self.load_zip_path(path)
+        listing.bind("<Double-Button-1>", select_package)
+        footer = ttk.Frame(window)
+        footer.pack(fill=tk.X, padx=16, pady=12)
+        ttk.Button(footer, text="Установить выбранный пакет",
+                   style="Primary.TButton", command=select_package).pack(side=tk.RIGHT)
+        ttk.Button(footer, text="Отмена", command=window.destroy).pack(side=tk.RIGHT, padx=8)
+
+    def load_zip_path(self, path):
         self._close_pkg()
         pkg = zpkg.ZipPackage(path)
         if not pkg.ok:

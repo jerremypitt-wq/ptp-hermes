@@ -13,8 +13,8 @@ profile = next(item for item in builtin_profiles() if item["profileId"] == "buil
 bundle = encode_dossier_bundle(profile)
 values = ", ".join(f"0x{byte:02X}" for byte in bundle)
 first_rank_offset = 8 + bundle[7] + 2
-second_rank_offset = first_rank_offset + 3 + bundle[first_rank_offset + 2]
-first_rank_label_offset = first_rank_offset + 3
+second_rank_offset = first_rank_offset + 4 + bundle[first_rank_offset + 2] + bundle[first_rank_offset + 3]
+first_rank_label_offset = first_rank_offset + 4 + bundle[first_rank_offset + 2]
 source = r"""
 #include <cassert>
 #include <cstddef>
@@ -43,7 +43,7 @@ int main() {
 
     uint8_t badMask[sizeof(bytes)];
     for (size_t i = 0; i < sizeof(bytes); ++i) badMask[i] = bytes[i];
-    // Header(8) + profile ID(14) + defaults(2) + first rank record(3) + label(7)
+    // Offsets are calculated from the length-delimited first rank record.
     const size_t secondRank = {second_rank_offset};
     badMask[secondRank + 1] = 0x80;
     assert(!parse(badMask, sizeof(badMask), parsed));

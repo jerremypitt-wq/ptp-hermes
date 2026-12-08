@@ -366,7 +366,7 @@ const Pair kTable[] = {
     {"Удалить ВСЮ историю личных сообщений на этом приборе?", "Delete ALL direct message history on this device?"},
     {"Выбери контакт", "Pick a contact"},
     {"Выбери контакт слева", "Pick a contact on the left"},
-    {"Объявления - с ранга Офицер", "Announcements need Officer rank or higher"},
+    {"Нет права отправлять сообщения в канал объявлений", "You do not have permission to send announcements"},
     {"Кому отправить точку", "Who gets the point"},
     {"Выбери раздел", "Pick a section"},
     {"Лог", "Log"},

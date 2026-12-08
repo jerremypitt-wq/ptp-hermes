@@ -143,6 +143,8 @@ def request_rom_download(port, timeout=2.5):
         while time.monotonic() < deadline:
             line = link.readline().strip()
             if line == b"HZSC/1 READY":
+                # Firmware flushes the acknowledgement before a 120 ms restart delay.
+                time.sleep(0.25)
                 return True
         return False
     finally:

@@ -41,6 +41,13 @@ def _option_id(value: object, field: str) -> bytes:
     return encoded
 
 
+def _profile_id(value: object) -> bytes:
+    encoded = _utf8(value, "profileId", 96)
+    if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{2,95}", encoded):
+        raise ProfileError("profileId: ожидается стабильный ASCII ID длиной 3–96 байт")
+    return encoded
+
+
 def encode_dossier_bundle(profile: object) -> bytes:
     """Validate a profile and encode its full dossier catalogs deterministically."""
     data = validate_profile(profile)
@@ -52,9 +59,7 @@ def encode_dossier_bundle(profile: object) -> bytes:
     if not 1 <= len(groups) <= MAX_GROUPS:
         raise ProfileError(f"Для устройства требуется от 1 до {MAX_GROUPS} подразделений")
 
-    profile_id = _option_id(data["profileId"], "profileId")
-    if len(profile_id) < 3:
-        raise ProfileError("profileId должен содержать не менее 3 символов")
+    profile_id = _profile_id(data["profileId"])
 
     rank_by_id = {item["id"]: item for item in ranks}
     group_by_id = {item["id"]: item for item in groups}

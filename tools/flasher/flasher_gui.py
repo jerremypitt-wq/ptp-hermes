@@ -423,13 +423,23 @@ class App(tk.Tk):
         self.refresh_btn = ttk.Button(connection_card, text="Обновить",
                                       command=self.refresh_ports)
         self.refresh_btn.grid(row=1, column=2)
+        ttk.Label(connection_card, text="Целевая панель").grid(
+            row=2, column=0, sticky="w", pady=(12, 0))
+        self.firmware_target_var = tk.StringVar(value="3.5″ · SPI")
+        self.firmware_target_combo = ttk.Combobox(
+            connection_card, textvariable=self.firmware_target_var,
+            state="readonly", values=("3.5″ · SPI", "5.0″ · RGB"), width=22)
+        self.firmware_target_combo.grid(
+            row=2, column=1, sticky="w", padx=10, pady=(12, 0))
+        self.firmware_target_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._select_embedded_firmware())
         self.first_install_var = tk.BooleanVar(value=False)
         self.first_install_check = ttk.Checkbutton(
             connection_card,
             text="Первичная установка на новое устройство (потребуется BOOT/RESET)",
             variable=self.first_install_var, command=self._update_firmware_summary)
         self.first_install_check.grid(
-            row=2, column=0, columnspan=3, sticky="w", pady=(12, 0))
+            row=3, column=0, columnspan=3, sticky="w", pady=(12, 0))
         options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         options_card.columnconfigure(0, weight=1)
@@ -1717,8 +1727,8 @@ class App(tk.Tk):
 
     # --- встроенная прошивка ---
 
-    def _profile_target_panel(self):
-        return "50" if self.profile_device_var.get().startswith("5") else "35"
+    def _firmware_target_panel(self):
+        return "50" if self.firmware_target_var.get().startswith("5") else "35"
 
     def _profile_device_changed(self):
         if hasattr(self, "profile_preview_screen_var"):
@@ -1726,12 +1736,18 @@ class App(tk.Tk):
                 "Общий чат" if self.profile_device_var.get() in (
                     "5″ · альбомная", "7″ · альбомная")
                 else "Главное меню")
+        # Preview geometry is presentation only. It must never choose a flash target.
         self._refresh_profile_preview()
-        if not self.device_info:
-            self._select_embedded_firmware()
 
     def _select_embedded_firmware(self):
-        panel = (self.device_info or {}).get("panel") or self._profile_target_panel()
+        detected = (self.device_info or {}).get("panel")
+        if detected in {"35", "50"}:
+            panel = detected
+            self.firmware_target_var.set("5.0″ · RGB" if panel == "50" else "3.5″ · SPI")
+            self.firmware_target_combo.config(state=tk.DISABLED)
+        else:
+            panel = self._firmware_target_panel()
+            self.firmware_target_combo.config(state="readonly")
         try:
             entries = load_catalog()
         except CatalogError as error:
@@ -1743,7 +1759,7 @@ class App(tk.Tk):
         if len(matches) != 1:
             self._close_pkg()
             self.flash_btn.config(state=tk.DISABLED)
-            panel_label = "5″" if panel == "50" else "3.5″"
+            panel_label = "5.0″ RGB" if panel == "50" else "3.5″ SPI"
             self.pkg_info.config(
                 text=f"Для панели {panel_label} в этот автономный выпуск не встроена прошивка. "
                      "Нужен полный release Сервисного Центра с прошивками внутри.")
@@ -1772,10 +1788,9 @@ class App(tk.Tk):
     def _update_firmware_summary(self):
         profile_name = self.profile_name_var.get().strip() if hasattr(self, "profile_name_var") else "—"
         panel = (self.device_info or {}).get("panel") or (
-            self._profile_target_panel() if hasattr(self, "profile_device_var") else "35")
-        panel_label = "5″ · альбомная" if panel == "50" else (
-            self.profile_device_var.get() if hasattr(self, "profile_device_var") else "3.5″")
-        device_line = "Устройство не опознано — будет использован выбранный форм-фактор профиля."
+            self._firmware_target_panel() if hasattr(self, "firmware_target_var") else "35")
+        panel_label = "5.0″ · RGB · 800×480" if panel == "50" else "3.5″ · SPI · 480×320"
+        device_line = "Устройство не опознано. Для первой установки используется выбранная целевая панель."
         if self.device_info:
             device_line = (f'Обнаружено устройство: {panel_label} · '
                            f'установленная версия {self.device_info.get("version", "неизвестна")}')

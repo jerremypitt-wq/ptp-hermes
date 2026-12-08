@@ -360,18 +360,19 @@ Still in progress:
 - Empty catalog remains explicit: no version is fabricated and installation stays disabled. This repository still has no firmware ZIP packages staged, so release build remains gated until actual 3.5″/5″ packages are built.
 
 
-## Parallel continuation checkpoints — 2026-12-08 (updated after UI integration)
+## Parallel continuation checkpoints — 2026-12-08 (current)
 
-The first workstream is integrated into horizon-os:
-- **PR #3 merged** as `b0c2f2c572aa67930a3bef96471d1eae50cf9d65`. The Profile Designer is a single-window workspace; preview geometry/typography follows firmware metrics; the firmware target is independent from preview; the embedded catalog UI supports multiple validated versions.
-- Windows CI passed on the final PR #3 head: project tests, real Tk smoke, one-file GUI/CLI packaging, and frozen GUI/CLI smoke. The embedded catalog in that test build was empty, so this is not a package-backed offline installer or hardware validation.
+Integrated into horizon-os:
+- **PR #3 merged** as `b0c2f2c572aa67930a3bef96471d1eae50cf9d65`: single-window Profile Designer, firmware-derived preview geometry/typography, independent firmware target selection, multi-version embedded catalog UI.
+- **PR #8 merged** as `896eb047c2f3d02ce546d5da23333feb0b625792`: shared `EspToolTransport` for firmware preflight/erase/write and Map Studio partition discovery/LittleFS update/readback.
+- Both merged workstreams passed Windows CI tests, real Tk smoke, one-file GUI/CLI packaging and frozen GUI/CLI smoke. No physical PDA/USB hardware validation is claimed.
 
-The remaining work is kept in two independent branches:
-1. **PR #8 — `work/device-transport-v2`**: one `EspToolTransport` for firmware preflight/erase/write and Map Studio partition discovery/LittleFS update/readback. It is rebased on the integrated UI baseline. Windows CI is rerunning after correcting a stale source assertion; hardware validation remains pending.
-2. **PR #9 — `work/offline-exe-v2`**: fail-closed and atomic firmware catalog staging, required 3.5-inch + 5-inch packages, version/panel uniqueness, frozen resource-path checks, and isolated GUI/CLI EXE smoke. Its Windows workflow is in progress. The automated release workflow builds packages from pinned firmware sources and marks outputs CI-UNTESTED.
+Active work:
+1. **PR #11 — `work/offline-exe-v3`**: fail-closed and atomic firmware catalog staging, required 3.5-inch + 5-inch packages, version/panel uniqueness, frozen resource-path checks, and isolated GUI/CLI EXE smoke. Windows CI is running against the integrated base.
+2. After PR #11 merges, the changed `.github/workflows/horizon-os-offline-release.yml` should trigger the automated firmware-package + offline installer pipeline. It builds packages from pinned firmware sources, embeds both panels and labels the artifact CI-UNTESTED.
 
-Older draft branches/PRs #4, #5, #6 and #7 were closed after their changes were rebased onto the integrated UI baseline; continue from PR #8 and PR #9, not those older branches.
+Older draft branches/PRs #4, #5, #6, #7, #9 and #10 were closed after their changes were rebased or superseded. Continue from PR #11; do not resume those old branches.
 
-After PR #8 and PR #9 are integrated, run `.github/workflows/horizon-os-offline-release.yml`. It builds the 3.5-inch and 5-inch packages from the pinned firmware source, embeds both in the one-file Windows EXE, and tests the EXEs from a directory containing only the two executables. The artifact remains explicitly CI-UNTESTED until physical panel validation.
+The checked-in firmware catalog remains empty. A complete package-backed offline installer is not available until the automated release workflow produces a non-empty catalog and the resulting EXE passes the isolated-folder test. A clean network-disabled Windows VM test and physical PDA flash/boot/data-preservation tests remain release acceptance items.
 
-Next work after these merge checkpoints: complete the device service protocol (HELLO/IDENTIFY, diagnostics, partition/log reporting, profile apply, update/rollback), then perform clean offline Windows VM acceptance and hardware tests. Do not mark the 7-inch firmware target supported until its board/panel build and physical validation are completed.
+Next work after PR #11: complete the device service protocol (current firmware commands are INFO, RIGHTS and BOOT only; diagnostics, partition/log reporting, profile apply, update/rollback and recovery authorization are still future work), then perform clean offline Windows VM acceptance and hardware tests. Do not mark the 7-inch firmware target supported until its board/panel build and physical validation are completed.

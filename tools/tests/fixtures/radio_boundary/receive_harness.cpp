@@ -2,6 +2,7 @@
 // Нет реального контроллера, файловой системы, шифрования или радио.
 #include "germes/GermesMeshtasticRx.h"
 #include "germes/GermesTimeSync.h"
+#include "germes/HzDossierIdentity.h"
 #include "germes/HzPendingTextAuth.h"
 #include "germes/IHzNodeWriter.h"
 #include <cassert>
@@ -21,6 +22,8 @@ constexpr uint8_t kHzSendOk = 0;
 constexpr uint32_t kTimeSyncMinEpoch = 1704067200u, kTimeSyncMaxEpoch = 2082758400u;
 constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
 constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
+constexpr const char *kDossier2BeaconPrefix = "GM:DOSSIER2:";
+constexpr size_t kDossier2BeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
 constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
 constexpr const char *kPoi2Prefix = "GM:POI2:";
@@ -67,6 +70,8 @@ struct GermesDossierInfo {
     std::string callsign;
     uint8_t rank = 0, group = 0;
     uint32_t timestamp = 0;
+    std::string rankId, groupId;
+    bool hasStableKeys = false;
 };
 struct FakeStore {
     std::vector<SavedMessage> messages;
@@ -76,6 +81,14 @@ struct FakeStore {
     {
         assert(request == 0);
         messages.push_back({from, to, ts, ch, status, text, unread, persist});
+    }
+    void upsertDossierStable(uint32_t id, const char *callsign, const char *rankId, const char *groupId, uint32_t timestamp) {
+        auto &d = dossiers[id];
+        d.callsign = callsign;
+        d.rankId = rankId;
+        d.groupId = groupId;
+        d.timestamp = timestamp;
+        d.hasStableKeys = true;
     }
     const GermesDossierInfo *findDossier(uint32_t id) const {
         auto it = dossiers.find(id);

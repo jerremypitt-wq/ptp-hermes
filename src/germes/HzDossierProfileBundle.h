@@ -1,12 +1,12 @@
 #pragma once
 
-// Allocation-free validator for the HZDP v3 dossier, branding and home-menu bundle.
+// Allocation-free validator for the HZDP v4 dossier, branding, navigation and palette bundle.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 namespace HzDossierProfileBundle {
-static const uint8_t VERSION = 3;
+static const uint8_t VERSION = 4;
 static const size_t MAX_BYTES = 12288;
 static const uint8_t MAX_RANKS = 64;
 static const uint8_t MAX_GROUPS = 15;
@@ -46,6 +46,10 @@ struct Bundle {
     uint8_t menuCount;
     uint8_t defaultRankIndex;
     uint8_t defaultGroupIndex;
+    bool hasPalette;
+    char paletteThemeId[64];
+    char paletteVariant[17];
+    uint32_t palette[16]; // bg..tileEnd, in GermesPalette member order
     Rank ranks[MAX_RANKS];
     Group groups[MAX_GROUPS];
     MenuSection menu[32];
@@ -184,6 +188,29 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         offset += section.iconLength;
     }
     if (offset + 2 > length) return false;
+    const uint8_t themeIdLength = data[offset++];
+    const uint8_t variantLength = data[offset++];
+    if (themeIdLength == 0 || themeIdLength > 63 || variantLength == 0 || variantLength > 16 ||
+        offset + themeIdLength + variantLength + 48 + 2 > length ||
+        !optionIdValid(data + offset, themeIdLength)) return false;
+    memcpy(out.paletteThemeId, data + offset, themeIdLength);
+    out.paletteThemeId[themeIdLength] = '\0';
+    offset += themeIdLength;
+    for (uint8_t i = 0; i < variantLength; ++i) {
+        const uint8_t c = data[offset + i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) return false;
+        out.paletteVariant[i] = static_cast<char>(c);
+    }
+    out.paletteVariant[variantLength] = '\0';
+    offset += variantLength;
+    for (uint8_t i = 0; i < 16; ++i) {
+        out.palette[i] = (static_cast<uint32_t>(data[offset]) << 16) |
+                         (static_cast<uint32_t>(data[offset + 1]) << 8) |
+                         static_cast<uint32_t>(data[offset + 2]);
+        offset += 3;
+    }
+    out.hasPalette = true;
     out.defaultRankIndex = data[offset++];
     out.defaultGroupIndex = data[offset++];
     out.rankCount = rankCount;

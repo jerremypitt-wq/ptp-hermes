@@ -8,6 +8,7 @@ namespace HzDossierProfileRuntime {
 // If absent or invalid, callers retain the built-in Hermes/Horizon defaults.
 bool load();
 bool loaded();
+const uint32_t *paletteOverride();
 uint8_t rankCount();
 uint8_t groupCount();
 uint8_t menuCount();

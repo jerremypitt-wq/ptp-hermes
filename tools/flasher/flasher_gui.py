@@ -51,6 +51,7 @@ APP_TITLE = "Сервисный Центр Горизонт — обслужив
 AUTO_PORT = "Авто"
 PCT_RE = re.compile(r"\(\s*(\d{1,3})\s*%\)")
 LOG_LINE_CAP = 5000
+DIAGNOSTIC_LINE_CAP = 20000
 
 
 def parse_progress(text):
@@ -162,7 +163,7 @@ class FlashWorker(DeviceWorker):
             # DTR/RTS reset pulses: the user must not need BOOT/RESET on updates.
             preentered_download = bool(self.erase_all or self.manual_boot)
             if self.manual_boot and not self.erase_all:
-                self.q.put(("log", "Ручной ROM Download Mode: команда перехода пропущена.\\n"))
+                self.q.put(("log", "Ручной ROM Download Mode: команда перехода пропущена.\n"))
             elif not self.erase_all:
                 if port_vid != flasher.VID_ESP_JTAG:
                     self.fail(
@@ -172,7 +173,7 @@ class FlashWorker(DeviceWorker):
                         "ручной ROM Download Mode."
                     )
                     return
-                self.q.put(("log", f"USB VID={port_vid:04X}\\n"))
+                self.q.put(("log", f"USB VID={port_vid:04X}\n"))
                 self.q.put(("stage", "ПДА переводится в режим обновления через USB J2..."))
                 try:
                     preentered_download = request_rom_download(port)
@@ -284,6 +285,8 @@ class App(tk.Tk):
         except tk.TclError:
             pass
         self.q = queue.Queue()
+        self._log_buffer = []
+        self.diagnostic_text = None
         self.pkg = None
         self.pkg_baud = 921600
         self.worker = None
@@ -291,6 +294,13 @@ class App(tk.Tk):
         self.device_info = None
         self.write_stage = False
         self._build()
+        self.log_line("=== HORIZON SERVICE CENTER / DIAGNOSTICS ===\n")
+        self.log_line(f"Время запуска: {datetime.now().astimezone().isoformat()}\n")
+        self.log_line(f"ОС: {sys.platform} | Python: {sys.version.split()[0]}\n")
+        self.log_line(f"Исполняемый файл: {sys.executable}\n")
+        self.log_line(f"Приложение: {APP_TITLE}\n")
+        self.log_line(f"Frozen EXE: {bool(getattr(sys, 'frozen', False))}\n")
+        self.log_line("Лог содержит вывод операции, USB-протокола и traceback ошибок.\n\n")
         self.refresh_ports()
         self.after(100, self.poll)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -353,8 +363,9 @@ class App(tk.Tk):
             button.pack(fill=tk.X, padx=10, pady=3)
             self.nav_buttons[key] = button
         tk.Frame(rail, bg="#293740", height=1).pack(fill=tk.X, padx=16, pady=16)
-        ttk.Button(rail, text="◌   Диагностика", style="Nav.TButton",
-                   state=tk.DISABLED).pack(fill=tk.X, padx=10, pady=3)
+        self.diagnostics_button = ttk.Button(rail, text="◌   Диагностика", style="Nav.TButton",
+                   command=lambda: self.show_page("diagnostics"))
+        self.diagnostics_button.pack(fill=tk.X, padx=10, pady=3)
         tk.Label(rail, text="HORIZON OS\nСервисная среда", justify=tk.LEFT,
                  bg="#111920", fg="#657783", font=("Segoe UI", 8)).pack(
                      side=tk.BOTTOM, anchor="w", padx=20, pady=20)
@@ -386,6 +397,7 @@ class App(tk.Tk):
         self.pages["firmware"] = ttk.Frame(self.page_host)
         self.pages["profiles"] = ttk.Frame(self.page_host)
         self.pages["maps"] = ttk.Frame(self.page_host)
+        self.pages["diagnostics"] = ttk.Frame(self.page_host)
         for page in self.pages.values():
             page.grid(row=0, column=0, sticky="nsew")
             page.grid_remove()
@@ -501,6 +513,7 @@ class App(tk.Tk):
 
         self._build_profile_page()
         self._build_map_page()
+        self._build_diagnostics_page()
         self.show_page("overview")
 
     def _build_map_page(self):
@@ -524,6 +537,7 @@ class App(tk.Tk):
             "firmware": ("Прошивка", "Установка обновлений, обслуживание прошивки и данных устройства"),
             "profiles": ("Редактор профилей", "Настройка меню, оформления и стартового профиля ПДА"),
             "maps": ("Карты", "Единое рабочее пространство карт, этажей и общих точек"),
+            "diagnostics": ("Диагностика", "Живой журнал USB, прошивки и ошибок Service Center"),
         }
         title, subtitle = titles[page]
         self.page_title.configure(text=title)
@@ -2103,9 +2117,87 @@ class App(tk.Tk):
 
     # --- лог и выход ---
 
+
+    def report_callback_exception(self, exc, val, tb):
+        """Route uncaught Tk callback errors into the copyable diagnostic log."""
+        self.log_line("\n[GUI CALLBACK ERROR]\n")
+        self.log_line("".join(traceback.format_exception(exc, val, tb)))
+        self.log_line("\n")
+        try:
+            messagebox.showerror("Ошибка интерфейса",
+                                 "Ошибка записана в журнал диагностики.", parent=self)
+        except tk.TclError:
+            pass
+
+    def _build_diagnostics_page(self):
+        """Diagnostics is a first-class workspace page, not a detached editor window."""
+        page = self.pages["diagnostics"]
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(1, weight=1)
+        toolbar = ttk.Frame(page, style="Card.TFrame", padding=12)
+        toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        ttk.Label(toolbar, text="ЖУРНАЛ СОБЫТИЙ", style="Section.TLabel").pack(
+            side=tk.LEFT, padx=(0, 18))
+        ttk.Button(toolbar, text="Копировать весь лог",
+                   command=self.copy_diagnostics).pack(side=tk.LEFT, padx=4)
+        ttk.Button(toolbar, text="Выделить всё",
+                   command=self.select_all_diagnostics).pack(side=tk.LEFT, padx=4)
+        ttk.Button(toolbar, text="Сохранить…", command=self.save_log).pack(
+            side=tk.LEFT, padx=4)
+        ttk.Label(toolbar, text="Лог обновляется автоматически",
+                  style="Muted.TLabel").pack(side=tk.RIGHT)
+        card = ttk.Frame(page, style="Card.TFrame", padding=10)
+        card.grid(row=1, column=0, sticky="nsew")
+        card.rowconfigure(0, weight=1)
+        card.columnconfigure(0, weight=1)
+        viewer = scrolledtext.ScrolledText(
+            card, wrap=tk.NONE, state=tk.DISABLED, font=("Consolas", 10),
+            bg="#10171d", fg="#d2dedf", insertbackground="#ffffff",
+            selectbackground="#285b69", relief="flat", padx=10, pady=8)
+        viewer.grid(row=0, column=0, sticky="nsew")
+        viewer.bind("<Control-a>", lambda event: (
+            viewer.config(state=tk.NORMAL), viewer.tag_add("sel", "1.0", "end-1c"),
+            viewer.config(state=tk.DISABLED), "break"))
+        self.diagnostic_text = viewer
+
+    def open_diagnostics(self):
+        """Navigate to the integrated diagnostics workspace."""
+        self.show_page("diagnostics")
+
+    def copy_diagnostics(self):
+        viewer = self.diagnostic_text
+        text = viewer.get("1.0", "end-1c") if viewer is not None else "".join(self._log_buffer)
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update()
+        self.status_var.set(f"Журнал скопирован ({len(text)} символов)")
+
+    def select_all_diagnostics(self):
+        viewer = self.diagnostic_text
+        if viewer is None:
+            return
+        viewer.config(state=tk.NORMAL)
+        viewer.tag_add("sel", "1.0", "end-1c")
+        viewer.config(state=tk.DISABLED)
+        viewer.focus_set()
+
     def log_line(self, s):
+        text = str(s)
+        self._log_buffer.append(text)
+        if len(self._log_buffer) > DIAGNOSTIC_LINE_CAP:
+            del self._log_buffer[:len(self._log_buffer) - DIAGNOSTIC_LINE_CAP]
+        viewer = self.diagnostic_text
+        if viewer is not None:
+            try:
+                viewer.config(state=tk.NORMAL)
+                viewer.insert(tk.END, text)
+                viewer.see(tk.END)
+                viewer.config(state=tk.DISABLED)
+            except tk.TclError:
+                self.diagnostic_text = None
         self.log.config(state=tk.NORMAL)
-        self.log.insert(tk.END, s)
+
+        self.log.insert(tk.END, text)
         if int(self.log.index("end-1c").split(".")[0]) > LOG_LINE_CAP:
             self.log.delete("1.0", f"{LOG_LINE_CAP // 2}.0")
         self.log.see(tk.END)
@@ -2121,7 +2213,7 @@ class App(tk.Tk):
             return
         try:
             with open(path, "w", encoding="utf-8") as f:
-                f.write(self.log.get("1.0", tk.END))
+                f.write("".join(self._log_buffer))
             self.status_var.set(f"Лог сохранён: {path}")
         except OSError as e:
             messagebox.showerror("Лог", f"Не могу сохранить:\n{e}")
@@ -2175,7 +2267,7 @@ def main():
                         gui_smoke.run(app)
                     finally:
                         faulthandler.cancel_dump_traceback_later()
-                        trace.write(f"Self-test completed or raised; diagnostic file: {trace_path}\\n")
+                        trace.write(f"Self-test completed or raised; diagnostic file: {trace_path}\n")
             finally:
                 flasher.list_serial_ports = original_list_ports
                 messagebox.showerror = original_showerror

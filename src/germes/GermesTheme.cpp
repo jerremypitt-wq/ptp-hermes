@@ -4,6 +4,7 @@
 
 #include "germes/GermesTheme.h"
 #include "germes/GermesConfig.h"
+#include "germes/HzDossierProfileRuntime.h"
 #include <initializer_list>
 
 namespace {
@@ -147,7 +148,28 @@ const lv_font_t *GermesTheme::fontFor(uint8_t appearance, unsigned size)
 
 const GermesPalette &GermesTheme::current(void)
 {
-    return palette(GermesConfig::instance().theme);
+    const GermesPalette &base = palette(GermesConfig::instance().theme);
+    const uint32_t *custom = HzDossierProfileRuntime::paletteOverride();
+    if (!custom) return base;
+    static GermesPalette runtimePalette;
+    runtimePalette = base;
+    runtimePalette.bg = custom[0];
+    runtimePalette.panel = custom[1];
+    runtimePalette.panel2 = custom[2];
+    runtimePalette.border = custom[3];
+    runtimePalette.accent = custom[4];
+    runtimePalette.accentText = custom[5];
+    runtimePalette.text = custom[6];
+    runtimePalette.textDim = custom[7];
+    runtimePalette.incoming = custom[8];
+    runtimePalette.outgoing = custom[9];
+    runtimePalette.danger = custom[10];
+    runtimePalette.dangerText = custom[11];
+    runtimePalette.dangerFg = custom[12];
+    runtimePalette.ok = custom[13];
+    runtimePalette.headerBg = custom[14];
+    runtimePalette.tileEnd = custom[15];
+    return runtimePalette;
 }
 
 void GermesTheme::recolorTree(lv_obj_t *root, uint8_t previousTheme)

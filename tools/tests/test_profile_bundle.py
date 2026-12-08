@@ -1,4 +1,4 @@
-"""Tests for the deterministic HZDP v3 profile bundle."""
+"""Tests for the deterministic HZDP v4 profile bundle."""
 import copy
 import sys
 import unittest
@@ -16,7 +16,8 @@ def _rank_offset(bundle):
     offset = 11 + bundle[7] + bundle[8] + bundle[9]
     for _ in range(bundle[10]):
         offset += 4 + bundle[offset + 1] + bundle[offset + 2] + bundle[offset + 3]
-    return offset + 2
+    theme_id_len, variant_len = bundle[offset], bundle[offset + 1]
+    return offset + 2 + theme_id_len + variant_len + 48 + 2
 
 
 class DossierBundleTests(unittest.TestCase):
@@ -31,6 +32,12 @@ class DossierBundleTests(unittest.TestCase):
             self.assertEqual(decoded["profileId"], profile["profileId"])
             self.assertEqual(decoded["appTitle"], profile["ui"]["branding"]["appTitle"])
             self.assertEqual(decoded["subtitle"], profile["ui"]["branding"]["subtitle"])
+            selected = next(item for item in profile["themes"] if item["id"] == profile["ui"].get("defaultThemeId", profile["themes"][0]["id"]))
+            variant = profile["ui"].get("defaultThemeVariant") or selected.get("defaultVariant") or next(iter(selected["variants"]))
+            self.assertEqual(decoded["theme"]["id"], selected["id"])
+            self.assertEqual(decoded["theme"]["variant"], variant)
+            for field in ("bg", "accent", "text", "panel", "border", "tileEnd"):
+                self.assertEqual(decoded["theme"]["palette"][field], selected["variants"][variant][field])
             self.assertEqual(decoded["homeSections"], sorted(
                 [item for item in profile["ui"]["homeSections"] if item.get("enabled", True)],
                 key=lambda item: item["position"]))
@@ -42,6 +49,14 @@ class DossierBundleTests(unittest.TestCase):
                 self.assertEqual(actual["id"], expected["id"])
                 self.assertEqual(actual["legacyIndex"], expected["legacyIndex"])
                 self.assertEqual(actual["label"], expected["label"])
+
+    def test_profile_palette_is_applied_as_selected_variant(self):
+        profile = copy.deepcopy(self.profiles[0])
+        theme = next(item for item in profile["themes"] if item["id"] == profile["ui"]["defaultThemeId"])
+        variant = profile["ui"]["defaultThemeVariant"]
+        theme["variants"][variant]["accent"] = "#123456"
+        decoded = decode_dossier_bundle(encode_dossier_bundle(profile))
+        self.assertEqual(decoded["theme"]["palette"]["accent"], "#123456")
 
     def test_permission_masks_are_mapped_by_stable_legacy_index(self):
         profile = copy.deepcopy(self.profiles[0])

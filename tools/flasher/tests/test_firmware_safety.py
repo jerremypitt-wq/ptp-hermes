@@ -125,7 +125,7 @@ class FirmwareSafety(unittest.TestCase):
         read, write = self.calls
 
         self.assertIn("read-flash", read)
-        self.assertEqual(read[read.index("--before") + 1], "usb-reset")
+        self.assertEqual(read[read.index("--before") + 1], "no-reset")
         self.assertEqual(read[read.index("--after") + 1], "no-reset")
         self.assertIn("VID=303A", output)
         self.assertIn("--before usb-reset", output)
@@ -149,10 +149,11 @@ class FirmwareSafety(unittest.TestCase):
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG",
             "921600", False, True,
         )
-        with patch.object(flasher, "list_serial_ports", return_value=([], None)):
-            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
-                worker.start()
-                worker.join(timeout=10)
+        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+            with patch.object(flasher, "list_serial_ports", return_value=([], None)):
+                with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                    worker.start()
+                    worker.join(timeout=10)
         self.assertFalse(worker.is_alive())
         events = []
         while not q.empty():
@@ -166,7 +167,7 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
         logs = "".join(item[1] for item in events if item[0] == "log")
         self.assertIn("VID=303A", logs)
-        self.assertIn("--before usb-reset", logs)
+        self.assertIn("--before no-reset", logs)
 
     def test_running_device_update_requires_usb_j2_service_handshake(self):
         manifest, error = flasher.load_manifest(self.root)
@@ -619,10 +620,12 @@ class FirmwareSafety(unittest.TestCase):
         manifest, error = flasher.load_manifest(self.root)
         self.assertIsNone(error)
         q = queue.Queue()
-        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", False, True)
-        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
-            worker.start()
-            worker.join(timeout=10)
+        worker = flasher_gui.FlashWorker(
+            q, manifest, "COM8 [303A:1001] USB Serial/JTAG", "921600", False, True)
+        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
         self.assertFalse(worker.is_alive())
         events = []
         while not q.empty():
@@ -659,10 +662,12 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIsNone(error)
         self.device_table = table(FS_OFFSET + 0x10000, FS_SIZE - 0x10000)
         q = queue.Queue()
-        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", False, False)
-        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
-            worker.start()
-            worker.join(timeout=10)
+        worker = flasher_gui.FlashWorker(
+            q, manifest, "COM8 [303A:1001] USB Serial/JTAG", "921600", False, False)
+        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
         self.assertFalse(worker.is_alive())
         events = []
         while not q.empty():
@@ -676,10 +681,12 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIsNone(error)
         self.device_table = table(FS_OFFSET + 0x10000, FS_SIZE - 0x10000)
         q = queue.Queue()
-        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", False, True)
-        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
-            worker.start()
-            worker.join(timeout=10)
+        worker = flasher_gui.FlashWorker(
+            q, manifest, "COM8 [303A:1001] USB Serial/JTAG", "921600", False, True)
+        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
         self.assertFalse(worker.is_alive())
         events = []
         while not q.empty():

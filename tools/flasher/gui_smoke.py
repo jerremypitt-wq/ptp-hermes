@@ -37,7 +37,12 @@ def run(app):
     messagebox.showerror = _dialog_error
     try:
         app.withdraw()
-        bundled = load_catalog()  # hash-check firmware resources in the frozen EXE\n        panels = {entry["panel"] for entry in bundled}\n        _require(not bundled or panels <= {"35", "50"},\n                 "embedded catalog contains an unsupported panel target")\n        _require(hasattr(app, "embedded_btn"), "embedded firmware picker was not constructed")\n        _require(set(("overview", "firmware", "profiles")) <= set(app.pages),
+        bundled = load_catalog()  # hash-check firmware resources in the frozen EXE
+        panels = {entry["panel"] for entry in bundled}
+        _require(not bundled or panels <= {"35", "50"},
+                 "embedded catalog contains an unsupported panel target")
+        _require(hasattr(app, "embedded_btn"), "embedded firmware picker was not constructed")
+        _require(set(("overview", "firmware", "profiles")) <= set(app.pages),
                  "overview, firmware and profile designer pages were not constructed")
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",

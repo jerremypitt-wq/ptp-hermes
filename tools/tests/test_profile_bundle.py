@@ -25,9 +25,12 @@ class DossierBundleTests(unittest.TestCase):
             self.assertEqual(decoded["appTitle"], profile["ui"]["branding"]["appTitle"])
             self.assertEqual(decoded["subtitle"], profile["ui"]["branding"]["subtitle"])
             self.assertEqual(len(decoded["ranks"]), len(profile["dossier"]["rankOptions"]))
-            self.assertEqual(len(decoded["groups"]), len(profile["dossier"]["groupOptions"]))\n            for actual, expected in zip(decoded["groups"], profile["dossier"]["groupOptions"]):\n                self.assertEqual(actual["id"], expected["id"])
+            self.assertEqual(len(decoded["groups"]), len(profile["dossier"]["groupOptions"]))
+            for actual, expected in zip(decoded["groups"], profile["dossier"]["groupOptions"]):
+                self.assertEqual(actual["id"], expected["id"])
             for actual, expected in zip(decoded["ranks"], profile["dossier"]["rankOptions"]):
-                self.assertEqual(actual["id"], expected["id"])\n                self.assertEqual(actual["legacyIndex"], expected["legacyIndex"])
+                self.assertEqual(actual["id"], expected["id"])
+                self.assertEqual(actual["legacyIndex"], expected["legacyIndex"])
                 self.assertEqual(actual["label"], expected["label"])
 
     def test_permission_masks_are_mapped_by_stable_legacy_index(self):

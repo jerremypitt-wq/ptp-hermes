@@ -39,6 +39,7 @@ from service_center.horizon_profiles import (  # noqa: E402
     rename_theme, remove_dossier_option, remove_theme, save_profile, update_access_profile,
     update_theme_palette,
 )
+from device_transport import EspToolTransport  # noqa: E402
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
@@ -125,11 +126,12 @@ class FlashWorker(DeviceWorker):
             return
 
         if m.get("kind") == "map-data":
+            transport = EspToolTransport(flasher, m, port, baud, port_vid)
             self.q.put(("progress", "marquee"))
             backup = data_update.update_device(
                 m, self.pkgdir, self.selected, port, baud,
                 progress=lambda text: self.q.put(("stage", text)),
-                vid_hint=port_vid,
+                vid_hint=port_vid, transport=transport,
             )
             self.q.put(("progress", 100))
             return True, "ГОТОВО: карта/точки обновлены без прошивки. " + f"Резервная копия: {backup}"
@@ -187,7 +189,10 @@ class FlashWorker(DeviceWorker):
             initial_no_reset = flasher.prepare_firmware(
                 m, port, baud, self.skip_fs, self.write_layout, self.erase_all,
                 port_vid=port_vid, preentered_download=preentered_download,
+                transport_class=EspToolTransport,
             )
+            # Construct the write transport only after preflight fixes reset policy.
+            transport = EspToolTransport(flasher, m, port, baud, port_vid)
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))
             return
@@ -195,8 +200,8 @@ class FlashWorker(DeviceWorker):
         if self.erase_all:
             self.q.put(("stage", "Стирание всего чипа..."))
             self.q.put(("progress", "marquee"))
-            code, err = flasher.run_esptool(
-                flasher.global_argv(m, port, baud, after="no-reset") + ["erase-flash"]
+            code, err = transport.run(
+                transport.argv(after="no-reset") + ["erase-flash"]
             )
             if err or code != 0:
                 self.fail(flasher.fail_text("Стирание не удалось", code, err, buttonless=preentered_download))
@@ -206,7 +211,7 @@ class FlashWorker(DeviceWorker):
 
         self.q.put(("stage", "Запись прошивки..."))
         self.q.put(("progress", 0))
-        code, err = flasher.run_esptool(
+        code, err = transport.run(
             flasher.build_write_argv(
                 m, port, baud, self.skip_fs, self.write_layout, initial_no_reset
             )
@@ -241,6 +246,8 @@ class MapUploadWorker(DeviceWorker):
             self.project, self.port, self.baud,
             progress=lambda text: self.q.put(("stage", text)),
             vid_hint=self.vid_hint,
+            transport=EspToolTransport(flasher, {"chip": "esp32s3"},
+                                       self.port, self.baud, self.vid_hint),
         )
         self.q.put(("progress", 100))
         return True, f"Карты и точки записаны. Резервная копия: {backup}"

@@ -60,7 +60,7 @@ def compile_run(command):
 class MeshtasticPkiPath(unittest.TestCase):
     def test_fixtures_match_project_pins(self):
         checked_sources()
-        self.assertIn(PINS["Router.cpp.gz"][1], (ROOT / ".github/workflows/germes-firmware-build.yml").read_text())
+        self.assertIn(PINS["Router.cpp.gz"][1], (ROOT / ".github/workflows/horizon-os-offline-release.yml").read_text())
         self.assertIn(PINS["ViewController-upstream.cpp.gz"][1], (ROOT / "fw/overlay.py").read_text())
         self.assertIn(PINS["ViewController-fork.cpp.gz"][1], (ROOT / "platformio.ini").read_text())
         self.assertEqual(hashlib.sha256(PROTO_ARCHIVE.read_bytes()).hexdigest(),

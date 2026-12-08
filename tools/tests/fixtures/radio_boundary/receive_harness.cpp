@@ -95,7 +95,14 @@ struct FakeStore {
         return it == dossiers.end() ? nullptr : &it->second;
     }
     void upsertDossier(uint32_t id, const char *callsign, uint8_t rank, uint8_t group, uint32_t timestamp) {
-        dossiers[id] = {callsign, rank, group, timestamp};
+        auto &d = dossiers[id];
+        d.callsign = callsign;
+        d.rank = rank;
+        d.group = group;
+        d.timestamp = timestamp;
+        d.rankId.clear();
+        d.groupId.clear();
+        d.hasStableKeys = false;
     }
 };
 struct NodePosition {

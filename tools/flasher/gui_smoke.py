@@ -50,7 +50,10 @@ def run(app):
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",
                  "firmware navigation did not activate its page")
-        _require(hasattr(app, "flash_btn") and hasattr(app, "first_install_check") and hasattr(app, "manual_boot_check") and hasattr(app, "manual_boot_check"),
+        if bundled:
+            _require(app.pkg is not None,
+                     "embedded firmware catalog was present but no panel package was selected")
+        _require(hasattr(app, "flash_btn") and hasattr(app, "first_install_check") and hasattr(app, "manual_boot_check"),
                  "one-click firmware controls were not constructed")
         _require(app.flash_btn.cget("text") == "УСТАНОВИТЬ ПРОШИВКУ",
                  "firmware action is not the single install action")

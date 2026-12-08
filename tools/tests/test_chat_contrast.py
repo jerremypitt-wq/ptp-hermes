@@ -48,7 +48,7 @@ class ChatContrast(unittest.TestCase):
         end = chat.index("void GermesUI::buildChat(void)", start)
         pane = chat[start:end]
         self.assertIn("return GermesBoard::ui().twoPane ? GermesBoard::ui().paneSplit : 0;", pane)
-        self.assertIn("if (chatPaneX() > 0)\\n        buildChatNav(top);", chat)
+        self.assertIn("if (chatPaneX() > 0)\n        buildChatNav(top);", chat)
         board = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
         self.assertIn("m.twoPane = (w > h)", board)
         self.assertIn("m.paneSplit = (int16_t)(w * 30 / 100)", board)

@@ -8,6 +8,8 @@ import sys
 import threading
 import traceback
 
+from .protocol_v2 import ServiceClient
+
 
 class QueueWriter:
     """File-like stdout/stderr sink that forwards text to the GUI queue."""
@@ -104,27 +106,14 @@ def _open_usb_service_port(port):
 
 
 def probe_device_info(port, timeout=1.5):
-    """Read the panel/version identity exposed by the running Horizon service."""
-    import time
-
+    """Negotiate HZSC/2 and read the running device identity."""
     link = _open_usb_service_port(port)
     try:
         link.reset_input_buffer()
-        link.write(b"HZSC/1 INFO\n")
-        link.flush()
-        deadline = time.monotonic() + max(0.2, float(timeout))
-        while time.monotonic() < deadline:
-            line = link.readline().decode("ascii", errors="ignore").strip()
-            if not line.startswith("HZSC/1 INFO "):
-                continue
-            fields = {}
-            for item in line[len("HZSC/1 INFO "):].split():
-                if "=" in item:
-                    key, value = item.split("=", 1)
-                    fields[key] = value
-            if fields.get("panel") in {"35", "50"} and fields.get("version"):
-                return fields
-            return None
+        client = ServiceClient(link, timeout=max(0.2, float(timeout)))
+        client.negotiate()
+        return client.identify()
+    except Exception:
         return None
     finally:
         link.close()
@@ -137,55 +126,35 @@ def request_rom_download(port, timeout=2.5):
     link = _open_usb_service_port(port)
     try:
         link.reset_input_buffer()
-        link.write(b"HZSC/1 BOOT\n")
-        link.flush()
-        deadline = time.monotonic() + max(0.5, float(timeout))
-        while time.monotonic() < deadline:
-            line = link.readline().strip()
-            if line == b"HZSC/1 READY":
-                # Firmware flushes the acknowledgement before a 120 ms restart delay.
-                time.sleep(0.25)
-                return True
+        client = ServiceClient(link, timeout=max(0.5, float(timeout)))
+        client.negotiate()
+        client.enter_rom_boot(timeout=max(0.5, float(timeout)))
+        # Firmware flushes the framed acknowledgement before its 120 ms restart.
+        time.sleep(0.25)
+        return True
+    except Exception:
         return False
     finally:
         link.close()
 
 
-
 def apply_rank_permissions(port, masks, timeout=25.0):
-    """Persist the four rank permission masks through the running USB service."""
-    import time
-
-    values = tuple(int(value) for value in masks)
-    if len(values) != 4 or any(value < 0 or value > 0x0F for value in values):
+    """Apply the active profile's four rank permission masks over HZSC/2."""
+    if not isinstance(masks, (tuple, list)) or len(masks) != 4:
         raise ValueError("Для игровых прав нужны четыре маски 0..15")
-    command = ("HZSC/1 RIGHTS " + ",".join(str(value) for value in values)).encode("ascii") + bytes([10])
-    deadline = time.monotonic() + max(1.0, float(timeout))
-    last_error = None
-    while time.monotonic() < deadline:
-        link = None
-        try:
-            link = _open_usb_service_port(port)
-            link.reset_input_buffer()
-            link.write(command)
-            link.flush()
-            response_deadline = min(deadline, time.monotonic() + 1.0)
-            while time.monotonic() < response_deadline:
-                line = link.readline().strip()
-                if line == b"HZSC/1 RIGHTS OK":
-                    return True
-                if line.startswith(b"HZSC/1 RIGHTS "):
-                    last_error = line.decode("ascii", errors="replace")
-                    break
-        except Exception as error:  # USB device may be rebooting/re-enumerating
-            last_error = str(error)
-        finally:
-            if link is not None:
-                try:
-                    link.close()
-                except Exception:
-                    pass
-        time.sleep(0.35)
-    if last_error:
+    if any(isinstance(value, bool) or not isinstance(value, int) or
+           value < 0 or value > 0x0F for value in masks):
+        raise ValueError("Для игровых прав нужны четыре маски 0..15")
+
+    link = _open_usb_service_port(port)
+    try:
+        link.reset_input_buffer()
+        client = ServiceClient(link, timeout=max(1.0, min(float(timeout), 5.0)))
+        client.negotiate()
+        client.set_rank_permissions(masks)
+        return True
+    except Exception:
         return False
-    return False
+    finally:
+        link.close()
+

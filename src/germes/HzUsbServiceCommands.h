@@ -2,7 +2,7 @@
 
 // Pure HZSC/2 command validation and response construction. Hardware effects
 // (LittleFS writes and ROM reboot) are deliberately performed by the caller.
-#include "germes/HzUsbServiceProtocol.h"
+#include "HzUsbServiceProtocol.h"
 #include <stdio.h>
 #include <string.h>
 

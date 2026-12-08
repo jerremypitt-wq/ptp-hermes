@@ -163,7 +163,7 @@ class FlashWorker(DeviceWorker):
             # DTR/RTS reset pulses: the user must not need BOOT/RESET on updates.
             preentered_download = bool(self.erase_all or self.manual_boot)
             if self.manual_boot and not self.erase_all:
-                self.q.put(("log", "Ручной ROM Download Mode: команда перехода пропущена.\\n"))
+                self.q.put(("log", "Ручной ROM Download Mode: команда перехода пропущена.\n"))
             elif not self.erase_all:
                 if port_vid != flasher.VID_ESP_JTAG:
                     self.fail(
@@ -173,7 +173,7 @@ class FlashWorker(DeviceWorker):
                         "ручной ROM Download Mode."
                     )
                     return
-                self.q.put(("log", f"USB VID={port_vid:04X}\\n"))
+                self.q.put(("log", f"USB VID={port_vid:04X}\n"))
                 self.q.put(("stage", "ПДА переводится в режим обновления через USB J2..."))
                 try:
                     preentered_download = request_rom_download(port)
@@ -295,13 +295,13 @@ class App(tk.Tk):
         self.device_info = None
         self.write_stage = False
         self._build()
-        self.log_line("=== HORIZON SERVICE CENTER / DIAGNOSTICS ===\\n")
-        self.log_line(f"Время запуска: {datetime.now().astimezone().isoformat()}\\n")
-        self.log_line(f"ОС: {sys.platform} | Python: {sys.version.split()[0]}\\n")
-        self.log_line(f"Исполняемый файл: {sys.executable}\\n")
-        self.log_line(f"Приложение: {APP_TITLE}\\n")
-        self.log_line(f"Frozen EXE: {bool(getattr(sys, 'frozen', False))}\\n")
-        self.log_line("Лог содержит вывод операции, USB-протокола и traceback ошибок.\\n\\n")
+        self.log_line("=== HORIZON SERVICE CENTER / DIAGNOSTICS ===\n")
+        self.log_line(f"Время запуска: {datetime.now().astimezone().isoformat()}\n")
+        self.log_line(f"ОС: {sys.platform} | Python: {sys.version.split()[0]}\n")
+        self.log_line(f"Исполняемый файл: {sys.executable}\n")
+        self.log_line(f"Приложение: {APP_TITLE}\n")
+        self.log_line(f"Frozen EXE: {bool(getattr(sys, 'frozen', False))}\n")
+        self.log_line("Лог содержит вывод операции, USB-протокола и traceback ошибок.\n\n")
         self.refresh_ports()
         self.after(100, self.poll)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -2118,9 +2118,9 @@ class App(tk.Tk):
 
     def report_callback_exception(self, exc, val, tb):
         """Route uncaught Tk callback errors into the copyable diagnostic log."""
-        self.log_line("\\n[GUI CALLBACK ERROR]\\n")
+        self.log_line("\n[GUI CALLBACK ERROR]\n")
         self.log_line("".join(traceback.format_exception(exc, val, tb)))
-        self.log_line("\\n")
+        self.log_line("\n")
         try:
             messagebox.showerror("Ошибка интерфейса",
                                  "Ошибка записана в журнал диагностики.", parent=self)
@@ -2266,7 +2266,7 @@ def main():
                         gui_smoke.run(app)
                     finally:
                         faulthandler.cancel_dump_traceback_later()
-                        trace.write(f"Self-test completed or raised; diagnostic file: {trace_path}\\n")
+                        trace.write(f"Self-test completed or raised; diagnostic file: {trace_path}\n")
             finally:
                 flasher.list_serial_ports = original_list_ports
                 messagebox.showerror = original_showerror

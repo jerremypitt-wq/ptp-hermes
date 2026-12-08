@@ -10,6 +10,7 @@ source=r"""
 #include <cassert>
 #include <cstring>
 #include "src/germes/HzDossierIdentity.h"
+#include "src/germes/HzDossierProfileMap.h"
 int main() {
   using namespace HzDossierIdentity;
   char wire[221]{};
@@ -24,6 +25,14 @@ int main() {
   assert(!encode(wire,sizeof(wire),"rank.0","group.x",0,""));
   assert(decode("GM:DOSSIER2:rank.0:group.horizon.7:1700000000:with:colon",b));
   assert(!strcmp(b.callsign,"with:colon"));
+  assert(HzDossierProfileMap::rankIndex("rank.0")==0);
+  assert(HzDossierProfileMap::rankIndex("rank.3")==3);
+  assert(HzDossierProfileMap::rankIndex("rank.unknown")==0);
+  uint8_t localGroup=99;
+  assert(HzDossierProfileMap::groupIndex("group.hermes.4",localGroup) && localGroup==4);
+  localGroup=99;
+  assert(!HzDossierProfileMap::groupIndex("group.horizon.4",localGroup));
+  assert(localGroup==99); // failed resolution does not overwrite caller state
 }
 """
 with tempfile.TemporaryDirectory() as d:

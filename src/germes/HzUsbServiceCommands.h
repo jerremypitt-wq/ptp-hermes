@@ -51,10 +51,15 @@ struct Result {
     }
 };
 
-inline void setStatus(Frame &response, uint16_t status)
+inline void setStatusCode(Frame &response, uint16_t status)
 {
     response.payload[0] = static_cast<uint8_t>(status & 0xFFu);
     response.payload[1] = static_cast<uint8_t>((status >> 8) & 0xFFu);
+}
+
+inline void setStatus(Frame &response, uint16_t status)
+{
+    setStatusCode(response, status);
     response.payloadLength = 2;
 }
 
@@ -134,7 +139,7 @@ inline bool dispatch(const Frame &request, Frame &response,
             !setJsonPayload(response, json))
             setStatus(response, STATUS_BAD_REQUEST);
         else
-            setStatus(response, STATUS_OK);
+            setStatusCode(response, STATUS_OK);
         return true;
     }
 
@@ -152,7 +157,7 @@ inline bool dispatch(const Frame &request, Frame &response,
             !setJsonPayload(response, json))
             setStatus(response, STATUS_BAD_REQUEST);
         else
-            setStatus(response, STATUS_OK);
+            setStatusCode(response, STATUS_OK);
         return true;
     }
 

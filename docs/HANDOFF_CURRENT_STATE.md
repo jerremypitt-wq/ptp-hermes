@@ -86,7 +86,8 @@ PR #29 stacked на предыдущие профильные PR. Открыта
 
 - Коммит `8f8efa1199dbc7e0939b64c6ab20bca3e4270536` включил release-подготовку для CI, но Windows batch script падал на синтаксисе/кодировке.
 - Коммит `10dacfb715152127265a2c0c58e4eb102eddcdab` переписал batch flow на goto labels и добавил release/catalog validation до PyInstaller.
-- Следующий агент должен получить логи Windows run `48129853024`, исправить первопричину и повторно запустить Windows workflow. Не выдавать EXE, пока проверка каталога не подтверждена.
+- Логи Windows run `48129853024` уже изучены: все 12 + 9 + 7 host/GUI тестов прошли; упаковка остановилась на `No firmware ZIPs found in D:\\a\\ptp-hermes\\ptp-hermes`. Скрипт release-подготовки ожидает готовые ZIP в корне checkout, но Windows workflow их туда не скачивает/не генерирует. Пакеты, созданные тестами в temporary directories, не являются release inputs. Это не batch syntax error и не проблема PyInstaller.
+- Следующий агент должен исправить именно orchestration: либо в Windows job явно скачать firmware artifacts из соответствующего run (сверив commit SHA, panel target и manifest), либо перед упаковкой собрать обе прошивки в том же job. Предпочтительнее artifact handoff между workflow/jobs с pinned run/commit и проверкой содержимого; не брать случайные latest artifacts. Затем повторно запустить Windows workflow. Не выдавать EXE, пока проверка каталога не подтверждена.
 - Проверить, что собранный catalog содержит корректные пакеты именно для 3.5″ и 5.0″, что файлы действительно вложены в EXE, а GUI распознаёт обе панели. Проверить хэши/manifest.
 - Только затем скачать новый artifact и сверить состав/размеры. Отдельно указать пользователю, что физическая прошивка ещё не проверена.
 

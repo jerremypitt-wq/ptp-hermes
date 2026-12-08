@@ -30,6 +30,7 @@ bool groupIndexForKey(const char *key, uint8_t &index) {
 const char *groupId(uint8_t index) {
   return active && index == 77 ? "group.custom.test.1" : nullptr;
 }
+} // namespace HzDossierProfileRuntime
 int main() {
   using namespace HzDossierIdentity;
   char wire[221]{};

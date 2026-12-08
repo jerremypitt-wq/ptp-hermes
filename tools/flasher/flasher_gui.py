@@ -34,7 +34,7 @@ from service_center.device_service import (  # noqa: E402
 )
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
-    ProfileError, ACCESS_PERMISSION_BITS, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
+    ProfileError, ACCESS_PERMISSION_BITS, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, ordered_home_sections, add_dossier_option, add_theme,
     builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option,
     rename_theme, remove_dossier_option, remove_theme, save_profile, update_access_profile,
     update_theme_palette,
@@ -1504,13 +1504,7 @@ class App(tk.Tk):
 
             fixed = copy.deepcopy(self.profile_model.get("ui", {}).get(
                 "fixedOsSection", {"id":"os.settings","label":"Настройки","position":6}))
-            sections = [
-                copy.deepcopy(item) for item in
-                self.profile_model.get("ui", {}).get("homeSections", [])
-                if item.get("enabled", True)
-            ]
-            if not any(item.get("id") == "os.settings" for item in sections):
-                sections.append(fixed)
+            sections = ordered_home_sections(self.profile_model, include_fixed=True)
             # Match firmware's absolute grid coordinates: gaps stay gaps, the
             # fixed Settings tile remains at slot 6, and disabled entries vanish.
             sections_by_position = {

@@ -162,8 +162,8 @@ int main()
     // CRC and semantic validation before the caller can persist the bundle.
     const uint8_t bundle[] = {
         'H','Z','D','P',1,1,1,3,'a','b','c',7,9,
-        7,5,1,'R',
-        9,1,1,'G','T'
+        7,5,6,1,'r','a','n','k','.','x','R',
+        9,7,1,1,'g','r','o','u','p','.','x','G','T'
     };
     Context transferContext;
     transferContext.negotiated = true;
@@ -178,7 +178,7 @@ int main()
     assert(dispatch(transferRequest, transferReply, transferContext, transferResult));
     assert(responseStatus(transferReply) == STATUS_OK);
 
-    uint8_t chunkPayload[16];
+    uint8_t chunkPayload[64];
     write32(chunkPayload, 0);
     memcpy(chunkPayload + 4, bundle, 12);
     makeFrame(transferRequest, REQUEST, CMD_SET_PROFILE_CHUNK, 21,

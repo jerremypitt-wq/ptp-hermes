@@ -11,6 +11,7 @@
 #include "germes/GermesStc.h"
 #include "germes/GermesSound.h"
 #include "germes/GermesStrings.h"
+#include "germes/HzDossierProfileRuntime.h"
 #include "germes/GermesTheme.h"
 #include "germes/GermesUI.h"
 #include "germes/GermesView.h"
@@ -384,9 +385,12 @@ void GermesUI::buildDossier(void)
         const char *v;
     };
     char groupbuf[48];
-    gsnprintf(groupbuf, sizeof(groupbuf), "%s", kGroups[cfg.group < kGroupCount ? cfg.group : 0]);
+    const char *profileGroup = HzDossierProfileRuntime::groupLabel(cfg.group);
+    const char *profileRank = HzDossierProfileRuntime::rankLabel(cfg.rank);
+    gsnprintf(groupbuf, sizeof(groupbuf), "%s",
+              profileGroup ? profileGroup : kGroups[cfg.group < kGroupCount ? cfg.group : 0]);
     Field fields[] = {
-        {"Ранг", kRanks[cfg.rank < kRankCount ? cfg.rank : 0]},
+        {"Ранг", profileRank ? profileRank : kRanks[cfg.rank < kRankCount ? cfg.rank : 0]},
         {"Подразделение", groupbuf},
     };
     for (auto &f : fields) {
@@ -465,15 +469,21 @@ void GermesUI::buildDossierEdit(void)
     editRank = lv_dropdown_create(body);
     GermesTheme::styleField(editRank);
     {
-        char opts[80] = "";
-        for (uint8_t i = 0; i < kRankCount; i++) {
-            strcat(opts, kRanks[i]);
-            if (i + 1 < kRankCount)
-                strcat(opts, "\n");
+        static char opts[64 * 49];
+        if (HzDossierProfileRuntime::loaded() &&
+            HzDossierProfileRuntime::rankOptionsText(opts, sizeof(opts))) {
+            lv_dropdown_set_options(editRank, opts);
+            lv_dropdown_set_selected(editRank, HzDossierProfileRuntime::rankPositionForIndex(cfg.rank));
+        } else {
+            opts[0] = '\0';
+            for (uint8_t i = 0; i < kRankCount; i++) {
+                if (i) strcat(opts, "\n");
+                strcat(opts, kRanks[i]);
+            }
+            lv_dropdown_set_options(editRank, opts);
+            lv_dropdown_set_selected(editRank, cfg.rank < kRankCount ? cfg.rank : 0);
         }
-        lv_dropdown_set_options(editRank, opts);
     }
-    lv_dropdown_set_selected(editRank, cfg.rank);
     lv_obj_set_width(editRank, lv_pct(100));
     styleDropdownList(editRank);
 
@@ -481,15 +491,21 @@ void GermesUI::buildDossierEdit(void)
     editGroup = lv_dropdown_create(body);
     GermesTheme::styleField(editGroup);
     {
-        char opts[160] = "";
-        for (uint8_t i = 0; i < kGroupCount; i++) {
-            strcat(opts, kGroups[i]);
-            if (i + 1 < kGroupCount)
-                strcat(opts, "\n");
+        static char opts[15 * 49];
+        if (HzDossierProfileRuntime::loaded() &&
+            HzDossierProfileRuntime::groupOptionsText(opts, sizeof(opts))) {
+            lv_dropdown_set_options(editGroup, opts);
+            lv_dropdown_set_selected(editGroup, HzDossierProfileRuntime::groupPositionForIndex(cfg.group));
+        } else {
+            opts[0] = '\0';
+            for (uint8_t i = 0; i < kGroupCount; i++) {
+                if (i) strcat(opts, "\n");
+                strcat(opts, kGroups[i]);
+            }
+            lv_dropdown_set_options(editGroup, opts);
+            lv_dropdown_set_selected(editGroup, cfg.group < kGroupCount ? cfg.group : 0);
         }
-        lv_dropdown_set_options(editGroup, opts);
     }
-    lv_dropdown_set_selected(editGroup, cfg.group);
     lv_obj_set_width(editGroup, lv_pct(100));
     styleDropdownList(editGroup);
 
@@ -541,8 +557,14 @@ void GermesUI::saveDossier(void)
     char newCall[sizeof(cfg.callsign)];
     copyUtf8(newName, sizeof(newName), nm);
     copyUtf8(newCall, sizeof(newCall), cs);
-    uint8_t newRank = editRank ? (uint8_t)lv_dropdown_get_selected(editRank) : cfg.rank;
-    uint8_t newGroup = editGroup ? (uint8_t)lv_dropdown_get_selected(editGroup) : cfg.group;
+    const uint8_t rankPosition = editRank ? (uint8_t)lv_dropdown_get_selected(editRank) : 0;
+    const uint8_t groupPosition = editGroup ? (uint8_t)lv_dropdown_get_selected(editGroup) : 0;
+    const uint8_t newRank = editRank
+        ? (HzDossierProfileRuntime::loaded() ? HzDossierProfileRuntime::rankIndexAt(rankPosition) : rankPosition)
+        : cfg.rank;
+    const uint8_t newGroup = editGroup
+        ? (HzDossierProfileRuntime::loaded() ? HzDossierProfileRuntime::groupIndexAt(groupPosition) : groupPosition)
+        : cfg.group;
     if (!strcmp(newName, cfg.charName) && !strcmp(newCall, cfg.callsign) && newRank == cfg.rank &&
         newGroup == cfg.group) {
         toast("Без изменений");

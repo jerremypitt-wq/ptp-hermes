@@ -11,6 +11,7 @@
 #include "germes/GermesBrand.h"
 #include "germes/GermesStrings.h"
 #include "germes/HzDossierProfileMap.h"
+#include "germes/HzDossierProfileRuntime.h"
 #include "germes/GermesTheme.h"
 #include "germes/GermesView.h"
 #include "util/ILog.h"
@@ -1268,9 +1269,11 @@ void GermesUI::buildMenu(void)
     lv_obj_t *tl = lv_label_create(title);
     // Титул: «позывной» // подразделение // звание. Ширина фиксирована,
     // длинный позывной уходит в точки, а не под край экрана.
+    const char *profileGroup = HzDossierProfileRuntime::groupLabel(cfg.group);
+    const char *profileRank = HzDossierProfileRuntime::rankLabel(cfg.rank);
     lv_label_set_text_fmt(tl, "\"%s\" // %s // %s", cfg.callsign,
-                          kGroups[cfg.group < kGroupCount ? cfg.group : 0],
-                          kRanks[cfg.rank < kRankCount ? cfg.rank : 0]);
+                          profileGroup ? profileGroup : kGroups[cfg.group < kGroupCount ? cfg.group : 0],
+                          profileRank ? profileRank : kRanks[cfg.rank < kRankCount ? cfg.rank : 0]);
     lv_obj_set_width(tl, W() - 2 * m.pad);
     lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(tl, m.compact ? GermesTheme::fontNormal() : GermesTheme::fontMedium(), LV_PART_MAIN);
@@ -1792,8 +1795,11 @@ void GermesUI::formatSender(uint32_t node, char *out, size_t cap)
     if (d && d->callsign[0]) {
         uint8_t rank = 0;
         const bool knownRank = !d->hasStableKeys || HzDossierProfileMap::rankKnown(d->rankId, rank);
-        const char *r = knownRank ? kRanks[d->hasStableKeys ? rank : (d->rank < kRankCount ? d->rank : 0)]
-                                  : "Звание другого профиля";
+        const uint8_t rankIndex = d->hasStableKeys ? rank : d->rank;
+        const char *profileRank = HzDossierProfileRuntime::rankLabel(rankIndex);
+        const char *r = knownRank
+            ? (profileRank ? profileRank : kRanks[rankIndex < kRankCount ? rankIndex : 0])
+            : "Звание другого профиля";
         gsnprintf(out, cap, "%s, %s", d->callsign, r);
     } else {
         gsnprintf(out, cap, "%s", view->displayName(node));

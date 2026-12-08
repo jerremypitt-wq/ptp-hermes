@@ -9,6 +9,7 @@
 #include "germes/GermesLang.h"
 #include "germes/GermesSecurity.h"
 #include "germes/GermesStrings.h"
+#include "germes/HzDossierProfileRuntime.h"
 #include "util/ILog.h"
 #include <errno.h>
 #include <stdio.h>
@@ -125,7 +126,10 @@ void GermesConfig::resetToDefaults(void)
 
 bool GermesConfig::hasRankPermission(uint8_t rankIndex, uint8_t permission) const
 {
-    return rankIndex < GermesStrings::kRankCount && permission != 0 &&
+    if (permission == 0) return false;
+    if (HzDossierProfileRuntime::loaded())
+        return (HzDossierProfileRuntime::permissionMask(rankIndex) & permission) == permission;
+    return rankIndex < GermesStrings::kRankCount &&
            (rankPermissions[rankIndex] & permission) == permission;
 }
 
@@ -240,7 +244,7 @@ void GermesConfig::load(void)
         else if (!strcmp(key, "callsign"))
             copyField(callsign, sizeof(callsign), val);
         else if (!strcmp(key, "rank"))
-            rank = (uint8_t)parseInt(val, 0, 0, (int)GermesStrings::kRankCount - 1);
+            rank = (uint8_t)parseInt(val, 0, 0, 255);
         else if (!strncmp(key, "rankPerm", 8) && key[8] >= '0' &&
                  key[8] < ('0' + GermesStrings::kRankCount) && key[9] == '\0') {
             const uint8_t index = (uint8_t)(key[8] - '0');
@@ -248,7 +252,7 @@ void GermesConfig::load(void)
                 val, rankPermissions[index], 0, kKnownRankPermissions);
         }
         else if (!strcmp(key, "group"))
-            group = (uint8_t)parseInt(val, 0, 0, (int)GermesStrings::kGroupCount - 1);
+            group = (uint8_t)parseInt(val, 0, 0, 255);
         else if (!strcmp(key, "meshNode")) {
             uint32_t node = 0;
             meshNode = parseNode(val, val + strlen(val), node) ? node : 0;
@@ -400,7 +404,8 @@ std::string GermesConfig::meshLongName(void) const
 {
     // Формат: "Позывной [ТЕГ]", лимит - 24 байта UTF-8 (прошивка обрежет лишнее).
     std::string tag = "[";
-    tag += GermesStrings::kGroupTags[group < GermesStrings::kGroupCount ? group : 0];
+    const char *profileTag = HzDossierProfileRuntime::groupTag(group);
+    tag += profileTag ? profileTag : GermesStrings::kGroupTags[group < GermesStrings::kGroupCount ? group : 0];
     tag += "]";
     std::string cs = callsign;
     // Оставляем место под пробел и тег

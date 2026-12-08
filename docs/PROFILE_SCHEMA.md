@@ -13,7 +13,7 @@ The initial JSON Schema and the two built-in profile files live under `profiles/
 
 - `ui.homeSections`: stable section IDs and profile-visible labels/order. IDs are not derived from labels.
 - `themes`: editable semantic color palettes. The Hermes baseline retains the two original palette families (Matrix/Hermes) for each of its five color choices; Horizon retains its seven palettes.
-- `dossier`: callsign/name defaults, rank and group catalogs, and access profiles. The currently confirmed local capabilities are `chat.announcements.send`, `map.poi.publish.global`, and `map.poi.delete.any`; built-in rank presets map these to the original rank thresholds. The Service Center now edits these access presets by stable rank `legacyIndex`; it preserves additional unknown permission IDs rather than discarding them. These are local UI/action capabilities only: network dossier ranks are self-asserted and are not authenticated by a game authority. The editor does not deploy the profile to a device and does not itself enforce the permissions in firmware.
+- `dossier`: callsign/name defaults, 1–64 rank options, 1–15 group options, and access profiles keyed by stable `legacyIndex` (0–255). Dossier option IDs are stable ASCII keys up to 63 bytes; labels are UTF-8 up to 48 bytes and group tags up to 12 bytes. HZDP v1 deploys these catalogs, defaults and the four currently implemented capability bits. The Service Center can send the edited dossier profile over USB without reflashing. Firmware loads it at boot and after commit; the dossier editor, chat labels, mesh group tag and local permission checks use the active profile. Network dossier ranks remain self-asserted and are not authenticated by a game authority.
 - `boot`: profile name/subtitle and optional logo asset reference.
 - `network.initialSetup`: region, hop limit, transmit enabled, node role. A null value means “leave the current device value unchanged / not configured by this baseline.”
 - `network.channels`: optional channel entries. The baseline intentionally contains no fabricated channel names or keys; configured channels can be added in Profile Designer. Channel secret material is referenced separately rather than embedded in a normal export.
@@ -23,7 +23,7 @@ The initial JSON Schema and the two built-in profile files live under `profiles/
 
 Baseline menu labels, rank/group lists, default dossier strings, theme palettes, region/role codes and current chat-channel indices are taken from the existing firmware sources listed in each profile's `source` block. The permission mapping and actual radio-channel contents are not inferred: they require a separate source audit and/or explicit configuration before a profile can be marked ready for deployment.
 
-Schema validation is the first deliverable. Runtime loading, profile migration, atomic deployment and Service Center UI are subsequent implementation stages.
+The dossier slice now has host schema validation, deterministic HZDP v1 encoding, bounded HZSC/2 transfer, CRC and semantic validation, checked atomic persistence, boot-time/live runtime loading, and a no-reflash Service Center action. Theme, navigation, boot branding, network configuration and map assets remain outside HZDP v1 and are subsequent runtime/deployment stages.
 
 
 ## Confirmed capability IDs

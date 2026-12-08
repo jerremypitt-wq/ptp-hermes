@@ -3,6 +3,10 @@
 #include "germes/GermesStore.h"
 #include <cassert>
 #include <string>
+namespace HzDossierProfileRuntime {
+bool loaded() { return false; }
+bool groupIndexForKey(const char *, uint8_t &) { return false; }
+}
 fs::FS PortduinoFS;
 constexpr const char *path="/germes.msg", *temp="/germes.msg.tmp";
 int main() {

@@ -36,6 +36,8 @@ def add_dossier_option(profile: object, kind: str, label: str, tag: str | None =
         raise ProfileError("Название должно содержать от 1 до 48 символов")
     if any(item["label"].casefold() == label.casefold() for item in options):
         raise ProfileError("Такое название уже существует")
+    if kind == "rank" and len(options) >= 64:
+        raise ProfileError("В игровом профиле разрешено не более 64 званий")
     if kind == "group" and len(options) >= 15:
         raise ProfileError("В игровом профиле разрешено не более 15 групп")
     used_ids = {item["id"] for item in options}
@@ -327,15 +329,15 @@ def validate_profile(profile: object) -> dict:
             raise ProfileError(f"dossier.defaults.{key} должен быть строкой не длиннее 39 символов")
     rank_options=dossier.get("rankOptions")
     group_options=dossier.get("groupOptions")
-    if (not isinstance(rank_options,list) or len(rank_options)>256 or
-        not isinstance(group_options,list) or len(group_options)>15):
-        raise ProfileError("Список званий ограничен 256 записями, список групп — 15")
+    if (not isinstance(rank_options,list) or not 1 <= len(rank_options) <= 64 or
+        not isinstance(group_options,list) or not 1 <= len(group_options) <= 15):
+        raise ProfileError("Список званий ограничен 1–64 записями, список групп — 1–15")
     def validate_options(options, kind):
         ids, labels, indices, tags = set(), set(), set(), set()
         for item in options:
             if not isinstance(item,dict): raise ProfileError(f"Некорректная запись {kind}")
             oid, label, legacy = item.get("id"), item.get("label"), item.get("legacyIndex")
-            if not isinstance(oid,str) or not re.fullmatch(r"[a-z][a-z0-9._-]{1,63}",oid):
+            if not isinstance(oid,str) or not re.fullmatch(r"[a-z][a-z0-9._-]{0,62}",oid):
                 raise ProfileError(f"Некорректный ID {kind}")
             if not isinstance(label,str) or not label.strip() or len(label)>48:
                 raise ProfileError(f"Некорректное название {kind}")

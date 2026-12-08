@@ -23,9 +23,9 @@ class DossierBundleTests(unittest.TestCase):
             decoded = decode_dossier_bundle(bundle)
             self.assertEqual(decoded["profileId"], profile["profileId"])
             self.assertEqual(len(decoded["ranks"]), len(profile["dossier"]["rankOptions"]))
-            self.assertEqual(len(decoded["groups"]), len(profile["dossier"]["groupOptions"]))
+            self.assertEqual(len(decoded["groups"]), len(profile["dossier"]["groupOptions"]))\n            for actual, expected in zip(decoded["groups"], profile["dossier"]["groupOptions"]):\n                self.assertEqual(actual["id"], expected["id"])
             for actual, expected in zip(decoded["ranks"], profile["dossier"]["rankOptions"]):
-                self.assertEqual(actual["legacyIndex"], expected["legacyIndex"])
+                self.assertEqual(actual["id"], expected["id"])\n                self.assertEqual(actual["legacyIndex"], expected["legacyIndex"])
                 self.assertEqual(actual["label"], expected["label"])
 
     def test_permission_masks_are_mapped_by_stable_legacy_index(self):
@@ -46,6 +46,12 @@ class DossierBundleTests(unittest.TestCase):
     def test_unknown_permission_is_rejected_instead_of_silently_dropped(self):
         profile = copy.deepcopy(self.profiles[0])
         profile["dossier"]["accessProfiles"][0]["permissions"].append("map.poi.teleport")
+        with self.assertRaises(ProfileError):
+            encode_dossier_bundle(profile)
+
+    def test_invalid_stable_id_is_rejected_before_transfer(self):
+        profile = copy.deepcopy(self.profiles[0])
+        profile["dossier"]["rankOptions"][0]["id"] = "Bad Rank ID"
         with self.assertRaises(ProfileError):
             encode_dossier_bundle(profile)
 

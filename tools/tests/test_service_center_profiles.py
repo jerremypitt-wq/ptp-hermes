@@ -19,6 +19,14 @@ class PermissionMatrixTests(unittest.TestCase):
 class ProfileStoreTests(unittest.TestCase):
  def setUp(self):
   self.profiles=builtin_profiles(); self.profile=self.profiles[0]
+ def test_rank_catalog_limit_matches_firmware_bundle(self):
+  profile=json.loads(json.dumps(self.profile))
+  for index in range(60):
+   profile=add_dossier_option(profile,"rank",f"Дополнительное звание {index+1}")
+  self.assertEqual(len(profile["dossier"]["rankOptions"]),64)
+  with self.assertRaises(ProfileError):
+   add_dossier_option(profile,"rank","Лишнее звание")
+
  def test_builtins_and_fixed_settings(self):
   self.assertEqual({p["profileId"] for p in self.profiles},{"builtin.hermes","builtin.horizon"})
   for p in self.profiles: self.assertEqual(p["ui"]["fixedOsSection"]["id"],"os.settings")

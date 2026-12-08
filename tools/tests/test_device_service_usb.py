@@ -13,6 +13,7 @@ from service_center import device_service
 from device_transport import EspToolTransport
 from service_center.protocol_v2 import (
     CMD_HELLO, CMD_IDENTIFY, CMD_SET_RANK_PERMISSIONS, CMD_ENTER_ROM_BOOT,
+    CMD_SET_PROFILE_BEGIN, CMD_SET_PROFILE_CHUNK, CMD_SET_PROFILE_COMMIT,
     RESPONSE, decode_frame, encode_frame,
 )
 
@@ -130,6 +131,26 @@ class UsbServiceHandshake(unittest.TestCase):
                          [CMD_HELLO, CMD_SET_RANK_PERMISSIONS])
         self.assertEqual(link.commands[-1].payload, bytes((0, 0, 3, 15)))
         self.assertTrue(link.closed)
+
+    def test_apply_profile_bundle_sends_identified_chunked_transaction(self):
+        bundle = b"HZDP" + bytes((1,)) + bytes(range(256)) * 2
+        with patch.dict(sys.modules, {"serial": self.module}):
+            self.assertTrue(device_service.apply_profile_bundle("COM8", bundle, timeout=1.0))
+        link = FakeSerial.instances[-1]
+        commands = [frame.command for frame in link.commands]
+        self.assertEqual(commands, [
+            CMD_HELLO, CMD_IDENTIFY, CMD_SET_PROFILE_BEGIN,
+            CMD_SET_PROFILE_CHUNK, CMD_SET_PROFILE_COMMIT,
+        ])
+        size, _checksum = struct.unpack("<II", link.commands[2].payload)
+        self.assertEqual(size, len(bundle))
+        self.assertEqual(struct.unpack_from("<I", link.commands[3].payload)[0], 0)
+        self.assertEqual(link.commands[3].payload[4:], bundle)
+
+    def test_apply_profile_bundle_rejects_bad_package_before_opening_port(self):
+        with self.assertRaises(ValueError):
+            device_service.apply_profile_bundle("COM8", b"NOPE" + bytes(8))
+        self.assertEqual(FakeSerial.instances, [])
 
     def test_apply_rank_permissions_retries_after_usb_reenumeration(self):
         class FirstOpenFailsSerial(FakeSerial):

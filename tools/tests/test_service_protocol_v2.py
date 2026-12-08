@@ -243,6 +243,17 @@ class ServiceClientTests(unittest.TestCase):
         self.assertEqual(result["bytes"], len(bundle))
         self.assertEqual(result["chunks"], len(chunks))
 
+    def test_profile_bundle_respects_smaller_negotiated_payload_limit(self):
+        link = FakeSerial()
+        client = ServiceClient(link, timeout=0.1)
+        client.negotiate()
+        client.max_payload = 64
+        bundle = b"HZDP" + bytes((1,)) + bytes(range(256)) * 2
+        client.set_profile_bundle(bundle)
+        chunks = [frame for frame in link.requests if frame.command == CMD_SET_PROFILE_CHUNK]
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(frame.payload) <= 64 for frame in chunks))
+
     def test_profile_bundle_rejects_bad_magic_and_oversize_before_io(self):
         link = FakeSerial()
         client = ServiceClient(link, timeout=0.1)
@@ -251,7 +262,7 @@ class ServiceClientTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.set_profile_bundle(b"NOPE" + bytes(8))
         with self.assertRaises(ValueError):
-            client.set_profile_bundle(b"HZDP" + bytes(9000))
+            client.set_profile_bundle(b"HZDP" + bytes(13000))
         self.assertEqual(len(link.requests), before)
     def test_request_times_out_without_a_response(self):
         class SilentSerial(FakeSerial):

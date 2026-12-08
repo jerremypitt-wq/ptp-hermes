@@ -203,3 +203,44 @@ def apply_rank_permissions(port, masks, timeout=25.0):
         time.sleep(min(0.25, remaining))
     return False
 
+
+
+
+def apply_profile_bundle(port, bundle, timeout=25.0):
+    """Apply one validated HZDP dossier bundle over the running USB service."""
+    import time
+
+    bundle = bytes(bundle)
+    if len(bundle) < 10 or len(bundle) > 12288 or bundle[:4] != b"HZDP":
+        raise ValueError("Некорректный пакет профиля")
+    deadline = time.monotonic() + max(1.0, float(timeout))
+    while time.monotonic() < deadline:
+        link = None
+        try:
+            link = _open_usb_service_port(port)
+            link.reset_input_buffer()
+            remaining = max(0.1, deadline - time.monotonic())
+            client = ServiceClient(link, timeout=min(2.0, remaining))
+            client.negotiate()
+            client.identify()
+            client.set_profile_bundle(bundle)
+            return True
+        except ServiceProtocolError as error:
+            if error.status not in {STATUS_BUSY, STATUS_INVALID_STATE}:
+                return False
+        except (TimeoutError, OSError):
+            pass
+        except Exception:
+            return False
+        finally:
+            if link is not None:
+                try:
+                    link.close()
+                except Exception:
+                    pass
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.25, remaining))
+    return False

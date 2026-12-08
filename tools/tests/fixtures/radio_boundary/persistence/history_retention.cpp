@@ -14,6 +14,16 @@
 #include <ctime>
 #include <string>
 
+// This harness intentionally tests the built-in profile fallback. The real
+// filesystem-backed runtime is covered by firmware builds and bundle parser tests.
+namespace HzDossierProfileRuntime {
+bool loaded() { return false; }
+bool rankIndexForKey(const char *, uint8_t &) { return false; }
+const char *rankId(uint8_t) { return nullptr; }
+bool groupIndexForKey(const char *, uint8_t &) { return false; }
+const char *groupId(uint8_t) { return nullptr; }
+}
+
 fs::FS PortduinoFS;
 constexpr const char *kMessages = "/germes.msg";
 constexpr size_t messagePayloadSize = 233;

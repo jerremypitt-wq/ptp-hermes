@@ -1,5 +1,10 @@
 name: Horizon OS Offline Release
 
+# Superseded commits must not keep consuming runners after a newer PR revision arrives.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +21,8 @@ on:
       - 'fw/**'
       - 'src/germes/**'
       - 'tools/flasher/**'
+      - 'tools/service_center/**'
+      - 'profiles/**'
       - 'tools/tests/test_firmware_build_envs.py'
       - 'tools/tests/test_usb_service_protocol_wire.py'
   push:

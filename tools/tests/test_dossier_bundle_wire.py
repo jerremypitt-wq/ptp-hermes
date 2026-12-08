@@ -1,5 +1,6 @@
 """Compile the allocation-free firmware HZDP parser against host-built bundles."""
 import subprocess
+import copy
 import sys
 import tempfile
 from pathlib import Path
@@ -9,12 +10,17 @@ sys.path.insert(0, str(ROOT / "tools"))
 from service_center.horizon_profiles import builtin_profiles
 from service_center.profile_bundle import encode_dossier_bundle
 
-profile = next(item for item in builtin_profiles() if item["profileId"] == "builtin.hermes")
+profile = copy.deepcopy(next(item for item in builtin_profiles() if item["profileId"] == "builtin.hermes"))
+old_index = profile["dossier"]["rankOptions"][2]["legacyIndex"]
+profile["dossier"]["rankOptions"][2]["legacyIndex"] = 255
+for access in profile["dossier"]["accessProfiles"]:
+    if access["legacyRankIndex"] == old_index:
+        access["legacyRankIndex"] = 255
 bundle = encode_dossier_bundle(profile)
 values = ", ".join(f"0x{byte:02X}" for byte in bundle)
 first_rank_offset = 8 + bundle[7] + 2
-second_rank_offset = first_rank_offset + 3 + bundle[first_rank_offset + 2]
-first_rank_label_offset = first_rank_offset + 3
+second_rank_offset = first_rank_offset + 4 + bundle[first_rank_offset + 2] + bundle[first_rank_offset + 3]
+first_rank_label_offset = first_rank_offset + 4 + bundle[first_rank_offset + 2]
 source = r"""
 #include <cassert>
 #include <cstddef>
@@ -31,8 +37,10 @@ int main() {
     assert(parsed.defaultGroupIndex == 0);
     assert(parsed.ranks[0].permissions == 0);
     assert(parsed.ranks[2].permissions == 3);
+    assert(parsed.ranks[2].legacyIndex == 255);
     assert(parsed.ranks[3].permissions == 15);
     assert(parsed.ranks[2].label[0] != '\0');
+    assert(parsed.ranks[2].id[0] == 'r');
     assert(parsed.groups[0].tag[0] != '\0');
 
     assert(!parse(bytes, sizeof(bytes) - 1, parsed));
@@ -43,7 +51,7 @@ int main() {
 
     uint8_t badMask[sizeof(bytes)];
     for (size_t i = 0; i < sizeof(bytes); ++i) badMask[i] = bytes[i];
-    // Header(8) + profile ID(14) + defaults(2) + first rank record(3) + label(7)
+    // Offsets are calculated from the length-delimited first rank record.
     const size_t secondRank = {second_rank_offset};
     badMask[secondRank + 1] = 0x80;
     assert(!parse(badMask, sizeof(badMask), parsed));

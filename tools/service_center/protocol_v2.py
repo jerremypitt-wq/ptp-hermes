@@ -17,7 +17,7 @@ EVENT = 3
 VALID_KINDS = {REQUEST, RESPONSE, EVENT}
 MAX_PAYLOAD = 1024
 MAX_FRAME_SIZE = 12 + MAX_PAYLOAD + 4
-MAX_PROFILE_BUNDLE_BYTES = 8192
+MAX_PROFILE_BUNDLE_BYTES = 12288
 PROFILE_CHUNK_HEADER = struct.Struct("<I")
 
 CMD_HELLO = 0x0001
@@ -302,12 +302,13 @@ class ServiceClient:
         """Transfer one bounded dossier bundle; device activation is commit-only."""
         self._ensure_negotiated()
         bundle = bytes(bundle)
-        if not 8 <= len(bundle) <= MAX_PROFILE_BUNDLE_BYTES or bundle[:4] != b"HZDP":
-            raise ValueError("Некорректный пакет профиля или превышен лимит 8192 байта")
+        if not 10 <= len(bundle) <= MAX_PROFILE_BUNDLE_BYTES or bundle[:4] != b"HZDP":
+            raise ValueError("Некорректный пакет профиля или превышен лимит 12288 байт")
         if isinstance(chunk_size, bool) or not isinstance(chunk_size, int):
             raise ValueError("Размер блока должен быть целым числом")
-        if not 1 <= chunk_size <= MAX_PAYLOAD - PROFILE_CHUNK_HEADER.size:
-            raise ValueError("Размер блока должен быть от 1 до 1020 байт")
+        chunk_size = min(chunk_size, self.max_payload - PROFILE_CHUNK_HEADER.size)
+        if chunk_size < 1:
+            raise ValueError("Согласованный размер HZSC/2 не позволяет передать блок профиля")
 
         checksum = zlib.crc32(bundle) & 0xFFFFFFFF
         self.request(CMD_SET_PROFILE_BEGIN, struct.pack("<II", len(bundle), checksum))

@@ -30,7 +30,7 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    DeviceWorker, apply_rank_permissions, probe_device_info, request_rom_download, resolve_serial_port,
+    DeviceWorker, apply_profile_bundle, probe_device_info, request_rom_download, resolve_serial_port,
 )
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
@@ -39,6 +39,7 @@ from service_center.horizon_profiles import (  # noqa: E402
     rename_theme, remove_dossier_option, remove_theme, save_profile, update_access_profile,
     update_theme_palette,
 )
+from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
 from device_transport import EspToolTransport  # noqa: E402
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
@@ -88,7 +89,7 @@ class FlashWorker(DeviceWorker):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
-                 pkgdir=None, selected=(), write_layout=False, rank_permissions=None,
+                 pkgdir=None, selected=(), write_layout=False, profile_bundle=None,
                  manual_boot=False):
         super().__init__(q)
         self.manifest = manifest
@@ -99,7 +100,7 @@ class FlashWorker(DeviceWorker):
         self.pkgdir = pkgdir
         self.selected = selected
         self.write_layout = write_layout
-        self.rank_permissions = tuple(rank_permissions) if rank_permissions is not None else None
+        self.profile_bundle = bytes(profile_bundle) if profile_bundle is not None else None
         self.manual_boot = bool(manual_boot)
 
     def error_text(self, error):
@@ -219,15 +220,34 @@ class FlashWorker(DeviceWorker):
         if err or code != 0:
             self.fail(flasher.fail_text("Запись не удалась", code, err, buttonless=preentered_download))
             return
-        if self.rank_permissions is not None:
-            self.q.put(("stage", "Применение прав выбранного профиля..."))
-            if not apply_rank_permissions(port, self.rank_permissions, timeout=25.0):
+        if self.profile_bundle is not None:
+            self.q.put(("stage", "Применение игрового профиля через USB-сервис..."))
+            if not apply_profile_bundle(port, self.profile_bundle, timeout=25.0):
                 return False, (
-                    "Прошивка установлена, но не удалось записать матрицу прав профиля. "
-                    "Проверь USB-подключение и повтори установку профиля."
+                    "Прошивка установлена, но профиль не удалось передать и проверить на устройстве. "
+                    "Повтори применение профиля без повторной прошивки."
                 )
         self.q.put(("progress", 100))
-        return True, "ГОТОВО: прошивка и права игрового профиля установлены."
+        return True, "ГОТОВО: прошивка установлена; игровой профиль сохранён на устройстве."
+
+
+class ProfileApplyWorker(DeviceWorker):
+    """Apply the current editable profile without reflashing the device."""
+
+    def __init__(self, q, port, bundle):
+        super().__init__(q)
+        self.port = port
+        self.bundle = bytes(bundle)
+
+    def go(self):
+        self.q.put(("stage", "Проверка устройства и передача игрового профиля..."))
+        if not apply_profile_bundle(self.port, self.bundle, timeout=25.0):
+            return False, (
+                "Профиль не удалось передать и проверить на ПДА. "
+                "Проверь подключение к USB J2 и повтори операцию."
+            )
+        self.q.put(("progress", 100))
+        return True, "ГОТОВО: игровой профиль обновлён без перепрошивки."
 
 
 class MapUploadWorker(DeviceWorker):
@@ -415,17 +435,6 @@ class App(tk.Tk):
             justify=tk.LEFT, anchor=tk.W, bg="#18222b", fg="#a6b4bf",
             padx=0, pady=4, font=("Segoe UI", 10), wraplength=900)
         self.pkg_info.grid(row=1, column=0, sticky="ew")
-        version_row = ttk.Frame(package_card)
-        version_row.grid(row=2, column=0, sticky="ew", pady=(10, 0))
-        version_row.columnconfigure(1, weight=1)
-        ttk.Label(version_row, text="Версия Horizon OS").grid(row=0, column=0, sticky="w")
-        self.firmware_version_var = tk.StringVar(value="")
-        self.firmware_version_combo = ttk.Combobox(
-            version_row, textvariable=self.firmware_version_var,
-            state="disabled", values=(), width=32)
-        self.firmware_version_combo.grid(row=0, column=1, sticky="ew", padx=(12, 0))
-        self.firmware_version_combo.bind(
-            "<<ComboboxSelected>>", lambda _event: self._select_embedded_firmware())
         self._firmware_catalog_cache = None
         self._firmware_catalog_items = {}
 
@@ -551,11 +560,13 @@ class App(tk.Tk):
                    command=self._profile_save).grid(row=0, column=3, padx=(8, 0))
         ttk.Button(source, text="Экспорт", command=self._profile_export).grid(
             row=0, column=4, padx=(8, 0))
+        ttk.Button(source, text="Передать профиль", command=self.start_profile_apply).grid(
+            row=0, column=5, padx=(8, 0))
         ttk.Label(
             source,
             text="Встроенные профили открываются как копии. Изменения сохраняются в пользовательский профиль.",
             style="Muted.TLabel"
-        ).grid(row=1, column=0, columnspan=5, sticky="w", pady=(7, 0))
+        ).grid(row=1, column=0, columnspan=6, sticky="w", pady=(7, 0))
 
         editor = ttk.Frame(page, style="Card.TFrame", padding=12)
         editor.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
@@ -1779,34 +1790,26 @@ class App(tk.Tk):
             entries = self._firmware_catalog_cache
         except CatalogError as error:
             self._close_pkg()
-            self.firmware_version_combo.configure(values=())
-            self.firmware_version_var.set("")
-            self.firmware_version_combo.config(state=tk.DISABLED)
             self.flash_btn.config(state=tk.DISABLED)
             self.pkg_info.config(text=f"Встроенный каталог прошивок недоступен: {error}")
             return
+
         matches = [item for item in entries if item.get("panel") == panel]
         matches.sort(key=lambda item: self._firmware_version_key(item.get("version")))
         self._firmware_catalog_items = {item["label"]: item for item in matches}
-        labels = list(self._firmware_catalog_items)
-        self.firmware_version_combo.configure(values=labels)
-        if not labels:
-            self.firmware_version_var.set("")
-            self.firmware_version_combo.config(state=tk.DISABLED)
+        if not matches:
             self._close_pkg()
             self.flash_btn.config(state=tk.DISABLED)
             panel_label = "5.0″ RGB" if panel == "50" else "3.5″ SPI"
             self.pkg_info.config(
                 text=f"Для панели {panel_label} в этот автономный выпуск не встроена прошивка. "
-                     "Нужен release Сервисного Центра с проверенными прошивками внутри.")
+                     "Нужен выпуск Сервисного Центра с проверенной прошивкой внутри.")
             self._update_firmware_summary()
             return
-        selected_label = self.firmware_version_var.get()
-        if selected_label not in self._firmware_catalog_items:
-            selected_label = labels[-1]  # latest validated version by numeric version key
-        self.firmware_version_var.set(selected_label)
-        self.firmware_version_combo.config(state="readonly" if len(labels) > 1 else "disabled")
-        selected = self._firmware_catalog_items[selected_label]
+
+        # No package/version picker: always select the newest validated firmware
+        # embedded in this offline Service Center release for the detected panel.
+        selected = matches[-1]
         path = selected["file"]
         if self.pkg is not None and os.path.abspath(self.pkg.zippath) == os.path.abspath(path):
             self._update_firmware_summary()
@@ -1824,7 +1827,7 @@ class App(tk.Tk):
         except (TypeError, ValueError):
             self.pkg_baud = 921600
         self.flash_btn.config(state=tk.NORMAL)
-        self.log_line(f"Автоматически выбрана встроенная прошивка: {selected['filename']}\n")
+        self.log_line(f"Автоматически выбрана последняя встроенная прошивка: {selected['filename']}\n")
         self._update_firmware_summary()
 
     def _update_firmware_summary(self):
@@ -1941,13 +1944,44 @@ class App(tk.Tk):
         self.bar["value"] = 0
         self.write_stage = False
         self.status_var.set("Подготовка установки...")
+        try:
+            profile_bundle = encode_dossier_bundle(self.profile_model)
+        except (ProfileError, TypeError) as error:
+            messagebox.showerror("Игровой профиль", str(error), parent=self)
+            self._set_busy(False)
+            return
         self.worker = FlashWorker(
             self.q, self.pkg.manifest, self.port_combo.get(), str(self.pkg_baud),
             first_install, not first_install, pkgdir=self.pkg.pkgdir,
             selected=(), write_layout=first_install,
-            rank_permissions=self._profile_rank_permission_masks(),
+            profile_bundle=profile_bundle,
             manual_boot=first_install,
         )
+        self.worker.start()
+
+    def start_profile_apply(self):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        if not self.profile_model:
+            messagebox.showerror("Игровой профиль", "Сначала выбери профиль.", parent=self)
+            return
+        try:
+            bundle = encode_dossier_bundle(self.profile_model)
+            port, _vid, note = resolve_serial_port(
+                self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
+                auto_pick, selected_port_vid,
+            )
+        except (ProfileError, ValueError, TypeError) as error:
+            messagebox.showerror("Установка профиля", str(error), parent=self)
+            return
+        if note:
+            self.log_line(note + "\n")
+        self._set_busy(True)
+        self.bar.stop()
+        self.bar.config(mode="indeterminate")
+        self.bar.start(20)
+        self.status_var.set("Передача профиля на ПДА...")
+        self.worker = ProfileApplyWorker(self.q, port, bundle)
         self.worker.start()
 
     def start_map_upload(self, project):

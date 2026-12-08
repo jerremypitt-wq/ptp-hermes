@@ -4,6 +4,7 @@
 
 #include "germes/GermesView.h"
 #include "germes/HzDossierProfileMap.h"
+#include "germes/HzDossierProfileRuntime.h"
 #ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
 #include "germes/HzPendingTextAuth.h"
 #include "mesh/NodeDB.h" // авторитетный ключ и signer-state после проверки Router
@@ -110,6 +111,19 @@ GermesView &GermesView::instance(void)
     if (!gui) {
         // Конфиг грузим до создания драйвера: от него зависит ориентация.
         GermesConfig::instance().load();
+        if (HzDossierProfileRuntime::load()) {
+            GermesConfig &profileConfig = GermesConfig::instance();
+            bool profileSelectionChanged = false;
+            if (!HzDossierProfileRuntime::rankLabel(profileConfig.rank)) {
+                profileConfig.rank = HzDossierProfileRuntime::defaultRankIndex();
+                profileSelectionChanged = true;
+            }
+            if (!HzDossierProfileRuntime::groupLabel(profileConfig.group)) {
+                profileConfig.group = HzDossierProfileRuntime::defaultGroupIndex();
+                profileSelectionChanged = true;
+            }
+            if (profileSelectionChanged) profileConfig.save();
+        }
         // Язык и бренд применяем до первой строки интерфейса: заставка уже
         // должна быть на выбранном языке и с выбранным названием.
         GermesLang::set((GermesLang::Lang)GermesConfig::instance().lang);
@@ -1557,7 +1571,7 @@ void GermesView::handlePoiDelete(uint32_t from, uint32_t to, uint8_t ch, const c
     uint32_t claimedNode = 0, claimedRank = 0;
     if (!parseDecimal(firstSep + 1, secondSep, claimedNode) ||
         !parseDecimal(secondSep + 1, secondSep + 1 + strlen(secondSep + 1), claimedRank) ||
-        claimedNode != from || claimedRank >= GermesStrings::kRankCount)
+        claimedNode != from || claimedRank > 255u)
         return;
 
     const GmPoi *existing = mapStore.find(id);

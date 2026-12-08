@@ -53,18 +53,21 @@ def run(app):
         _require(set(app.firmware_target_combo.cget("values")) ==
                  {"3.5″ · SPI", "5.0″ · RGB"},
                  "firmware target selector must be independent from profile preview")
-        _require(app._firmware_version_key("1.10.0") >
-                 app._firmware_version_key("1.9.9"),
-                 "firmware version ordering must compare numeric components")
-        _require(app.firmware_version_combo.winfo_exists(),
-                 "embedded firmware version catalog control was not constructed")
-        catalog_versions = app.firmware_version_combo.cget("values")
+        _require(not hasattr(app, "firmware_version_combo") and
+                 not hasattr(app, "firmware_version_var"),
+                 "manual firmware version selection must not be present")
         if bundled:
-            _require(len(catalog_versions) > 0 and app.pkg is not None,
-                     "embedded firmware packages did not populate the version selector")
+            _require(app.pkg is not None and app._firmware_catalog_cache,
+                     "embedded firmware packages were not loaded automatically")
+            panel_entries = [item for item in app._firmware_catalog_cache
+                             if item.get("panel") == app._firmware_target_panel()]
+            panel_entries.sort(key=lambda item: app._firmware_version_key(item.get("version")))
+            _require(bool(panel_entries) and
+                     app.pkg.zippath == panel_entries[-1]["file"],
+                     "Service Center did not automatically select the newest embedded build")
         else:
-            _require(len(catalog_versions) == 0,
-                     "empty repository catalog should not invent firmware versions")
+            _require(app.pkg is None,
+                     "empty repository catalog should not invent a firmware package")
         app.firmware_target_var.set("5.0″ · RGB")
         app._select_embedded_firmware()
         _require("5.0″ · RGB · 800×480" in app.pkg_info.cget("text"),

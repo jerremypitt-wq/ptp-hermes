@@ -247,22 +247,22 @@
     },
     "rankOptions": [
       {
-        "id": "rank.horizon.0",
+        "id": "rank.0",
         "label": "Новичок",
         "legacyIndex": 0
       },
       {
-        "id": "rank.horizon.1",
+        "id": "rank.1",
         "label": "Опытный",
         "legacyIndex": 1
       },
       {
-        "id": "rank.horizon.2",
+        "id": "rank.2",
         "label": "Ветеран",
         "legacyIndex": 2
       },
       {
-        "id": "rank.horizon.3",
+        "id": "rank.3",
         "label": "Мастер",
         "legacyIndex": 3
       }

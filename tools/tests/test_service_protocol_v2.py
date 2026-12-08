@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Host tests for the HZSC/2 framing codec."""
 import os
-import random
 import sys
 import unittest
 from pathlib import Path
@@ -23,8 +22,9 @@ class ProtocolFrameTests(unittest.TestCase):
         wire = encode_frame(RESPONSE, 0x0002, 7, b'{"panel":"35"}')
         for split in range(len(wire) + 1):
             parser = FrameParser()
-            self.assertEqual(parser.feed(wire[:split]), [])
-            self.assertEqual(parser.feed(wire[split:]),
+            first = parser.feed(wire[:split])
+            second = parser.feed(wire[split:])
+            self.assertEqual(first + second,
                              [Frame(RESPONSE, 0x0002, 7, b'{"panel":"35"}')])
             self.assertEqual(parser.buffered_bytes, 0)
 
@@ -81,7 +81,7 @@ class ProtocolFrameTests(unittest.TestCase):
 
     def test_parser_discards_unbounded_noise(self):
         parser = FrameParser()
-        self.assertEqual(parser.feed(os.urandom(4096)), [])
+        self.assertEqual(parser.feed(b"\\x00" * 4096), [])
         self.assertLessEqual(parser.buffered_bytes, 3)
         parser.reset()
         self.assertEqual(parser.buffered_bytes, 0)

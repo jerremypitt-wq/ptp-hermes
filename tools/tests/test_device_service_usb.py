@@ -1,10 +1,12 @@
 """Host tests for the Horizon USB service handshake."""
 import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import types
 import unittest
 from unittest.mock import patch
 
-from tools.service_center import device_service
+from service_center import device_service
 
 
 class FakeSerial:
@@ -32,10 +34,10 @@ class FakeSerial:
 
     def write(self, data):
         self.writes.append(data)
-        if data == b"HZSC/1 INFO\\n":
-            self.lines.append(b"HZSC/1 INFO panel=50 version=2.9.1-germes\\r\\n")
-        elif data == b"HZSC/1 BOOT\\n":
-            self.lines.append(b"HZSC/1 READY\\r\\n")
+        if data == b"HZSC/1 INFO\n":
+            self.lines.append(b"HZSC/1 INFO panel=50 version=2.9.1-germes\r\n")
+        elif data == b"HZSC/1 BOOT\n":
+            self.lines.append(b"HZSC/1 READY\r\n")
         return len(data)
 
     def flush(self):

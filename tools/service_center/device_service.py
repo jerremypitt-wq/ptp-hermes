@@ -110,7 +110,7 @@ def probe_device_info(port, timeout=1.5):
     link = _open_usb_service_port(port)
     try:
         link.reset_input_buffer()
-        link.write(b"HZSC/1 INFO\\n")
+        link.write(b"HZSC/1 INFO\n")
         link.flush()
         deadline = time.monotonic() + max(0.2, float(timeout))
         while time.monotonic() < deadline:
@@ -137,7 +137,7 @@ def request_rom_download(port, timeout=2.5):
     link = _open_usb_service_port(port)
     try:
         link.reset_input_buffer()
-        link.write(b"HZSC/1 BOOT\\n")
+        link.write(b"HZSC/1 BOOT\n")
         link.flush()
         deadline = time.monotonic() + max(0.5, float(timeout))
         while time.monotonic() < deadline:

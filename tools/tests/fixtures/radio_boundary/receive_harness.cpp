@@ -20,10 +20,10 @@ constexpr size_t messagePayloadSize = 233;
 constexpr int c_max_channels = 8;
 constexpr uint8_t kHzSendOk = 0;
 constexpr uint32_t kTimeSyncMinEpoch = 1704067200u, kTimeSyncMaxEpoch = 2082758400u;
-constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
-constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
-constexpr const char *kDossier2BeaconPrefix = "GM:DOSSIER2:";
-constexpr size_t kDossier2BeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
+constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER2:";
+constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
+constexpr const char *kLegacyDossierPrefix = "GM:DOSSIER:";
+constexpr size_t kLegacyDossierPrefixLen = sizeof("GM:DOSSIER:") - 1;
 constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
 constexpr const char *kPoi2Prefix = "GM:POI2:";
@@ -248,21 +248,23 @@ int main()
     view.newMessage(42, all, 0, nullptr, timestamp);
     assert(timestamp == 12 && view.store.messages.size() == 3 && ui.messages == 3);
 
-    // Служебный текст перехватывается, восстановление не отвечает и не шумит.
+    // Stable-key service frames are consumed on broadcast and DM; replay is silent.
     timestamp = 44;
-    view.newMessage(42, all, 1, "GM:DOSSIER:1:2:0:A", timestamp);
+    view.newMessage(42, all, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:A", timestamp);
     assert(view.store.findDossier(42) && view.store.findDossier(42)->callsign == "A" &&
-           view.store.findDossier(42)->rank == 1 && view.store.findDossier(42)->group == 2 &&
+           view.store.findDossier(42)->rankId == "rank.1" &&
+           view.store.findDossier(42)->groupId == "group.hermes.2" &&
            view.announcements == 1 && timestamp == 44);
-    view.newMessage(42, all, 1, "GM:DOSSIER:3:9:0:Replay", timestamp, true);
-    assert(view.store.findDossier(42)->callsign == "Replay" && view.store.findDossier(42)->rank == 3 &&
+    view.newMessage(42, all, 1, "GM:DOSSIER2:rank.3:group.hermes.9:0:Replay", timestamp, true);
+    assert(view.store.findDossier(42)->callsign == "Replay" && view.store.findDossier(42)->rankId == "rank.3" &&
            view.announcements == 1 && sound.played.size() == 2);
-    view.newMessage(43, all, 1, "GM:DOSSIER:4:2:0:invalid", timestamp);
-    view.newMessage(44, all, 1, "GM:DOSSIER:1:10:0:invalid", timestamp);
-    view.newMessage(0, all, 1, "GM:DOSSIER:1:2:0:invalid", timestamp);
-    view.newMessage(view.ownNode, all, 1, "GM:DOSSIER:1:2:0:self", timestamp);
+    view.newMessage(43, all, 1, "GM:DOSSIER2:rank.4:group.hermes.2:0:invalid", timestamp);
+    view.newMessage(44, all, 1, "GM:DOSSIER2:rank.1:bad/key:0:invalid", timestamp);
+    view.newMessage(0, all, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:invalid", timestamp);
+    view.newMessage(view.ownNode, all, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:self", timestamp);
+    view.newMessage(45, all, 1, "GM:DOSSIER:1:2:0:retired", timestamp);
     assert(view.store.dossiers.size() == 1 && view.announcements == 1);
-    view.newMessage(42, view.ownNode, 1, "GM:DOSSIER:1:2:0:A", timestamp);
+    view.newMessage(42, view.ownNode, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:A", timestamp);
     assert(view.store.dossiers.size() == 1 && view.store.messages.size() == 4 &&
            sound.played.back() == GermesSound::DIRECT);
     view.newMessage(42, all, 4, "GM:POI:x", timestamp);

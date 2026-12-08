@@ -12,6 +12,7 @@ on:
       - 'tools/tests/test_build_menu.py'
       - 'tools/tests/test_meshtastic_auth_context.py'
       - 'tools/tests/test_service_center_profiles.py'
+      - 'tools/tests/test_dossier_identity_wire.py'
       - 'tools/service_center/**'
       - 'profiles/**'
       - 'platformio.ini'
@@ -40,7 +41,8 @@ jobs:
             tools.tests.test_firmware_build_envs \
             tools.tests.test_build_menu \
             tools.tests.test_build_auto_package \
-            tools.tests.test_service_center_profiles
+            tools.tests.test_service_center_profiles \
+            tools.tests.test_dossier_identity_wire
 
   firmware:
     needs: host-tests

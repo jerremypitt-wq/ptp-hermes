@@ -16,6 +16,7 @@ SOURCE = r"""
 #include <cstdint>
 #include <cstring>
 #include "src/germes/HzUsbServiceProtocol.h"
+#include "src/germes/HzUsbServiceCommands.h"
 
 using namespace HzUsbServiceProtocol;
 
@@ -120,6 +121,62 @@ int main()
     for (size_t i = 0; i < wireSize + secondSize; ++i)
         if (recovery.feed(stream[i], parsed)) out[recovered++] = parsed;
     assert(recovered == 1 && out[0].command == 2);
+
+    // Firmware command dispatcher is pure and can be verified without Arduino.
+    using namespace HzUsbServiceCommands;
+    Context context;
+    context.panel = "35";
+    context.version = "2.9.4";
+    context.uptimeMs = 1234;
+    context.freeHeap = 5678;
+    Result result;
+    Frame request;
+    Frame reply;
+    context.negotiated = true;
+    const uint8_t badHello[] = {1, 0x00, 0x04};
+    makeFrame(request, REQUEST, CMD_HELLO, 1, badHello, sizeof(badHello));
+    assert(dispatch(request, reply, context, result));
+    assert(responseStatus(reply) == STATUS_VERSION_MISMATCH);
+    assert(!context.negotiated);
+
+    makeFrame(request, REQUEST, CMD_IDENTIFY, 2, 0, 0);
+    assert(dispatch(request, reply, context, result));
+    assert(responseStatus(reply) == STATUS_INVALID_STATE);
+
+    const uint8_t hello[] = {2, 0x00, 0x04};
+    makeFrame(request, REQUEST, CMD_HELLO, 3, hello, sizeof(hello));
+    assert(dispatch(request, reply, context, result));
+    assert(responseStatus(reply) == STATUS_OK);
+    assert(context.negotiated && reply.payloadLength == 5);
+    assert(reply.payload[2] == 2 && reply.payload[3] == 0 && reply.payload[4] == 4);
+
+    makeFrame(request, REQUEST, CMD_IDENTIFY, 4, 0, 0);
+    assert(dispatch(request, reply, context, result));
+    assert(responseStatus(reply) == STATUS_OK);
+    char json[256] = {};
+    memcpy(json, reply.payload + 2, reply.payloadLength - 2);
+    assert(strstr(json, "\"panel\":\"35\"") != 0);
+    assert(strstr(json, "\"version\":\"2.9.4\"") != 0);
+
+    const uint8_t rights[] = {0, 1, 3, 15};
+    makeFrame(request, REQUEST, CMD_SET_RANK_PERMISSIONS, 5, rights, sizeof(rights));
+    assert(dispatch(request, reply, context, result));
+    assert(responseStatus(reply) == STATUS_OK && result.writeRankPermissions);
+    assert(result.rankPermissions[0] == 0 && result.rankPermissions[1] == 1);
+    assert(result.rankPermissions[2] == 3 && result.rankPermissions[3] == 15);
+
+    const uint8_t badRights[] = {0, 1, 16, 15};
+    makeFrame(request, REQUEST, CMD_SET_RANK_PERMISSIONS, 6, badRights, sizeof(badRights));
+    assert(dispatch(request, reply, context, result));
+    assert(responseStatus(reply) == STATUS_BAD_REQUEST && !result.writeRankPermissions);
+
+    makeFrame(request, REQUEST, CMD_ENTER_ROM_BOOT, 7, 0, 0);
+    assert(dispatch(request, reply, context, result));
+    assert(responseStatus(reply) == STATUS_OK && result.enterRomBoot);
+
+    makeFrame(request, REQUEST, 0x7777, 8, 0, 0);
+    assert(dispatch(request, reply, context, result));
+    assert(responseStatus(reply) == STATUS_UNSUPPORTED);
 
     // Arbitrary noise cannot accumulate in the parser.
     uint8_t noise[4096] = {};

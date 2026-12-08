@@ -3,6 +3,8 @@
 
 #include "germes/GermesUsbService.h"
 #include "germes/GermesConfig.h"
+#include "germes/HzUsbServiceProtocol.h"
+#include "germes/HzUsbServiceCommands.h"
 #include <Arduino.h>
 
 #if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
@@ -10,55 +12,61 @@
 #include <esp_system.h>
 #include <soc/rtc_cntl_reg.h>
 #include <soc/soc.h>
-#include <stdio.h>
-#include <string.h>
 
 namespace {
-HWCDC serviceUsb;
-char commandLine[64];
-size_t commandLength = 0;
-const char *serviceVersion = "unknown";
-const char *servicePanel = "unknown";
+using namespace HzUsbServiceProtocol;
+using namespace HzUsbServiceCommands;
 
-void writeLine(const char *line)
+HWCDC serviceUsb;
+Parser serviceParser;
+Context serviceContext;
+Frame incomingFrame;
+Frame responseFrame;
+Result commandResult;
+uint8_t responseWire[MAX_FRAME_SIZE];
+
+void sendResponse()
 {
-    serviceUsb.write(reinterpret_cast<const uint8_t *>(line), strlen(line));
+    const size_t length = encode(responseFrame, responseWire, sizeof(responseWire));
+    if (!length)
+        return;
+    serviceUsb.write(responseWire, length);
     serviceUsb.flush();
 }
 
-void handleCommand(void)
+void handleRequest(const Frame &request)
 {
-    if (!strcmp(commandLine, "HZSC/1 INFO")) {
-        char response[128];
-        snprintf(response, sizeof(response), "HZSC/1 INFO panel=%s version=%s\n",
-                 servicePanel, serviceVersion);
-        writeLine(response);
+    serviceContext.uptimeMs = millis();
+    serviceContext.freeHeap = ESP.getFreeHeap();
+
+    if (!dispatch(request, responseFrame, serviceContext, commandResult))
         return;
-    }
-    if (!strncmp(commandLine, "HZSC/1 RIGHTS ", 14)) {
-        unsigned values[GermesStrings::kRankCount] = {};
-        char extra = 0;
-        const int parsed = sscanf(commandLine + 14, "%u,%u,%u,%u%c",
-                                  &values[0], &values[1], &values[2], &values[3], &extra);
-        if (GermesStrings::kRankCount != 4 || parsed != 4 ||
-            values[0] > GermesConfig::kKnownRankPermissions ||
-            values[1] > GermesConfig::kKnownRankPermissions ||
-            values[2] > GermesConfig::kKnownRankPermissions ||
-            values[3] > GermesConfig::kKnownRankPermissions) {
-            writeLine("HZSC/1 RIGHTS ERROR\n");
-            return;
+
+    if (commandResult.writeRankPermissions) {
+        if (GermesStrings::kRankCount != 4) {
+            setStatus(responseFrame, STATUS_BAD_REQUEST);
+        } else {
+            GermesConfig &config = GermesConfig::instance();
+            uint8_t previous[4];
+            for (uint8_t i = 0; i < 4; ++i) {
+                previous[i] = config.rankPermissions[i];
+                config.rankPermissions[i] = commandResult.rankPermissions[i];
+            }
+            if (!config.save()) {
+                // save() preserves the old file atomically; keep RAM consistent
+                // with that file when storage reports failure.
+                for (uint8_t i = 0; i < 4; ++i)
+                    config.rankPermissions[i] = previous[i];
+                setStatus(responseFrame, STATUS_STORAGE_ERROR);
+            }
         }
-        GermesConfig &config = GermesConfig::instance();
-        for (uint8_t i = 0; i < GermesStrings::kRankCount; ++i)
-            config.rankPermissions[i] = (uint8_t)values[i];
-        writeLine(config.save() ? "HZSC/1 RIGHTS OK\n" : "HZSC/1 RIGHTS SAVE_ERROR\n");
-        return;
     }
-    if (!strcmp(commandLine, "HZSC/1 BOOT")) {
-        // Ответ должен уйти до перезапуска, иначе ПК не успеет закрыть COM-порт.
-        writeLine("HZSC/1 READY\n");
+
+    sendResponse();
+
+    if (commandResult.enterRomBoot) {
+        // The correlated response must be on USB before the ROM reset request.
         delay(120);
-        // Preserve the other RTC options while requesting ROM download mode.
         REG_SET_BIT(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
         esp_restart();
     }
@@ -69,8 +77,13 @@ void handleCommand(void)
 namespace GermesUsbService {
 void begin(const char *firmwareVersion, const char *panelId)
 {
-    serviceVersion = firmwareVersion && *firmwareVersion ? firmwareVersion : "unknown";
-    servicePanel = panelId && *panelId ? panelId : "unknown";
+    serviceContext.version = firmwareVersion && *firmwareVersion ? firmwareVersion : "unknown";
+    serviceContext.panel = panelId && *panelId ? panelId : "unknown";
+    serviceContext.uptimeMs = millis();
+    serviceContext.freeHeap = ESP.getFreeHeap();
+    serviceContext.negotiated = false;
+    serviceParser.reset();
+
     serviceUsb.setRxBufferSize(256);
     serviceUsb.setTxBufferSize(256);
     serviceUsb.begin(115200);
@@ -82,20 +95,8 @@ void poll(void)
         const int value = serviceUsb.read();
         if (value < 0)
             break;
-        const char ch = static_cast<char>(value);
-        if (ch == '\r')
-            continue;
-        if (ch == '\n') {
-            commandLine[commandLength] = '\0';
-            handleCommand();
-            commandLength = 0;
-            continue;
-        }
-        if (commandLength + 1 >= sizeof(commandLine)) {
-            commandLength = 0;
-            continue;
-        }
-        commandLine[commandLength++] = ch;
+        if (serviceParser.feed(static_cast<uint8_t>(value), incomingFrame))
+            handleRequest(incomingFrame);
     }
 }
 } // namespace GermesUsbService

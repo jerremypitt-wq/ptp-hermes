@@ -4,7 +4,7 @@
 
 **Goal:** Replace the limited HZSC/1 text service with a bounded, versioned USB protocol that supports device identity, diagnostics and safe profile transfer.
 
-**Architecture:** Reuse the host HZSC/2 codec proposed in PR #12, synchronize that branch with the current `horizon-os` base, and implement the matching parser/dispatcher in firmware. Keep USB service control traffic separate from ROM/esptool flashing transport. The host must negotiate protocol version and capabilities before any mutating command.
+**Architecture:** Integrate the PR #12 host frame contract, implement matching bounded C++ codec/parser and a pure command dispatcher, then use one HZSC/2 client for device identity, rank-rights bridge and ROM transition. Keep USB service control traffic separate from ROM/esptool flashing transport. Full profile transaction and diagnostics remain follow-up tasks.
 
 **Tech Stack:** C++11/Arduino ESP32-S3 USB Serial/JTAG, Python 3.10+, pyserial, zlib CRC32, existing PlatformIO environments and host test harnesses.
 
@@ -42,36 +42,31 @@
 - Produces `Frame(kind: int, command: int, sequence: int, payload: bytes, version: int)`.
 - Produces `encode_frame(kind, command, sequence, payload=b"") -> bytes`, `decode_frame(data, max_payload=1024) -> Frame`, and `FrameParser.feed(chunk) -> list[Frame]`.
 
-- [ ] Step 1: Add a base-sync regression check proving the codec and test are present on the latest `horizon-os` without dropping changes made after PR #12's base.
-- [ ] Step 2: Run `python tools/tests/test_service_protocol_v2.py`.
-  Expected: existing framing, CRC, size-limit, fragmentation and resynchronization tests pass.
-- [ ] Step 3: Resolve any conflict by preserving current branch changes and the exact documented HZSC/2 wire contract; do not silently alter the frame layout.
-- [ ] Step 4: Run `python tools/tests/test_service_protocol_v2.py` and the Windows CI workflow.
-  Expected: PASS; frozen EXE still imports and packages the codec without using it prematurely.
-- [ ] Step 5: Commit `feat(service): integrate HZSC2 host framing`.
+- [x] Step 1: Integrate the host codec from PR #12 on top of the approved Service Center plan branch.
+- [x] Step 2: Add host framing, CRC, fragmentation, noise recovery and malformed-frame tests.
+- [x] Step 3: Add `ServiceClient` with request correlation, stale-response rejection, negotiation and command deadlines.
+- [x] Step 4: Windows CI test stage passed on 2026-12-08; frozen EXE packaging/smoke is still running.
+- [ ] Step 5: Commit/merge the completed HZSC/2 host framing slice after full Windows workflow succeeds.
 
 ### Task 2: Implement the firmware frame parser and response encoder
 
 **Files:**
 - Modify: `src/germes/GermesUsbService.h`
 - Modify: `src/germes/GermesUsbService.cpp`
-- Create: a focused codec header under `src/germes/` if the parser can be tested independently.
-- Test: create `tools/tests/test_usb_service_protocol.py`; include it in `tools/tests/run_native.py` if it is a native critical-path suite.
+- Create: `src/germes/HzUsbServiceProtocol.h` and `src/germes/HzUsbServiceCommands.h`.
+- Test: `tools/tests/test_usb_service_protocol_wire.py` compiles the codec and dispatcher with `-Wall -Wextra -Werror`.
 
 **Interfaces:**
 - `GermesUsbService::begin(const char *firmwareVersion, const char *panelId)`.
 - `GermesUsbService::poll()` remains the non-blocking entry point.
 - Parser consumes arbitrary byte spans and emits validated frames; dispatcher receives only validated frames and returns a bounded response frame.
 
-- [ ] Step 1: Add `test_frame_roundtrip`, `test_crc32_reference_vector`, `test_parser_fragmentation`, `test_parser_concatenated_frames`, `test_parser_noise_resynchronization`, `test_parser_rejects_bad_crc`, `test_parser_rejects_invalid_kind_version` and `test_parser_rejects_oversized_payload` in `tools/tests/test_usb_service_protocol.py`.
-- [ ] Step 2: Run `python tools/tests/test_usb_service_protocol.py`.
-  Expected: FAIL because the firmware codec/parser does not yet exist.
-- [ ] Step 3: Implement the C++ codec with the same constants and CRC coverage as `protocol_v2.py`; keep a fixed-size receive buffer and no heap allocation per byte.
-- [ ] Step 4: Run `python tools/tests/test_usb_service_protocol.py`.
-  Expected: PASS with no compiler warnings under the test's `-Wall -Wextra -Werror` flags.
-- [ ] Step 5: Add a firmware build check for `elecrow-adv-35-germes` and `elecrow-adv-50-germes`.
-  Expected: both compile; no HZSC/2 command is sent by the host yet.
-- [ ] Step 6: Commit `feat(firmware): add bounded HZSC2 USB framing`.
+- [x] Step 1: Add a C++ golden CRC vector, frame round-trip, invalid-field, fragmentation, concatenation, noise-resync and bounded-buffer test in `tools/tests/test_usb_service_protocol_wire.py`.
+- [x] Step 2: Confirm RED in CI while `HzUsbServiceProtocol.h` was absent.
+- [x] Step 3: Implement allocation-free C++ codec/parser and `HzUsbServiceCommands.h` dispatcher.
+- [x] Step 4: Linux host regression suite passed with `-Wall -Wextra -Werror` on 2026-12-08.
+- [ ] Step 5: Complete firmware builds for `elecrow-adv-35-germes` and `elecrow-adv-50-germes`.
+- [ ] Step 6: Commit/merge the completed firmware framing slice after both builds pass.
 
 ### Task 3: Add protocol negotiation, identification and read-only service commands
 
@@ -84,15 +79,13 @@
 - Command IDs follow the accepted PR #12 contract: HELLO, IDENTIFY, GET_STATUS, GET_DIAGNOSTICS, GET_PARTITIONS and GET_LOG_PAGE.
 - Host exposes `negotiate_service(port, timeout) -> DeviceInfo` and `get_device_status(port, timeout) -> DeviceStatus`; use typed validated results rather than raw untrusted JSON dictionaries.
 
-- [ ] Step 1: Add `test_negotiate_service_success`, `test_negotiate_rejects_unsupported_version`, `test_negotiate_rejects_missing_capability`, `test_negotiate_rejects_malformed_response`, `test_request_rejects_wrong_sequence_or_command`, `test_request_times_out` and `test_request_handles_disconnect` to `tools/tests/test_device_service_usb.py`.
-- [ ] Step 2: Run `python -m unittest tools.tests.test_device_service_usb -v`.
-  Expected: FAIL for the new HZSC/2 behavior while existing HZSC/1 tests remain unchanged until the cutover task.
-- [ ] Step 3: Implement HELLO and IDENTIFY on firmware; return board/panel identity, chip, firmware version, protocol version and capability bitmap.
-- [ ] Step 4: Implement bounded status, diagnostics, partition readout and paginated log responses. Partition query is read-only and must not invoke esptool or mutate flash.
-- [ ] Step 5: Implement host request correlation, command-specific deadlines and typed decoding.
-- [ ] Step 6: Run `python -m unittest tools.tests.test_device_service_usb -v` and both firmware builds.
-  Expected: PASS; unknown commands return UNSUPPORTED; malformed frames trigger no operation.
-- [ ] Step 7: Commit `feat(service): negotiate and inspect Horizon devices`.
+- [x] Step 1: Add host fake-serial tests for negotiation, identity, stale sequence, device error status, unsupported panel, rank masks and timeout.
+- [x] Step 2: Migrate host USB service operations to the HZSC/2 `ServiceClient`; Windows test stage passed on 2026-12-08.
+- [x] Step 3: Implement firmware HELLO, IDENTIFY and GET_STATUS; identity includes panel, firmware version, chip and board.
+- [ ] Step 4: Implement GET_DIAGNOSTICS, GET_PARTITIONS and GET_LOG_PAGE; these remain unsupported.
+- [x] Step 5: Implement request correlation, stale-response rejection, negotiation and bounded command deadlines. Typed dataclasses remain a cleanup item.
+- [ ] Step 6: Complete both firmware builds and the frozen Windows workflow.
+- [ ] Step 7: Commit/merge after CI and physical USB validation.
 
 ### Task 4: Add transactional profile transfer
 
@@ -129,12 +122,10 @@
 - HZSC/2 is the only supported production service protocol after the coordinated reflashing release.
 - `probe_device_info` and `apply_rank_permissions` HZSC/1-specific calls are replaced by negotiated identify/profile operations; rank rights travel as part of the complete profile bundle, not a separate RIGHTS command.
 
-- [ ] Step 1: Add tests that reject old/malformed HZSC/1 service traffic and prevent a host from sending mutation commands before HELLO succeeds.
-- [ ] Step 2: Run `python -m unittest tools.tests.test_device_service_usb -v`, `python tools/tests/test_usb_service_protocol.py` and the firmware native test.
-  Expected: FAIL until the cutover is implemented.
-- [ ] Step 3: Remove the HZSC/1-only INFO/RIGHTS/BOOT flow after HZSC/2 host and firmware are both available in the same release candidate.
-- [ ] Step 4: Verify ROM download transition acknowledges and flushes before reboot; keep esptool reset policy separate.
-- [ ] Step 5: Run all host tests, both target builds, Windows CI and physical USB tests on 3.5/5.
-  Expected: host and device negotiate the same protocol; ROM recovery remains available; normal profile apply preserves user data.
-- [ ] Step 6: Commit `feat(service): complete HZSC2 service cutover`.
+- [ ] Step 1: Add explicit rejection tests for legacy HZSC/1 text commands and mutation before HELLO.
+- [ ] Step 2: Run host protocol tests, both firmware builds, Windows CI and physical USB tests.
+- [x] Step 3: Remove HZSC/1 INFO/RIGHTS/BOOT text handling from the current host and firmware source; all operations now use HZSC/2 frames.
+- [x] Step 4: ROM transition sends and flushes the correlated HZSC/2 acknowledgement before the 120 ms restart; esptool remains separate.
+- [ ] Step 5: Verify host/device negotiation on both physical 3.5/5 panels and complete profile apply without data loss.
+- [ ] Step 6: Commit/merge the complete HZSC/2 service cutover after CI and hardware acceptance.
 

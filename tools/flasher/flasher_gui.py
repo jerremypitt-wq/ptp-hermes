@@ -1245,13 +1245,16 @@ class App(tk.Tk):
             self._profile_preview_last_form = form
             screen_var = getattr(self, "profile_preview_screen_var", None)
             if screen_var is not None:
-                screen_var.set("Общий чат" if form == "5″ · альбомная"
+                screen_var.set("Общий чат" if form in ("5″ · альбомная", "7″ · альбомная")
                                else "Главное меню")
         if form == "3.5″ · альбомная":
             logical_w, logical_h = 480, 320
             compact = True
         elif form == "5″ · альбомная":
             logical_w, logical_h = 800, 480
+            compact = False
+        elif form == "7″ · альбомная":
+            logical_w, logical_h = 1024, 600
             compact = False
         else:
             logical_w, logical_h = 320, 480
@@ -1708,7 +1711,8 @@ class App(tk.Tk):
     def _profile_device_changed(self):
         if hasattr(self, "profile_preview_screen_var"):
             self.profile_preview_screen_var.set(
-                "Общий чат" if self.profile_device_var.get() == "5″ · альбомная"
+                "Общий чат" if self.profile_device_var.get() in (
+                    "5″ · альбомная", "7″ · альбомная")
                 else "Главное меню")
         self._refresh_profile_preview()
         if not self.device_info:

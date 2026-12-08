@@ -6,11 +6,13 @@
 #include <stdio.h>
 #include <string.h>
 #include "germes/HzDossierIdentity.h"
+#include "germes/HzDossierProfileRuntime.h"
 
 namespace HzDossierProfileMap {
 inline bool rankKnown(const char *key, uint8_t &index)
 {
     if (!key || !HzDossierIdentity::validKey(key, strlen(key))) return false;
+    if (HzDossierProfileRuntime::rankIndexForKey(key, index)) return true;
     for (uint8_t i = 0; i < 4; ++i) {
         char expected[16];
         snprintf(expected, sizeof(expected), "rank.%u", (unsigned)i);
@@ -30,23 +32,36 @@ inline uint8_t rankIndex(const char *key)
 
 inline bool rankKey(uint8_t index, char *out, size_t capacity)
 {
-    if (!out || capacity == 0 || index >= 4) return false;
+    if (!out || capacity == 0) return false;
+    const char *profileId = HzDossierProfileRuntime::rankId(index);
+    if (profileId) {
+        const int length = snprintf(out, capacity, "%s", profileId);
+        return length > 0 && static_cast<size_t>(length) < capacity;
+    }
+    if (index >= 4) return false;
     const int n = snprintf(out, capacity, "rank.%u", (unsigned)index);
     return n > 0 && static_cast<size_t>(n) < capacity;
 }
 
 inline bool groupKey(uint8_t index, char *out, size_t capacity)
 {
-    if (!out || capacity == 0 || index >= 10) return false;
+    if (!out || capacity == 0) return false;
+    const char *profileId = HzDossierProfileRuntime::groupId(index);
+    if (profileId) {
+        const int length = snprintf(out, capacity, "%s", profileId);
+        return length > 0 && static_cast<size_t>(length) < capacity;
+    }
+    if (index >= 10) return false;
     const int n = snprintf(out, capacity, "group.hermes.%u", (unsigned)index);
     return n > 0 && static_cast<size_t>(n) < capacity;
 }
 
 inline bool groupIndex(const char *key, uint8_t &index)
 {
+    if (!key || !HzDossierIdentity::validKey(key, strlen(key))) return false;
+    if (HzDossierProfileRuntime::groupIndexForKey(key, index)) return true;
     static const char prefix[] = "group.hermes.";
-    if (!key || strncmp(key, prefix, sizeof(prefix) - 1) != 0 ||
-        !HzDossierIdentity::validKey(key, strlen(key))) return false;
+    if (strncmp(key, prefix, sizeof(prefix) - 1) != 0) return false;
     const char *number = key + sizeof(prefix) - 1;
     if (!*number) return false;
     unsigned value = 0;

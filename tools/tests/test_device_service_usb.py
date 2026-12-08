@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from service_center import device_service
+from device_transport import EspToolTransport
 
 
 class FakeFlasherApi:
@@ -109,7 +110,7 @@ class UsbServiceHandshake(unittest.TestCase):
 
     def test_shared_esptool_transport_owns_reset_policy_and_execution(self):
         api = FakeFlasherApi()
-        transport = device_service.EspToolTransport(
+        transport = EspToolTransport(
             api, {"chip": "esp32s3"}, "COM12", 460800, 0x303A)
         self.assertEqual(api.argv_calls, [({"chip": "esp32s3"}, "COM12", 460800, 0x303A)])
         self.assertEqual(transport.argv()[-2:], ["--after", "hard-reset"])

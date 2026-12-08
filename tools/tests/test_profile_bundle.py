@@ -12,6 +12,13 @@ from service_center.profile_bundle import (
 )
 
 
+def _rank_offset(bundle):
+    offset = 11 + bundle[7] + bundle[8] + bundle[9]
+    for _ in range(bundle[10]):
+        offset += 4 + bundle[offset + 1] + bundle[offset + 2] + bundle[offset + 3]
+    return offset + 2
+
+
 class DossierBundleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -24,6 +31,9 @@ class DossierBundleTests(unittest.TestCase):
             self.assertEqual(decoded["profileId"], profile["profileId"])
             self.assertEqual(decoded["appTitle"], profile["ui"]["branding"]["appTitle"])
             self.assertEqual(decoded["subtitle"], profile["ui"]["branding"]["subtitle"])
+            self.assertEqual(decoded["homeSections"], sorted(
+                [item for item in profile["ui"]["homeSections"] if item.get("enabled", True)],
+                key=lambda item: item["position"]))
             self.assertEqual(len(decoded["ranks"]), len(profile["dossier"]["rankOptions"]))
             self.assertEqual(len(decoded["groups"]), len(profile["dossier"]["groupOptions"]))
             for actual, expected in zip(decoded["groups"], profile["dossier"]["groupOptions"]):
@@ -87,14 +97,14 @@ class DossierBundleTests(unittest.TestCase):
     def test_decoder_rejects_ids_longer_than_firmware_limit(self):
         bundle = bytearray(encode_dossier_bundle(self.profiles[0]))
         profile_len, title_len, subtitle_len = bundle[7], bundle[8], bundle[9]
-        rank_offset = 10 + profile_len + title_len + subtitle_len + 2
+        rank_offset = _rank_offset(bundle)
         bundle[rank_offset + 2] = 64
         with self.assertRaises(ProfileError):
             decode_dossier_bundle(bundle)
 
         bundle = bytearray(encode_dossier_bundle(self.profiles[0]))
         profile_len, title_len, subtitle_len = bundle[7], bundle[8], bundle[9]
-        offset = 10 + profile_len + title_len + subtitle_len + 2
+        offset = _rank_offset(bundle)
         for _ in range(bundle[5]):
             offset += 4 + bundle[offset + 2] + bundle[offset + 3]
         bundle[offset + 1] = 64

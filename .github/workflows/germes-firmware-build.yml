@@ -10,6 +10,7 @@ on:
       - 'tools/tests/test_firmware_build_envs.py'
       - 'tools/tests/test_build_auto_package.py'
       - 'tools/tests/test_ui_rtc_audit_runtime.py'
+      - 'tools/tests/test_germes_max17048_runtime.py'
       - 'tools/tests/test_usb_service_protocol_wire.py'
       - 'tools/tests/test_profile_bundle.py'
       - 'tools/tests/test_profile_bundle_wire.py'

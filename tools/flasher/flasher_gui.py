@@ -811,7 +811,7 @@ class App(tk.Tk):
             "<<ComboboxSelected>>", lambda _event: self._profile_change_font())
         self.profile_font_hint = ttk.Label(
             themes_tab,
-            text="Технические гарнитуры с поддержкой кириллицы. Шрифт сохраняется в профиле.",
+            text="10 технических гарнитур с кириллицей. Выбор сохраняется в профиле; применение на устройстве подключим вместе с развёртыванием профилей.",
             style="Muted.TLabel", wraplength=420, justify="left")
         self.profile_font_hint.grid(row=13, column=0, sticky="w", pady=(6, 0))
 

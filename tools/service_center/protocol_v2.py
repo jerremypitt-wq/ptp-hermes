@@ -303,7 +303,7 @@ class ServiceClient:
         self._ensure_negotiated()
         bundle = bytes(bundle)
         if not 10 <= len(bundle) <= MAX_PROFILE_BUNDLE_BYTES or bundle[:4] != b"HZDP":
-            raise ValueError("Некорректный пакет профиля или превышен лимит 8192 байта")
+            raise ValueError("Некорректный пакет профиля или превышен лимит 12288 байт")
         if isinstance(chunk_size, bool) or not isinstance(chunk_size, int):
             raise ValueError("Размер блока должен быть целым числом")
         chunk_size = min(chunk_size, self.max_payload - PROFILE_CHUNK_HEADER.size)

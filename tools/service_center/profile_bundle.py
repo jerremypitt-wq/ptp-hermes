@@ -1,0 +1,175 @@
+"""Compact, deterministic dossier bundle for HZSC/2 profile deployment.
+
+This first bundle revision deploys the complete rank/group catalogs and the
+permission matrix. UI/theme/network/assets are deliberately not serialized by
+this revision; they remain host-side profile data until their runtime contracts
+are implemented.
+"""
+from __future__ import annotations
+
+import struct
+import zlib
+
+from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, validate_profile
+
+MAGIC = b"HZDP"
+VERSION = 1
+MAX_RANKS = 64
+MAX_GROUPS = 15
+MAX_BUNDLE_BYTES = 8192
+_HEADER = struct.Struct("<4sBBBB")
+_DEFAULTS = struct.Struct("<BB")
+_RANK = struct.Struct("<BBB")
+_GROUP = struct.Struct("<BBB")
+
+
+def _utf8(value: object, field: str, limit: int) -> bytes:
+    if not isinstance(value, str):
+        raise ProfileError(f"{field}: ожидается строка")
+    encoded = value.encode("utf-8")
+    if not encoded or len(encoded) > limit or b"\x00" in encoded:
+        raise ProfileError(f"{field}: длина должна быть от 1 до {limit} байт UTF-8")
+    return encoded
+
+
+def encode_dossier_bundle(profile: object) -> bytes:
+    """Validate a profile and encode its full dossier catalogs deterministically."""
+    data = validate_profile(profile)
+    dossier = data["dossier"]
+    ranks = dossier["rankOptions"]
+    groups = dossier["groupOptions"]
+    if not 1 <= len(ranks) <= MAX_RANKS:
+        raise ProfileError(f"Для устройства требуется от 1 до {MAX_RANKS} званий")
+    if not 1 <= len(groups) <= MAX_GROUPS:
+        raise ProfileError(f"Для устройства требуется от 1 до {MAX_GROUPS} подразделений")
+
+    profile_id = _utf8(data["profileId"], "profileId", 96)
+    if any(byte > 0x7F for byte in profile_id):
+        raise ProfileError("profileId должен содержать только ASCII")
+
+    rank_by_id = {item["id"]: item for item in ranks}
+    group_by_id = {item["id"]: item for item in groups}
+    defaults = dossier["defaults"]
+    if defaults.get("rankId") not in rank_by_id or defaults.get("groupId") not in group_by_id:
+        raise ProfileError("Стартовое досье ссылается на отсутствующее звание или подразделение")
+
+    access_by_index = {}
+    for access in dossier["accessProfiles"]:
+        index = access["legacyRankIndex"]
+        if index in access_by_index:
+            raise ProfileError(f"Для звания {index} задано несколько профилей доступа")
+        access_by_index[index] = access
+
+    rank_indices = [item["legacyIndex"] for item in ranks]
+    group_indices = [item["legacyIndex"] for item in groups]
+    if len(set(rank_indices)) != len(rank_indices) or len(set(group_indices)) != len(group_indices):
+        raise ProfileError("Индексы званий и подразделений должны быть уникальными")
+
+    out = bytearray(_HEADER.pack(MAGIC, VERSION, len(ranks), len(groups), len(profile_id)))
+    out.extend(profile_id)
+    out.extend(_DEFAULTS.pack(rank_by_id[defaults["rankId"]]["legacyIndex"],
+                              group_by_id[defaults["groupId"]]["legacyIndex"]))
+
+    for item in ranks:
+        index = item["legacyIndex"]
+        label = _utf8(item["label"], f"Звание {index}", 48)
+        access = access_by_index.get(index, {})
+        permissions = access.get("permissions", [])
+        unknown = sorted(set(permissions) - ACCESS_PERMISSION_BITS.keys())
+        if unknown:
+            raise ProfileError(
+                f"Звание «{item['label']}»: устройство пока не поддерживает права "
+                + ", ".join(unknown)
+            )
+        mask = 0
+        for permission in permissions:
+            mask |= ACCESS_PERMISSION_BITS[permission]
+        out.extend(_RANK.pack(index, mask, len(label)))
+        out.extend(label)
+
+    for item in groups:
+        index = item["legacyIndex"]
+        label = _utf8(item["label"], f"Подразделение {index}", 48)
+        tag = _utf8(item["tag"], f"Тег подразделения {index}", 12)
+        out.extend(_GROUP.pack(index, len(label), len(tag)))
+        out.extend(label)
+        out.extend(tag)
+
+    if len(out) > MAX_BUNDLE_BYTES:
+        raise ProfileError("Пакет досье превышает допустимый размер")
+    return bytes(out)
+
+
+def bundle_crc32(bundle: bytes) -> int:
+    if not isinstance(bundle, (bytes, bytearray, memoryview)):
+        raise TypeError("bundle должен быть bytes")
+    return zlib.crc32(bundle) & 0xFFFFFFFF
+
+
+def decode_dossier_bundle(bundle: bytes) -> dict:
+    """Strict host-side decoder used by tests and package inspection."""
+    raw = memoryview(bundle)
+    if len(raw) < _HEADER.size + _DEFAULTS.size or len(raw) > MAX_BUNDLE_BYTES:
+        raise ProfileError("Некорректный размер пакета досье")
+    magic, version, rank_count, group_count, profile_len = _HEADER.unpack_from(raw)
+    if magic != MAGIC or version != VERSION:
+        raise ProfileError("Неизвестный формат пакета досье")
+    if not 1 <= rank_count <= MAX_RANKS or not 1 <= group_count <= MAX_GROUPS:
+        raise ProfileError("Некорректное количество званий или подразделений")
+    offset = _HEADER.size
+    if profile_len == 0 or profile_len > 96 or offset + profile_len + 2 > len(raw):
+        raise ProfileError("Некорректный идентификатор профиля")
+    try:
+        profile_id = bytes(raw[offset:offset + profile_len]).decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ProfileError("profileId должен содержать только ASCII") from exc
+    offset += profile_len
+    default_rank, default_group = _DEFAULTS.unpack_from(raw, offset)
+    offset += _DEFAULTS.size
+    ranks = []
+    groups = []
+    for _ in range(rank_count):
+        if offset + _RANK.size > len(raw):
+            raise ProfileError("Обрезана запись звания")
+        index, mask, length = _RANK.unpack_from(raw, offset)
+        offset += _RANK.size
+        if mask & ~0x0F or not 1 <= length <= 48 or offset + length > len(raw):
+            raise ProfileError("Некорректная запись звания")
+        try:
+            label = bytes(raw[offset:offset + length]).decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ProfileError("Название звания содержит некорректный UTF-8") from exc
+        offset += length
+        ranks.append({"legacyIndex": index, "label": label, "permissions": mask})
+    for _ in range(group_count):
+        if offset + _GROUP.size > len(raw):
+            raise ProfileError("Обрезана запись подразделения")
+        index, label_len, tag_len = _GROUP.unpack_from(raw, offset)
+        offset += _GROUP.size
+        if not 1 <= label_len <= 48 or not 1 <= tag_len <= 12 or offset + label_len + tag_len > len(raw):
+            raise ProfileError("Некорректная запись подразделения")
+        try:
+            label = bytes(raw[offset:offset + label_len]).decode("utf-8")
+            offset += label_len
+            tag = bytes(raw[offset:offset + tag_len]).decode("utf-8")
+            offset += tag_len
+        except UnicodeDecodeError as exc:
+            raise ProfileError("Название подразделения содержит некорректный UTF-8") from exc
+        groups.append({"legacyIndex": index, "label": label, "tag": tag})
+    if offset != len(raw):
+        raise ProfileError("В пакете досье присутствуют лишние данные")
+    if len({item["legacyIndex"] for item in ranks}) != len(ranks):
+        raise ProfileError("Повторяется индекс звания")
+    if len({item["legacyIndex"] for item in groups}) != len(groups):
+        raise ProfileError("Повторяется индекс подразделения")
+    if default_rank not in {item["legacyIndex"] for item in ranks}:
+        raise ProfileError("Стартовое звание отсутствует в каталоге")
+    if default_group not in {item["legacyIndex"] for item in groups}:
+        raise ProfileError("Стартовое подразделение отсутствует в каталоге")
+    return {
+        "profileId": profile_id,
+        "defaultRankIndex": default_rank,
+        "defaultGroupIndex": default_group,
+        "ranks": ranks,
+        "groups": groups,
+    }

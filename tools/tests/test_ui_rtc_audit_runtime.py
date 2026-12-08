@@ -42,7 +42,7 @@ struct GermesRtc {
     bool found=true, vl=false, readOk=true, writeOk=true, beginOk=true;
     uint8_t regs[7]={};
     unsigned begins=0;
-    uint32_t lastWritten=0;
+    uint32_t lastWritten=0, lastWriteMs=0;
     bool begin() { ++begins; found=beginOk; return found; }
     bool readRegs(uint8_t, uint8_t *out, uint8_t size) const {
         if (!readOk)
@@ -56,6 +56,7 @@ struct GermesRtc {
     }
     uint32_t getEpoch();
     bool setEpoch(uint32_t);
+    void tick(uint32_t,uint32_t,uint32_t);
 };
 constexpr uint8_t kRegSec=2,kVL=0x80;
 struct Object { void *data=nullptr; std::string text; };
@@ -83,7 +84,7 @@ struct GermesUI {
     static void cbChatNavDm(lv_event_t *);
 };
 '''
-        source += '\n'.join(function(rtc, n) for n in ('bcd2bin', 'bin2bcd', 'validBcd', 'toEpoch', 'fromEpoch', 'GermesRtc::getEpoch', 'GermesRtc::setEpoch'))
+        source += '\n'.join(function(rtc, n) for n in ('bcd2bin', 'bin2bcd', 'validBcd', 'toEpoch', 'fromEpoch', 'GermesRtc::getEpoch', 'GermesRtc::setEpoch', 'GermesRtc::tick'))
         source += '\n'.join(function(chat, n) for n in ('GermesUI::cbChatNav', 'GermesUI::cbChatNavDm'))
         source += function(setup, 'GermesUI::cbSetApplyPin')
         source += r'''
@@ -113,6 +114,14 @@ int main() {
     assert(rtc.setEpoch(1709164800) && rtc.lastWritten==1709164800);
     rtc.writeOk=false;assert(!rtc.setEpoch(1709164860));
     assert(!rtc.setEpoch(0));
+    // A VL flag overrides both the unchanged-epoch and normal write-interval guards.
+    rtc.writeOk=true;rtc.found=true;rtc.vl=true;rtc.lastWritten=1709164800;rtc.lastWriteMs=1000;
+    rtc.tick(1500,1709164800,10000);
+    assert(!rtc.vl && rtc.lastWriteMs==1500 && rtc.getEpoch()==1709164800);
+    // Tick also retries device discovery after a bus/read failure.
+    rtc.found=false;rtc.beginOk=true;rtc.vl=true;rtc.begins=0;rtc.lastWriteMs=2000;
+    rtc.tick(2500,1709164800,10000);
+    assert(rtc.found && rtc.begins==1 && !rtc.vl && rtc.lastWriteMs==2500);
     GermesUI ui;Object object;lv_event_t e{&ui,&object};
     uint32_t ids[]={1,0x7fffffff,0x80000000,0xdeadbeef,0xfffffffe};
     for(auto id:ids) {

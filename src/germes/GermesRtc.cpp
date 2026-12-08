@@ -205,11 +205,19 @@ bool GermesRtc::setEpoch(uint32_t epoch)
 
 void GermesRtc::tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs)
 {
-    if (!found || epoch == 0)
+    if (epoch == 0)
         return;
-    if (lastWritten != 0 && epoch == lastWritten)
-        return; // ничего не изменилось
-    if (lastWriteMs != 0 && (uint32_t)(nowMs - lastWriteMs) < periodMs)
+    // Keep retrying discovery after an I2C recovery; don't permanently stop
+    // RTC writes just because a previous read failed.
+    if (!found && !begin())
+        return;
+    const bool timeInvalid = vl;
+    if (lastWritten != 0 && epoch == lastWritten && !timeInvalid)
+        return; // same valid time, nothing to do
+    // VL=1 means the RTC lost its time. Re-sync immediately even inside the
+    // ordinary write interval, including when the epoch equals lastWritten.
+    if (!timeInvalid && lastWriteMs != 0 &&
+        (uint32_t)(nowMs - lastWriteMs) < periodMs)
         return;
     if (setEpoch(epoch))
         lastWriteMs = nowMs;

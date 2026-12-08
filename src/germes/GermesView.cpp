@@ -111,7 +111,19 @@ GermesView &GermesView::instance(void)
     if (!gui) {
         // Конфиг грузим до создания драйвера: от него зависит ориентация.
         GermesConfig::instance().load();
-        HzDossierProfileRuntime::load();
+        if (HzDossierProfileRuntime::load()) {
+            GermesConfig &profileConfig = GermesConfig::instance();
+            bool profileSelectionChanged = false;
+            if (!HzDossierProfileRuntime::rankLabel(profileConfig.rank)) {
+                profileConfig.rank = HzDossierProfileRuntime::defaultRankIndex();
+                profileSelectionChanged = true;
+            }
+            if (!HzDossierProfileRuntime::groupLabel(profileConfig.group)) {
+                profileConfig.group = HzDossierProfileRuntime::defaultGroupIndex();
+                profileSelectionChanged = true;
+            }
+            if (profileSelectionChanged) profileConfig.save();
+        }
         // Язык и бренд применяем до первой строки интерфейса: заставка уже
         // должна быть на выбранном языке и с выбранным названием.
         GermesLang::set((GermesLang::Lang)GermesConfig::instance().lang);

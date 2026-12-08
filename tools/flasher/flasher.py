@@ -543,7 +543,7 @@ def validate_layout_images(parts):
 def verify_rom_loader(transport):
     """Prove that the selected port answers as an ESP ROM loader before erase."""
     return transport.run_checked(
-        transport.argv(after="no-reset") + ["chip-id"],
+        transport.argv(after="no-reset") + ["get-security-info"],
         "Проверка связи с ROM-загрузчиком",
     )
 

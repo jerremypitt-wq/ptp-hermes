@@ -7,7 +7,7 @@
 
 namespace HzDossierProfileBundle {
 static const uint8_t VERSION = 1;
-static const size_t MAX_BYTES = 8192;
+static const size_t MAX_BYTES = 12288;
 static const uint8_t MAX_RANKS = 64;
 static const uint8_t MAX_GROUPS = 15;
 

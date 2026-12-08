@@ -9,7 +9,7 @@ import io
 from pathlib import Path
 import struct
 import tempfile
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, simpledialog
 from unittest.mock import patch
 
 from PIL import Image
@@ -18,6 +18,7 @@ from esptool.targets.esp32s3 import ESP32S3ROM
 
 import editor_data
 from service_center.horizon_profiles import export_profile, import_profile
+from service_center.game_authority import decode_grant, load_authority
 import package
 from firmware_catalog import load_catalog
 
@@ -55,6 +56,38 @@ def run(app):
                  "game authority page did not activate")
         _require(app.game_authority is None and hasattr(app, "_authority_issue"),
                  "game authority controls were not constructed")
+        with tempfile.TemporaryDirectory(prefix="hz-game-authority-ui-") as directory:
+            key_path = Path(directory) / "organizer.hzkey"
+            grant_path = Path(directory) / "device.hzga"
+            with patch.object(simpledialog, "askstring",
+                              side_effect=["smoke-test-authority-passphrase", "smoke-test-authority-passphrase"]), \
+                 patch.object(filedialog, "asksaveasfilename", return_value=str(key_path)), \
+                 patch.object(messagebox, "showinfo", return_value=""):
+                app._authority_create()
+            _require(app.game_authority is not None and key_path.is_file(),
+                     "Service Center did not create and open an organizer key")
+            _require(b"ENCRYPTED PRIVATE KEY" in key_path.read_bytes(),
+                     "organizer private key was not encrypted at rest")
+            app.authority_node_var.set("!12345678")
+            app.authority_device_key_var.set("11" * 32)
+            app.authority_rank_var.set("rank.3")
+            app.authority_group_var.set("group.hermes.1")
+            app.authority_serial_var.set("1")
+            app.authority_days_var.set("7")
+            app.authority_capability_vars["chat.announcements.send"].set(True)
+            with patch.object(filedialog, "asksaveasfilename", return_value=str(grant_path)), \
+                 patch.object(messagebox, "showinfo", return_value=""):
+                app._authority_issue()
+            _require(grant_path.is_file(), "Service Center did not export the signed grant")
+            grant = decode_grant(grant_path.read_bytes())
+            _require(grant.subject_node_id == 0x12345678 and grant.serial == 1 and
+                     grant.rank_id == "rank.3" and grant.group_id == "group.hermes.1",
+                     "exported grant does not contain the selected device/dossier identity")
+            _require(grant.capabilities == ("chat.announcements.send",),
+                     "exported grant does not contain the selected capability")
+            loaded = load_authority(key_path, "smoke-test-authority-passphrase")
+            _require(loaded.issuer_key_id == app.game_authority.issuer_key_id,
+                     "saved authority cannot be reopened with its password")
         app.show_page("profiles")
         _require(app.pages["profiles"].winfo_manager() == "grid",
                  "profile designer navigation did not activate its page")

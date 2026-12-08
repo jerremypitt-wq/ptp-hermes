@@ -1,8 +1,8 @@
 # Horizon OS + Horizon Service Center — roadmap
 
-**Status:** Stage 1 baseline substantially documented; profile-storage backend implemented; Map Studio compatibility audit completed. Stage 2 profile-runtime work is not complete; Service Center desktop shell modernization is in progress.  
+**Status (2026-12-08):** profile-storage backend and basic Profile Designer are implemented; Map Studio compatibility audit completed. Stage 2 profile-runtime work is not complete; Service Center desktop work remains in progress. Firmware/service protocol deployment is not ready.  
 **Canonical development repository:** `jerremypitt-wq/ptp-hermes`  
-**Active integration branch:** `fix/35-portrait-menu-channels`
+**Active integration branch:** `horizon-os`
 
 ## Goal
 

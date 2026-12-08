@@ -137,14 +137,14 @@ class DossierBundleTests(unittest.TestCase):
     def test_decoder_rejects_control_characters_in_catalog_text(self):
         bundle = bytearray(encode_dossier_bundle(self.profiles[0]))
         profile_len, title_len, subtitle_len = bundle[7], bundle[8], bundle[9]
-        rank_offset = 10 + profile_len + title_len + subtitle_len + 2
+        rank_offset = _rank_offset(bundle)
         bundle[rank_offset + 4 + bundle[rank_offset + 2]] = 0x01
         with self.assertRaises(ProfileError):
             decode_dossier_bundle(bundle)
 
         bundle = bytearray(encode_dossier_bundle(self.profiles[0]))
         profile_len, title_len, subtitle_len = bundle[7], bundle[8], bundle[9]
-        offset = 10 + profile_len + title_len + subtitle_len + 2
+        offset = _rank_offset(bundle)
         for _ in range(bundle[5]):
             offset += 4 + bundle[offset + 2] + bundle[offset + 3]
         group_id_len, group_label_len = bundle[offset + 1], bundle[offset + 2]

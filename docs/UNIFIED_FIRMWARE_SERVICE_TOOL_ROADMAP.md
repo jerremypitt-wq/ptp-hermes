@@ -330,3 +330,5 @@ Still in progress:
 - Actual release EXE still requires fresh validated firmware ZIPs from the current Horizon OS build; none are currently present in the repository. This branch does not fabricate firmware binaries.
 
 - Hardened catalog staging transactionally: all input packages are validated and copied to a temporary directory first; the existing catalog is replaced only after the complete set succeeds. Empty or malformed package sets leave the previous catalog intact.
+
+- Release catalog builder now rejects missing firmware versions and duplicate versions for the same panel; distinct firmware builds must carry distinct version identifiers rather than silently colliding in the GUI's version selector.

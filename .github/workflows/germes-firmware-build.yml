@@ -41,8 +41,8 @@ jobs:
             tools.tests.test_firmware_build_envs \
             tools.tests.test_build_menu \
             tools.tests.test_build_auto_package \
-            tools.tests.test_service_center_profiles \
-            tools.tests.test_dossier_identity_wire
+            tools.tests.test_service_center_profiles
+          python tools/tests/test_dossier_identity_wire.py
 
   firmware:
     needs: host-tests

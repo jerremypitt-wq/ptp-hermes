@@ -21,16 +21,26 @@ def stage_release_catalog(packages_dir, catalog_dir):
     target.parent.mkdir(parents=True, exist_ok=True)
     # Validate/copy the complete set away from the live catalog first. A bad
     # package must never leave the existing release catalog half-replaced.
-    with tempfile.TemporaryDirectory(prefix=".hz-catalog-", dir=target.parent) as staged:
-        records = build_catalog(packages, staged)
-        staged_dir = Path(staged)
-        target.mkdir(parents=True, exist_ok=True)
-        for old in target.glob("*.zip"):
-            old.unlink()
-        for package in staged_dir.glob("*.zip"):
-            os.replace(package, target / package.name)
-        os.replace(staged_dir / "catalog.json", target / "catalog.json")
-    return records
+    staged_dir = Path(tempfile.mkdtemp(prefix=".hz-catalog-", dir=target.parent))
+    backup_dir = target.with_name(target.name + ".previous")
+    try:
+        records = build_catalog(packages, staged_dir)
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
+        if target.exists():
+            os.replace(target, backup_dir)
+        try:
+            os.replace(staged_dir, target)
+        except OSError:
+            if backup_dir.exists() and not target.exists():
+                os.replace(backup_dir, target)
+            raise
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
+        return records
+    finally:
+        if staged_dir.exists():
+            shutil.rmtree(staged_dir)
 
 
 def main(argv=None):

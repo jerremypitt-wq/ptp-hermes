@@ -84,11 +84,14 @@ int main()
     assert(secondSize > 0);
     for (size_t split = 0; split <= wireSize; ++split) {
         Parser parser;
-        Frame out[2];
-        size_t count = parser.feed(wire, split, out, 2);
-        count += parser.feed(wire + split, wireSize - split, out + count, 2 - count);
-        assert(count == 1);
-        assert(out[0].command == 1 && out[0].payloadLength == 2);
+        Frame out;
+        bool found = false;
+        for (size_t i = 0; i < split; ++i)
+            found = parser.feed(wire[i], out) || found;
+        for (size_t i = split; i < wireSize; ++i)
+            found = parser.feed(wire[i], out) || found;
+        assert(found);
+        assert(out.command == 1 && out.payloadLength == 2);
         assert(parser.bufferedBytes() == 0);
     }
 
@@ -100,7 +103,10 @@ int main()
     memcpy(stream + pos, wire, wireSize); pos += wireSize;
     stream[pos++] = 0xff; stream[pos++] = 0x00;
     memcpy(stream + pos, second, secondSize); pos += secondSize;
-    const size_t count = parser.feed(stream, pos, out, 4);
+    size_t count = 0;
+    Frame parsed;
+    for (size_t i = 0; i < pos; ++i)
+        if (parser.feed(stream[i], parsed)) out[count++] = parsed;
     assert(count == 2);
     assert(out[0].command == 1 && out[1].command == 2);
     assert(parser.bufferedBytes() == 0);
@@ -110,13 +116,16 @@ int main()
     memcpy(stream, broken, wireSize);
     memcpy(stream + wireSize, second, secondSize);
     Parser recovery;
-    const size_t recovered = recovery.feed(stream, wireSize + secondSize, out, 4);
+    size_t recovered = 0;
+    for (size_t i = 0; i < wireSize + secondSize; ++i)
+        if (recovery.feed(stream[i], parsed)) out[recovered++] = parsed;
     assert(recovered == 1 && out[0].command == 2);
 
     // Arbitrary noise cannot accumulate in the parser.
     uint8_t noise[4096] = {};
     Parser bounded;
-    assert(bounded.feed(noise, sizeof(noise), out, 4) == 0);
+    for (size_t i = 0; i < sizeof(noise); ++i)
+        assert(!bounded.feed(noise[i], parsed));
     assert(bounded.bufferedBytes() <= 3);
 }
 """

@@ -76,6 +76,10 @@ class ProtocolFrameTests(unittest.TestCase):
             encode_frame(REQUEST, 0x10000, 1, b"")
         with self.assertRaises(FrameError):
             encode_frame(REQUEST, 1, 0x10000, b"")
+        with self.assertRaisesRegex(FrameError, "sequence zero"):
+            encode_frame(REQUEST, 1, 0, b"")
+        with self.assertRaisesRegex(FrameError, "sequence zero"):
+            encode_frame(EVENT, 1, 1, b"")
         with self.assertRaises(FrameError):
             encode_frame(REQUEST, 1, 1, b"x" * 1025)
 

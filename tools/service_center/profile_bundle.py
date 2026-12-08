@@ -52,9 +52,7 @@ def encode_dossier_bundle(profile: object) -> bytes:
     if not 1 <= len(groups) <= MAX_GROUPS:
         raise ProfileError(f"Для устройства требуется от 1 до {MAX_GROUPS} подразделений")
 
-    profile_id = _utf8(data["profileId"], "profileId", 96)
-    if any(byte > 0x7F for byte in profile_id):
-        raise ProfileError("profileId должен содержать только ASCII")
+    profile_id = _option_id(data["profileId"], "profileId")
 
     rank_by_id = {item["id"]: item for item in ranks}
     group_by_id = {item["id"]: item for item in groups}
@@ -133,7 +131,10 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     if profile_len == 0 or profile_len > 96 or offset + profile_len + 2 > len(raw):
         raise ProfileError("Некорректный идентификатор профиля")
     try:
-        profile_id = bytes(raw[offset:offset + profile_len]).decode("ascii")
+        profile_id_bytes = bytes(raw[offset:offset + profile_len])
+        if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{2,95}", profile_id_bytes):
+            raise ProfileError("Некорректный profileId")
+        profile_id = profile_id_bytes.decode("ascii")
     except UnicodeDecodeError as exc:
         raise ProfileError("profileId должен содержать только ASCII") from exc
     offset += profile_len

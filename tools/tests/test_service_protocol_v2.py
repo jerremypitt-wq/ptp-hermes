@@ -81,7 +81,7 @@ class ProtocolFrameTests(unittest.TestCase):
 
     def test_parser_discards_unbounded_noise(self):
         parser = FrameParser()
-        self.assertEqual(parser.feed(b"\\x00" * 4096), [])
+        self.assertEqual(parser.feed(bytes(4096)), [])
         self.assertLessEqual(parser.buffered_bytes, 3)
         parser.reset()
         self.assertEqual(parser.buffered_bytes, 0)

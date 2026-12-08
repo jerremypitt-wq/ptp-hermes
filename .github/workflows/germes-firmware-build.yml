@@ -13,6 +13,7 @@ on:
       - 'tools/tests/test_meshtastic_auth_context.py'
       - 'tools/flasher/requirements.txt'
       - 'tools/tests/test_service_center_profiles.py'
+      - 'tools/tests/test_chat_contrast.py'
       - 'tools/tests/test_device_service_usb.py'
       - 'tools/tests/test_dossier_identity_wire.py'
       - 'tools/service_center/**'

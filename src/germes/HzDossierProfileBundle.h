@@ -1,12 +1,12 @@
 #pragma once
 
-// Allocation-free validator for the HZDP v1 dossier bundle.
+// Allocation-free validator for the HZDP v2 portable dossier/branding bundle.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 namespace HzDossierProfileBundle {
-static const uint8_t VERSION = 1;
+static const uint8_t VERSION = 2;
 static const size_t MAX_BYTES = 12288;
 static const uint8_t MAX_RANKS = 64;
 static const uint8_t MAX_GROUPS = 15;
@@ -30,6 +30,8 @@ struct Group {
 };
 struct Bundle {
     char profileId[97];
+    char appTitle[81];
+    char subtitle[121];
     uint8_t rankCount;
     uint8_t groupCount;
     uint8_t defaultRankIndex;
@@ -98,16 +100,27 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
     const uint8_t rankCount = data[5];
     const uint8_t groupCount = data[6];
     const uint8_t profileLength = data[7];
+    const uint8_t titleLength = data[8];
+    const uint8_t subtitleLength = data[9];
     if (rankCount == 0 || rankCount > MAX_RANKS ||
         groupCount == 0 || groupCount > MAX_GROUPS ||
         profileLength < 3 || profileLength > 96 ||
-        static_cast<size_t>(8 + profileLength + 2) > length ||
-        !profileIdValid(data + 8, profileLength)) return false;
+        titleLength == 0 || titleLength > 80 || subtitleLength > 120 ||
+        static_cast<size_t>(10 + profileLength + titleLength + subtitleLength + 2) > length ||
+        !profileIdValid(data + 10, profileLength)) return false;
 
-    size_t offset = 8;
+    size_t offset = 10;
     memset(&out, 0, sizeof(out));
     memcpy(out.profileId, data + offset, profileLength);
     offset += profileLength;
+    if (!utf8(data + offset, titleLength, 80)) return false;
+    memcpy(out.appTitle, data + offset, titleLength);
+    out.appTitle[titleLength] = '\\0';
+    offset += titleLength;
+    if (subtitleLength && !utf8(data + offset, subtitleLength, 120)) return false;
+    if (subtitleLength) memcpy(out.subtitle, data + offset, subtitleLength);
+    out.subtitle[subtitleLength] = '\\0';
+    offset += subtitleLength;
     if (offset + 2 > length) return false;
     out.defaultRankIndex = data[offset++];
     out.defaultGroupIndex = data[offset++];

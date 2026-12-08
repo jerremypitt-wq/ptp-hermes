@@ -1239,6 +1239,14 @@ class App(tk.Tk):
             return
 
         form = self.profile_device_var.get()
+        # Also reacts when a profile form factor is set by import, automation
+        # or the smoke test (not only by the combobox event callback).
+        if getattr(self, "_profile_preview_last_form", None) != form:
+            self._profile_preview_last_form = form
+            screen_var = getattr(self, "profile_preview_screen_var", None)
+            if screen_var is not None:
+                screen_var.set("Общий чат" if form == "5″ · альбомная"
+                               else "Главное меню")
         if form == "3.5″ · альбомная":
             logical_w, logical_h = 480, 320
             compact = True

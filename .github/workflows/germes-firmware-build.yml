@@ -70,6 +70,7 @@ jobs:
           python tools/tests/test_usb_service_protocol_wire.py
           python tools/tests/test_device_service_usb.py
           python tools/tests/test_ui_rtc_audit_runtime.py
+          python tools/tests/test_germes_max17048_runtime.py
 
   firmware:
     needs: host-tests

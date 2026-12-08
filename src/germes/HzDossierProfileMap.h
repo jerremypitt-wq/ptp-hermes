@@ -8,15 +8,24 @@
 #include "germes/HzDossierIdentity.h"
 
 namespace HzDossierProfileMap {
-inline uint8_t rankIndex(const char *key)
+inline bool rankKnown(const char *key, uint8_t &index)
 {
-    if (!key || !HzDossierIdentity::validKey(key, strlen(key))) return 0;
+    if (!key || !HzDossierIdentity::validKey(key, strlen(key))) return false;
     for (uint8_t i = 0; i < 4; ++i) {
         char expected[16];
         snprintf(expected, sizeof(expected), "rank.%u", (unsigned)i);
-        if (!strcmp(key, expected)) return i;
+        if (!strcmp(key, expected)) {
+            index = i;
+            return true;
+        }
     }
-    return 0; // fallback UI tier; stable key remains stored separately
+    return false;
+}
+
+inline uint8_t rankIndex(const char *key)
+{
+    uint8_t index = 0;
+    return rankKnown(key, index) ? index : 0;
 }
 
 inline bool groupIndex(const char *key, uint8_t &index)

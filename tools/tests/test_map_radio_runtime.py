@@ -37,6 +37,8 @@ uint32_t clockMs = 1;
 uint32_t millis() { return clockMs; }
 constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
 constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
+constexpr const char *kDossier2BeaconPrefix = "GM:DOSSIER2:";
+constexpr size_t kDossier2BeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
 constexpr uint8_t kHzSendOk = 0;
 constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;

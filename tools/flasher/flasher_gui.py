@@ -199,7 +199,7 @@ class FlashWorker(DeviceWorker):
                 flasher.global_argv(m, port, baud, after="no-reset") + ["erase-flash"]
             )
             if err or code != 0:
-                self.fail(flasher.fail_text("Стирание не удалось", code, err))
+                self.fail(flasher.fail_text("Стирание не удалось", code, err, buttonless=preentered_download))
                 return
             # erase-flash used --after no-reset and leaves the chip in ROM loader.
             initial_no_reset = True
@@ -212,7 +212,7 @@ class FlashWorker(DeviceWorker):
             )
         )
         if err or code != 0:
-            self.fail(flasher.fail_text("Запись не удалась", code, err))
+            self.fail(flasher.fail_text("Запись не удалась", code, err, buttonless=preentered_download))
             return
         if self.rank_permissions is not None:
             self.q.put(("stage", "Применение прав выбранного профиля..."))

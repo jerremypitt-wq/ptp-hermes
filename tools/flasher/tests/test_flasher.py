@@ -178,7 +178,7 @@ out = run_worker(fake_noconnect, port_choice="COM9 [303A:1001] USB Serial/JTAG",
                  skip_fs=True)
 dones = [r for k, *r in out if k == "done"]
 check("worker-fail-hint", dones and dones[0][0] is False
-      and "USB OTG J2" in dones[0][1] and "без кнопок" in dones[0][1], str(dones))
+      and "USB OTG J2" in dones[0][1] and "BOOT/RESET не нужны" in dones[0][1], str(dones))
 
 
 def fake_busy(argv):

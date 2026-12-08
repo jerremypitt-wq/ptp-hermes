@@ -53,12 +53,16 @@ HINT_BUSY = ("порт занят другой программой: закро�
              "(ESP Decoder, PuTTY, монитор VSCode) и жми ПРОШИТЬ снова. ")
 
 
-def fail_text(lead, code, err):
-    """Текст отказа: диагноз esptool + точечная подсказка (танец/занят/общее)."""
+def fail_text(lead, code, err, buttonless=False):
+    """Diagnose esptool failures; never tell an already provisioned J2 device to press buttons."""
     msg = f"{lead}: {err or f'esptool код {code}'}. "
     low = (err or "").lower()
     if any(p in low for p in CONNECT_PATTERNS):
-        msg += HINT_DANCE
+        if buttonless:
+            msg += ("ПДА уже переведено в ROM Download Mode по USB OTG J2. "
+                    "Проверь кабель, порт и соединение; BOOT/RESET не нужны. ")
+        else:
+            msg += HINT_DANCE
     elif any(p in low for p in BUSY_PATTERNS):
         msg += HINT_BUSY
     msg += "Подсказки: другой кабель/порт USB, скорость 115200 (для проверки связи)."
@@ -540,7 +544,7 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
         path = os.path.join(tmp, "device-partitions.bin")
         code, err = run_esptool(base + ["read-flash", "0x8000", "0x1000", path])
         if err or code != 0:
-            raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err) +
+            raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err,\n                                 buttonless=preentered_download) +
                                " Не включайте стирание для обхода этой проверки. Если на плате установлена старая версия без USB-сервисного обработчика, для первого обновления потребуется один раз войти в ROM Download Mode через BOOT/RESET. После установки новой версии повторные обновления выполняются без кнопок через USB J2.")
         try:
             if os.path.getsize(path) != BLOCK:

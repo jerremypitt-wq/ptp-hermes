@@ -19,10 +19,6 @@ concurrency:
   group: horizon-offline-release-${{ github.ref }}
   cancel-in-progress: true
 
-concurrency:
-  group: horizon-offline-release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   firmware:
     name: Firmware package · panel ${{ matrix.panel }}

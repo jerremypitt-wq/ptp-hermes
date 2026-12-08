@@ -17,6 +17,8 @@ _DEFAULTS = struct.Struct("<BB")
 _RANK = struct.Struct("<BBBB")
 _GROUP = struct.Struct("<BBBB")
 _MENU = struct.Struct("<BBBB")
+_MENU_IDS = {b"chat.general", b"chat.group", b"chat.announcements", b"contacts", b"chats.open", b"dossier", b"maps"}
+_MENU_ICONS = {b"chat", b"users", b"megaphone", b"contacts", b"messages", b"dossier", b"settings", b"map"}
 
 
 def _utf8(value: object, field: str, limit: int) -> bytes:
@@ -93,10 +95,12 @@ def encode_dossier_bundle(profile: object) -> bytes:
     used_positions, used_ids = set(), set()
     for section in sections:
         sid = _option_id(section["id"], "ID раздела меню")
-        if sid == b"os.settings" or section["position"] == 6 or section["position"] in used_positions or sid in used_ids:
+        if sid not in _MENU_IDS or section["position"] == 6 or section["position"] in used_positions or sid in used_ids:
             raise ProfileError("Конфликт позиции или системного раздела в меню")
         label = _utf8(section["label"], "Название раздела меню", 48)
         icon = _utf8(section["icon"], "Иконка раздела меню", 48)
+        if icon not in _MENU_ICONS:
+            raise ProfileError("Прошивка не поддерживает указанную иконку меню")
         if not 0 <= section["position"] <= 31:
             raise ProfileError("Позиция раздела меню вне диапазона")
         used_positions.add(section["position"]); used_ids.add(sid)

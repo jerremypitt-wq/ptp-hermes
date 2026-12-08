@@ -1,0 +1,128 @@
+name: Horizon OS Offline Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_label:
+        description: Optional release label shown in the artifact name
+        required: false
+        default: "CI"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: horizon-offline-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  firmware:
+    name: Firmware package · panel ${{ matrix.panel }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        panel: ["35", "50"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned build tools
+        run: python -m pip install "platformio==6.1.19" "pillow>=10,<13"
+      - name: Pin Meshtastic hybrid-build environment
+        shell: bash
+        run: |
+          python -m venv "$HOME/.platformio/penv"
+          "$HOME/.platformio/penv/bin/python" -m pip install "pioarduino==6.1.19"
+      - name: Verify target and authorization-context regression tests
+        run: |
+          python tools/tests/test_build_menu.py
+          python tools/tests/test_meshtastic_auth_context.py
+      - name: Build panel and create package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -u tools/build/build.py --panel "${{ matrix.panel }}"
+          "$HOME/.platformio/penv/bin/python" -m pip check
+          revision=$(git -C firmware-hz rev-parse HEAD)
+          test "$revision" = "8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c"
+          python -u tools/build/package.py --panel "${{ matrix.panel }}"
+          python tools/build/audit_firmware.py --build-dir "firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes"
+          echo "CI package only; not hardware tested." > CI-FIRMWARE-UNTESTED.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HorizonOS-firmware-${{ matrix.panel }}-CI-UNTESTED
+          path: |
+            germes-*-${{ matrix.panel }}in.zip
+            CI-FIRMWARE-UNTESTED.txt
+            firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes/germes-audit.json
+          if-no-files-found: error
+          retention-days: 7
+
+  offline-installer:
+    name: Assemble offline Windows installer
+    needs: firmware
+    runs-on: windows-latest
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+      GERMES_REQUIRE_TK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: HorizonOS-firmware-*-CI-UNTESTED
+          path: release_firmware
+          merge-multiple: true
+      - name: Build signed-by-hash embedded package catalog
+        shell: pwsh
+        run: |
+          $packages = Get-ChildItem -Path release_firmware -Filter '*.zip' -File
+          if ($packages.Count -ne 2) {
+            throw "Expected exactly two firmware ZIPs (35 and 50); found $($packages.Count)"
+          }
+          python tools\flasher\build_firmware_catalog.py --out tools\flasher\firmware_catalog @($packages.FullName)
+          python tools\flasher\tests\test_firmware_catalog.py
+      - name: Install desktop build dependencies
+        run: python -m pip install -r tools/flasher/requirements.txt
+      - name: Run desktop safety, catalog and real Tk tests
+        shell: pwsh
+        run: |
+          $tests = @(
+            'tools/flasher/tests/test_zip_safety.py',
+            'tools/flasher/tests/test_firmware_safety.py',
+            'tools/flasher/tests/test_partition_safety.py',
+            'tools/flasher/tests/test_flasher.py',
+            'tools/flasher/tests/test_tk_smoke.py',
+            'tools/flasher/tests/test_desktop_split.py',
+            'tools/flasher/tests/test_firmware_catalog.py',
+            'tools/tests/test_service_center_profiles.py'
+          )
+          foreach ($test in $tests) {
+            python $test
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Build standalone one-file EXE with both firmware targets embedded
+        shell: cmd
+        run: tools\flasher\build_exe.bat --ci
+      - name: Verify frozen app sees both embedded targets
+        shell: pwsh
+        run: |
+          python -c "import json; d=json.load(open('tools/flasher/firmware_catalog/catalog.json',encoding='utf-8')); assert {p['panel'] for p in d['packages']} == {'35','50'}"
+          $gui = Start-Process -FilePath 'tools\flasher\dist\HorizonServiceCenter.exe' -ArgumentList '--self-test' -PassThru
+          if (-not $gui.WaitForExit(90000)) { $gui.Kill(); throw 'Frozen GUI smoke timeout' }
+          if ($gui.ExitCode -ne 0) { throw "Frozen GUI smoke failed: $($gui.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Horizon-Service-Center-OFFLINE-${{ inputs.release_label }}
+          path: |
+            tools/flasher/dist/HorizonServiceCenter.exe
+            tools/flasher/dist/HorizonServiceCenter-CLI.exe
+            tools/flasher/README-BUYER.txt
+            release_firmware/CI-FIRMWARE-UNTESTED.txt
+          if-no-files-found: error
+          retention-days: 30

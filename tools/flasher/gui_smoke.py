@@ -106,7 +106,7 @@ def run(app):
             app.profile_preview_canvas.itemcget(item, "text")
             for item in app.profile_preview_canvas.find_all()
             if app.profile_preview_canvas.type(item) == "text")
-        _require("Общий чат" in preview_7 and "Сообщение…" in preview_7,
+        _require("Общий чат" in preview_7 and "Сообщение..." in preview_7,
                  "7-inch preview is missing the tablet chat/input layout")
         app.profile_device_var.set("5″ · альбомная")
         app.profile_editor_notebook.select(1)
@@ -118,7 +118,7 @@ def run(app):
             app.profile_preview_canvas.itemcget(item, "text")
             for item in app.profile_preview_canvas.find_all()
             if app.profile_preview_canvas.type(item) == "text")
-        _require("Общий чат" in preview_text and "Сообщение…" in preview_text,
+        _require("Общий чат" in preview_text and "Сообщение..." in preview_text,
                  "5-inch preview is missing the actual split chat/input layout")
         app.profile_editor_notebook.select(3)
         app.update_idletasks()

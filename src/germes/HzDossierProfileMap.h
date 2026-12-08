@@ -1,0 +1,38 @@
+#pragma once
+// Local presentation mapping for stable profile identities.
+// Unknown group IDs are intentionally not translated to a numeric local group:
+// numeric indices are profile-local and may represent unrelated factions.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "germes/HzDossierIdentity.h"
+
+namespace HzDossierProfileMap {
+inline uint8_t rankIndex(const char *key)
+{
+    if (!key || !HzDossierIdentity::validKey(key, strlen(key))) return 0;
+    for (uint8_t i = 0; i < 4; ++i) {
+        char expected[16];
+        snprintf(expected, sizeof(expected), "rank.%u", (unsigned)i);
+        if (!strcmp(key, expected)) return i;
+    }
+    return 0; // fallback UI tier; stable key remains stored separately
+}
+
+inline bool groupIndex(const char *key, uint8_t &index)
+{
+    static const char prefix[] = "group.hermes.";
+    if (!key || strncmp(key, prefix, sizeof(prefix) - 1) != 0 ||
+        !HzDossierIdentity::validKey(key, strlen(key))) return false;
+    const char *number = key + sizeof(prefix) - 1;
+    if (!*number) return false;
+    unsigned value = 0;
+    for (const char *p = number; *p; ++p) {
+        if (*p < '0' || *p > '9') return false;
+        value = value * 10u + (unsigned)(*p - '0');
+        if (value > 9) return false;
+    }
+    index = (uint8_t)value;
+    return true;
+}
+} // namespace HzDossierProfileMap

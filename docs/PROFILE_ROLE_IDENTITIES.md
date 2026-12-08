@@ -48,17 +48,16 @@ built-in profiles. Only `group.hermes.N` resolves to a Hermes local index;
 if it were the sender's group. Unknown rank keys likewise render as
 "Звание другого профиля" rather than being mislabeled as the lowest rank.
 
-**Transmit is still legacy `GM:DOSSIER`.** This is intentional until the
-profile-aware local settings are connected to the firmware's own dossier editor
-and receiver UI can render unknown group labels explicitly. Thus receiving and
-storage of stable IDs is implemented; end-to-end mixed-profile display and
-Dossier2 broadcast are not yet claimed.
+**Transmit uses only `GM:DOSSIER2`.** The local rank/group selectors are
+converted to stable IDs before encoding. Unknown but syntactically valid profile
+IDs are preserved in the dossier directory and rendered neutrally when this
+firmware cannot resolve them locally.
 
 
 ### Stable-key receive and storage checkpoint
 
 - Intercepts stable Dossier2 and retired numeric Dossier frames before chat history; legacy frames are dropped.
-- Invalid/unknown Dossier2 payloads are ignored.
+- Malformed Dossier2 payloads are ignored; unknown but valid stable IDs are preserved.
 - Persists stable rank/group IDs in `/germes.dos` v3 rows.
 - Does not migrate legacy dossier files; coordinated reflashing is the rollout assumption.
 - C++ host tests verify shared rank mapping and that Horizon/custom group keys
@@ -70,7 +69,7 @@ Dossier2 broadcast are not yet claimed.
 The contact-card formatter and sender label now resolve stable rank/group keys
 before selecting local strings. A key that cannot be resolved by this firmware
 profile is rendered with a neutral "другого профиля" label. Numeric indexes
-remain a local compatibility field only; they are not used to reinterpret an
+remain a local presentation cache only; they are not used to reinterpret an
 unknown stable group.
 
 

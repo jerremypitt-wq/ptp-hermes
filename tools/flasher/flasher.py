@@ -502,7 +502,8 @@ def validate_layout_images(parts):
         raise ValueError("для записи разметки нужны bootloader.bin и partitions.bin")
 
 
-def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False, port_vid=None, preentered_download=False):
+def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False,
+                     port_vid=None, preentered_download=False, transport_class=None):
     """Preflight before any erase/write; return whether ESP is left in download mode.
 
     The default update writes the application and boot_app0 OTA selector only.
@@ -537,12 +538,18 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     print(f"Чтение таблицы: {read_baud} бод (запись выбрана: {baud}).")
     # Read preflight on the native USB-Serial/JTAG port must use usb-reset,
     # not DTR/RTS default-reset. Leave ROM download mode active for the write.
-    base = global_argv(m, port, read_baud, after="no-reset")
+    if transport_class is not None:
+        transport = transport_class(sys.modules[__name__], m, port, read_baud, port_vid)
+        base = transport.argv(after="no-reset")
+        execute = transport.run
+    else:
+        base = global_argv(m, port, read_baud, after="no-reset")
+        execute = run_esptool
     print(f"Проверка таблицы: --before {base[base.index('--before') + 1]}, "
           f"--after {base[base.index('--after') + 1]}")
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
         path = os.path.join(tmp, "device-partitions.bin")
-        code, err = run_esptool(base + ["read-flash", "0x8000", "0x1000", path])
+        code, err = execute(base + ["read-flash", "0x8000", "0x1000", path])
         if err or code != 0:
             raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err,
                                  buttonless=preentered_download) +

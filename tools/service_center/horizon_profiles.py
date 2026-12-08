@@ -260,6 +260,7 @@ def validate_profile(profile: object) -> dict:
     if not isinstance(access_profiles,list) or len(access_profiles)>256:
         raise ProfileError("Список профилей доступа должен содержать не более 256 записей")
     access_ids=set()
+    access_rank_indices=set()
     for access in access_profiles:
         if not isinstance(access,dict): raise ProfileError("Некорректный профиль доступа")
         aid=access.get("id"); legacy=access.get("legacyRankIndex"); permissions=access.get("permissions")
@@ -267,6 +268,9 @@ def validate_profile(profile: object) -> dict:
             raise ProfileError("Некорректный или повторяющийся ID профиля доступа")
         if not isinstance(legacy,int) or isinstance(legacy,bool) or legacy not in rank_indices:
             raise ProfileError("Профиль доступа ссылается на отсутствующее звание")
+        if legacy in access_rank_indices:
+            raise ProfileError("Для одного звания задано несколько профилей доступа")
+        access_rank_indices.add(legacy)
         if not isinstance(permissions,list):
             raise ProfileError("Некорректный список разрешений профиля доступа")
         if any(not isinstance(permission,str) or

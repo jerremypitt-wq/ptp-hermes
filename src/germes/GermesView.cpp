@@ -1515,8 +1515,9 @@ void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const c
 
 void GermesView::handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bool canNotify)
 {
-    if (from == 0 || from == ownNode || !msg ||
-        (to != 0xFFFFFFFFu && (!ownNode || to != ownNode)) ||
+    // Удаление общей точки рассылается только в общий канал. DM-сообщение
+    // не должно удалять общую точку или личные копии на других устройствах.
+    if (from == 0 || from == ownNode || !msg || to != 0xFFFFFFFFu ||
         strncmp(msg, kPoiDelPrefix, kPoiDelPrefixLen))
         return;
 

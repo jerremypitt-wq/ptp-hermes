@@ -788,6 +788,11 @@ class App(tk.Tk):
             preview, bg="#0b1116", highlightthickness=0, bd=0,
             width=480, height=560)
         self.profile_preview_canvas.grid(row=2, column=0, sticky="nsew")
+        self.profile_preview_hint_var = tk.StringVar(
+            value="Предпросмотр использует логическую геометрию прошивки.")
+        ttk.Label(preview, textvariable=self.profile_preview_hint_var,
+                  style="Muted.TLabel", wraplength=460, justify="left").grid(
+            row=3, column=0, sticky="ew", pady=(8, 0))
         self.profile_preview_canvas.bind(
             "<Configure>", lambda _event: self._refresh_profile_preview())
         self.profile_preview_tiles = self.profile_preview_canvas
@@ -1276,6 +1281,15 @@ class App(tk.Tk):
             return
 
         form = self.profile_device_var.get()
+        if form.startswith("7"):
+            self.profile_preview_hint_var.set(
+                "7″: предварительный макет 800×480. Фактическое разрешение и модель панели не подтверждены; геометрия не считается аппаратно точной.")
+        elif form.startswith("5"):
+            self.profile_preview_hint_var.set(
+                "5″: подтверждённая геометрия прошивки 800×480.")
+        else:
+            self.profile_preview_hint_var.set(
+                "3.5″: предпросмотр использует геометрию прошивки 320×480 или 480×320.")
         # Also reacts when a profile form factor is set by import, automation
         # or the smoke test (not only by the combobox event callback).
         if getattr(self, "_profile_preview_last_form", None) != form:

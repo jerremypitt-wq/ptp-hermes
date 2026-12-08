@@ -11,6 +11,16 @@ on:
     branches: [horizon-os]
     paths:
       - ".github/workflows/horizon-os-offline-release.yml"
+      - "tools/build/**"
+      - "tools/flasher/**"
+      - "tools/service_center/**"
+      - "tools/tests/**"
+      - "src/**"
+      - "include/**"
+      - "variants/**"
+      - "platformio.ini"
+      - "firmware-hz"
+      - "profiles/**"
 
 permissions:
   contents: read

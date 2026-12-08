@@ -329,9 +329,9 @@ Still in progress:
 
 ### 2026-12-08 — 7-inch preview aligned to firmware framebuffer
 
-- Cross-checked `GermesChatUI.cpp` and `GermesBoard::ui()` geometry: both 5-inch and 7-inch landscape panels use an 800×480 logical framebuffer. Corrected the earlier desktop-only 1024×600 assumption; 7-inch preview now uses the firmware's actual 800×480 layout and tablet split-chat behavior.
+- The 5-inch firmware uses an 800×480 logical framebuffer. The 7-inch firmware target is deferred and the repository does not establish the physical 7-inch panel resolution; 800×480 is only a provisional canvas for the wide-layout preview, not a confirmed hardware geometry.
 - Strengthened the Tk smoke test to explicitly select the Themes/live-screen preview before asserting the 7-inch chat and input widgets. This prevents a false failure from testing the dossier inspector preview instead of the device screen.
-- This is grounded in firmware source geometry, not a physical 7-inch board test. 7-inch firmware build/hardware validation remains deferred.
+- The 7-inch placeholder is not grounded in a confirmed physical panel specification. No 7-inch firmware build or hardware validation has been performed.
 
 - Chat input placeholder now matches the firmware string exactly (`Сообщение...`), rather than using a typographic ellipsis in the desktop preview.
 

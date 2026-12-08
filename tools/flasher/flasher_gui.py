@@ -30,7 +30,7 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    DeviceWorker, apply_rank_permissions, probe_device_info, request_rom_download, resolve_serial_port,
+    DeviceWorker, apply_profile_bundle, probe_device_info, request_rom_download, resolve_serial_port,
 )
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
@@ -88,7 +88,7 @@ class FlashWorker(DeviceWorker):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
-                 pkgdir=None, selected=(), write_layout=False, rank_permissions=None,
+                 pkgdir=None, selected=(), write_layout=False, profile_bundle=None,
                  manual_boot=False):
         super().__init__(q)
         self.manifest = manifest
@@ -99,7 +99,7 @@ class FlashWorker(DeviceWorker):
         self.pkgdir = pkgdir
         self.selected = selected
         self.write_layout = write_layout
-        self.rank_permissions = tuple(rank_permissions) if rank_permissions is not None else None
+        self.profile_bundle = bytes(profile_bundle) if profile_bundle is not None else None
         self.manual_boot = bool(manual_boot)
 
     def error_text(self, error):
@@ -219,15 +219,15 @@ class FlashWorker(DeviceWorker):
         if err or code != 0:
             self.fail(flasher.fail_text("Запись не удалась", code, err, buttonless=preentered_download))
             return
-        if self.rank_permissions is not None:
-            self.q.put(("stage", "Применение прав выбранного профиля..."))
-            if not apply_rank_permissions(port, self.rank_permissions, timeout=25.0):
+        if self.profile_bundle is not None:
+            self.q.put(("stage", "Применение игрового профиля через USB-сервис..."))
+            if not apply_profile_bundle(port, self.profile_bundle, timeout=25.0):
                 return False, (
-                    "Прошивка установлена, но не удалось записать матрицу прав профиля. "
-                    "Проверь USB-подключение и повтори установку профиля."
+                    "Прошивка установлена, но профиль не удалось передать и проверить на устройстве. "
+                    "Повтори применение профиля без повторной прошивки."
                 )
         self.q.put(("progress", 100))
-        return True, "ГОТОВО: прошивка и права игрового профиля установлены."
+        return True, "ГОТОВО: прошивка установлена; игровой профиль сохранён на устройстве."
 
 
 class MapUploadWorker(DeviceWorker):
@@ -1941,11 +1941,17 @@ class App(tk.Tk):
         self.bar["value"] = 0
         self.write_stage = False
         self.status_var.set("Подготовка установки...")
+        try:
+            profile_bundle = encode_dossier_bundle(self.profile_model)
+        except (ProfileError, TypeError) as error:
+            messagebox.showerror("Игровой профиль", str(error), parent=self)
+            self._set_busy(False)
+            return
         self.worker = FlashWorker(
             self.q, self.pkg.manifest, self.port_combo.get(), str(self.pkg_baud),
             first_install, not first_install, pkgdir=self.pkg.pkgdir,
             selected=(), write_layout=first_install,
-            rank_permissions=self._profile_rank_permission_masks(),
+            profile_bundle=profile_bundle,
             manual_boot=first_install,
         )
         self.worker.start()

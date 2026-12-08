@@ -334,3 +334,11 @@ Still in progress:
 - This is grounded in firmware source geometry, not a physical 7-inch board test. 7-inch firmware build/hardware validation remains deferred.
 
 - Chat input placeholder now matches the firmware string exactly (`Сообщение...`), rather than using a typographic ellipsis in the desktop preview.
+
+
+### 2026-12-08 — Preview typography and tile geometry matched to LVGL metrics
+
+- Compared the desktop renderer against GermesBoard::uiFor(), GermesUI::buildMenu(), GermesUI::addStatusBar(), GermesUI::addNavHeader() and GermesTheme font helpers.
+- Matched the exact compact landscape vs portrait icon/label vertical offsets; the old preview incorrectly used portrait offsets for the 3.5-inch landscape layout.
+- Matched logical font sizes to the firmware's fontSmall/fontNormal/fontMedium tiers: status strip, menu title, tile labels, footer, chat title/subtitle and message input. The home title is now left-aligned at the board's configured padding, as in LVGL.
+- This improves visual correspondence without changing firmware UI or board behavior. The real-Tk smoke and static geometry checks are rerun in CI.

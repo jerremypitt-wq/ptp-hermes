@@ -39,6 +39,7 @@ from service_center.horizon_profiles import (  # noqa: E402
     rename_theme, remove_dossier_option, remove_theme, save_profile, update_access_profile,
     update_theme_palette,
 )
+from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
 from device_transport import EspToolTransport  # noqa: E402
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402

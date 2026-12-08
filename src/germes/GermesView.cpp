@@ -656,12 +656,17 @@ void GermesView::onRadioText(HzRxText &message)
     const bool restore = message.restored;
     if (!msg)
         return;
-    if (to == 0xFFFFFFFFu &&
-        (!strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen) ||
-         !strncmp(msg, kDossier2BeaconPrefix, kDossier2BeaconPrefixLen))) {
-        // Маяк досье: обновить справочник, в историю/тосты/звук не идёт.
-        // Восстановленные маяки из /messages тоже разбираем (перестроить
-        // справочник после перезагрузки), но не отвечаем на них.
+    const bool stableDossier = !strncmp(msg, kDossier2BeaconPrefix, kDossier2BeaconPrefixLen);
+    const bool legacyDossierBroadcast =
+        to == 0xFFFFFFFFu && !strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen);
+    if (stableDossier || legacyDossierBroadcast) {
+        // Stable-key envelopes are reserved protocol frames on broadcast AND
+        // direct text. This lets a future capability-negotiated unicast
+        // migration work without exposing GM:DOSSIER2 in the chat. Legacy
+        // frames remain broadcast-only: old direct messages with that prefix
+        // retain their historical chat behavior.
+        // Restored frames rebuild the dossier index but must never trigger a
+        // radio reply during archive replay.
         handleDossierBeacon(from, msg, !restore);
         return;
     }

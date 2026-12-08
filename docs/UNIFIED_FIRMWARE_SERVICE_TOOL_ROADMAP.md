@@ -311,3 +311,9 @@ Still in progress:
 - Rank and group editing retains stable IDs, rename/delete protections, and live refresh of starter-dossier selectors and preview. The editor is built once and reused, avoiding duplicate widget trees on repeated navigation.
 - Updated the real-Tk smoke test to assert the editor is hosted by the main Profile Designer notebook and that no dossier editor top-level window is created.
 - Windows CI validation is pending. This change addresses the last explicit detached editor window found in the Service Center GUI source; physical device behavior is unchanged.
+
+
+### 2026-12-08 — Preview smoke assertion refinement
+
+- The first real-Tk rerun reached the new 7-inch assertion but exposed an incorrect test assumption: the test was still on the Rights notebook tab, so it must not assert the Themes preview mode. The test now independently checks the selected chat screen and its rendered chat/input content without assuming a different editor tab.
+- The 7-inch geometry and chat selection are implemented; validation remains pending on the latest Windows workflow.

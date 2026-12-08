@@ -6,9 +6,12 @@ import os
 import sys
 import tempfile
 import zipfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import firmware_catalog as catalog
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__) + "/.."))
+from build_service_center_release import stage_release_catalog
 
 def run():
     with tempfile.TemporaryDirectory() as root:
@@ -39,6 +42,28 @@ def run():
             raise AssertionError("traversal path accepted")
         except catalog.CatalogError:
             pass
+    with tempfile.TemporaryDirectory() as root:
+        source = Path(root) / "packages"
+        target = Path(root) / "embedded"
+        source.mkdir()
+        target.mkdir()
+        sentinel = target / "catalog.json"
+        sentinel.write_text("previous-good-catalog", encoding="utf-8")
+        try:
+            stage_release_catalog(source, target)
+            raise AssertionError("release accepted an empty firmware package directory")
+        except ValueError:
+            pass
+        assert sentinel.read_text(encoding="utf-8") == "previous-good-catalog"
+        invalid = source / "germes-invalid.zip"
+        with zipfile.ZipFile(invalid, "w") as archive:
+            archive.writestr("not-a-firmware-package.txt", "invalid")
+        try:
+            stage_release_catalog(source, target)
+            raise AssertionError("release accepted an invalid firmware package")
+        except ValueError:
+            pass
+        assert sentinel.read_text(encoding="utf-8") == "previous-good-catalog"
     print("Embedded firmware catalog tests passed")
 
 if __name__ == "__main__":

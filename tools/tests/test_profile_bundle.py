@@ -49,6 +49,12 @@ class DossierBundleTests(unittest.TestCase):
         with self.assertRaises(ProfileError):
             encode_dossier_bundle(profile)
 
+    def test_invalid_stable_id_is_rejected_before_transfer(self):
+        profile = copy.deepcopy(self.profiles[0])
+        profile["dossier"]["rankOptions"][0]["id"] = "Bad Rank ID"
+        with self.assertRaises(ProfileError):
+            encode_dossier_bundle(profile)
+
     def test_duplicate_rank_index_is_rejected(self):
         profile = copy.deepcopy(self.profiles[0])
         profile["dossier"]["rankOptions"][1]["legacyIndex"] = profile["dossier"]["rankOptions"][0]["legacyIndex"]

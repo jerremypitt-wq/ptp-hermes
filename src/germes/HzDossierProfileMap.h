@@ -28,6 +28,20 @@ inline uint8_t rankIndex(const char *key)
     return rankKnown(key, index) ? index : 0;
 }
 
+inline bool rankKey(uint8_t index, char *out, size_t capacity)
+{
+    if (!out || capacity == 0 || index >= 4) return false;
+    const int n = snprintf(out, capacity, "rank.%u", (unsigned)index);
+    return n > 0 && static_cast<size_t>(n) < capacity;
+}
+
+inline bool groupKey(uint8_t index, char *out, size_t capacity)
+{
+    if (!out || capacity == 0 || index >= 10) return false;
+    const int n = snprintf(out, capacity, "group.hermes.%u", (unsigned)index);
+    return n > 0 && static_cast<size_t>(n) < capacity;
+}
+
 inline bool groupIndex(const char *key, uint8_t &index)
 {
     static const char prefix[] = "group.hermes.";

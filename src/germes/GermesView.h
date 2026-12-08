@@ -283,7 +283,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     // --- Действия (интерфейс -> радиомодуль) ---
     void sendChannelMessage(uint8_t ch, const char *text);
     HzTxResult sendChannelRaw(uint8_t ch, const char *text); // без локальной истории (маяки)
-    void announceDossier(void);                        // маяк «GM:DOSSIER:» в общий канал
+    void announceDossier(void);                        // стабильный профильный маяк в общий канал
     // --- Карта: точки (см. docs/MAP.md) ---
     GmMapStore &getMapStore(void) { return mapStore; }
     bool mapAllocId(char *out, size_t cap); // новый ID <node>-<seq> (false = нет своего номера)
@@ -374,7 +374,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     void notePacketTools(const meshtastic_MeshPacket &p); // лог+статистика из packetReceived
     void handleTextDelivery(uint32_t from, uint32_t id, const meshtastic_Routing &routing);
 
-    // Разобрать маяк досье (canReply=false для восстановленных из истории)
+    // Разобрать стабильный маяк досье (canReply=false для восстановленных из истории)
     void handleDossierBeacon(uint32_t from, const char *msg, bool canReply);
     void flushDossierBeacon(uint32_t nowMs);
     // --- Карта: точки (см. docs/MAP.md) ---

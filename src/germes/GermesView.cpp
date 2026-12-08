@@ -51,14 +51,11 @@ volatile uint32_t gmUartRxBytes = 0;
 volatile uint32_t gmUartRxFrames = 0;
 
 namespace {
-// Маяк досье: широковещательный текст в общем канале, который ПТП
-// перехватывают и не показывают. Формат: GM:DOSSIER:<rank>:<group>:<epoch>:<callsign>
-// rank 0..3, group 0..9, epoch - время отправителя либо 0 (часы не выставлены),
-// позывной - остаток строки (может содержать ':').
-constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
-constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
-constexpr const char *kDossier2BeaconPrefix = "GM:DOSSIER2:";
-constexpr size_t kDossier2BeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
+// Единственный сетевой формат досье: стабильные ID из активного профиля.
+constexpr const char *kLegacyDossierPrefix = "GM:DOSSIER:";
+constexpr size_t kLegacyDossierPrefixLen = sizeof("GM:DOSSIER:") - 1;
+constexpr const char *kDossierBeaconPrefix = HzDossierIdentity::kPrefix;
+constexpr size_t kDossierBeaconPrefixLen = HzDossierIdentity::kPrefixSize;
 constexpr uint32_t kBeaconMinIntervalMs = 5000; // rate-limit маяков
 constexpr uint32_t kBeaconPeriodicMs = 15 * 60 * 1000; // переозвучка досье
 // Синхронизация времени от мастера: PRIVATE_APP с GMT1 (см. GermesTimeSync.h).
@@ -656,20 +653,14 @@ void GermesView::onRadioText(HzRxText &message)
     const bool restore = message.restored;
     if (!msg)
         return;
-    const bool stableDossier = !strncmp(msg, kDossier2BeaconPrefix, kDossier2BeaconPrefixLen);
-    const bool legacyDossierBroadcast =
-        to == 0xFFFFFFFFu && !strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen);
-    if (stableDossier || legacyDossierBroadcast) {
-        // Stable-key envelopes are reserved protocol frames on broadcast AND
-        // direct text. This lets a future capability-negotiated unicast
-        // migration work without exposing GM:DOSSIER2 in the chat. Legacy
-        // frames remain broadcast-only: old direct messages with that prefix
-        // retain their historical chat behavior.
-        // Restored frames rebuild the dossier index but must never trigger a
-        // radio reply during archive replay.
+    // Stable-key envelope is the only accepted dossier protocol. The retired
+    // numeric envelope is explicitly consumed and dropped, never shown as chat.
+    if (!strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen)) {
         handleDossierBeacon(from, msg, !restore);
         return;
     }
+    if (!strncmp(msg, kLegacyDossierPrefix, kLegacyDossierPrefixLen))
+        return;
     // ВАЖНО: POID проверять раньше POI («GM:POI:» - префикс «GM:POID:»).
     if (!strncmp(msg, kPoiDelPrefix, kPoiDelPrefixLen)) {
         // Удаление точки: в историю/тосты не идёт (тост - только по факту).
@@ -1032,12 +1023,24 @@ void GermesView::flushDossierBeacon(uint32_t nowMs)
         return; // сохранить pending до появления рабочего PacketAPI/радио
 
     GermesConfig &cfg = GermesConfig::instance();
-    // Время в маяке - только доверенное (свои часы выставлены и не протухли),
-    // иначе 0: чужое «примерно» хуже отсутствия времени.
-    uint32_t ep = (!timeStale && getActTime() > 1000000) ? getActTime() : 0;
-    char buf[96];
-    snprintf(buf, sizeof(buf), "%s%u:%u:%u:%s", kDossierBeaconPrefix, cfg.rank, cfg.group, ep, cfg.callsign);
-    ILOG_INFO("Germes: announce dossier '%s'", buf);
+    // Numeric settings are local UI indices only; the radio always carries
+    // canonical stable IDs from the active profile.
+    char rankId[HzDossierIdentity::kKeyMax + 1] = {};
+    char groupId[HzDossierIdentity::kKeyMax + 1] = {};
+    if (!HzDossierProfileMap::rankKey(cfg.rank, rankId, sizeof(rankId)) ||
+        !HzDossierProfileMap::groupKey(cfg.group, groupId, sizeof(groupId))) {
+        dossierBeaconGate.noteAttempt(nowMs, false);
+        ILOG_ERROR("Germes: invalid local dossier profile identity");
+        return;
+    }
+    const uint32_t ep = (!timeStale && getActTime() > 1000000) ? getActTime() : 0;
+    char buf[HzDossierIdentity::kPayloadMax + 1] = {};
+    if (!HzDossierIdentity::encode(buf, sizeof(buf), rankId, groupId, ep, cfg.callsign)) {
+        dossierBeaconGate.noteAttempt(nowMs, false);
+        ILOG_ERROR("Germes: cannot encode dossier for radio");
+        return;
+    }
+    ILOG_INFO("Germes: announce stable dossier rank=%s group=%s", rankId, groupId);
     const HzTxResult result = sendChannelRaw(cfg.generalCh, buf);
     const bool accepted = result != HzTxResult::Rejected;
     dossierBeaconGate.noteAttempt(nowMs, accepted);
@@ -1119,78 +1122,28 @@ void GermesView::handleDossierBeacon(uint32_t from, const char *msg, bool canRep
     if (from == 0 || from == ownNode || !msg)
         return;
 
-    if (!strncmp(msg, kDossier2BeaconPrefix, kDossier2BeaconPrefixLen)) {
-        HzDossierIdentity::Beacon beacon;
-        if (!HzDossierIdentity::decode(msg, beacon))
-            return; // unknown/invalid schema is ignored, never breaks legacy traffic
-        const bool known = store.findDossier(from) != nullptr;
-        store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime());
-        if (beacon.epoch > 1000000 && beacon.epoch > getActTime() &&
-            (getActTime() < 1000000 || timeStale)) {
-            setActTime(beacon.epoch);
-            timeStale = false;
-            persistTime();
-        }
-        ILOG_DEBUG("Germes: stable dossier %08x rankKey=%s groupKey=%s restored=%u",
-                   (unsigned)from, beacon.rankId, beacon.groupId, (unsigned)!canReply);
-        if (canReply) {
-            const uint32_t mine = getActTime();
-            const bool iHaveTime = mine > 1000000 && !timeStale;
-            bool peerNeedsTime = beacon.epoch <= 1000000;
-            if (!peerNeedsTime && iHaveTime && beacon.epoch < mine && (mine - beacon.epoch) > 300)
-                peerNeedsTime = true;
-            if (!known || (iHaveTime && peerNeedsTime))
-                announceDossier();
-        }
+    HzDossierIdentity::Beacon beacon;
+    if (!HzDossierIdentity::decode(msg, beacon))
         return;
-    }
-    // Формат: GM:DOSSIER:<rank>:<group>[:<epoch>]:<callsign>. Третье числовое
-    // поле - всегда epoch нового формата: валидное время либо 0 (часы гостя
-    // не выставлены). Ноль тоже пропускаем, иначе позывной получит префикс
-    // «0:». Без третьего числового поля остаток - позывной целиком (старье).
-    const char *p = msg + kDossierBeaconPrefixLen;
-    char *e1 = nullptr;
-    char *e2 = nullptr;
-    char *e3 = nullptr;
-    unsigned long rank = strtoul(p, &e1, 10);
-    if (!e1 || *e1 != ':')
-        return;
-    unsigned long group = strtoul(e1 + 1, &e2, 10);
-    if (!e2 || *e2 != ':' || !*(e2 + 1))
-        return;
-    if (rank > 3 || group > 9)
-        return;
-    const char *rest = e2 + 1;
-    const char *callsign = rest;
-    uint32_t epoch = 0;
-    unsigned long maybeEpoch = strtoul(rest, &e3, 10);
-    if (e3 && *e3 == ':' && *(e3 + 1) && (maybeEpoch > 1000000 || maybeEpoch == 0)) {
-        epoch = (uint32_t)maybeEpoch;
-        callsign = e3 + 1;
-    }
-    bool known = store.findDossier(from) != nullptr;
-    store.upsertDossier(from, callsign, (uint8_t)rank, (uint8_t)group, getActTime());
-    // Время от маяка: свои часы не выставлены или протухли - принять время
-    // отправителя, если оно валидно и идёт вперёд. Назад - никогда.
-    if (epoch > 1000000 && epoch > getActTime() && (getActTime() < 1000000 || timeStale)) {
-        setActTime(epoch);
+
+    const bool known = store.findDossier(from) != nullptr;
+    store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime());
+    if (beacon.epoch > 1000000 && beacon.epoch > getActTime() &&
+        (getActTime() < 1000000 || timeStale)) {
+        setActTime(beacon.epoch);
         timeStale = false;
         persistTime();
-        ILOG_INFO("Germes: time adopted from beacon %08x: %u", (unsigned)from, (unsigned)epoch);
     }
-    ILOG_DEBUG("Germes: dossier %08x rank=%u group=%u restored=%u", (unsigned)from, (unsigned)rank,
-              (unsigned)group, (unsigned)!canReply);
+    ILOG_DEBUG("Germes: stable dossier %08x rankKey=%s groupKey=%s restored=%u",
+               (unsigned)from, beacon.rankId, beacon.groupId, (unsigned)!canReply);
     if (canReply) {
-        // Ответить: новому - представиться; тому, у кого нет времени, -
-        // поделиться своим (только доверенным). Петли нет: получивший время
-        // перестаёт быть «нуждающимся», дальше отвечаем только новым.
-        uint32_t mine = getActTime();
-        bool iHaveTime = mine > 1000000 && !timeStale;
-        bool peerNeedsTime = (epoch <= 1000000);
-        if (!peerNeedsTime && iHaveTime && epoch < mine && (mine - epoch) > 300)
-            peerNeedsTime = true; // часы гостя отстали больше чем на 5 минут
+        const uint32_t mine = getActTime();
+        const bool iHaveTime = mine > 1000000 && !timeStale;
+        bool peerNeedsTime = beacon.epoch <= 1000000;
+        if (!peerNeedsTime && iHaveTime && beacon.epoch < mine && (mine - beacon.epoch) > 300)
+            peerNeedsTime = true;
         if (!known || (iHaveTime && peerNeedsTime))
-            announceDossier(); // представиться в ответ (с rate-limit внутри)
+            announceDossier();
     }
 }
 

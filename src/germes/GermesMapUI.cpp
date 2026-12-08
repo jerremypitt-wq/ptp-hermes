@@ -1975,7 +1975,7 @@ void GermesUI::cbMapPeerPick(lv_event_t *e)
     gmUtf8Trunc(m->draftComment, sizeof(m->draftComment), cm ? cm : "", GmMapStore::kMaxCommentChars);
     m->draftType = m->formType ? (uint8_t)lv_dropdown_get_selected(m->formType) : 0;
     m->draftVis = m->formVis ? (uint8_t)lv_dropdown_get_selected(m->formVis) : 0;
-    m->draftDest = mapFormDestination(m->formDest);
+    m->draftDest = mapFormDestination(m, m->formDest);
     if (m->draftType >= HZ_POI_COUNT)
         m->draftType = 0;
     if (m->draftVis > 2)

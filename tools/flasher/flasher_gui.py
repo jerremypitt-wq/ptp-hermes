@@ -162,8 +162,8 @@ class FlashWorker(DeviceWorker):
             # their native USB Serial/JTAG service command. Never fall back to
             # DTR/RTS reset pulses: the user must not need BOOT/RESET on updates.
             preentered_download = bool(self.erase_all or self.manual_boot)
-            if self.manual_boot and not self.erase_all:
-                self.q.put(("log", "Ручной ROM Download Mode: команда перехода пропущена.\n"))
+            if self.manual_boot:
+                self.q.put(("log", "Ручной ROM Download Mode подтверждён: команда перехода пропущена.\n"))
             elif not self.erase_all:
                 if port_vid != flasher.VID_ESP_JTAG:
                     self.fail(
@@ -195,6 +195,17 @@ class FlashWorker(DeviceWorker):
             )
             # Construct the write transport only after preflight fixes reset policy.
             transport = EspToolTransport(flasher, m, port, baud, port_vid)
+            if self.erase_all:
+                # A blank-device recovery is destructive. Confirm that the
+                # selected COM port really speaks ROM esptool BEFORE erasing
+                # anything; a stale app-mode COM port must never wipe flash.
+                self.q.put(("stage", "Проверка связи с ROM-загрузчиком..."))
+                self.q.put(("progress", "marquee"))
+                transport.run_checked(
+                    transport.argv(after="no-reset") + ["chip-id"],
+                    "Проверка связи с ROM-загрузчиком",
+                )
+                self.q.put(("log", "ROM-загрузчик ответил; полное стирание ещё не выполнялось.\n"))
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))
             return

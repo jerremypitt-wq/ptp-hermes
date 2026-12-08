@@ -133,7 +133,7 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertTrue(link.closed)
 
     def test_apply_profile_bundle_sends_identified_chunked_transaction(self):
-        bundle = b"HZDP" + bytes((1,)) + bytes(range(256)) * 3
+        bundle = b"HZDP" + bytes((1,)) + bytes(range(256)) * 2
         with patch.dict(sys.modules, {"serial": self.module}):
             self.assertTrue(device_service.apply_profile_bundle("COM8", bundle, timeout=1.0))
         link = FakeSerial.instances[-1]

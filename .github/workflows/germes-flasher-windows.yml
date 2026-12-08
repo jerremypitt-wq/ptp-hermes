@@ -19,6 +19,7 @@ on:
       - tools/tests/test_build_menu.py
       - tools/tests/test_build_bat_windows.py
       - tools/tests/test_map_editor_handlers.py
+      - tools/tests/test_service_protocol_v2.py
       - tools/tests/test_service_center_profiles.py
       - tools/tests/test_device_service_usb.py
       - tools/tests/test_map_editor_handlers.py
@@ -91,6 +92,7 @@ jobs:
             'tools/tests/test_map_editor_handlers.py',
             'tools/tests/test_service_center_profiles.py',
             'tools/tests/test_device_service_usb.py',
+            'tools/tests/test_service_protocol_v2.py',
             'tools/tests/test_build_auto_package.py',
             'tools/tests/test_build_menu.py',
             'tools/tests/test_build_bat_windows.py'

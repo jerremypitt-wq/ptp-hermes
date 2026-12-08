@@ -45,7 +45,10 @@ struct GermesRtc {
     uint32_t lastWritten=0;
     bool begin() { ++begins; found=beginOk; return found; }
     bool readRegs(uint8_t, uint8_t *out, uint8_t size) const {
-        if(!readOk) return false; memcpy(out,regs,size); return true;
+        if (!readOk)
+            return false;
+        memcpy(out, regs, size);
+        return true;
     }
     bool writeRegs(uint8_t reg,const uint8_t *data,uint8_t size) {
         if(!writeOk || reg<2 || (size_t)(reg-2)+size>sizeof(regs)) return false;

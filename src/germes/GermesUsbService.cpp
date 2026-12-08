@@ -51,7 +51,22 @@ void handleRequest(const Frame &request)
                             profileFile.beginVerify() &&
                             profileFile.compare(serviceContext.profileBytes, size) &&
                             profileFile.commit();
-        if (stored && HzDossierProfileRuntime::load()) {
+        bool activated = stored && HzDossierProfileRuntime::load();
+        if (activated) {
+            GermesConfig &config = GermesConfig::instance();
+            bool selectionChanged = false;
+            if (!HzDossierProfileRuntime::rankLabel(config.rank)) {
+                config.rank = HzDossierProfileRuntime::defaultRankIndex();
+                selectionChanged = true;
+            }
+            if (!HzDossierProfileRuntime::groupLabel(config.group)) {
+                config.group = HzDossierProfileRuntime::defaultGroupIndex();
+                selectionChanged = true;
+            }
+            if (selectionChanged && !config.save())
+                activated = false;
+        }
+        if (activated) {
             finishProfileCommit(serviceContext, true);
         } else {
             setStatus(responseFrame, STATUS_STORAGE_ERROR);

@@ -79,7 +79,7 @@ jobs:
         with:
           name: HorizonOS-firmware-${{ matrix.panel }}-CI-UNTESTED
           path: |
-            germes-*-${{ matrix.panel }}in.zip
+            horizon-os-*-${{ matrix.panel }}in.zip
             CI-FIRMWARE-UNTESTED.txt
             firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes/germes-audit.json
           if-no-files-found: error
@@ -108,7 +108,7 @@ jobs:
         run: |
           $packages = Get-ChildItem -Path release_firmware -Filter '*.zip' -File
           if ($packages.Count -ne 2) {
-            throw "Expected exactly two firmware ZIPs (35 and 50); found $($packages.Count)"
+            throw "Expected exactly two Horizon OS board-target ZIPs (35 and 50); found $($packages.Count)"
           }
           python tools\flasher\build_service_center_release.py --packages-dir release_firmware --catalog-dir tools\flasher\firmware_catalog
           python tools\flasher\tests\test_firmware_catalog.py
@@ -133,7 +133,7 @@ jobs:
             python $test
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - name: Build standalone one-file EXE with both firmware targets embedded
+      - name: Build standalone one-file EXE with the unified Horizon OS firmware for both board targets embedded
         shell: cmd
         run: tools\flasher\build_exe.bat --ci
       - name: Verify frozen app in an isolated two-EXE directory

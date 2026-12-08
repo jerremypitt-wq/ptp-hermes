@@ -23,7 +23,7 @@ class EspToolTransport:
         return self._base[:-2] + ["--after", str(after)]
 
     def run(self, argv):
-        return self.flasher.run_esptool(list(argv))
+        return self.flasher.run_esptool_resilient(list(argv))
 
     def run_checked(self, argv, stage):
         code, error = self.run(argv)

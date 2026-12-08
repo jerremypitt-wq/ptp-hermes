@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""GermesFlasher - полевая прошивка ПДА «Гермес» (ESP32-S3) без VSCode и интернета.
+"""Horizon OS Flasher - автономная прошивка ПДА Horizon OS (ESP32-S3) без VSCode и интернета.
 
 В поле рядом с программой лежит папка пакета прошивки (flash.json + .bin,
 готовится дома через make_package.py), плата подключена к своему USB-разъёму прошивки кабелем с данными.
@@ -16,7 +16,7 @@ import tempfile
 
 from partition_table import BLOCK, find_data_partition, read_partition_table
 
-APP = "GermesFlasher"
+APP = "HorizonOSFlasher"
 MANIFEST = "flash.json"
 # Диагонали, под которые собираются разные образы (см. tools/build/build.py).
 # Образ 3.5" (SPI-панель) не работает на 5"/7" (RGB) и наоборот, поэтому
@@ -45,7 +45,7 @@ HINT_USB = ("подсказка: USB-UART CH340/CP210x и встроенный U
             "на Advance 5\" используется USB-C платы, порт CH340 допустим")
 PREFLIGHT_BAUD = 115200  # маленькую таблицу читаем надёжно, независимо от write baud
 CONNECT_PATTERNS = ("failed to connect", "no serial data received",
-                    "timed out waiting for packet")
+                    "timed out waiting for packet", "write timeout", "timed out", "timeout")
 BUSY_PATTERNS = ("could not open port", "access is denied", "permission denied")
 HINT_DANCE = ("плата не в режиме прошивки: зажми BOOT, коротко нажми RST, "
               "держи BOOT и снова жми ПРОШИТЬ (USB-кабель должен передавать данные). ")
@@ -366,6 +366,44 @@ def run_esptool(argv):
     return 0, None
 
 
+def run_esptool_resilient(argv):
+    """Retry ROM-loader connection at conservative baud rates on transport timeouts.
+
+    Never retry a busy/permission-denied port: another process owns the handle,
+    and repeated attempts cannot make that safe. Flash writes are idempotent at
+    fixed offsets, so retrying after a connection timeout is safe.
+    """
+    args = list(argv)
+    try:
+        baud_index = args.index("--baud") + 1
+        requested = int(args[baud_index])
+    except (ValueError, IndexError, TypeError):
+        return run_esptool(args)
+
+    speeds = [requested] + [speed for speed in (460800, 115200) if speed < requested]
+    last = (None, "esptool не запущен")
+    for index, speed in enumerate(speeds):
+        attempt = list(args)
+        attempt[baud_index] = str(speed)
+        if index:
+            print(f"Повтор подключения к ROM-загрузчику на скорости {speed} бод...")
+        last = run_esptool(attempt)
+        code, error = last
+        if code == 0 and not error:
+            if index:
+                print(f"Связь с ПДА установлена на скорости {speed} бод.")
+            return last
+        low = (error or "").lower()
+        if any(pattern in low for pattern in BUSY_PATTERNS):
+            return last
+        retryable = any(pattern in low for pattern in
+                        ("write timeout", "timed out", "timeout",
+                         "failed to connect", "no serial data received"))
+        if not retryable or index == len(speeds) - 1:
+            return last
+    return last
+
+
 def reset_modes_for_port(port, vid_hint=None):
     """Choose and log the reset sequence for the selected USB interface.
 
@@ -544,7 +582,7 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
         execute = transport.run
     else:
         base = global_argv(m, port, read_baud, after="no-reset")
-        execute = run_esptool
+        execute = run_esptool_resilient
     print(f"Проверка таблицы: --before {base[base.index('--before') + 1]}, "
           f"--after {base[base.index('--after') + 1]}")
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
@@ -628,7 +666,7 @@ def pause_if_needed(args):
 def main(argv=None):
     win_console_utf8()
     ap = argparse.ArgumentParser(
-        prog=APP, description="Полевая прошивка ПДА «Гермес» через USB платы, без VSCode и интернета."
+        prog=APP, description="Автономная прошивка ПДА Horizon OS через USB платы."
     )
     ap.add_argument("--package", help="папка пакета прошивки (по умолчанию - автопоиск рядом)")
     ap.add_argument("--port", help="COM-порт (по умолчанию - автоопределение)")
@@ -714,7 +752,7 @@ def main(argv=None):
 
     if args.erase_all:
         print("Стираю весь чип...")
-        code, err = run_esptool(global_argv(m, port, baud, after="no-reset") + ["erase-flash"])
+        code, err = run_esptool_resilient(global_argv(m, port, baud, after="no-reset") + ["erase-flash"])
         if err or code != 0:
             print(f"ОШИБКА: стирание не удалось: {err or f'esptool код {code}'}")
             pause_if_needed(args)
@@ -723,7 +761,7 @@ def main(argv=None):
         initial_no_reset = True
 
     print("Записываю прошивку...")
-    code, err = run_esptool(build_write_argv(
+    code, err = run_esptool_resilient(build_write_argv(
         m, port, baud, not args.write_fs, args.write_layout, initial_no_reset
     ))
     if err or code != 0:

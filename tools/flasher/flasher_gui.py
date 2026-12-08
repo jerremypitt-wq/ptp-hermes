@@ -477,7 +477,7 @@ class App(tk.Tk):
         self.first_install_var = tk.BooleanVar(value=False)
         self.first_install_check = ttk.Checkbutton(
             connection_card,
-            text="Первичная установка на новое устройство (потребуется BOOT/RESET)",
+            text="Чистая плата без прошивки — ПОЛНОЕ стирание всех данных (BOOT/RESET)",
             variable=self.first_install_var, command=self._update_firmware_summary)
         self.first_install_check.grid(
             row=3, column=0, columnspan=3, sticky="w", pady=(12, 0))
@@ -1892,7 +1892,7 @@ class App(tk.Tk):
             package_line = "В этом Сервисном Центре нет встроенной сборки для выбранной панели."
             self.flash_btn.config(state=tk.DISABLED)
         if self.first_install_var.get():
-            mode_line = "Первичная установка: полное стирание и запись чипа; плата должна быть в ROM Download Mode."
+            mode_line = "РЕЖИМ ВОССТАНОВЛЕНИЯ: полное стирание flash и потеря всех пользовательских данных."
         else:
             mode_line = "Обновление Horizon OS через USB OTG J2 без BOOT/RESET; NVS и LittleFS сохраняются."
         self.pkg_info.config(text=(
@@ -1979,9 +1979,11 @@ class App(tk.Tk):
                 return
             if not messagebox.askyesno(
                 "Первичная установка",
-                "Это полностью очистит новую плату и запишет загрузчик, таблицу разделов, "
-                "прошивку и файловую систему. На устройстве не должно быть нужных данных. "
-                "Перед нажатием «Установить» вручную введи плату в ROM Download Mode через BOOT/RESET. Продолжить?",
+                "ВНИМАНИЕ: будет стёрта ВСЯ flash-память, включая настройки, профиль, историю, ключи и карты. "
+                "Загрузчик, таблица разделов, прошивка и файловая система будут записаны заново. "
+                "Используй этот режим только для действительно чистой/неинициализированной платы. "
+                "Для обычного обновления уже работающего ПДА этот флажок должен быть выключен. "
+                "Перед продолжением вручную введи плату в ROM Download Mode через BOOT/RESET. Продолжить?",
                 parent=self):
                 return
         self._set_busy(True)

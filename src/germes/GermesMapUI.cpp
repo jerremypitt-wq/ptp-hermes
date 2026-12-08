@@ -1196,8 +1196,11 @@ void GermesUI::mapOpenPopup(const char *id)
     const GermesPalette &pal = GermesTheme::current();
     bool mine = st.isMine(id);
     const GermesConfig &cfg = GermesConfig::instance();
-    bool canEdit = mine || cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny);
-    bool canDel = mine || cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiDeleteAny);
+    const uint8_t pointCh = p->ch > 7 ? cfg.generalCh : p->ch;
+    bool canEdit = mine || (pointCh == cfg.generalCh &&
+                            cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny));
+    bool canDel = mine || (pointCh == cfg.generalCh &&
+                           cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiDeleteAny));
 
     lv_obj_t *card = lv_obj_create(scr);
     GermesTheme::stylePanel(card);
@@ -1710,8 +1713,13 @@ void GermesUI::cbMapPopup(lv_event_t *e)
     std::string pid = self->mapUi->popupId;
     if (bid == 1) {
         const GermesConfig &cfg = GermesConfig::instance();
+        const GmPoi *point = self->view->getMapStore().find(pid.c_str());
+        if (!point)
+            return;
         const bool mine = self->view->getMapStore().isMine(pid.c_str());
-        if (!mine && !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny))
+        const uint8_t pointCh = point->ch > 7 ? cfg.generalCh : point->ch;
+        if (!mine && (pointCh != cfg.generalCh ||
+                      !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny)))
             return;
         strncpy(self->mapUi->formEditId, pid.c_str(), sizeof(self->mapUi->formEditId) - 1);
         self->mapUi->formEditId[sizeof(self->mapUi->formEditId) - 1] = '\0';

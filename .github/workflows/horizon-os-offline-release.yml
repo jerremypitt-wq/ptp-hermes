@@ -87,7 +87,7 @@ jobs:
           if ($packages.Count -ne 2) {
             throw "Expected exactly two firmware ZIPs (35 and 50); found $($packages.Count)"
           }
-          python tools\flasher\build_firmware_catalog.py --out tools\flasher\firmware_catalog @($packages.FullName)
+          python tools\flasher\build_service_center_release.py --packages-dir release_firmware --catalog-dir tools\flasher\firmware_catalog
           python tools\flasher\tests\test_firmware_catalog.py
       - name: Install desktop build dependencies
         run: python -m pip install -r tools/flasher/requirements.txt

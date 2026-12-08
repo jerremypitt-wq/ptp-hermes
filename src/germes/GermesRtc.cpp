@@ -22,6 +22,12 @@ uint8_t bin2bcd(uint8_t v)
     return (uint8_t)(((v / 10) << 4) | (v % 10));
 }
 
+bool validBcd(uint8_t raw, uint8_t mask)
+{
+    const uint8_t value = raw & mask;
+    return (value & 0x0F) <= 9 && (value >> 4) <= 9;
+}
+
 // Пересчёт дата <-> epoch без timegm (в Arduino-ESP32 timegm есть, но
 // зависимость от newlib-нюансов тут ни к чему).
 bool toEpoch(int year, int mon, int day, int hour, int min, int sec, uint32_t &out)
@@ -94,6 +100,8 @@ bool GermesRtc::writeRegs(uint8_t reg, const uint8_t *buf, uint8_t len)
 
 bool GermesRtc::begin(void)
 {
+    found = false;
+    vl = false;
     uint8_t ctrl[2] = {0, 0};
     // Читаем управляющие регистры: ответ = чип на шине.
     if (!readRegs(kRegCtrl1, ctrl, 2)) {
@@ -125,28 +133,36 @@ bool GermesRtc::begin(void)
     return true;
 }
 
-uint32_t GermesRtc::getEpoch(void) const
+uint32_t GermesRtc::getEpoch(void)
 {
-    if (!found)
+    // Shared I2C may recover or the RTC may appear after the display/touch bus
+    // starts. Re-discover it instead of permanently disabling the clock.
+    if (!found && !begin())
         return 0;
     uint8_t r[7] = {0};
-    if (!readRegs(kRegSec, r, 7))
+    if (!readRegs(kRegSec, r, 7)) {
+        found = false;
+        vl = false;
+        ILOG_ERROR("Germes: BM8563 read failed; will retry discovery");
         return 0;
-    if (r[0] & kVL)
+    }
+    vl = (r[0] & kVL) != 0;
+    if (vl)
         return 0; // часы не шли - значение недостоверно
     const uint8_t masks[7] = {0x7f,0x7f,0x3f,0x3f,0x07,0x1f,0xff};
     for (unsigned i = 0; i < 7; ++i) {
         if (i == 4) continue;
-        const uint8_t v = r[i] & masks[i];
-        if ((v & 0x0f) > 9 || (v >> 4) > 9) return 0;
+        if (!validBcd(r[i], masks[i]))
+            return 0;
     }
-    int sec = bcd2bin(r[0] & 0x7F);
-    int min = bcd2bin(r[1] & 0x7F);
-    int hour = bcd2bin(r[2] & 0x3F);
-    int day = bcd2bin(r[3] & 0x3F);
-    int mon = bcd2bin(r[5] & 0x1F);
-    // BM8563: год 0..99 = 2000..2099. Для 2024-2036 (окно синхронизации) ок.
-    int year = 2000 + bcd2bin(r[6]);
+    if (r[5] & 0x80)
+        return 0; // century bit says 1900s; supported RTC window is 2000..2099
+    const int sec = bcd2bin(r[0] & 0x7F);
+    const int min = bcd2bin(r[1] & 0x7F);
+    const int hour = bcd2bin(r[2] & 0x3F);
+    const int day = bcd2bin(r[3] & 0x3F);
+    const int mon = bcd2bin(r[5] & 0x1F);
+    const int year = 2000 + bcd2bin(r[6]);
     uint32_t out = 0;
     if (!toEpoch(year, mon, day, hour, min, sec, out))
         return 0;
@@ -155,8 +171,10 @@ uint32_t GermesRtc::getEpoch(void) const
 
 bool GermesRtc::setEpoch(uint32_t epoch)
 {
-    if (!found || epoch == 0)
+    if (epoch <= 1000000)
         return false;
+    if (!found && !begin())
+        return false; // allow recovery if the shared bus/RTC appeared after boot
     int y, mo, d, h, mi, s;
     fromEpoch(epoch, y, mo, d, h, mi, s);
     if (y < 2000 || y > 2099)
@@ -173,21 +191,47 @@ bool GermesRtc::setEpoch(uint32_t epoch)
     if (!writeRegs(kRegSec, r, 7))
         return false;
     vl = false;
+    const uint32_t verified = getEpoch();
+    // Seconds may advance between the write and readback, but must never move
+    // backwards or drift by more than two seconds during verification.
+    if (verified < epoch || verified - epoch > 2u) {
+        ILOG_ERROR("Germes: RTC write verification failed (requested=%u read=%u)",
+                   (unsigned)epoch, (unsigned)verified);
+        return false;
+    }
     lastWritten = epoch;
     return true;
 }
 
 void GermesRtc::tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs)
 {
-    if (!found || epoch == 0)
+    if (epoch == 0)
         return;
-    if (lastWritten != 0 && epoch == lastWritten)
-        return; // ничего не изменилось
-    if (lastWriteMs != 0 && (uint32_t)(nowMs - lastWriteMs) < periodMs)
+    bool timeInvalid = vl;
+    if (lastWritten != 0 && epoch == lastWritten && !timeInvalid) {
+        // Refresh the status bit even when the game clock has not changed,
+        // but never poll the I2C bus on every UI tick.
+        if (lastCheckMs != 0 && (uint32_t)(nowMs - lastCheckMs) < 1000u)
+            return;
+        lastCheckMs = nowMs;
+        const uint32_t current = getEpoch();
+        timeInvalid = (current == 0 || vl);
+        if (!timeInvalid)
+            return; // same valid time, nothing to do
+    }
+    // Keep retrying discovery after an I2C recovery; don't permanently stop
+    // RTC writes just because a previous read failed.
+    if (!found && !begin())
         return;
-    lastWriteMs = nowMs;
+    timeInvalid = timeInvalid || vl;
+    // VL=1 means the RTC lost its time. Re-sync immediately even inside the
+    // ordinary write interval, including when the epoch equals lastWritten.
+    if (!timeInvalid && lastWriteMs != 0 &&
+        (uint32_t)(nowMs - lastWriteMs) < periodMs)
+        return;
     if (setEpoch(epoch)) {
         lastWriteMs = nowMs;
+        lastCheckMs = nowMs;
     }
 }
 

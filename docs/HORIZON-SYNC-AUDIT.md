@@ -100,21 +100,30 @@ comment/shared/ch/dmPeer`), то есть без расширения струк
 
 ### 2.7. MAX17048 на общей шине (1.15.2) — прямо про наши грабли
 
-Горизонт отказался от битбэнга на J15 и перевёл MAX на **общую шину J13
-(GPIO15/16) через транзакции LovyanGFX**, потому что порт уже поднял GT911,
-и запуск второго `Wire`/битбэнга на той же шине ломает тач и RTC.
-Наш `GermesFuel` сейчас работает через **Arduino `Wire`** (`Wire.beginTransmission`),
-а шину поднимают `GermesBoard` и `GermesDisplay` (`Wire.begin(15, 16, 400000)`).
+Историческое описание выше устарело и не должно использоваться как описание
+текущего состояния. В актуальном дереве `GermesFuel`, `GermesRtc` и
+`GermesStc` работают через `GermesI2cBus`, а тот выполняет транзакции через
+`lgfx::i2c` и проверяет, что порт всё ещё назначен на SDA15/SCL16. Второй
+`Wire.begin()`/битбэнг для MAX не используется. Это уже перенесённое решение
+из Horizon 1.15.2; его нужно сохранить в единой Horizon OS и подтвердить на
+реальном GT911/RTC/MAX одновременно на 3.5 и 5 дюймах.
 
-Вывод: **проверить на приборе**, не мешает ли наш `Wire` тачу (в Горизонте на
-это ушёл отдельный коммит). Если мешает — переносить их подход: транзакции
-через `lgfx` на уже инициализированном порту, без второго `Wire`/битбэнга.
-Это же касается `GermesRtc` и `GermesStc` — они тоже на этой шине.
+Оставляем MAX17048 backend `GermesFuel`: он проверяет VERSION, диапазон VCELL,
+SOC и CRATE, сбрасывает устаревшие показания при отказе и повторно обнаруживает
+датчик после восстановления шины. Не заменять его отдельным драйвером с
+собственным I2C-владельцем.
 
-Дополнительно оттуда стоит забрать `HzBatteryStats` (наблюдаемые фазы
-заряда/разряда, набранный SOC, min/max мВ — **не** счётчик циклов) и **код
-причины последней перезагрузки** (`esp_reset_reason()`) в «О приборе»: это
-дешёвая диагностика в поле.
+Для часов переносим не отдельный второй RTC-драйвер, а усиливаем текущий
+`GermesRtc` проверенными защитами Horizon: повторное обнаружение после
+восстановления I2C, проверка century bit и readback после записи. Это внесено
+в отдельную ветку унификации и должно пройти host-регрессию.
+
+Следующий перенос из Horizon — `HzBatteryStats`: наблюдаемые фазы заряда и
+разряда, отдельные сессии, timestamps, проверка диапазонов и восстановление
+атомарной записи. Его нужно объединить с MAX17048 источником `GermesFuel`,
+не создавать второй измеритель. Также перенести код причины последней
+перезагрузки (`esp_reset_reason()`) в «О приборе» после проверки всех типов
+reset на ESP32-S3.
 
 ### 2.8. Game-neutral сборка и защита разбора файлов (1.14.0, 1.15.1)
 
@@ -215,3 +224,14 @@ PlatformIO и железа**:
 | — | Проверка I2C/MAX на приборе (п. 2.7) | по возможности |
 
 Итого ~2 недели на всё, либо ~5 дней на пункты 1–7 (самое дешёвое и полезное).
+
+
+## Unified radio baseline
+
+The Horizon firmware build in `pda-horizon` pins Meshtastic firmware to
+`v2.8.1.8e6a88d`. The unified Service Center release workflow verifies the
+same upstream commit (`8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c`) before
+building. This is the proven radio baseline to preserve in Horizon OS; the
+Hermes/Horizon distinction must not select different radio stacks. Keep the
+native HzMesh experiments out of the production send/receive path until they
+have independent on-device interoperability and long-run stability results.

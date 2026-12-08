@@ -28,10 +28,10 @@ class GermesRtc
     bool voltageLow(void) const { return vl; }
 
     // epoch UTC (секунды). 0 - не прочитать/значение недостоверно.
-    uint32_t getEpoch(void) const;
+    uint32_t getEpoch(void);
     bool setEpoch(uint32_t epoch);
 
-    // Тик: писать время в чип не чаще periodMs (по умолчанию 15 с).
+    // Тик: писать не чаще periodMs (15 с), кроме обнаруженной потери времени (VL).
     void tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs = 15000);
 
   private:
@@ -42,6 +42,7 @@ class GermesRtc
     bool found = false;
     bool vl = false;
     uint32_t lastWriteMs = 0;
+    uint32_t lastCheckMs = 0;
     uint32_t lastWritten = 0;
 
     GermesRtc(const GermesRtc &) = delete;

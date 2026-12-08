@@ -571,7 +571,7 @@ class App(tk.Tk):
                    command=self._profile_save).grid(row=0, column=3, padx=(8, 0))
         ttk.Button(source, text="Экспорт", command=self._profile_export).grid(
             row=0, column=4, padx=(8, 0))
-        ttk.Button(source, text="Передать на ПДА", command=self.start_profile_apply).grid(
+        ttk.Button(source, text="Передать профиль", command=self.start_profile_apply).grid(
             row=0, column=5, padx=(8, 0))
         ttk.Label(
             source,

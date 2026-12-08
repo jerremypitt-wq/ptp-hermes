@@ -408,6 +408,19 @@ class App(tk.Tk):
             justify=tk.LEFT, anchor=tk.W, bg="#18222b", fg="#a6b4bf",
             padx=0, pady=4, font=("Segoe UI", 10), wraplength=900)
         self.pkg_info.grid(row=1, column=0, sticky="ew")
+        version_row = ttk.Frame(package_card)
+        version_row.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        version_row.columnconfigure(1, weight=1)
+        ttk.Label(version_row, text="Версия Horizon OS").grid(row=0, column=0, sticky="w")
+        self.firmware_version_var = tk.StringVar(value="")
+        self.firmware_version_combo = ttk.Combobox(
+            version_row, textvariable=self.firmware_version_var,
+            state="disabled", values=())
+        self.firmware_version_combo.grid(row=0, column=1, sticky="ew", padx=(12, 0))
+        self.firmware_version_combo.bind(
+            "<<ComboboxSelected>>", lambda _event: self._select_embedded_firmware())
+        self._firmware_catalog_cache = None
+        self._firmware_catalog_items = {}
 
         connection_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         connection_card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
@@ -1739,6 +1752,11 @@ class App(tk.Tk):
         # Preview geometry is presentation only. It must never choose a flash target.
         self._refresh_profile_preview()
 
+    @staticmethod
+    def _firmware_version_key(version):
+        return tuple((0, int(part)) if part.isdigit() else (1, part.casefold())
+                     for part in re.split(r"([0-9]+)", str(version or "")) if part)
+
     def _select_embedded_firmware(self):
         detected = (self.device_info or {}).get("panel")
         if detected in {"35", "50"}:
@@ -1749,23 +1767,40 @@ class App(tk.Tk):
             panel = self._firmware_target_panel()
             self.firmware_target_combo.config(state="readonly")
         try:
-            entries = load_catalog()
+            if self._firmware_catalog_cache is None:
+                self._firmware_catalog_cache = load_catalog()
+            entries = self._firmware_catalog_cache
         except CatalogError as error:
             self._close_pkg()
+            self.firmware_version_combo.configure(values=())
+            self.firmware_version_var.set("")
+            self.firmware_version_combo.config(state=tk.DISABLED)
             self.flash_btn.config(state=tk.DISABLED)
             self.pkg_info.config(text=f"Встроенный каталог прошивок недоступен: {error}")
             return
         matches = [item for item in entries if item.get("panel") == panel]
-        if len(matches) != 1:
+        matches.sort(key=lambda item: self._firmware_version_key(item.get("version")))
+        self._firmware_catalog_items = {item["label"]: item for item in matches}
+        labels = list(self._firmware_catalog_items)
+        self.firmware_version_combo.configure(values=labels)
+        if not labels:
+            self.firmware_version_var.set("")
+            self.firmware_version_combo.config(state=tk.DISABLED)
             self._close_pkg()
             self.flash_btn.config(state=tk.DISABLED)
             panel_label = "5.0″ RGB" if panel == "50" else "3.5″ SPI"
             self.pkg_info.config(
                 text=f"Для панели {panel_label} в этот автономный выпуск не встроена прошивка. "
-                     "Нужен полный release Сервисного Центра с прошивками внутри.")
+                     "Нужен release Сервисного Центра с проверенными прошивками внутри.")
             self._update_firmware_summary()
             return
-        path = matches[0]["file"]
+        selected_label = self.firmware_version_var.get()
+        if selected_label not in self._firmware_catalog_items:
+            selected_label = labels[-1]  # latest validated version by numeric version key
+        self.firmware_version_var.set(selected_label)
+        self.firmware_version_combo.config(state="readonly" if len(labels) > 1 else "disabled")
+        selected = self._firmware_catalog_items[selected_label]
+        path = selected["file"]
         if self.pkg is not None and os.path.abspath(self.pkg.zippath) == os.path.abspath(path):
             self._update_firmware_summary()
             return
@@ -1782,7 +1817,7 @@ class App(tk.Tk):
         except (TypeError, ValueError):
             self.pkg_baud = 921600
         self.flash_btn.config(state=tk.NORMAL)
-        self.log_line(f"Автоматически выбрана встроенная прошивка: {matches[0]['filename']}\n")
+        self.log_line(f"Автоматически выбрана встроенная прошивка: {selected['filename']}\n")
         self._update_firmware_summary()
 
     def _update_firmware_summary(self):

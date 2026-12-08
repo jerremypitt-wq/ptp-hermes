@@ -115,11 +115,11 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
     offset += profileLength;
     if (!utf8(data + offset, titleLength, 80)) return false;
     memcpy(out.appTitle, data + offset, titleLength);
-    out.appTitle[titleLength] = '\\0';
+    out.appTitle[titleLength] = '\0';
     offset += titleLength;
     if (subtitleLength && !utf8(data + offset, subtitleLength, 120)) return false;
     if (subtitleLength) memcpy(out.subtitle, data + offset, subtitleLength);
-    out.subtitle[subtitleLength] = '\\0';
+    out.subtitle[subtitleLength] = '\0';
     offset += subtitleLength;
     if (offset + 2 > length) return false;
     out.defaultRankIndex = data[offset++];

@@ -74,7 +74,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx {
     uint32_t getActTime() const { return now; }
     void pushOwnerFromDossier() {}
     void handleDossierBeacon(uint32_t, const char *, bool) { assert(false); }
-    void handlePoiDelete(uint32_t, uint32_t, const char *, bool) { assert(false); }
+    void handlePoiDelete(uint32_t, uint32_t, uint8_t, const char *, bool) { assert(false); }
     void handlePoiBeacon(uint32_t, uint32_t, uint8_t, const char *, bool) { assert(false); }
     void newMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t &, bool restore = false);
     void restoreMessage(const LogMessage &msg);

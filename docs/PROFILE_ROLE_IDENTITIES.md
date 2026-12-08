@@ -1,6 +1,8 @@
 # Stable identity for dossier ranks and groups
 
-Status: implementation contract for profile/network compatibility, 2026-12-07.
+Status: implementation contract for profile/network compatibility, 2026-12-08.
+
+**Product decision (2026-12-08):** the earlier proposal for organizer-signed grants is superseded. Rank is selected in the participant's dossier and the profile defines the rights for that rank. No signed grant or cryptographic rank proof is required.
 
 ## Rule
 
@@ -18,7 +20,7 @@ The active profile's immutable IDs are placed on the wire. Numeric rank/group in
 
 The on-device dossier directory is stored only as v3 stable-key rows. Previous numeric/v2 rows are not migrated and are ignored; the next valid update writes the new v3 file. This is an intentional format break for the coordinated firmware rollout.
 
-Key-based identity is not authorization: privileged actions still require the separately specified organizer-signed grant and authenticated Meshtastic sender.
+Dossier2 rank is game-role metadata, not cryptographic proof of organizer approval. The participant selects a rank in the on-device dossier; the active game profile defines the permissions associated with each rank. No organizer signature, grant object, per-player ACL or additional PKI layer is used. Firmware action handlers apply the configured rank permissions together with ordinary input validation and object-ownership rules. This is the intentionally simplified game model approved on 2026-12-08.
 
 ## Compatibility invariants
 

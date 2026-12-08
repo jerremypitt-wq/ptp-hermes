@@ -302,22 +302,22 @@
     },
     "rankOptions": [
       {
-        "id": "rank.0",
+        "id": "rank.hermes.0",
         "label": "Рядовой",
         "legacyIndex": 0
       },
       {
-        "id": "rank.1",
+        "id": "rank.hermes.1",
         "label": "Сержант",
         "legacyIndex": 1
       },
       {
-        "id": "rank.2",
+        "id": "rank.hermes.2",
         "label": "Офицер",
         "legacyIndex": 2
       },
       {
-        "id": "rank.3",
+        "id": "rank.hermes.3",
         "label": "Командир",
         "legacyIndex": 3
       }

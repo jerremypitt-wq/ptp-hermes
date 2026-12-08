@@ -36,13 +36,16 @@ struct Context {
     uint32_t profileExpectedSize;
     uint32_t profileExpectedCrc;
     uint32_t profileReceived;
+    uint32_t profileLastChunkOffset;
+    uint32_t profileLastChunkLength;
     bool profileTransferActive;
     uint8_t profileBytes[HzDossierProfileBundle::MAX_BYTES];
 
     Context()
         : panel("unknown"), version("unknown"), uptimeMs(0), freeHeap(0),
           negotiated(false), profileExpectedSize(0), profileExpectedCrc(0),
-          profileReceived(0), profileTransferActive(false)
+          profileReceived(0), profileLastChunkOffset(0), profileLastChunkLength(0),
+          profileTransferActive(false)
     {
         memset(profileBytes, 0, sizeof(profileBytes));
     }
@@ -184,6 +187,8 @@ inline bool dispatch(const Frame &request, Frame &response,
         context.profileExpectedSize = total;
         context.profileExpectedCrc = read32(request.payload + 4);
         context.profileReceived = 0;
+        context.profileLastChunkOffset = 0;
+        context.profileLastChunkLength = 0;
         context.profileTransferActive = true;
         setStatus(response, STATUS_OK);
         return true;
@@ -204,7 +209,8 @@ inline bool dispatch(const Frame &request, Frame &response,
         // A byte-identical retransmission of an already accepted whole chunk
         // is safe; partial overlaps and out-of-order data are rejected.
         if (offset < context.profileReceived) {
-            if (offset + count <= context.profileReceived &&
+            if (offset == context.profileLastChunkOffset &&
+                count == context.profileLastChunkLength &&
                 memcmp(context.profileBytes + offset, request.payload + 4, count) == 0) {
                 setStatus(response, STATUS_OK);
             } else {
@@ -217,6 +223,8 @@ inline bool dispatch(const Frame &request, Frame &response,
             return true;
         }
         memcpy(context.profileBytes + offset, request.payload + 4, count);
+        context.profileLastChunkOffset = offset;
+        context.profileLastChunkLength = count;
         context.profileReceived += count;
         setStatus(response, STATUS_OK);
         return true;
@@ -282,6 +290,8 @@ inline void finishProfileCommit(Context &context, bool success)
         context.profileExpectedSize = 0;
         context.profileExpectedCrc = 0;
         context.profileReceived = 0;
+        context.profileLastChunkOffset = 0;
+        context.profileLastChunkLength = 0;
     }
 }
 

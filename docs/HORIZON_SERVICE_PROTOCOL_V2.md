@@ -1,6 +1,6 @@
 # Horizon USB Service Protocol v2
 
-**Status (2026-12-08):** HZSC/2 frame codec/parser exists on host and firmware. The Service Center request client and the firmware command dispatcher are implemented for HELLO, IDENTIFY, GET_STATUS, SET_RANK_PERMISSIONS and ENTER_ROM_BOOT. Linux host regression and C++ protocol tests pass. Both target firmware builds and frozen Windows application tests are in progress. Physical USB validation has not yet been performed.
+**Status (2026-12-08):** HZSC/2 frame codec/parser exists on host and firmware. The Service Center request client and firmware dispatcher implement HELLO, IDENTIFY, GET_STATUS, the first HZDP dossier-bundle transfer, the transitional SET_RANK_PERMISSIONS bridge and ENTER_ROM_BOOT. The bundle is validated and persisted through a checked temporary file with readback before commit. The profile runtime loader/UI activation is still pending. Both target firmware builds, Linux host tests and frozen Windows application tests passed on the preceding HZSC/2 integration revision; this new transfer slice is awaiting CI. Physical USB validation has not yet been performed.
 
 ## Goals
 
@@ -59,7 +59,7 @@ The host codec lives in \`tools/service_center/protocol_v2.py\`. The firmware co
 - HELLO request payload is \`<BH\`: requested protocol version and maximum payload. The response success data is the negotiated version and maximum payload in the same format.
 - IDENTIFY success data is UTF-8 JSON with \`panel\`, \`version\`, \`chip\` and \`board\`.
 - GET_STATUS success data is UTF-8 JSON with \`uptimeMs\` and \`freeHeap\`.
-- SET_RANK_PERMISSIONS request payload is exactly four bytes; each value must be in 0..15.
+- SET_PROFILE_BEGIN payload is exactly 8 bytes: uint32 total size and uint32 CRC32; HZDP v1 size is 10..8192 bytes.\n- SET_PROFILE_CHUNK payload is uint32 offset followed by 1..1020 bytes. Chunks must be sequential; an exact byte-identical retransmission is accepted, overlaps and gaps are rejected.\n- SET_PROFILE_COMMIT has an empty payload. The device verifies received size, CRC32 and HZDP v1 semantics, then writes `/horizon.profile` using a checked temporary file and exact readback before rename. A failed transfer leaves the prior file untouched.\n- HZDP v1 currently carries dossier rank/group catalogs and rank permission masks only. The persisted bundle is not yet loaded into the live UI/runtime; do not report the complete portable profile as applied.\n- SET_RANK_PERMISSIONS request payload is exactly four bytes; each value must be in 0..15.
 - ENTER_ROM_BOOT has an empty request payload. The device sends and flushes the correlated success response before waiting 120 ms and entering ESP32-S3 ROM download mode.
 - Unknown commands return UNSUPPORTED; malformed frames do not trigger a device operation.
 - Host ignores stale responses with a mismatched sequence/command and uses command-specific deadlines. A timeout never implies that a destructive operation did not happen.

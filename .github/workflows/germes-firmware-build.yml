@@ -41,7 +41,8 @@ jobs:
             tools.tests.test_firmware_build_envs \
             tools.tests.test_build_menu \
             tools.tests.test_build_auto_package \
-            tools.tests.test_service_center_profiles
+            tools.tests.test_service_center_profiles \
+            tools.tests.test_game_grant_wire
           python tools/tests/test_dossier_identity_wire.py
 
   firmware:
@@ -78,6 +79,7 @@ jobs:
         run: |
           python tools/tests/test_build_menu.py
           python tools/tests/test_meshtastic_auth_context.py
+          python -m unittest tools.tests.test_game_grant_wire
           python tools/tests/test_dossier_identity_wire.py
       - name: Build and package firmware and LittleFS
         shell: bash

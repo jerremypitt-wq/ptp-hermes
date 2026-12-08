@@ -177,5 +177,15 @@ build_flags = -D CROW_SELECT=2
         self.assertEqual(calls[1][0][-4:], ["--panel", "50", "--env", build.ENVS["50"]])
 
 
+    def test_offline_release_uses_shared_hybrid_python_constraints(self):
+        workflow = (ROOT / ".github/workflows/horizon-os-offline-release.yml").read_text(encoding="utf-8")
+        firmware_job = workflow.split("  firmware:", 1)[1].split("\n  offline-installer:", 1)[0]
+        self.assertIn("PIP_CONSTRAINT:", firmware_job)
+        self.assertIn("UV_CONSTRAINT:", firmware_job)
+        self.assertIn("fw/pio-constraints.txt", firmware_job)
+        constraints = (ROOT / "fw/pio-constraints.txt").read_text(encoding="utf-8")
+        self.assertRegex(constraints, r"(?m)^click>=8\\.0\\.4,<8\\.4$")
+
+
 if __name__ == "__main__":
     unittest.main()

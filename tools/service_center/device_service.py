@@ -211,7 +211,7 @@ def apply_profile_bundle(port, bundle, timeout=25.0):
     import time
 
     bundle = bytes(bundle)
-    if len(bundle) < 10 or len(bundle) > 8192 or bundle[:4] != b"HZDP":
+    if len(bundle) < 10 or len(bundle) > 12288 or bundle[:4] != b"HZDP":
         raise ValueError("Некорректный пакет профиля")
     deadline = time.monotonic() + max(1.0, float(timeout))
     while time.monotonic() < deadline:

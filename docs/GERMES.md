@@ -22,11 +22,11 @@
 
 ## Аппаратные конфигурации (включая отложенную 7.0″)
 
-| Плата | Экран | Драйвер | env PlatformIO | Профиль |
-|---|---|---|---|---|
-| Advance 3.5" | 480×320, ILI9488 по SPI | `LGFX_ELECROW_ADV_35` | `elecrow-adv-35-germes` | `GERMES_PANEL_35` |
-| Advance 5.0" | 800×480, RGB + PSRAM | `LGFX_ELECROW_ADV_50` | `elecrow-adv-50-germes` | `GERMES_PANEL_50` |
-| Advance 7.0" | 800×480, RGB + PSRAM | `LGFX_ELECROW_ADV_70` | `elecrow-adv-70-germes` | `GERMES_PANEL_70` |
+| Плата | Экран | Драйвер | env PlatformIO | Профиль | Статус |
+|---|---|---|---|---|---|
+| Advance 3.5" | 480×320, ILI9488 по SPI | `LGFX_ELECROW_ADV_35` | `elecrow-adv-35-germes` | `GERMES_PANEL_35` | Активная сборка |
+| Advance 5.0" | 800×480, RGB + PSRAM | `LGFX_ELECROW_ADV_50` | `elecrow-adv-50-germes` | `GERMES_PANEL_50` | Активная сборка |
+| Advance 7.0" | 800×480, RGB + PSRAM | `LGFX_ELECROW_ADV_70` | `elecrow-adv-70-germes` | `GERMES_PANEL_70` | Отложена; не входит в текущую CI-матрицу |
 
 Интерфейс не масштабируется «в 1.67 раза»: метрики считаются из фактического
 разрешения (`GermesBoard::ui()`), поэтому на планшете это честно другая

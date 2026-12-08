@@ -22,6 +22,20 @@ PROFILE_FONT_FAMILIES = {
 }
 class ProfileError(ValueError):
     """Invalid or unsafe profile data."""
+
+def ordered_home_sections(profile: object, *, include_fixed: bool = False) -> list[dict]:
+    """Return enabled profile menu entries in stable device-position order.
+
+    The system-owned Settings entry is excluded from the deployable catalog
+    unless a caller explicitly requests the full on-device layout.
+    """
+    if not isinstance(profile, dict) or not isinstance(profile.get("ui"), dict):
+        raise ProfileError("Отсутствуют параметры домашнего меню")
+    sections = [item for item in profile["ui"].get("homeSections", [])
+                if item.get("enabled", True)]
+    if include_fixed and not any(item.get("id") == FIXED_OS_SECTION["id"] for item in sections):
+        sections.append(copy.deepcopy(FIXED_OS_SECTION))
+    return sorted(sections, key=lambda item: item["position"])
 def _dossier_option_key(kind: str) -> str:
     if kind not in {"rank", "group"}:
         raise ProfileError("Неизвестный тип справочника")
@@ -294,6 +308,8 @@ def validate_profile(profile: object) -> dict:
         if pos in positions: raise ProfileError(f"Повторяется позиция меню: {pos}")
         if not isinstance(section.get("label"),str) or not section["label"].strip() or len(section["label"])>48: raise ProfileError(f"У раздела {sid} некорректное название")
         if not isinstance(section.get("icon"),str) or len(section["icon"])>48: raise ProfileError(f"У раздела {sid} некорректная иконка")
+        if "enabled" in section and not isinstance(section["enabled"], bool):
+            raise ProfileError(f"У раздела {sid} параметр enabled должен быть boolean")
         ids.add(sid); positions.add(pos)
     themes=profile.get("themes")
     if not isinstance(themes,list) or not themes or len(themes)>64:

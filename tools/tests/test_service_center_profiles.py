@@ -183,8 +183,11 @@ class ProfileStoreTests(unittest.TestCase):
 
  def test_theme_operations_protect_last_theme_and_default(self):
   p=json.loads(json.dumps(self.profile))
-  with self.assertRaises(ProfileError): remove_theme(p,p["themes"][0]["id"])
   first=p["themes"][0]
+  p["themes"]=[first]
+  p["ui"]["defaultThemeId"]=first["id"]
+  p["ui"]["defaultThemeVariant"]=next(iter(first["variants"]))
+  with self.assertRaises(ProfileError): remove_theme(p,first["id"])
   p=add_theme(p,"Временная",first["id"])
   added=p["themes"][-1]
   p["ui"]["defaultThemeId"]=added["id"]

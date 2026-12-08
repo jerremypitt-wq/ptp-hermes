@@ -95,6 +95,7 @@ def run(app):
             _require(bool(app.profile_preview_canvas.find_withtag("device-frame")) and
                      bool(app.profile_preview_canvas.find_withtag("device-screen")),
                      f"device-shaped screen preview failed for {form_factor}")
+        app.profile_editor_notebook.select(1)  # «Темы»: live screen renderer, not dossier preview
         app.profile_device_var.set("7″ · альбомная")
         app._profile_device_changed()
         app.update_idletasks()

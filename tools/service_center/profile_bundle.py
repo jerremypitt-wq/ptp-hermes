@@ -138,6 +138,19 @@ def bundle_crc32(bundle: bytes) -> int:
     return zlib.crc32(bundle) & 0xFFFFFFFF
 
 
+def _decode_utf8(raw: memoryview, field: str, limit: int, *, allow_empty: bool = False) -> str:
+    """Mirror the firmware parser's UTF-8 and control-character contract."""
+    if len(raw) > limit or (not allow_empty and not raw):
+        raise ProfileError(f"Некорректная длина поля {field}")
+    try:
+        value = bytes(raw).decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise ProfileError(f"Поле {field} содержит некорректный UTF-8") from exc
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        raise ProfileError(f"Поле {field} содержит управляющие символы")
+    return value
+
+
 def decode_dossier_bundle(bundle: bytes) -> dict:
     """Strict host-side decoder used by tests and package inspection."""
     raw = memoryview(bundle)
@@ -161,15 +174,11 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     offset += profile_len
     if not 1 <= title_len <= 80 or subtitle_len > 120 or offset + title_len + subtitle_len + 2 > len(raw):
         raise ProfileError("Некорректная длина названия или подзаголовка профиля")
-    try:
-        app_title = bytes(raw[offset:offset + title_len]).decode("utf-8")
-        offset += title_len
-        subtitle = bytes(raw[offset:offset + subtitle_len]).decode("utf-8")
-        offset += subtitle_len
-    except UnicodeDecodeError as exc:
-        raise ProfileError("Название или подзаголовок профиля содержит некорректный UTF-8") from exc
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in app_title + subtitle):
-        raise ProfileError("Название или подзаголовок профиля содержит управляющие символы")
+    app_title = _decode_utf8(raw[offset:offset + title_len], "appTitle", 80)
+    offset += title_len
+    subtitle = _decode_utf8(
+        raw[offset:offset + subtitle_len], "subtitle", 120, allow_empty=True)
+    offset += subtitle_len
     default_rank, default_group = _DEFAULTS.unpack_from(raw, offset)
     offset += _DEFAULTS.size
     ranks = []
@@ -185,11 +194,11 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
             raise ProfileError("Некорректная запись звания")
         try:
             option_id_bytes = bytes(raw[offset:offset + id_length])
-            if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,95}", option_id_bytes):
+            if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,62}", option_id_bytes):
                 raise ProfileError("Некорректный ID звания")
             option_id = option_id_bytes.decode("ascii")
             offset += id_length
-            label = bytes(raw[offset:offset + label_length]).decode("utf-8")
+            label = _decode_utf8(raw[offset:offset + label_length], "rank.label", 48)
         except UnicodeDecodeError as exc:
             raise ProfileError("ID или название звания содержит некорректный текст") from exc
         offset += label_length
@@ -199,19 +208,19 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
             raise ProfileError("Обрезана запись подразделения")
         index, id_length, label_len, tag_len = _GROUP.unpack_from(raw, offset)
         offset += _GROUP.size
-        if (not 1 <= id_length <= 96 or not 1 <= label_len <= 48 or
+        if (not 1 <= id_length <= 63 or not 1 <= label_len <= 48 or
                 not 1 <= tag_len <= 12 or
                 offset + id_length + label_len + tag_len > len(raw)):
             raise ProfileError("Некорректная запись подразделения")
         try:
             option_id_bytes = bytes(raw[offset:offset + id_length])
-            if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,95}", option_id_bytes):
+            if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,62}", option_id_bytes):
                 raise ProfileError("Некорректный ID подразделения")
             option_id = option_id_bytes.decode("ascii")
             offset += id_length
-            label = bytes(raw[offset:offset + label_len]).decode("utf-8")
+            label = _decode_utf8(raw[offset:offset + label_len], "group.label", 48)
             offset += label_len
-            tag = bytes(raw[offset:offset + tag_len]).decode("utf-8")
+            tag = _decode_utf8(raw[offset:offset + tag_len], "group.tag", 12)
             offset += tag_len
         except UnicodeDecodeError as exc:
             raise ProfileError("ID или название подразделения содержит некорректный текст") from exc

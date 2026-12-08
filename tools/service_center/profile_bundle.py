@@ -207,10 +207,12 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         if position > 31 or position == 6 or not 1 <= id_length <= 63 or not 1 <= label_length <= 48 or not 1 <= icon_length <= 48 or offset + id_length + label_length + icon_length > len(raw):
             raise ProfileError("Некорректная запись раздела меню")
         sid_bytes = bytes(raw[offset:offset + id_length]); offset += id_length
-        if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,62}", sid_bytes) or sid_bytes == b"os.settings":
+        if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,62}", sid_bytes) or sid_bytes not in _MENU_IDS:
             raise ProfileError("Некорректный ID раздела меню")
         label = _decode_utf8(raw[offset:offset + label_length], "menu.label", 48); offset += label_length
         icon = _decode_utf8(raw[offset:offset + icon_length], "menu.icon", 48); offset += icon_length
+        if icon.encode("utf-8") not in _MENU_ICONS:
+            raise ProfileError("Прошивка не поддерживает указанную иконку меню")
         menu.append({"id": sid_bytes.decode("ascii"), "label": label, "icon": icon, "position": position})
     if len({item["id"] for item in menu}) != len(menu) or len({item["position"] for item in menu}) != len(menu):
         raise ProfileError("Повторяется ID или позиция раздела меню")

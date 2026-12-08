@@ -1,7 +1,4 @@
 #pragma once
-#include "germes_target.h"
-#ifdef GERMES_UI
-
 #include "germes/HzDossierProfileBundle.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -35,4 +32,3 @@ size_t rankOptionsText(char *out, size_t capacity);
 size_t groupOptionsText(char *out, size_t capacity);
 } // namespace HzDossierProfileRuntime
 
-#endif

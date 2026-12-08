@@ -43,7 +43,7 @@ class TkSmoke(unittest.TestCase):
             app.show_page("profiles")
             self.assertEqual(app.pages["profiles"].winfo_manager(), "grid")
             self.assertIsNotNone(app.profile_model)
-            self.assertEqual(len(app.profile_editor_notebook.tabs()), 4)
+            self.assertEqual(len(app.profile_editor_notebook.tabs()), 5)
             self.assertEqual(app._profile_preview_mode(), "profile")
             self.assertTrue(app.profile_preview_canvas.winfo_exists())
             self.assertNotIn("authority", app.pages)

@@ -246,7 +246,7 @@ def apply_profile_bundle(port, bundle, timeout=25.0, *, vid_hint=None, log=None)
     last_error = "USB-служба Horizon OS не ответила"
     report(f"Профиль: пакет подготовлен ({len(bundle)} байт, HZDP v{bundle[4]}).")
     # Give the just-flashed application time to mount LittleFS and start USB service.
-    time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+    time.sleep(min(0.75, max(0.0, (deadline - time.monotonic()) * 0.1)))
     while time.monotonic() < deadline:
         attempt += 1
         link = None

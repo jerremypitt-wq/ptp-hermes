@@ -112,7 +112,8 @@ class GermesStore
 
     // Справочник досье (маяки): запомнить/найти по номеру узла.
     void upsertDossier(uint32_t node, const char *callsign, uint8_t rank, uint8_t group, uint32_t now);
-    void upsertDossierStable(uint32_t node, const char *callsign, const char *rankId,\n                             const char *groupId, uint32_t now);
+    void upsertDossierStable(uint32_t node, const char *callsign, const char *rankId,
+                             const char *groupId, uint32_t now);
     const GermesDossierInfo *findDossier(uint32_t node) const;
     void saveDossier(void); // справочник в /germes.dos (зовётся из upsert)
     void loadDossier(void); // справочник из /germes.dos (раз при старте)

@@ -11,6 +11,15 @@ source=r"""
 #include <cstring>
 #include "src/germes/HzDossierIdentity.h"
 #include "src/germes/HzDossierProfileMap.h"
+// The pure identity-envelope test deliberately runs without filesystem-backed
+// profile runtime; exercise the built-in fallback with a tiny runtime stub.
+namespace HzDossierProfileRuntime {
+bool loaded() { return false; }
+bool rankIndexForKey(const char *, uint8_t &) { return false; }
+const char *rankId(uint8_t) { return nullptr; }
+bool groupIndexForKey(const char *, uint8_t &) { return false; }
+const char *groupId(uint8_t) { return nullptr; }
+}
 int main() {
   using namespace HzDossierIdentity;
   char wire[221]{};

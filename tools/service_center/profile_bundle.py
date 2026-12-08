@@ -14,11 +14,11 @@ import zlib
 from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, validate_profile
 
 MAGIC = b"HZDP"
-VERSION = 1
+VERSION = 2
 MAX_RANKS = 64
 MAX_GROUPS = 15
 MAX_BUNDLE_BYTES = 12288
-_HEADER = struct.Struct("<4sBBBB")
+_HEADER = struct.Struct("<4sBBBBBB")
 _DEFAULTS = struct.Struct("<BB")
 _RANK = struct.Struct("<BBBB")
 _GROUP = struct.Struct("<BBBB")
@@ -60,6 +60,17 @@ def encode_dossier_bundle(profile: object) -> bytes:
         raise ProfileError(f"Для устройства требуется от 1 до {MAX_GROUPS} подразделений")
 
     profile_id = _profile_id(data["profileId"])
+    branding = data.get("ui", {}).get("branding", {})
+    boot = data.get("boot", {})
+    app_title = _utf8(
+        branding.get("appTitle") or boot.get("profileName") or data.get("name", "Horizon"),
+        "ui.branding.appTitle", 80)
+    subtitle_value = branding.get("subtitle") or boot.get("subtitle") or ""
+    if not isinstance(subtitle_value, str) or len(subtitle_value.encode("utf-8")) > 120:
+        raise ProfileError("Подзаголовок профиля должен содержать не более 120 байт UTF-8")
+    subtitle = subtitle_value.encode("utf-8")
+    if any(byte < 0x20 or byte == 0x7F for byte in subtitle):
+        raise ProfileError("Подзаголовок профиля содержит управляющие символы")
 
     rank_by_id = {item["id"]: item for item in ranks}
     group_by_id = {item["id"]: item for item in groups}
@@ -79,8 +90,11 @@ def encode_dossier_bundle(profile: object) -> bytes:
     if len(set(rank_indices)) != len(rank_indices) or len(set(group_indices)) != len(group_indices):
         raise ProfileError("Индексы званий и подразделений должны быть уникальными")
 
-    out = bytearray(_HEADER.pack(MAGIC, VERSION, len(ranks), len(groups), len(profile_id)))
+    out = bytearray(_HEADER.pack(MAGIC, VERSION, len(ranks), len(groups), len(profile_id),
+                                  len(app_title), len(subtitle)))
     out.extend(profile_id)
+    out.extend(app_title)
+    out.extend(subtitle)
     out.extend(_DEFAULTS.pack(rank_by_id[defaults["rankId"]]["legacyIndex"],
                               group_by_id[defaults["groupId"]]["legacyIndex"]))
 
@@ -129,7 +143,7 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     raw = memoryview(bundle)
     if len(raw) < _HEADER.size + _DEFAULTS.size or len(raw) > MAX_BUNDLE_BYTES:
         raise ProfileError("Некорректный размер пакета досье")
-    magic, version, rank_count, group_count, profile_len = _HEADER.unpack_from(raw)
+    magic, version, rank_count, group_count, profile_len, title_len, subtitle_len = _HEADER.unpack_from(raw)
     if magic != MAGIC or version != VERSION:
         raise ProfileError("Неизвестный формат пакета досье")
     if not 1 <= rank_count <= MAX_RANKS or not 1 <= group_count <= MAX_GROUPS:
@@ -145,6 +159,17 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     except UnicodeDecodeError as exc:
         raise ProfileError("profileId должен содержать только ASCII") from exc
     offset += profile_len
+    if not 1 <= title_len <= 80 or subtitle_len > 120 or offset + title_len + subtitle_len + 2 > len(raw):
+        raise ProfileError("Некорректная длина названия или подзаголовка профиля")
+    try:
+        app_title = bytes(raw[offset:offset + title_len]).decode("utf-8")
+        offset += title_len
+        subtitle = bytes(raw[offset:offset + subtitle_len]).decode("utf-8")
+        offset += subtitle_len
+    except UnicodeDecodeError as exc:
+        raise ProfileError("Название или подзаголовок профиля содержит некорректный UTF-8") from exc
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in app_title + subtitle):
+        raise ProfileError("Название или подзаголовок профиля содержит управляющие символы")
     default_rank, default_group = _DEFAULTS.unpack_from(raw, offset)
     offset += _DEFAULTS.size
     ranks = []
@@ -203,6 +228,8 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         raise ProfileError("Стартовое подразделение отсутствует в каталоге")
     return {
         "profileId": profile_id,
+        "appTitle": app_title,
+        "subtitle": subtitle,
         "defaultRankIndex": default_rank,
         "defaultGroupIndex": default_group,
         "ranks": ranks,

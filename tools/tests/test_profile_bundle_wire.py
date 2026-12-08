@@ -1,4 +1,4 @@
-"""Compile the firmware's allocation-free HZDP v2 parser against host vectors."""
+"""Compile the firmware's allocation-free HZDP v3 parser against host vectors."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -43,7 +43,12 @@ int main() {{
     assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
 
     // The host decoder and device parser must reject the same catalog bytes.
-    size_t rankOffset = 10 + data[7] + data[8] + data[9] + 2;
+    size_t menuOffset = 11 + data[7] + data[8] + data[9];
+    for (uint8_t i = 0; i < data[10]; ++i)
+        menuOffset += 4 + data[menuOffset + 1] + data[menuOffset + 2] + data[menuOffset + 3];
+    size_t rankOffset = menuOffset + 2;
+    assert(parsed.menuCount == data[10]);
+    assert(parsed.menuCount > 0 && parsed.menu[0].id[0] != '\0');
     const size_t rankIdLength = data[rankOffset + 2];
     memcpy(bad, data, sizeof(data));
     bad[rankOffset + 2] = 64;
@@ -64,7 +69,7 @@ int main() {{
     assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
 }}
 '''
-        with tempfile.TemporaryDirectory(prefix="hzdp-v2-") as directory:
+        with tempfile.TemporaryDirectory(prefix="hzdp-v3-") as directory:
             tmp = Path(directory)
             cpp = tmp / "bundle.cpp"
             binary = tmp / "bundle-test"

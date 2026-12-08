@@ -45,11 +45,24 @@ def run():
         source = Path(root) / "packages"
         target = Path(root) / "embedded"
         source.mkdir()
+        target.mkdir()
+        sentinel = target / "catalog.json"
+        sentinel.write_text("previous-good-catalog", encoding="utf-8")
         try:
             stage_release_catalog(source, target)
             raise AssertionError("release accepted an empty firmware package directory")
         except ValueError:
             pass
+        assert sentinel.read_text(encoding="utf-8") == "previous-good-catalog"
+        invalid = source / "germes-invalid.zip"
+        with zipfile.ZipFile(invalid, "w") as archive:
+            archive.writestr("not-a-firmware-package.txt", "invalid")
+        try:
+            stage_release_catalog(source, target)
+            raise AssertionError("release accepted an invalid firmware package")
+        except ValueError:
+            pass
+        assert sentinel.read_text(encoding="utf-8") == "previous-good-catalog"
     print("Embedded firmware catalog tests passed")
 
 if __name__ == "__main__":

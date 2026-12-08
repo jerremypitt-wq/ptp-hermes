@@ -87,21 +87,20 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         !profileIdValid(data + 8, profileLength)) return false;
 
     size_t offset = 8;
-    Bundle candidate;
-    memset(&candidate, 0, sizeof(candidate));
-    memcpy(candidate.profileId, data + offset, profileLength);
+    memset(&out, 0, sizeof(out));
+    memcpy(out.profileId, data + offset, profileLength);
     offset += profileLength;
     if (offset + 2 > length) return false;
-    candidate.defaultRankIndex = data[offset++];
-    candidate.defaultGroupIndex = data[offset++];
-    candidate.rankCount = rankCount;
-    candidate.groupCount = groupCount;
+    out.defaultRankIndex = data[offset++];
+    out.defaultGroupIndex = data[offset++];
+    out.rankCount = rankCount;
+    out.groupCount = groupCount;
 
     bool defaultRankFound = false;
     bool defaultGroupFound = false;
     for (uint8_t i = 0; i < rankCount; ++i) {
         if (offset + 3 > length) return false;
-        Rank &rank = candidate.ranks[i];
+        Rank &rank = out.ranks[i];
         rank.legacyIndex = data[offset++];
         rank.permissions = data[offset++];
         rank.labelLength = data[offset++];
@@ -109,23 +108,23 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
             offset + rank.labelLength > length ||
             !utf8(data + offset, rank.labelLength, 48)) return false;
         for (uint8_t j = 0; j < i; ++j)
-            if (candidate.ranks[j].legacyIndex == rank.legacyIndex) return false;
+            if (out.ranks[j].legacyIndex == rank.legacyIndex) return false;
         memcpy(rank.label, data + offset, rank.labelLength);
         rank.label[rank.labelLength] = '\0';
         offset += rank.labelLength;
-        if (rank.legacyIndex == candidate.defaultRankIndex) defaultRankFound = true;
+        if (rank.legacyIndex == out.defaultRankIndex) defaultRankFound = true;
     }
 
     for (uint8_t i = 0; i < groupCount; ++i) {
         if (offset + 3 > length) return false;
-        Group &group = candidate.groups[i];
+        Group &group = out.groups[i];
         group.legacyIndex = data[offset++];
         group.labelLength = data[offset++];
         group.tagLength = data[offset++];
         if (offset + group.labelLength > length ||
             !utf8(data + offset, group.labelLength, 48)) return false;
         for (uint8_t j = 0; j < i; ++j)
-            if (candidate.groups[j].legacyIndex == group.legacyIndex) return false;
+            if (out.groups[j].legacyIndex == group.legacyIndex) return false;
         memcpy(group.label, data + offset, group.labelLength);
         group.label[group.labelLength] = '\0';
         offset += group.labelLength;
@@ -134,10 +133,9 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         memcpy(group.tag, data + offset, group.tagLength);
         group.tag[group.tagLength] = '\0';
         offset += group.tagLength;
-        if (group.legacyIndex == candidate.defaultGroupIndex) defaultGroupFound = true;
+        if (group.legacyIndex == out.defaultGroupIndex) defaultGroupFound = true;
     }
     if (offset != length || !defaultRankFound || !defaultGroupFound) return false;
-    out = candidate;
     return true;
 }
 } // namespace HzDossierProfileBundle

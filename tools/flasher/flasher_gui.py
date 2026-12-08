@@ -1504,10 +1504,19 @@ class App(tk.Tk):
 
             fixed = copy.deepcopy(self.profile_model.get("ui", {}).get(
                 "fixedOsSection", {"id":"os.settings","label":"Настройки","position":6}))
-            sections = copy.deepcopy(self.profile_model.get("ui", {}).get("homeSections", []))
-            sections.append(fixed)
-            sections.sort(key=lambda item: item.get("position", 0))
-            sections = sections[:8]
+            sections = [
+                copy.deepcopy(item) for item in
+                self.profile_model.get("ui", {}).get("homeSections", [])
+                if item.get("enabled", True)
+            ]
+            if not any(item.get("id") == "os.settings" for item in sections):
+                sections.append(fixed)
+            # Match firmware's absolute grid coordinates: gaps stay gaps, the
+            # fixed Settings tile remains at slot 6, and disabled entries vanish.
+            sections_by_position = {
+                item.get("position"): item for item in sections
+                if isinstance(item.get("position"), int)
+            }
             cols = 2 if logical_w < 400 else 4
             rows = 4 if cols == 2 else 2
             gap = 4 if compact else 6
@@ -1519,20 +1528,20 @@ class App(tk.Tk):
             kinds = ("chat","group","announce","contact","chats","dossier","settings","map")
             default_labels = ("Общий чат","Подразделение","Объявления","Контакты",
                               "Открытые чаты","Досье","Настройки","Карта")
+            icon_aliases = {"chat":"chat", "users":"group", "megaphone":"announce",
+                            "contacts":"contact", "messages":"chats", "dossier":"dossier",
+                            "settings":"settings", "map":"map"}
             for idx in range(cols*rows):
+                item = sections_by_position.get(idx)
+                if item is None:
+                    continue
                 row, col = divmod(idx, cols)
                 x = pad+col*(cell_w+gap)
                 y = grid_y+pad+row*(cell_h+gap)
-                item = sections[idx] if idx < len(sections) else {
-                    "label": default_labels[idx], "icon": kinds[idx], "id": "builtin"}
                 # Actual LVGL tile: flat surface, only its upper edge is accented.
                 box(x, y, cell_w, cell_h, panel, border, 1)
                 box(x, y, cell_w, 2 if compact else 3, accent)
-                kind = str(item.get("icon", kinds[idx])).lower()
-                if not any(token in kind for token in kinds):
-                    kind = kinds[idx]
-                else:
-                    kind = next((token for token in kinds if token in kind), kinds[idx])
+                kind = icon_aliases.get(str(item.get("icon", "")).lower(), kinds[idx])
                 icon_size = 22 if compact else 34
                 portrait = logical_h > logical_w
                 glyph_dy = -16 if compact and portrait else (-12 if compact else -26)
@@ -1543,6 +1552,7 @@ class App(tk.Tk):
                     item.get("label", default_labels[idx]), text_color,
                     12 if compact else 16, False, "center",
                     width=cell_w-10, justify="center")
+
             footer = "ПДА «Горизонт»  v.1.15.8" if compact else "HORIZON OS  ·  СИСТЕМА ПОЛЕВОЙ СВЯЗИ"
             box(0, logical_h-footer_h, logical_w, footer_h, panel2, border)
             txt(logical_w/2, logical_h-footer_h/2, footer, dim,

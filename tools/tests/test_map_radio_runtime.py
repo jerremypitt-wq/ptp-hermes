@@ -176,6 +176,10 @@ int main() {
     tx.rejectAfter = 1; // первая часть уже в очереди, вторая отклонена
     assert(!tx.mapSendPoint(p) && tx.sent.size() == 1);
     tx.sent.clear(); tx.rejectAfter = -1;
+    const uint8_t savedRank = GermesConfig::instance().rank;
+    GermesConfig::instance().rank = 0;
+    assert(!tx.mapSendPoint(p) && tx.sent.empty()); // no create permission
+    GermesConfig::instance().rank = savedRank;
     assert(tx.mapSendPoint(p));
     assert(tx.sent.size() == 2);
     for (auto &part : tx.sent) assert(part.size() <= 220 && part.rfind("GM:POI2:", 0) == 0);
@@ -198,7 +202,9 @@ int main() {
     std::string copyId = copy->id;
     rx.newMessage(42, 99, 1, "GM:POID:42-7|42|0", time); // DM cannot remove broadcast or copy
     assert(rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 2);
-    rx.newMessage(42, 0xffffffffu, 1, "GM:POID:42-7|42|3", time); // rank 3 has delete-any permission
+    rx.newMessage(43, 0xffffffffu, 1, "GM:POID:42-7|43|0", time); // rank 0 cannot delete another node's shared point
+    assert(rx.mapStore.find("42-7") && rxUi.changes == 2);
+    rx.newMessage(43, 0xffffffffu, 1, "GM:POID:42-7|43|3", time); // rank 3 has delete-any permission
     assert(!rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 3);
     assert(rx.store.messages == 0 && rxUi.messages == 0 && GermesSound::instance().plays == 0);
     assert(rx.mapStore.removeEverywhere(copyId.c_str()));

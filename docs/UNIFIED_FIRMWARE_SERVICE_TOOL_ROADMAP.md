@@ -358,3 +358,16 @@ Still in progress:
 - When several validated releases exist for the detected/selected panel, versions are sorted numerically and the newest is selected by default. The user can switch between bundled releases without browsing for ZIP files.
 - Catalog validation is cached for the app session to avoid re-hashing every large firmware ZIP whenever the user changes the target panel or returns to the firmware page.
 - Empty catalog remains explicit: no version is fabricated and installation stays disabled. This repository still has no firmware ZIP packages staged, so release build remains gated until actual 3.5″/5″ packages are built.
+
+
+## Parallel continuation checkpoints — 2026-12-08
+
+Work is intentionally split into independent review branches so Windows CI/package builds can run while other work continues:
+
+1. **PR #3 — `work/ui-preview-and-tests`**: single-window Profile Designer, firmware-derived preview geometry/typography, separate firmware target selection, multi-version embedded catalog UI. Merge this baseline first because the other branches' Tk smoke tests depend on the corrected preview behavior.
+2. **PR #4 — `work/device-transport-unification`**: shared `EspToolTransport` for firmware preflight/erase/write and Map Studio partition discovery/LittleFS update/readback. Keep live-device USB service protocol separate from ROM-loader operations. Merge/test after PR #3.
+3. **PR #5 — `work/offline-exe-verification`**: fail-closed release catalog staging, atomic replacement, duplicate/missing version rejection, both supported panels required, frozen resource-path checks, and isolated GUI/CLI EXE smoke. Merge after PR #3 and PR #4.
+
+After these branches are integrated, run `.github/workflows/horizon-os-offline-release.yml`. It builds the 3.5-inch and 5-inch packages from the pinned firmware source, embeds both in the one-file Windows EXE, and tests the EXEs from a directory containing only the two executables. The artifact remains explicitly CI-UNTESTED until physical panel validation.
+
+Next work after these merge checkpoints: complete the device service protocol (HELLO/IDENTIFY, diagnostics, partition/log reporting, profile apply, update/rollback), then perform clean offline Windows VM acceptance and hardware tests. Do not mark the 7-inch firmware target supported until its board/panel build and physical validation are completed.

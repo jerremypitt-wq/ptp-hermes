@@ -12,6 +12,9 @@ from service_center.profile_bundle import encode_dossier_bundle
 profile = next(item for item in builtin_profiles() if item["profileId"] == "builtin.hermes")
 bundle = encode_dossier_bundle(profile)
 values = ", ".join(f"0x{byte:02X}" for byte in bundle)
+first_rank_offset = 8 + bundle[7] + 2
+second_rank_offset = first_rank_offset + 3 + bundle[first_rank_offset + 2]
+first_rank_label_offset = first_rank_offset + 3
 source = r"""
 #include <cassert>
 #include <cstddef>
@@ -41,16 +44,17 @@ int main() {
     uint8_t badMask[sizeof(bytes)];
     for (size_t i = 0; i < sizeof(bytes); ++i) badMask[i] = bytes[i];
     // Header(8) + profile ID(14) + defaults(2) + first rank record(3) + label(7)
-    const size_t secondRank = 8 + 14 + 2 + 3 + 7;
+    const size_t secondRank = {second_rank_offset};
     badMask[secondRank + 1] = 0x80;
     assert(!parse(badMask, sizeof(badMask), parsed));
 
     uint8_t badUtf8[sizeof(bytes)];
     for (size_t i = 0; i < sizeof(bytes); ++i) badUtf8[i] = bytes[i];
-    badUtf8[8 + 14 + 2 + 3] = 0xFF;
+    badUtf8[{first_rank_label_offset}] = 0xFF;
     assert(!parse(badUtf8, sizeof(badUtf8), parsed));
 }
-"""
+""".replace("{second_rank_offset}", str(second_rank_offset)).replace(
+    "{first_rank_label_offset}", str(first_rank_label_offset))
 with tempfile.TemporaryDirectory(prefix="hzdp-wire-") as directory:
     cpp = Path(directory) / "bundle.cpp"
     exe = Path(directory) / "bundle"

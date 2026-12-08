@@ -750,7 +750,8 @@ class App(tk.Tk):
         self.profile_preview_screen_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._refresh_profile_preview())
         self.profile_preview_canvas = tk.Canvas(
-            preview, bg="#0b1116", highlightthickness=0, bd=0)
+            preview, bg="#0b1116", highlightthickness=0, bd=0,
+            width=480, height=560)
         self.profile_preview_canvas.grid(row=2, column=0, sticky="nsew")
         self.profile_preview_canvas.bind(
             "<Configure>", lambda _event: self._refresh_profile_preview())
@@ -1227,7 +1228,14 @@ class App(tk.Tk):
         canvas = getattr(self, "profile_preview_canvas", None)
         if canvas is None or not getattr(self, "profile_model", None):
             return
-        cw, ch = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
+        cw, ch = canvas.winfo_width(), canvas.winfo_height()
+        # Tk does not allocate geometry to withdrawn windows (CI/self-test).
+        # Use the requested canvas size in that case; visible windows use the
+        # actual allocated dimensions and resize continuously.
+        if cw < 100:
+            cw = canvas.winfo_reqwidth()
+        if ch < 100:
+            ch = canvas.winfo_reqheight()
         if cw < 100 or ch < 100:
             return
 

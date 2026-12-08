@@ -1,0 +1,73 @@
+"""Tests for the deterministic HZSC/2 dossier bundle."""
+import copy
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from service_center.horizon_profiles import ProfileError, builtin_profiles
+from service_center.profile_bundle import (
+    MAGIC, VERSION, bundle_crc32, decode_dossier_bundle, encode_dossier_bundle,
+)
+
+
+class DossierBundleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.profiles = builtin_profiles()
+
+    def test_round_trip_hermes_and_horizon(self):
+        for profile in self.profiles:
+            bundle = encode_dossier_bundle(profile)
+            decoded = decode_dossier_bundle(bundle)
+            self.assertEqual(decoded["profileId"], profile["profileId"])
+            self.assertEqual(len(decoded["ranks"]), len(profile["dossier"]["rankOptions"]))
+            self.assertEqual(len(decoded["groups"]), len(profile["dossier"]["groupOptions"]))
+            for actual, expected in zip(decoded["ranks"], profile["dossier"]["rankOptions"]):
+                self.assertEqual(actual["legacyIndex"], expected["legacyIndex"])
+                self.assertEqual(actual["label"], expected["label"])
+
+    def test_permission_masks_are_mapped_by_stable_legacy_index(self):
+        profile = copy.deepcopy(self.profiles[0])
+        decoded = decode_dossier_bundle(encode_dossier_bundle(profile))
+        ranks = {item["legacyIndex"]: item["permissions"] for item in decoded["ranks"]}
+        self.assertEqual(ranks[0], 0)
+        self.assertEqual(ranks[2], 0x03)
+        self.assertEqual(ranks[3], 0x0F)
+
+    def test_encoding_is_deterministic_and_crc_is_stable(self):
+        bundle = encode_dossier_bundle(self.profiles[0])
+        self.assertEqual(bundle, encode_dossier_bundle(self.profiles[0]))
+        self.assertEqual(bundle[:4], MAGIC)
+        self.assertEqual(bundle[4], VERSION)
+        self.assertEqual(bundle_crc32(bundle), bundle_crc32(bytes(bundle)))
+
+    def test_unknown_permission_is_rejected_instead_of_silently_dropped(self):
+        profile = copy.deepcopy(self.profiles[0])
+        profile["dossier"]["accessProfiles"][0]["permissions"].append("map.poi.teleport")
+        with self.assertRaises(ProfileError):
+            encode_dossier_bundle(profile)
+
+    def test_duplicate_rank_index_is_rejected(self):
+        profile = copy.deepcopy(self.profiles[0])
+        profile["dossier"]["rankOptions"][1]["legacyIndex"] = profile["dossier"]["rankOptions"][0]["legacyIndex"]
+        with self.assertRaises(ProfileError):
+            encode_dossier_bundle(profile)
+
+    def test_decoder_rejects_trailing_or_truncated_data(self):
+        bundle = encode_dossier_bundle(self.profiles[0])
+        with self.assertRaises(ProfileError):
+            decode_dossier_bundle(bundle[:-1])
+        with self.assertRaises(ProfileError):
+            decode_dossier_bundle(bundle + b"\x00")
+
+    def test_crc_changes_when_bundle_changes(self):
+        bundle = encode_dossier_bundle(self.profiles[0])
+        changed = bytearray(bundle)
+        changed[-1] ^= 1
+        self.assertNotEqual(bundle_crc32(bundle), bundle_crc32(changed))
+
+
+if __name__ == "__main__":
+    unittest.main()

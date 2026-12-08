@@ -61,9 +61,13 @@ def run(app):
         _require(len(app.firmware_version_combo.cget("values")) == 0,
                  "empty repository catalog should not invent firmware versions")
         app.firmware_target_var.set("5.0″ · RGB")
+        app._select_embedded_firmware()
+        _require("5.0″ · RGB · 800×480" in app.pkg_info.cget("text"),
+                 "firmware summary did not use the selected RGB target")
         app.profile_device_var.set("7″ · альбомная")
         app._profile_device_changed()
-        _require(app.firmware_target_var.get() == "5.0″ · RGB",
+        _require(app.firmware_target_var.get() == "5.0″ · RGB" and
+                 "5.0″ · RGB · 800×480" in app.pkg_info.cget("text"),
                  "changing the 7-inch preview must not change the firmware target")
         if bundled:
             _require(app.pkg is not None,

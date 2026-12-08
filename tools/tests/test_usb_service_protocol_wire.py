@@ -126,7 +126,7 @@ int main()
     using namespace HzUsbServiceCommands;
     Context context;
     context.panel = "35";
-    context.version = "2.9.4";
+    context.version = "2.9.7";
     context.uptimeMs = 1234;
     context.freeHeap = 5678;
     Result result;
@@ -156,7 +156,7 @@ int main()
     char json[256] = {};
     memcpy(json, reply.payload + 2, reply.payloadLength - 2);
     assert(strstr(json, "\"panel\":\"35\"") != 0);
-    assert(strstr(json, "\"version\":\"2.9.4\"") != 0);
+    assert(strstr(json, "\"version\":\"2.9.7\"") != 0);
 
     // HZDP v2 dossier/branding transfer: ordered chunks, safe exact retransmit,
     // CRC and semantic validation before the caller can persist the bundle.

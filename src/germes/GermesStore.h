@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "germes/HzDossierIdentity.h"
 
 // Статус исходящего (GermesMessage::sendStatus).
 constexpr uint8_t kHzSendOk = 0;      // отправлено / входящее
@@ -46,6 +47,9 @@ struct GermesDossierInfo {
     uint8_t rank = 0;
     uint8_t group = 0;
     uint32_t updated = 0; // actTime получения (0 - неизвестно)
+    char rankId[HzDossierIdentity::kKeyMax + 1] = "";
+    char groupId[HzDossierIdentity::kKeyMax + 1] = "";
+    bool hasStableKeys = false;
 };
 
 // Информация о канале радиомодуля
@@ -108,6 +112,7 @@ class GermesStore
 
     // Справочник досье (маяки): запомнить/найти по номеру узла.
     void upsertDossier(uint32_t node, const char *callsign, uint8_t rank, uint8_t group, uint32_t now);
+    void upsertDossierStable(uint32_t node, const char *callsign, const char *rankId,\n                             const char *groupId, uint32_t now);
     const GermesDossierInfo *findDossier(uint32_t node) const;
     void saveDossier(void); // справочник в /germes.dos (зовётся из upsert)
     void loadDossier(void); // справочник из /germes.dos (раз при старте)

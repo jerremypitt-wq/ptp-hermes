@@ -404,7 +404,8 @@ std::string GermesConfig::meshLongName(void) const
 {
     // Формат: "Позывной [ТЕГ]", лимит - 24 байта UTF-8 (прошивка обрежет лишнее).
     std::string tag = "[";
-    const char *profileTag = HzDossierProfileRuntime::groupTag(group);\n    tag += profileTag ? profileTag : GermesStrings::kGroupTags[group < GermesStrings::kGroupCount ? group : 0];
+    const char *profileTag = HzDossierProfileRuntime::groupTag(group);
+    tag += profileTag ? profileTag : GermesStrings::kGroupTags[group < GermesStrings::kGroupCount ? group : 0];
     tag += "]";
     std::string cs = callsign;
     // Оставляем место под пробел и тег

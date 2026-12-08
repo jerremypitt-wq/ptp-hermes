@@ -2,6 +2,10 @@ name: Horizon OS Offline Release
 
 on:
   workflow_dispatch:
+  push:
+    branches: [horizon-os]
+    paths:
+      - ".github/workflows/horizon-os-offline-release.yml"
     inputs:
       release_label:
         description: Optional release label shown in the artifact name
@@ -101,7 +105,8 @@ jobs:
             'tools/flasher/tests/test_desktop_split.py',
             'tools/flasher/tests/test_firmware_catalog.py',
             'tools/tests/test_service_center_profiles.py',
-            'tools/tests/test_device_service_usb.py'
+            'tools/tests/test_device_service_usb.py',
+            'tools/tests/test_map_editor_handlers.py'
           )
           foreach ($test in $tests) {
             python $test
@@ -119,7 +124,7 @@ jobs:
           if ($gui.ExitCode -ne 0) { throw "Frozen GUI smoke failed: $($gui.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Horizon-Service-Center-OFFLINE-${{ inputs.release_label }}
+          name: Horizon-Service-Center-OFFLINE-${{ inputs.release_label || 'CI' }}
           path: |
             tools/flasher/dist/HorizonServiceCenter.exe
             tools/flasher/dist/HorizonServiceCenter-CLI.exe

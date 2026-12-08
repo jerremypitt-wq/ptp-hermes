@@ -1419,7 +1419,10 @@ void GermesUI::refreshMenuBadges(void)
         lv_obj_t *badge = menuBadges[position];
         if (!badge || !lv_obj_is_valid(badge)) continue;
         const auto *section = HzDossierProfileRuntime::menuAt(position);
-        const char *id = section ? section->id : nullptr;
+        static const char *defaultIds[8] = {"chat.general", "chat.group", "chat.announcements",
+                                            "contacts", "chats.open", "dossier", "os.settings", "maps"};
+        const char *id = section ? section->id :
+                         (!HzDossierProfileRuntime::loaded() && position < 8 ? defaultIds[position] : nullptr);
         uint32_t count = 0;
         if (id && !strcmp(id, "chat.general")) count = general;
         else if (id && !strcmp(id, "chat.group")) count = group;

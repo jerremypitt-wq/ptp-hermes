@@ -91,6 +91,58 @@ def remove_dossier_option(profile: object, kind: str, option_id: str) -> dict:
     options.remove(item)
     return validate_profile(data)
 
+ACCESS_PERMISSION_LABELS = {
+    "chat.announcements.send": "Отправлять сообщения в канал объявлений",
+    "map.poi.publish.global": "Публиковать точки на общей карте",
+    "map.poi.delete.any": "Удалять чужие точки на общей карте",
+}
+
+def update_access_profile(profile: object, legacy_rank_index: int,
+                          name: str, permissions: list[str]) -> dict:
+    """Create/update the local access preset for one stable legacy rank index."""
+    data = validate_profile(copy.deepcopy(profile))
+    rank = next((item for item in data["dossier"]["rankOptions"]
+                 if item["legacyIndex"] == legacy_rank_index), None)
+    if rank is None:
+        raise ProfileError("Звание для профиля доступа не найдено")
+    name = name.strip() if isinstance(name, str) else ""
+    if not name or len(name) > 48:
+        raise ProfileError("Название профиля доступа должно содержать от 1 до 48 символов")
+    if not isinstance(permissions, list) or len(permissions) > 128:
+        raise ProfileError("Некорректный список разрешений")
+    if any(not isinstance(item, str) or
+           not re.fullmatch(r"[a-z][a-z0-9._-]{1,95}", item)
+           for item in permissions):
+        raise ProfileError("Некорректный идентификатор разрешения")
+    if len(permissions) != len(set(permissions)):
+        raise ProfileError("Повторяется разрешение профиля доступа")
+
+    profiles = data["dossier"]["accessProfiles"]
+    access = next((item for item in profiles
+                   if item["legacyRankIndex"] == legacy_rank_index), None)
+    if access is None:
+        if len(profiles) >= 256:
+            raise ProfileError("Достигнут предел профилей доступа")
+        access_id = f"access.rank.{legacy_rank_index}"
+        used = {item["id"] for item in profiles}
+        suffix = 2
+        candidate = access_id
+        while candidate in used:
+            candidate = f"{access_id}.{suffix}"
+            suffix += 1
+        access = {
+            "id": candidate,
+            "name": name,
+            "legacyRankIndex": legacy_rank_index,
+            "permissions": [],
+        }
+        profiles.append(access)
+    access["name"] = name
+    access["permissions"] = list(permissions)
+    data["dossier"]["permissionMigration"] = "customized"
+    return validate_profile(data)
+
+
 def validate_profile(profile: object) -> dict:
     if not isinstance(profile,dict): raise ProfileError("Профиль должен быть JSON-объектом")
     required={"schemaVersion","profileId","name","profileState","ui","themes","dossier","boot","network"}

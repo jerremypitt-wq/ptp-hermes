@@ -184,7 +184,7 @@ public:
     void handleDossierBeacon(uint32_t from, const char *, bool canReply);
     void handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *, bool canNotify)
     { ++poi; eventFrom = from; eventTo = to; eventCh = ch; notify = canNotify; }
-    void handlePoiDelete(uint32_t from, uint32_t to, const char *, bool canNotify)
+    void handlePoiDelete(uint32_t from, uint32_t to, uint8_t channel, const char *, bool canNotify)
     { ++deletes; eventFrom = from; eventTo = to; notify = canNotify; }
     void packetReceived(const meshtastic_MeshPacket &);
     void newMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t &, bool restore = false);

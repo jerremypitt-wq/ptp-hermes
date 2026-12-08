@@ -364,7 +364,8 @@ class App(tk.Tk):
         self.browse_btn.grid(row=1, column=2, sticky="e")
         self.embedded_btn = ttk.Button(package_card, text="В приложении",
                                        command=self.browse_embedded_firmware)
-        self.embedded_btn.grid(row=1, column=3, sticky="e", padx=(8, 0))\n        self.pkg_info = tk.Label(
+        self.embedded_btn.grid(row=1, column=3, sticky="e", padx=(8, 0))
+        self.pkg_info = tk.Label(
             package_card, text="Выбери ZIP-пакет прошивки или данных карты.",
             justify=tk.LEFT, anchor=tk.W, bg="#18222b", fg="#a6b4bf",
             padx=0, pady=10, font=("Segoe UI", 9), wraplength=850)

@@ -4,6 +4,7 @@
 
 #include "germes/GermesStore.h"
 #include "germes/GermesStrings.h"
+#include "germes/HzDossierProfileMap.h"
 #include "util/ILog.h" // счётчик загрузки сообщений в лог
 #include <algorithm>
 #include <string.h>
@@ -26,31 +27,6 @@ constexpr const char *kMsgTempPath = "/germes.msg.tmp";
 bool stableDossierKey(const char *key)
 {
     return key && HzDossierIdentity::validKey(key, strlen(key));
-}
-
-uint8_t rankIndexForKey(const char *key)
-{
-    if (!key) return 0;
-    for (uint8_t i = 0; i < 4; ++i) {
-        char expected[16];
-        snprintf(expected, sizeof(expected), "rank.%u", (unsigned)i);
-        if (!strcmp(key, expected)) return i;
-    }
-    return 0; // неизвестное звание не ломает каталог; UI показывает базовый уровень
-}
-
-uint8_t hermesGroupIndexForKey(const char *key)
-{
-    if (!key || strncmp(key, "group.hermes.", 13) != 0) return 0;
-    const char *number = key + 13;
-    if (!*number) return 0;
-    unsigned value = 0;
-    for (const char *p = number; *p; ++p) {
-        if (*p < '0' || *p > '9') return 0;
-        value = value * 10u + (unsigned)(*p - '0');
-        if (value > 9) return 0;
-    }
-    return (uint8_t)value;
 }
 
 void makeLegacyDossierKeys(uint8_t rank, uint8_t group, char *rankKey, size_t rankCap,
@@ -629,8 +605,9 @@ void GermesStore::loadDossier(void)
             strncpy(d.rankId, rankKey, sizeof(d.rankId) - 1); d.rankId[sizeof(d.rankId) - 1] = '\0';
             strncpy(d.groupId, groupKey, sizeof(d.groupId) - 1); d.groupId[sizeof(d.groupId) - 1] = '\0';
             d.hasStableKeys = true;
-            d.rank = rankIndexForKey(d.rankId);
-            d.group = hermesGroupIndexForKey(d.groupId);
+            d.rank = HzDossierProfileMap::rankIndex(d.rankId);
+            uint8_t localGroup = 0;
+            d.group = HzDossierProfileMap::groupIndex(d.groupId, localGroup) ? localGroup : 0;
             d.updated = (uint32_t)upd;
         } else {
             if (sscanf(line, "%lx %lu %lu %lu %39[^\n]", &node, &rank, &group, &upd, cs) != 5 ||

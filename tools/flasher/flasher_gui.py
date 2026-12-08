@@ -1994,7 +1994,7 @@ class App(tk.Tk):
             messagebox.showerror("Установка профиля", str(error), parent=self)
             return
         if note:
-            self.log_line(note + "\\n")
+            self.log_line(note + "\n")
         self._set_busy(True)
         self.bar.stop()
         self.bar.config(mode="indeterminate")

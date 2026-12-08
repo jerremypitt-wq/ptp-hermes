@@ -41,8 +41,8 @@ def build_catalog(packages, out):
                 raise ValueError(f"unsupported or missing panel target in {source.name}: {panel!r}")
             filename = source.name
             version = str(manifest.get("fw_version") or "").strip()
-            if not version:
-                raise ValueError(f"firmware version is missing in {filename}")
+            if not version or version.casefold() in {"unknown", "none", "?"}:
+                raise ValueError(f"firmware version is missing or unknown in {filename}")
             version_key = (panel, version.casefold())
             if version_key in used_versions:
                 raise ValueError(

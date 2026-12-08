@@ -1520,7 +1520,7 @@ class App(tk.Tk):
                 txt(logical_w/2,top+30,"Пока тихо в эфире…",
                     dim,14 if compact else 16,False,"center")
                 txt(logical_w/2,top+52,"Напиши первым.",
-                    dim,12 if compact else 16,False,"center")
+                    dim,14 if compact else 16,False,"center")
             box(0,logical_h-input_h,logical_w,input_h,panel,border)
             field_w=logical_w-86
             box(6,logical_h-input_h+4,field_w,input_h-8,panel2,border)

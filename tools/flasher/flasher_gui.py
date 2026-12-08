@@ -825,6 +825,8 @@ class App(tk.Tk):
         font_id = typography.get("fontFamily", "dejavu-sans-mono")
         self.profile_font_var.set(PROFILE_FONT_FAMILIES.get(font_id, PROFILE_FONT_FAMILIES["dejavu-sans-mono"]))
         self._profile_refresh_sections()
+        if hasattr(self, "_profile_dossier_refresh"):
+            self._profile_dossier_refresh()
         self._refresh_profile_preview()
 
     def _profile_open_dossier_editor(self):
@@ -940,6 +942,7 @@ class App(tk.Tk):
                            command=lambda k=kind, a=action: edit(k, a)).pack(
                                side=tk.LEFT, padx=(0, 8))
             refresh(kind)
+        self._profile_dossier_refresh = lambda: (refresh("rank"), refresh("group"))
         ttk.Label(window, text="Удаление заблокировано, если запись используется в стартовом досье или профиле доступа.",
                   style="Muted.TLabel").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 12))
 

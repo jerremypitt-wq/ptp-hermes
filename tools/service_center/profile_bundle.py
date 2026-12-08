@@ -19,8 +19,8 @@ MAX_GROUPS = 15
 MAX_BUNDLE_BYTES = 8192
 _HEADER = struct.Struct("<4sBBBB")
 _DEFAULTS = struct.Struct("<BB")
-_RANK = struct.Struct("<BBB")
-_GROUP = struct.Struct("<BBB")
+_RANK = struct.Struct("<BBBB")
+_GROUP = struct.Struct("<BBBB")
 
 
 def _utf8(value: object, field: str, limit: int) -> bytes:
@@ -72,6 +72,9 @@ def encode_dossier_bundle(profile: object) -> bytes:
 
     for item in ranks:
         index = item["legacyIndex"]
+        option_id = _utf8(item["id"], f"ID звания {index}", 96)
+        if any(byte > 0x7F for byte in option_id):
+            raise ProfileError("ID звания должен содержать только ASCII")
         label = _utf8(item["label"], f"Звание {index}", 48)
         access = access_by_index.get(index, {})
         permissions = access.get("permissions", [])
@@ -84,14 +87,19 @@ def encode_dossier_bundle(profile: object) -> bytes:
         mask = 0
         for permission in permissions:
             mask |= ACCESS_PERMISSION_BITS[permission]
-        out.extend(_RANK.pack(index, mask, len(label)))
+        out.extend(_RANK.pack(index, mask, len(option_id), len(label)))
+        out.extend(option_id)
         out.extend(label)
 
     for item in groups:
         index = item["legacyIndex"]
+        option_id = _utf8(item["id"], f"ID подразделения {index}", 96)
+        if any(byte > 0x7F for byte in option_id):
+            raise ProfileError("ID подразделения должен содержать только ASCII")
         label = _utf8(item["label"], f"Подразделение {index}", 48)
         tag = _utf8(item["tag"], f"Тег подразделения {index}", 12)
-        out.extend(_GROUP.pack(index, len(label), len(tag)))
+        out.extend(_GROUP.pack(index, len(option_id), len(label), len(tag)))
+        out.extend(option_id)
         out.extend(label)
         out.extend(tag)
 
@@ -131,31 +139,39 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     for _ in range(rank_count):
         if offset + _RANK.size > len(raw):
             raise ProfileError("Обрезана запись звания")
-        index, mask, length = _RANK.unpack_from(raw, offset)
+        index, mask, id_length, label_length = _RANK.unpack_from(raw, offset)
         offset += _RANK.size
-        if mask & ~0x0F or not 1 <= length <= 48 or offset + length > len(raw):
+        if (mask & ~0x0F or not 1 <= id_length <= 96 or
+                not 1 <= label_length <= 48 or
+                offset + id_length + label_length > len(raw)):
             raise ProfileError("Некорректная запись звания")
         try:
-            label = bytes(raw[offset:offset + length]).decode("utf-8")
+            option_id = bytes(raw[offset:offset + id_length]).decode("ascii")
+            offset += id_length
+            label = bytes(raw[offset:offset + label_length]).decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise ProfileError("Название звания содержит некорректный UTF-8") from exc
-        offset += length
-        ranks.append({"legacyIndex": index, "label": label, "permissions": mask})
+            raise ProfileError("ID или название звания содержит некорректный текст") from exc
+        offset += label_length
+        ranks.append({"id": option_id, "legacyIndex": index, "label": label, "permissions": mask})
     for _ in range(group_count):
         if offset + _GROUP.size > len(raw):
             raise ProfileError("Обрезана запись подразделения")
-        index, label_len, tag_len = _GROUP.unpack_from(raw, offset)
+        index, id_length, label_len, tag_len = _GROUP.unpack_from(raw, offset)
         offset += _GROUP.size
-        if not 1 <= label_len <= 48 or not 1 <= tag_len <= 12 or offset + label_len + tag_len > len(raw):
+        if (not 1 <= id_length <= 96 or not 1 <= label_len <= 48 or
+                not 1 <= tag_len <= 12 or
+                offset + id_length + label_len + tag_len > len(raw)):
             raise ProfileError("Некорректная запись подразделения")
         try:
+            option_id = bytes(raw[offset:offset + id_length]).decode("ascii")
+            offset += id_length
             label = bytes(raw[offset:offset + label_len]).decode("utf-8")
             offset += label_len
             tag = bytes(raw[offset:offset + tag_len]).decode("utf-8")
             offset += tag_len
         except UnicodeDecodeError as exc:
-            raise ProfileError("Название подразделения содержит некорректный UTF-8") from exc
-        groups.append({"legacyIndex": index, "label": label, "tag": tag})
+            raise ProfileError("ID или название подразделения содержит некорректный текст") from exc
+        groups.append({"id": option_id, "legacyIndex": index, "label": label, "tag": tag})
     if offset != len(raw):
         raise ProfileError("В пакете досье присутствуют лишние данные")
     if len({item["legacyIndex"] for item in ranks}) != len(ranks):

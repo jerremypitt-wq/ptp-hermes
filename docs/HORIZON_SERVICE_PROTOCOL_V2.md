@@ -23,7 +23,7 @@ All multi-byte integers are little-endian. The fixed header is 12 bytes:
 | Sequence | 2 | Request correlation ID; zero reserved for unsolicited events |
 | Payload length | 2 | Number of payload bytes, maximum 1024 |
 
-The header is followed by the payload and a 4-byte CRC32. CRC32 is calculated over the header bytes after Magic (Version through Payload Length) concatenated with the payload. The CRC field itself is excluded.
+The header is followed by the payload and a 4-byte CRC32. CRC32 is IEEE 802.3 / CRC-32/ISO-HDLC (reflected polynomial 0xEDB88320, init 0xFFFFFFFF, xorout 0xFFFFFFFF), matching Python `zlib.crc32`. It is calculated over the header bytes after Magic (Version through Payload Length) concatenated with the payload. The CRC field itself is excluded.
 
 CRC32 detects accidental corruption; it is not authentication or encryption. USB physical access is the trust boundary. Destructive recovery still requires explicit operator confirmation and strict board/partition compatibility checks.
 

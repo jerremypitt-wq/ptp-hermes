@@ -58,6 +58,9 @@ class DesktopIntegration(unittest.TestCase):
         self.assertIn('logical_w, logical_h = 800, 480', source)
         self.assertIn('form in ("5″ · альбомная", "7″ · альбомная")', source)
         self.assertIn('if logical_w >= 700 and selected_screen == "Общий чат":', source)
+        self.assertIn('glyph_dy = -16 if compact and portrait else (-12 if compact else -26)', source)
+        self.assertIn('12 if compact else 16, False, "center"', source)
+        self.assertIn('14 if compact else 20, True, "w"', source)
 
     def test_map_upload_worker_success_and_failure(self):
         service_tree = ast.parse((ROOT / "tools/service_center/device_service.py").read_text(encoding="utf-8"))

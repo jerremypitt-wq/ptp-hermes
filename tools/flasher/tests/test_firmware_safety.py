@@ -169,8 +169,10 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("--before usb-reset", logs)
 
     def test_preentered_usb_download_mode_skips_any_reset(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
         self.assertTrue(flasher.prepare_firmware(
-            self.spec, "COM8", 921600, True, port_vid=0x303A,
+            manifest, "COM8", 921600, True, port_vid=0x303A,
             preentered_download=True,
         ))
         self.assertEqual(len(self.calls), 1)
@@ -179,7 +181,7 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(read[read.index("--before") + 1], "no-reset")
         self.assertEqual(read[read.index("--after") + 1], "no-reset")
         write = flasher.build_write_argv(
-            self.spec, "COM8", 921600, True, initial_no_reset=True)
+            manifest, "COM8", 921600, True, initial_no_reset=True)
         self.assertEqual(write[write.index("--before") + 1], "no-reset")
         self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
 

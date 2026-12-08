@@ -325,3 +325,10 @@ Still in progress:
 
 - Updated the outer real-Tk smoke assertion to expect the fifth embedded «Справочники» tab introduced in the Profile Designer. This was the exact remaining failure in Windows CI after the 7-inch preview assertion was corrected.
 - The UI branch is isolated as `work/ui-preview-and-tests`; no firmware or hardware target changes are included.
+
+
+### 2026-12-08 — 7-inch preview aligned to firmware framebuffer
+
+- Cross-checked `GermesChatUI.cpp` and `GermesBoard::ui()` geometry: both 5-inch and 7-inch landscape panels use an 800×480 logical framebuffer. Corrected the earlier desktop-only 1024×600 assumption; 7-inch preview now uses the firmware's actual 800×480 layout and tablet split-chat behavior.
+- Strengthened the Tk smoke test to explicitly select the Themes/live-screen preview before asserting the 7-inch chat and input widgets. This prevents a false failure from testing the dossier inspector preview instead of the device screen.
+- This is grounded in firmware source geometry, not a physical 7-inch board test. 7-inch firmware build/hardware validation remains deferred.

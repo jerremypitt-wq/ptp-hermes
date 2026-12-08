@@ -1,0 +1,64 @@
+"""Compile the allocation-free firmware HZDP parser against host-built bundles."""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from service_center.horizon_profiles import builtin_profiles
+from service_center.profile_bundle import encode_dossier_bundle
+
+profile = next(item for item in builtin_profiles() if item["profileId"] == "builtin.hermes")
+bundle = encode_dossier_bundle(profile)
+values = ", ".join(f"0x{byte:02X}" for byte in bundle)
+source = r"""
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include "src/germes/HzDossierProfileBundle.h"
+using namespace HzDossierProfileBundle;
+static const uint8_t bytes[] = { """ + values + r""" };
+int main() {
+    Bundle parsed;
+    assert(parse(bytes, sizeof(bytes), parsed));
+    assert(parsed.rankCount == 4);
+    assert(parsed.groupCount == 10);
+    assert(parsed.defaultRankIndex == 0);
+    assert(parsed.defaultGroupIndex == 0);
+    assert(parsed.ranks[0].permissions == 0);
+    assert(parsed.ranks[2].permissions == 3);
+    assert(parsed.ranks[3].permissions == 15);
+    assert(parsed.ranks[2].label[0] != '\0');
+    assert(parsed.groups[0].tag[0] != '\0');
+
+    assert(!parse(bytes, sizeof(bytes) - 1, parsed));
+    uint8_t trailing[sizeof(bytes) + 1];
+    for (size_t i = 0; i < sizeof(bytes); ++i) trailing[i] = bytes[i];
+    trailing[sizeof(bytes)] = 0;
+    assert(!parse(trailing, sizeof(trailing), parsed));
+
+    uint8_t badMask[sizeof(bytes)];
+    for (size_t i = 0; i < sizeof(bytes); ++i) badMask[i] = bytes[i];
+    // Header(8) + profile ID(14) + defaults(2) + first rank record(3) + label(7)
+    const size_t secondRank = 8 + 14 + 2 + 3 + 7;
+    badMask[secondRank + 1] = 0x80;
+    assert(!parse(badMask, sizeof(badMask), parsed));
+
+    uint8_t badUtf8[sizeof(bytes)];
+    for (size_t i = 0; i < sizeof(bytes); ++i) badUtf8[i] = bytes[i];
+    badUtf8[8 + 14 + 2 + 3] = 0xFF;
+    assert(!parse(badUtf8, sizeof(badUtf8), parsed));
+}
+"""
+with tempfile.TemporaryDirectory(prefix="hzdp-wire-") as directory:
+    cpp = Path(directory) / "bundle.cpp"
+    exe = Path(directory) / "bundle"
+    cpp.write_text(source, encoding="utf-8")
+    subprocess.run(
+        ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+         "-I", str(ROOT), str(cpp), "-o", str(exe)],
+        check=True,
+    )
+    subprocess.run([str(exe)], check=True)
+print("Firmware HZDP bundle parser tests passed")

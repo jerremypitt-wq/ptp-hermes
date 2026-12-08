@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 import flasher
+from device_transport import EspToolTransport
 from partition_table import BLOCK, read_data_partition
 
 MIN_FREE_BLOCKS = 16  # 64 KiB для метаданных и дальнейшей работы ПДА
@@ -349,14 +350,16 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
     return result
 
 
-def _esptool(argv, stage):
+def _esptool(argv, stage, transport=None):
+    if transport is not None:
+        return transport.run_checked(argv, stage)
     code, err = flasher.run_esptool(argv)
     if err or code != 0:
         raise RuntimeError(f"{stage}: {err or 'esptool код ' + str(code)}")
 
 
 def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=None,
-                  initial_no_reset=False, vid_hint=None):
+                  initial_no_reset=False, vid_hint=None, transport=None):
     """Читать → backup → изменить RAM-копию → записать ФС → прочитать/сравнить."""
     validate_manifest(m, pkgdir)
     selected = set(selected)
@@ -368,8 +371,9 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         pass
     name = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup = root / ("hz-littlefs-" + name + ".bin")
-    base = flasher.global_argv(m, port, baud, vid_hint=vid_hint)
-    keep = base[:-2] + ["--after", "no-reset"]
+    transport = transport or EspToolTransport(flasher, m, port, baud, vid_hint)
+    base = transport.argv()
+    keep = transport.argv(after="no-reset")
     stay = ["no-reset" if arg == "default-reset" else arg for arg in keep]
     if initial_no_reset:
         keep = stay
@@ -378,7 +382,7 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         part, original, patched, verify = (Path(tmp) / n for n in ("partitions.bin", "original.bin", "patched.bin", "verify.bin"))
         if progress:
             progress("Проверка таблицы разделов...")
-        _esptool(keep + ["read-flash", "0x8000", "0x1000", str(part)], "Чтение таблицы")
+        _esptool(keep + ["read-flash", "0x8000", "0x1000", str(part)], "Чтение таблицы", transport)
         if part.stat().st_size != 0x1000:
             raise ValueError("Таблица разделов прочитана не полностью; запись запрещена.")
         offset, size, label = read_data_partition(part)
@@ -386,7 +390,7 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
             raise ValueError("Раздел на ПДА не совпадает с пакетом (смещение/размер/тип). Запись запрещена.")
         if progress:
             progress("Чтение пользовательских данных...")
-        _esptool(stay + ["read-flash", hex(offset), hex(size), str(original)], "Чтение ФС")
+        _esptool(stay + ["read-flash", hex(offset), hex(size), str(original)], "Чтение ФС", transport)
         if original.stat().st_size != size:
             raise ValueError("ФС прочитана не полностью; запись запрещена")
         shutil.copyfile(original, backup)
@@ -397,10 +401,10 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
             patched.write_bytes(patch_image(original.read_bytes(), size, pkgdir, selected, manifest=m))
             if progress:
                 progress("Запись только раздела данных...")
-            _esptool(stay + ["write-flash", hex(offset), str(patched)], "Запись ФС")
+            _esptool(stay + ["write-flash", hex(offset), str(patched)], "Запись ФС", transport)
             if progress:
                 progress("Повторное чтение и сравнение...")
-            _esptool(finish + ["read-flash", hex(offset), hex(size), str(verify)], "Проверка ФС")
+            _esptool(finish + ["read-flash", hex(offset), hex(size), str(verify)], "Проверка ФС", transport)
             if verify.read_bytes() != patched.read_bytes():
                 raise RuntimeError("Образ после записи отличается от подготовленного")
         except Exception as e:

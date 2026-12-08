@@ -319,3 +319,12 @@ Still in progress:
 - The 7-inch geometry and chat selection are implemented; validation remains pending on the latest Windows workflow.
 
 - Follow-up hardening: the embedded rank/group lists now refresh when the selected profile changes, so the persistent editor cannot retain stale entries from the previously selected profile.
+
+
+### 2026-12-08 — Shared ROM-loader transport adapter (parallel branch)
+
+- Added `EspToolTransport` as the single command adapter for ESP32-S3 ROM-loader operations. It owns command construction from the selected port/baud/VID hint and exposes consistent reset-policy variants plus checked and result-returning execution.
+- Migrated LittleFS map/data reads, writes and readback verification to this adapter. Map Studio now passes the same adapter through partition discovery and the transactional data update instead of rebuilding serial command arguments independently.
+- Firmware flashing workers use the same adapter for erase and image-write commands; USB service handshake commands remain separate because they run against the live firmware control plane, not the ROM loader.
+- Existing low-level safety logic is retained: map updates still stage a RAM image, preserve unrelated files, back up before write, and compare readback. This is the first transport-unification slice, not completion of the full DeviceService protocol.
+- Host/Windows validation pending; changes isolated on `work/device-transport-unification`.

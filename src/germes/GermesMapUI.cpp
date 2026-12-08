@@ -1326,7 +1326,8 @@ void GermesUI::buildMapForm(void)
     const bool canCreateGlobal = cfg.hasRankPermission(
         cfg.rank, GermesConfig::kPermPoiCreateGlobal);
     const bool canEditAny = cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny);
-    const bool canKeepThisGlobal = cur && cur->shared &&
+    const uint8_t curChannel = cur ? (cur->ch > 7 ? cfg.generalCh : cur->ch) : cfg.generalCh;
+    const bool canKeepThisGlobal = cur && cur->shared && curChannel == cfg.generalCh &&
                                    (st.isMine(cur->id) || canEditAny);
     const bool canSelectGlobal = canCreateGlobal || canKeepThisGlobal;
     m->formDestFirst = canSelectGlobal ? 0 : 1;

@@ -30,6 +30,7 @@ class DesktopIntegration(unittest.TestCase):
         self.assertIn('self.map_editor = MapEditor(page, self.start_map_upload)', source)
         self.assertIn('("maps", "⌖   Карты")', source)
         self.assertIn("def start_map_upload", source)
+        self.assertNotIn("tk.Toplevel(", source)
         self.assertIn("def _firmware_target_panel", source)
         self.assertIn("def _firmware_version_key", source)
         self.assertIn("self.firmware_version_combo", source)

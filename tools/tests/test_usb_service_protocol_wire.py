@@ -182,7 +182,7 @@ int main()
     assert(dispatch(transferRequest, transferReply, transferContext, transferResult));
     assert(responseStatus(transferReply) == STATUS_OK);
 
-    uint8_t chunkPayload[64];
+    uint8_t chunkPayload[128];
     write32(chunkPayload, 0);
     memcpy(chunkPayload + 4, bundle, 12);
     makeFrame(transferRequest, REQUEST, CMD_SET_PROFILE_CHUNK, 21,

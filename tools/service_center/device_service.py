@@ -83,3 +83,67 @@ class DeviceWorker(threading.Thread):
         if result is not None:
             ok, message = result
             self.events.put(("done", bool(ok), str(message)))
+
+
+
+def _open_usb_service_port(port):
+    """Open native USB Serial/JTAG without toggling DTR/RTS reset lines."""
+    import serial
+
+    link = serial.Serial()
+    link.port = port
+    link.baudrate = 115200
+    link.timeout = 0.12
+    link.write_timeout = 1.0
+    link.dsrdtr = False
+    link.rtscts = False
+    link.dtr = False
+    link.rts = False
+    link.open()
+    return link
+
+
+def probe_device_info(port, timeout=1.5):
+    """Read the panel/version identity exposed by the running Horizon service."""
+    import time
+
+    link = _open_usb_service_port(port)
+    try:
+        link.reset_input_buffer()
+        link.write(b"HZSC/1 INFO\\n")
+        link.flush()
+        deadline = time.monotonic() + max(0.2, float(timeout))
+        while time.monotonic() < deadline:
+            line = link.readline().decode("ascii", errors="ignore").strip()
+            if not line.startswith("HZSC/1 INFO "):
+                continue
+            fields = {}
+            for item in line[len("HZSC/1 INFO "):].split():
+                if "=" in item:
+                    key, value = item.split("=", 1)
+                    fields[key] = value
+            if fields.get("panel") in {"35", "50"} and fields.get("version"):
+                return fields
+            return None
+        return None
+    finally:
+        link.close()
+
+
+def request_rom_download(port, timeout=2.5):
+    """Ask the running firmware to enter ESP32-S3 ROM download mode over USB J2."""
+    import time
+
+    link = _open_usb_service_port(port)
+    try:
+        link.reset_input_buffer()
+        link.write(b"HZSC/1 BOOT\\n")
+        link.flush()
+        deadline = time.monotonic() + max(0.5, float(timeout))
+        while time.monotonic() < deadline:
+            line = link.readline().strip()
+            if line == b"HZSC/1 READY":
+                return True
+        return False
+    finally:
+        link.close()

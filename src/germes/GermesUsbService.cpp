@@ -1,0 +1,88 @@
+#include "germes_target.h"
+#ifdef GERMES_UI
+
+#include "germes/GermesUsbService.h"
+#include <Arduino.h>
+
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
+#include <HWCDC.h>
+#include <esp_system.h>
+#include <soc/rtc_cntl_reg.h>
+#include <soc/soc.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace {
+HWCDC serviceUsb;
+char commandLine[64];
+size_t commandLength = 0;
+const char *serviceVersion = "unknown";
+const char *servicePanel = "unknown";
+
+void writeLine(const char *line)
+{
+    serviceUsb.write(reinterpret_cast<const uint8_t *>(line), strlen(line));
+    serviceUsb.flush();
+}
+
+void handleCommand(void)
+{
+    if (!strcmp(commandLine, "HZSC/1 INFO")) {
+        char response[128];
+        snprintf(response, sizeof(response), "HZSC/1 INFO panel=%s version=%s\n",
+                 servicePanel, serviceVersion);
+        writeLine(response);
+        return;
+    }
+    if (!strcmp(commandLine, "HZSC/1 BOOT")) {
+        // Ответ должен уйти до перезапуска, иначе ПК не успеет закрыть COM-порт.
+        writeLine("HZSC/1 READY\n");
+        delay(120);
+        REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
+        esp_restart();
+    }
+}
+
+} // namespace
+
+namespace GermesUsbService {
+void begin(const char *firmwareVersion, const char *panelId)
+{
+    serviceVersion = firmwareVersion && *firmwareVersion ? firmwareVersion : "unknown";
+    servicePanel = panelId && *panelId ? panelId : "unknown";
+    serviceUsb.setRxBufferSize(256);
+    serviceUsb.setTxBufferSize(256);
+    serviceUsb.begin(115200);
+}
+
+void poll(void)
+{
+    while (serviceUsb.available() > 0) {
+        const int value = serviceUsb.read();
+        if (value < 0)
+            break;
+        const char ch = static_cast<char>(value);
+        if (ch == '\r')
+            continue;
+        if (ch == '\n') {
+            commandLine[commandLength] = '\0';
+            handleCommand();
+            commandLength = 0;
+            continue;
+        }
+        if (commandLength + 1 >= sizeof(commandLine)) {
+            commandLength = 0;
+            continue;
+        }
+        commandLine[commandLength++] = ch;
+    }
+}
+} // namespace GermesUsbService
+
+#else
+namespace GermesUsbService {
+void begin(const char *, const char *) {}
+void poll(void) {}
+}
+#endif
+#endif

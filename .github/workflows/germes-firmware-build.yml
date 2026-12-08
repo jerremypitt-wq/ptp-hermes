@@ -50,6 +50,7 @@ jobs:
             tools.tests.test_game_grant_wire \
             tools.tests.test_game_authority
           python tools/tests/test_dossier_identity_wire.py
+          python tools/tests/test_device_service_usb.py
 
   firmware:
     needs: host-tests

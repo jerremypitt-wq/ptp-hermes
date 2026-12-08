@@ -21,6 +21,7 @@ class EditorApp(tk.Tk):
         self.events = queue.Queue()
         self.worker = None
         self.editor = MapEditor(self, self.start_upload)
+        self.editor.pack(fill=tk.BOTH, expand=True)
         self.editor.configure(background=BG)
         self.editor.bind("<Destroy>", self._closed, add="+")
         connection = ttk.Frame(self.editor, padding=8)

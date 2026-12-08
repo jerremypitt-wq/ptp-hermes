@@ -29,7 +29,9 @@ if _HERE not in sys.path:
 if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
-from service_center.device_service import DeviceWorker, resolve_serial_port  # noqa: E402
+from service_center.device_service import (  # noqa: E402
+    DeviceWorker, probe_device_info, request_rom_download, resolve_serial_port,
+)
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
@@ -149,9 +151,20 @@ class FlashWorker(DeviceWorker):
             if not self.erase_all:
                 self.q.put(("stage", "Проверка таблицы разделов ПДА..."))
                 self.q.put(("progress", "marquee"))
+            preentered_download = False
+            if not self.erase_all and port_vid == flasher.VID_ESP_JTAG:
+                self.q.put(("stage", "Перевод ПДА в режим прошивки через USB J2..."))
+                try:
+                    preentered_download = request_rom_download(port)
+                except Exception as service_error:
+                    print(f"Сервисный USB-канал не ответил: {service_error}")
+                if preentered_download:
+                    print("Команда перехода в ROM Download Mode подтверждена ПДА.")
+                else:
+                    print("Сервисный обработчик не найден. Для первичной установки потребуется BOOT/RESET.")
             initial_no_reset = flasher.prepare_firmware(
                 m, port, baud, self.skip_fs, self.write_layout, self.erase_all,
-                port_vid=port_vid,
+                port_vid=port_vid, preentered_download=preentered_download,
             )
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))
@@ -219,6 +232,7 @@ class App(tk.Tk):
         self.pkg_baud = 921600
         self.worker = None
         self.map_editor = None
+        self.device_info = None
         self.write_stage = False
         self._build()
         self.refresh_ports()

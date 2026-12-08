@@ -8,6 +8,7 @@
 #include "comms/UARTClient.h"
 #if defined(GERMES_UI)
 #include "germes/GermesView.h"
+#include "germes/GermesUsbService.h"
 #else
 #include "graphics/DeviceScreen.h"
 #endif
@@ -181,6 +182,13 @@ void setup()
         ;
 #endif
     logger.setDebugLevel(logLevel);
+#if defined(GERMES_UI) && defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
+#if defined(GERMES_PANEL_35)
+    GermesUsbService::begin(firmware_version, "35");
+#elif defined(GERMES_PANEL_50)
+    GermesUsbService::begin(firmware_version, "50");
+#endif
+#endif
 #else
     logger.setDebugLevel(ESP_LOG_NONE); // do not log when connected over serial0
 #endif
@@ -261,6 +269,9 @@ void setup()
 void loop()
 {
     screen->task_handler();
+#if defined(GERMES_UI) && defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
+    GermesUsbService::poll();
+#endif
 #if defined(GERMES_UI)
     delay(5); // yield, do not remove
 #else

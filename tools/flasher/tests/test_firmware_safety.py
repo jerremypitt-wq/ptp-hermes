@@ -168,6 +168,21 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("VID=303A", logs)
         self.assertIn("--before usb-reset", logs)
 
+    def test_preentered_usb_download_mode_skips_any_reset(self):
+        self.assertTrue(flasher.prepare_firmware(
+            self.spec, "COM8", 921600, True, port_vid=0x303A,
+            preentered_download=True,
+        ))
+        self.assertEqual(len(self.calls), 1)
+        read = self.calls[0]
+        self.assertIn("read-flash", read)
+        self.assertEqual(read[read.index("--before") + 1], "no-reset")
+        self.assertEqual(read[read.index("--after") + 1], "no-reset")
+        write = flasher.build_write_argv(
+            self.spec, "COM8", 921600, True, initial_no_reset=True)
+        self.assertEqual(write[write.index("--before") + 1], "no-reset")
+        self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
+
     def test_normal_update_reads_layout_before_writing_and_skips_fs(self):
         # Same 0xC00-byte table produced from the pinned CrowPanel 16 MB CSV.
         self.assertEqual(hashlib.sha256(self.device_table[:0xC00]).hexdigest(),

@@ -498,7 +498,7 @@ def validate_layout_images(parts):
         raise ValueError("для записи разметки нужны bootloader.bin и partitions.bin")
 
 
-def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False, port_vid=None):
+def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False, port_vid=None, preentered_download=False):
     """Preflight before any erase/write; return whether ESP is left in download mode.
 
     The default update writes the application and boot_app0 OTA selector only.
@@ -516,7 +516,10 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     # Resolve USB reset behavior exactly once and keep it through preflight,
     # erase (when explicitly requested), and the subsequent flash write.
     m.pop("_reset_modes", None)
-    m["_reset_modes"] = reset_modes_for_port(port, vid_hint=port_vid)
+    m["_reset_modes"] = (("no-reset", "watchdog-reset") if preentered_download
+                         else reset_modes_for_port(port, vid_hint=port_vid))
+    if preentered_download:
+        print("ПДА переведён в ROM Download Mode командой через USB J2; повторный reset не выполняется.")
 
     if erase_all:
         if skip_fs:

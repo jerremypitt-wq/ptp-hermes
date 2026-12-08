@@ -183,8 +183,9 @@ def update_theme_palette(profile: object, theme_id: str, variant_name: str,
 
 ACCESS_PERMISSION_LABELS = {
     "chat.announcements.send": "Отправлять сообщения в канал объявлений",
-    "map.poi.publish.global": "Публиковать точки на общей карте",
-    "map.poi.delete.any": "Удалять чужие точки на общей карте",
+    "map.poi.publish.global": "Создавать общие точки на карте",
+    "map.poi.edit.any": "Редактировать любые общие точки",
+    "map.poi.delete.any": "Удалять любые общие точки",
 }
 
 def update_access_profile(profile: object, legacy_rank_index: int,

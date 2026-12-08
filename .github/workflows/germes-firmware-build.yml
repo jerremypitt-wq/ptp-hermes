@@ -12,6 +12,8 @@ on:
       - 'tools/tests/test_build_menu.py'
       - 'tools/tests/test_meshtastic_auth_context.py'
       - 'tools/tests/test_game_grant_wire.py'
+      - 'tools/tests/test_game_authority.py'
+      - 'tools/flasher/requirements.txt'
       - 'tools/tests/test_service_center_profiles.py'
       - 'tools/tests/test_dossier_identity_wire.py'
       - 'tools/service_center/**'
@@ -36,6 +38,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Install host cryptography test dependency
+        run: python -m pip install 'cryptography>=44,<47'
       - name: Run build and packaging regression tests
         run: |
           python -m unittest \
@@ -43,7 +47,8 @@ jobs:
             tools.tests.test_build_menu \
             tools.tests.test_build_auto_package \
             tools.tests.test_service_center_profiles \
-            tools.tests.test_game_grant_wire
+            tools.tests.test_game_grant_wire \
+            tools.tests.test_game_authority
           python tools/tests/test_dossier_identity_wire.py
 
   firmware:
@@ -67,7 +72,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install build tools
-        run: python -m pip install 'platformio==6.1.19' 'pillow>=10,<13'
+        run: python -m pip install 'platformio==6.1.19' 'pillow>=10,<13' 'cryptography>=44,<47'
       - name: Pin the pioarduino hybrid-build environment
         shell: bash
         run: |
@@ -80,7 +85,7 @@ jobs:
         run: |
           python tools/tests/test_build_menu.py
           python tools/tests/test_meshtastic_auth_context.py
-          python -m unittest tools.tests.test_game_grant_wire
+          python -m unittest tools.tests.test_game_grant_wire tools.tests.test_game_authority
           python tools/tests/test_dossier_identity_wire.py
       - name: Build and package firmware and LittleFS
         shell: bash

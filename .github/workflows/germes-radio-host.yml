@@ -118,7 +118,7 @@ on:
       - tools/tests/test_firmware_build_envs.py
       - tools/tests/test_history_archive_runtime.py
       - tools/tests/test_history_safe_write_runtime.py
-      - tools/tests/test_message_lengths_runtime.py
+      - tools/tests/test_map_radio_runtime.py
       - tools/tests/test_deviceui_text.py
       - fw/deviceui_text.py
       - bin/patch_deviceui_text.py

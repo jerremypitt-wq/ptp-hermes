@@ -33,6 +33,9 @@ class FakeFlasherApi:
         self.run_calls.append(list(argv))
         return self.result
 
+    def run_esptool_resilient(self, argv):
+        return self.run_esptool(argv)
+
 
 class FakeSerial:
     instances = []

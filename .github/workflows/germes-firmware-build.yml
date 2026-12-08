@@ -1,4 +1,4 @@
-name: Germes firmware build
+name: Horizon OS firmware build
 
 on:
   workflow_dispatch:
@@ -7,6 +7,11 @@ on:
       - '.github/workflows/germes-firmware-build.yml'
       - '.github/workflows/horizon-os-offline-release.yml'
       - 'fw/pio-constraints.txt'
+      - 'tools/build/**'
+      - 'tools/tests/test_build_auto_package.py'
+      - 'tools/tests/test_build_bat_windows.py'
+      - 'tools/tests/test_device_service_usb.py'
+      - 'tools/flasher/**'
       - 'tools/tests/test_firmware_build_envs.py'
       - 'tools/tests/test_usb_service_protocol_wire.py'
       - 'tools/tests/test_profile_bundle.py'
@@ -152,13 +157,13 @@ jobs:
       - name: Mark artifacts as not hardware tested
         shell: bash
         run: |
-          compgen -G 'germes-*-${{ matrix.panel }}in.zip' > /dev/null
+          compgen -G 'horizon-os-*-${{ matrix.panel }}in.zip' > /dev/null
           printf '%s\n' 'CI build only. NOT tested on hardware. Do not use for deployment without device verification and backups.' > CI-FIRMWARE-UNTESTED.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Germes-firmware-${{ matrix.panel }}-CI-UNTESTED
+          name: HorizonOS-firmware-${{ matrix.panel }}-CI-UNTESTED
           path: |
-            germes-*-${{ matrix.panel }}in.zip
+            horizon-os-*-${{ matrix.panel }}in.zip
             CI-FIRMWARE-UNTESTED.txt
             firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes/germes-audit.json
           if-no-files-found: error

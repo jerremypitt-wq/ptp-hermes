@@ -217,6 +217,30 @@ check("fatal-extract", flasher._fatal_line(
     "Connecting...\nA fatal error occurred: Failed to connect to ESP32-S3: nope")
     == "Failed to connect to ESP32-S3: nope")
 
+print("== esptool connection fallback ==")
+retry_calls = []
+def timeout_then_ok(argv):
+    retry_calls.append(argv[argv.index("--baud") + 1])
+    if len(retry_calls) == 1:
+        return 2, "esptool: Write timeout"
+    return 0, None
+
+with patch.object(flasher, "run_esptool", side_effect=timeout_then_ok):
+    code, error = flasher.run_esptool_resilient(
+        ["--chip", "esp32s3", "--port", "COM8", "--baud", "921600", "--before", "no-reset", "erase-flash"])
+check("esptool-timeout-baud-fallback", code == 0 and error is None
+      and retry_calls == ["921600", "460800"], str(retry_calls))
+
+busy_calls = []
+def busy_once(argv):
+    busy_calls.append(argv[argv.index("--baud") + 1])
+    return 2, "could not open port 'COM8': PermissionError access is denied"
+
+with patch.object(flasher, "run_esptool", side_effect=busy_once):
+    code, error = flasher.run_esptool_resilient(
+        ["--chip", "esp32s3", "--port", "COM8", "--baud", "921600", "--before", "no-reset", "erase-flash"])
+check("esptool-busy-no-retry", code == 2 and len(busy_calls) == 1, str(busy_calls))
+
 
 def fake_ports():
     return [P("COM3", 0x303A, "USB Serial/JTAG")], None

@@ -164,7 +164,7 @@ class WindowsBuildBatTests(unittest.TestCase):
             with self.subTest(choice=choice):
                 result, trace = self.invoke(user_input=choice + "\n")
                 self.assert_success(result)
-                self.assertIn("Какую прошивку", result.stdout)
+                self.assertIn("Какую аппаратную цель Horizon OS", result.stdout)
                 self.assertEqual(trace, [entry for panel in panels for entry in (
                     ["maps", panel, None], ["build", panel, True])]
                     + [["package", ["--panel", panel, "--unique"]] for panel in panels])
@@ -200,7 +200,7 @@ class WindowsBuildBatTests(unittest.TestCase):
             with self.subTest(args=args):
                 result, trace = self.invoke(args)
                 self.assert_success(result)
-                self.assertNotIn("Какую прошивку", result.stdout)
+                self.assertNotIn("Какую аппаратную цель Horizon OS", result.stdout)
                 self.assertEqual(trace, expected + [["package", pkg] for pkg in packages])
                 self.assertIn("СБОРКА И УПАКОВКА ГОТОВЫ", result.stdout)
 
@@ -217,7 +217,7 @@ class WindowsBuildBatTests(unittest.TestCase):
         result, trace = self.invoke(("--help",))
         self.assert_success(result)
         self.assertEqual(trace, [])
-        self.assertNotIn("Какую прошивку", result.stdout)
+        self.assertNotIn("Какую аппаратную цель Horizon OS", result.stdout)
         self.assertNotIn("ШАГ 1 ГОТОВ", result.stdout)
 
         result, trace = self.invoke(("--panel", "35"), extra_env={"TEST_BUILD_FAIL": "1"})

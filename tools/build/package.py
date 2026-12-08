@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""ZIP-пакет прошивки в 1 команду (шаг 2 из 2, после build.py).
+"""ZIP-пакет Horizon OS в 1 команду (шаг 2 из 2, после build.py).
 
 Запуск из корня репозитория (каталог не важен):
   py -3.13 tools\\build\\package.py
-  py -3.13 tools\\build\\package.py --out germes-1.7.0-dio --flash-mode dio
+  py -3.13 tools\\build\\package.py --out horizon-os-1.7.0-dio --flash-mode dio
 или двойным кликом: package.bat
 
-Имя пакета по умолчанию - germes-<версия из исходников>. Тонкая обёртка
+Имя пакета по умолчанию - horizon-os-<версия из исходников>. Тонкая обёртка
 над tools/flasher/make_package.py с зафиксированными путями.
 """
 import argparse
@@ -39,7 +39,7 @@ def main(argv=None, root=None):
     ap.add_argument("--all", action="store_true",
                     help="упаковать ВСЕ собранные панели (пропускает несобранные)")
     ap.add_argument("--out", default="",
-                    help="каталог/имя пакета (по умолчанию germes-<версия>-<NN>in)")
+                    help="каталог/имя пакета (по умолчанию horizon-os-<версия>-<NN>in)")
     ap.add_argument("--name", default="", help="имя пакета в манифесте")
     ap.add_argument("--flash-mode", default="", help="оверрайд режима SPI flash")
     ap.add_argument("--flash-freq", default="", help="оверрайд частоты SPI flash")
@@ -140,10 +140,10 @@ def package_one(args, hzbuild, root, ver, panel):
     if args.out:
         out = args.out
     elif ver:
-        out = f"germes-{ver}-{suffix}"
+        out = f"horizon-os-{ver}-{suffix}"
     else:
         print("ОШИБКА: версию из исходников не прочитать - укажи имя явно: "
-              "package.py --out germes-X.Y.Z")
+              "package.py --out horizon-os-X.Y.Z")
         return 1
 
     build = os.path.join(root, hzbuild.FW_DIR_NAME, ".pio", "build", env)
@@ -207,7 +207,7 @@ def package_one(args, hzbuild, root, ver, panel):
     else:
         print(f"Версии совпали: прошивка v{fw}. Пакет честный.")
     if not args.no_zip:
-        print("Дальше: GermesFlasher.exe (поле) или "
+        print("Дальше: HorizonServiceCenter.exe (поле) или "
               f"{sys.executable} tools\\flasher\\flasher_gui.py (исходники).")
     return 0
 

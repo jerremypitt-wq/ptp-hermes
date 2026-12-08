@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Сборка прошивки Гермеса в 1 команду (шаг 1 из 2).
+"""Сборка единой прошивки Horizon OS в 1 команду (шаг 1 из 2).
 
 Запуск из корня репозитория (каталог не важен - скрипт сам встанет в корень):
   py -3.13 tools\\build\\build.py --choose --package
@@ -212,7 +212,7 @@ def ensure_firmware_envs(root, fw):
                 os.unlink(staged)
     except OSError as e:
         raise Fail(f"не удалось установить окружения PlatformIO: {e}") from e
-    print(f"Окружения Гермеса установлены: {target}")
+    print(f"Целевые окружения Horizon OS установлены: {target}")
 
 
 def ensure_overlay(root, fw, py, env=None):
@@ -230,7 +230,7 @@ def ensure_overlay(root, fw, py, env=None):
     # Гермеса в firmware-hz на первой применённой версии (эпоха 1.7.0) -
     # компилятор не видел правки 1.7.1+. overlay.py идемпотентен
     # (перекопирование + бекап tftSetup только в первый раз), повтор безопасен.
-    print("Синхронизирую оверлей Гермеса (fw/overlay.py)...")
+    print("Синхронизирую оверлей Horizon OS (fw/overlay.py)...")
     ov = os.path.join(root, "fw", "overlay.py")
     # Панель передаём ЯВНО. Раньше оверлей звался без --panel и по умолчанию
     # брал 7.0": при сборке 3.5"/5" в дерево ложился config.h от 7.0", и
@@ -379,7 +379,7 @@ def _version_in(path):
 
 
 def read_overlay_version(fw):
-    """Версия Гермеса в ОВЕРЛЕЕ (то, что реально увидит компилятор).
+    """Версия Horizon OS в ОВЕРЛЕЕ (то, что реально увидит компилятор).
 
     Штамп сборки берётся отсюда, а не из корня репозитория: иначе рассинхрон
     оверлея даст «честный» пакет со старьём внутри. None если не нашли.
@@ -388,7 +388,7 @@ def read_overlay_version(fw):
 
 
 def read_version(root):
-    """Версия Гермеса из исходников (для имени пакета). None если не нашли."""
+    """Версия Horizon OS из исходников (для имени пакета). None если не нашли."""
     return _version_in(os.path.join(root, "src", "germes", "GermesStrings.h"))
 
 
@@ -415,7 +415,7 @@ def build_one(root, fw, py, panel, with_fs=True):
 
 def choose_panel():
     """Запросить явный выбор до скачивания зависимостей и запуска сборки."""
-    print("\nКакую прошивку Гермеса собрать?")
+    print("\nКакую аппаратную цель Horizon OS собрать?")
     choices = {str(number): panel for number, panel in enumerate(PANEL_ORDER, 1)}
     for number, panel in choices.items():
         print(f"  {number} - {PANEL_NAMES[panel]}")
@@ -444,7 +444,7 @@ def choose_panel():
 def main(argv=None, root=None):
     global ENV
     ap = argparse.ArgumentParser(
-        description="Сборка прошивки ПТК «Гермес» (шаг 1 из 2).",
+        description="Сборка единой прошивки Horizon OS (шаг 1 из 2).",
         epilog="Примеры: build.py --choose | build.py --panel 35 | "
                "build.py --all | build.py 50 --no-fs")
     ap.add_argument("panel_short", nargs="?", choices=list(PANEL_ORDER),
@@ -516,7 +516,7 @@ def main(argv=None, root=None):
         print("\nПрервано пользователем.")
         return 1
     ver = read_version(root) or "?"
-    print(f"\nШАГ 1 ГОТОВ. Версия Гермеса в исходниках: {ver}.")
+    print(f"\nШАГ 1 ГОТОВ. Версия Horizon OS: {ver}.")
     for env in done:
         print(f"  собран образ: {FW_DIR_NAME}/.pio/build/{env}")
     package_args = [["--panel", panel] for panel in panels]

@@ -12,11 +12,11 @@ from build_firmware_catalog import build_catalog
 def stage_release_catalog(packages_dir, catalog_dir):
     source = Path(packages_dir).resolve()
     target = Path(catalog_dir).resolve()
-    packages = sorted(source.glob("germes-*.zip"))
+    packages = sorted(source.glob("horizon-os-*.zip"))
     if not packages:
         raise ValueError(
-            f"No firmware ZIPs found in {source}. Build both 3.5-inch and 5-inch "
-            "firmware packages first; an empty catalog is not a releasable installer."
+            f"No Horizon OS ZIPs found in {source}. Build the unified Horizon OS firmware "
+            "for the supported 3.5-inch and 5-inch boards first."
         )
     target.parent.mkdir(parents=True, exist_ok=True)
     # Validate/copy the complete set away from the live catalog first. A bad

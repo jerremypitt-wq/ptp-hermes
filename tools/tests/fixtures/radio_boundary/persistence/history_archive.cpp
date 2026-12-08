@@ -4,6 +4,9 @@
 #include <cassert>
 #include <string>
 namespace HzDossierProfileRuntime {
+// GermesStrings links the optional stable-rank resolver after profile runtime
+// was introduced. This archive-only fixture deliberately models no active profile.
+bool rankIndexForKey(const char *, uint8_t &) { return false; }
 bool loaded() { return false; }
 bool groupIndexForKey(const char *, uint8_t &) { return false; }
 }

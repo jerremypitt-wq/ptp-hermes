@@ -286,7 +286,6 @@ class App(tk.Tk):
             pass
         self.q = queue.Queue()
         self._log_buffer = []
-        self.diagnostic_window = None
         self.diagnostic_text = None
         self.pkg = None
         self.pkg_baud = 921600
@@ -365,7 +364,7 @@ class App(tk.Tk):
             self.nav_buttons[key] = button
         tk.Frame(rail, bg="#293740", height=1).pack(fill=tk.X, padx=16, pady=16)
         self.diagnostics_button = ttk.Button(rail, text="◌   Диагностика", style="Nav.TButton",
-                   command=self.open_diagnostics)
+                   command=lambda: self.show_page("diagnostics"))
         self.diagnostics_button.pack(fill=tk.X, padx=10, pady=3)
         tk.Label(rail, text="HORIZON OS\nСервисная среда", justify=tk.LEFT,
                  bg="#111920", fg="#657783", font=("Segoe UI", 8)).pack(
@@ -398,6 +397,7 @@ class App(tk.Tk):
         self.pages["firmware"] = ttk.Frame(self.page_host)
         self.pages["profiles"] = ttk.Frame(self.page_host)
         self.pages["maps"] = ttk.Frame(self.page_host)
+        self.pages["diagnostics"] = ttk.Frame(self.page_host)
         for page in self.pages.values():
             page.grid(row=0, column=0, sticky="nsew")
             page.grid_remove()
@@ -513,6 +513,7 @@ class App(tk.Tk):
 
         self._build_profile_page()
         self._build_map_page()
+        self._build_diagnostics_page()
         self.show_page("overview")
 
     def _build_map_page(self):
@@ -536,6 +537,7 @@ class App(tk.Tk):
             "firmware": ("Прошивка", "Установка обновлений, обслуживание прошивки и данных устройства"),
             "profiles": ("Редактор профилей", "Настройка меню, оформления и стартового профиля ПДА"),
             "maps": ("Карты", "Единое рабочее пространство карт, этажей и общих точек"),
+            "diagnostics": ("Диагностика", "Живой журнал USB, прошивки и ошибок Service Center"),
         }
         title, subtitle = titles[page]
         self.page_title.configure(text=title)
@@ -2127,53 +2129,57 @@ class App(tk.Tk):
         except tk.TclError:
             pass
 
-    def open_diagnostics(self):
-        """Open a live, selectable diagnostic log with one-click clipboard export."""
-        window = self.diagnostic_window
-        if window is not None and window.winfo_exists():
-            window.deiconify()
-            window.lift()
-            return
-        window = tk.Toplevel(self)
-        self.diagnostic_window = window
-        window.title("Горизонт — журнал диагностики")
-        window.geometry("960x620")
-        window.minsize(620, 360)
-        shell = ttk.Frame(window, padding=12)
-        shell.pack(fill=tk.BOTH, expand=True)
-        shell.rowconfigure(0, weight=1)
-        shell.columnconfigure(0, weight=1)
+    def _build_diagnostics_page(self):
+        """Diagnostics is a first-class workspace page, not a detached editor window."""
+        page = self.pages["diagnostics"]
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(1, weight=1)
+        toolbar = ttk.Frame(page, style="Card.TFrame", padding=12)
+        toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        ttk.Label(toolbar, text="ЖУРНАЛ СОБЫТИЙ", style="Section.TLabel").pack(
+            side=tk.LEFT, padx=(0, 18))
+        ttk.Button(toolbar, text="Копировать весь лог",
+                   command=self.copy_diagnostics).pack(side=tk.LEFT, padx=4)
+        ttk.Button(toolbar, text="Выделить всё",
+                   command=self.select_all_diagnostics).pack(side=tk.LEFT, padx=4)
+        ttk.Button(toolbar, text="Сохранить…", command=self.save_log).pack(
+            side=tk.LEFT, padx=4)
+        ttk.Label(toolbar, text="Лог обновляется автоматически",
+                  style="Muted.TLabel").pack(side=tk.RIGHT)
+        card = ttk.Frame(page, style="Card.TFrame", padding=10)
+        card.grid(row=1, column=0, sticky="nsew")
+        card.rowconfigure(0, weight=1)
+        card.columnconfigure(0, weight=1)
         viewer = scrolledtext.ScrolledText(
-            shell, wrap=tk.NONE, state=tk.NORMAL, font=("Consolas", 10),
+            card, wrap=tk.NONE, state=tk.DISABLED, font=("Consolas", 10),
             bg="#10171d", fg="#d2dedf", insertbackground="#ffffff",
             selectbackground="#285b69", relief="flat", padx=10, pady=8)
-        viewer.grid(row=0, column=0, columnspan=4, sticky="nsew")
-        viewer.insert("1.0", "".join(self._log_buffer))
-        viewer.config(state=tk.DISABLED)
-        viewer.see(tk.END)
-        self.diagnostic_text = viewer
-
-        def copy_all():
-            text = viewer.get("1.0", "end-1c")
-            window.clipboard_clear()
-            window.clipboard_append(text)
-            window.update()
-            self.status_var.set(f"Журнал скопирован ({len(text)} символов)")
-
-        ttk.Button(shell, text="Копировать весь лог", command=copy_all).grid(
-            row=1, column=0, sticky="w", pady=(10, 0))
-        ttk.Button(shell, text="Выделить всё", command=lambda: (
-            viewer.config(state=tk.NORMAL), viewer.tag_add("sel", "1.0", "end-1c"),
-            viewer.config(state=tk.DISABLED), viewer.focus_set())).grid(
-            row=1, column=1, sticky="w", padx=8, pady=(10, 0))
-        ttk.Button(shell, text="Сохранить…", command=self.save_log).grid(
-            row=1, column=2, sticky="w", pady=(10, 0))
-        ttk.Button(shell, text="Закрыть", command=window.destroy).grid(
-            row=1, column=3, sticky="e", pady=(10, 0))
+        viewer.grid(row=0, column=0, sticky="nsew")
         viewer.bind("<Control-a>", lambda event: (
             viewer.config(state=tk.NORMAL), viewer.tag_add("sel", "1.0", "end-1c"),
             viewer.config(state=tk.DISABLED), "break"))
-        window.protocol("WM_DELETE_WINDOW", window.destroy)
+        self.diagnostic_text = viewer
+
+    def open_diagnostics(self):
+        """Navigate to the integrated diagnostics workspace."""
+        self.show_page("diagnostics")
+
+    def copy_diagnostics(self):
+        viewer = self.diagnostic_text
+        text = viewer.get("1.0", "end-1c") if viewer is not None else "".join(self._log_buffer)
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update()
+        self.status_var.set(f"Журнал скопирован ({len(text)} символов)")
+
+    def select_all_diagnostics(self):
+        viewer = self.diagnostic_text
+        if viewer is None:
+            return
+        viewer.config(state=tk.NORMAL)
+        viewer.tag_add("sel", "1.0", "end-1c")
+        viewer.config(state=tk.DISABLED)
+        viewer.focus_set()
 
     def log_line(self, s):
         text = str(s)
@@ -2181,19 +2187,14 @@ class App(tk.Tk):
         if len(self._log_buffer) > DIAGNOSTIC_LINE_CAP:
             del self._log_buffer[:len(self._log_buffer) - DIAGNOSTIC_LINE_CAP]
         viewer = self.diagnostic_text
-        if viewer is not None and self.diagnostic_window is not None:
+        if viewer is not None:
             try:
-                if self.diagnostic_window.winfo_exists():
-                    viewer.config(state=tk.NORMAL)
-                    viewer.insert(tk.END, text)
-                    viewer.see(tk.END)
-                    viewer.config(state=tk.DISABLED)
-                else:
-                    self.diagnostic_text = None
-                    self.diagnostic_window = None
+                viewer.config(state=tk.NORMAL)
+                viewer.insert(tk.END, text)
+                viewer.see(tk.END)
+                viewer.config(state=tk.DISABLED)
             except tk.TclError:
                 self.diagnostic_text = None
-                self.diagnostic_window = None
         self.log.config(state=tk.NORMAL)
 
         self.log.insert(tk.END, text)

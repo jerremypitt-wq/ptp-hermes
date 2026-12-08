@@ -71,7 +71,8 @@ int main()
     assert(encode(invalid, broken, sizeof(broken)) == 0);
     makeFrame(invalid, EVENT, 1, 1, hi, sizeof(hi));
     assert(encode(invalid, broken, sizeof(broken)) == 0);
-    makeFrame(invalid, REQUEST, 1, 1, hi, MAX_PAYLOAD + 1);
+    makeFrame(invalid, REQUEST, 1, 1, hi, sizeof(hi));
+    invalid.payloadLength = MAX_PAYLOAD + 1;
     assert(encode(invalid, broken, sizeof(broken)) == 0);
 
     // Stream parser handles every split point and preserves frame order.

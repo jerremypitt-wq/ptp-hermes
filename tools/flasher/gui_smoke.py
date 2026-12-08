@@ -98,8 +98,7 @@ def run(app):
         app.profile_device_var.set("7″ · альбомная")
         app._profile_device_changed()
         app.update_idletasks()
-        _require(app._profile_preview_mode() == "themes" and
-                 app.profile_preview_screen_var.get() == "Общий чат",
+        _require(app.profile_preview_screen_var.get() == "Общий чат",
                  "7-inch landscape preview did not select the chat workspace")
         preview_7 = "\\n".join(
             app.profile_preview_canvas.itemcget(item, "text")

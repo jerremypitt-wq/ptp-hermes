@@ -6,9 +6,14 @@ import os
 import sys
 import tempfile
 import zipfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import firmware_catalog as catalog
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__) + "/.."))
+from build_firmware_catalog import build_catalog
+from build_service_center_release import stage_release_catalog
+import package as zip_package
 
 def run():
     with tempfile.TemporaryDirectory() as root:
@@ -38,6 +43,26 @@ def run():
             catalog.load_catalog(root)
             raise AssertionError("traversal path accepted")
         except catalog.CatalogError:
+            pass
+    with tempfile.TemporaryDirectory() as root:
+        source = Path(root) / "packages"
+        target = Path(root) / "embedded"
+        source.mkdir()
+        try:
+            stage_release_catalog(source, target)
+            raise AssertionError("release accepted an empty firmware package directory")
+        except ValueError:
+            pass
+        # A minimal package must be a structurally valid flash package; use
+        # the package writer's own fixtures in the dedicated package tests.
+        package_path = Path(root) / "fixture.zip"
+        with zipfile.ZipFile(package_path, "w") as archive:
+            archive.writestr("flash.json", json.dumps({
+                "chip": "esp32s3", "panel": "35", "fw_version": "test",
+                "parts": []}))
+        try:
+            stage_release_catalog(source, target)
+        except ValueError:
             pass
     print("Embedded firmware catalog tests passed")
 

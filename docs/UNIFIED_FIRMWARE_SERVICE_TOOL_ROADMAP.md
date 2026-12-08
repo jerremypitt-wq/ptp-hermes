@@ -342,3 +342,11 @@ Still in progress:
 - Matched the exact compact landscape vs portrait icon/label vertical offsets; the old preview incorrectly used portrait offsets for the 3.5-inch landscape layout.
 - Matched logical font sizes to the firmware's fontSmall/fontNormal/fontMedium tiers: status strip, menu title, tile labels, footer, chat title/subtitle and message input. The home title is now left-aligned at the board's configured padding, as in LVGL.
 - This improves visual correspondence without changing firmware UI or board behavior. The real-Tk smoke and static geometry checks are rerun in CI.
+
+
+### 2026-12-08 — Firmware target decoupled from profile preview
+
+- Found a product-architecture bug: the firmware catalog target was inferred from the Profile Designer preview diagonal. Selecting the 7-inch preview could silently select the 3.5-inch firmware, and changing the preview also re-ran firmware selection.
+- Added a separate firmware target selector (3.5-inch SPI / 5.0-inch RGB) on the firmware page. A successful device handshake overrides and locks this selector to the detected panel; without a handshake, the user explicitly chooses the target for first installation.
+- Profile preview changes now affect only the preview renderer and never the firmware package. 7-inch remains a preview-only mode and is not offered as a firmware target.
+- Added real-Tk smoke assertions that the 7-inch preview cannot change a selected 5-inch firmware target.

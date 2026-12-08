@@ -38,9 +38,20 @@ class UiRtcAudit(unittest.TestCase):
 #include <cctype>
 #include <string>
 struct GermesRtc {
-    bool found=true; uint8_t regs[7]={};
-    bool readRegs(uint8_t, uint8_t *out, uint8_t size) const {memcpy(out,regs,size);return true;}
-    uint32_t getEpoch() const;
+    bool found=true, vl=false, readOk=true, writeOk=true, beginOk=true;
+    uint8_t regs[7]={};
+    unsigned begins=0;
+    uint32_t lastWritten=0;
+    bool begin() { ++begins; found=beginOk; return found; }
+    bool readRegs(uint8_t, uint8_t *out, uint8_t size) const {
+        if(!readOk) return false; memcpy(out,regs,size); return true;
+    }
+    bool writeRegs(uint8_t reg,const uint8_t *data,uint8_t size) {
+        if(!writeOk || reg<2 || (size_t)(reg-2)+size>sizeof(regs)) return false;
+        memcpy(regs+reg-2,data,size); return true;
+    }
+    uint32_t getEpoch();
+    bool setEpoch(uint32_t);
 };
 constexpr uint8_t kRegSec=2,kVL=0x80;
 struct Object { void *data=nullptr; std::string text; };
@@ -68,7 +79,7 @@ struct GermesUI {
     static void cbChatNavDm(lv_event_t *);
 };
 '''
-        source += '\n'.join(function(rtc, n) for n in ('bcd2bin', 'toEpoch', 'GermesRtc::getEpoch'))
+        source += '\\n'.join(function(rtc, n) for n in ('bcd2bin', 'bin2bcd', 'validBcd', 'toEpoch', 'fromEpoch', 'GermesRtc::getEpoch', 'GermesRtc::setEpoch'))
         source += '\n'.join(function(chat, n) for n in ('GermesUI::cbChatNav', 'GermesUI::cbChatNavDm'))
         source += function(setup, 'GermesUI::cbSetApplyPin')
         source += r'''
@@ -88,6 +99,16 @@ int main() {
     rtc.regs[0]=0x1a;assert(!rtc.getEpoch()); // invalid BCD that used to become 20 seconds
     memcpy(rtc.regs,valid,7);rtc.regs[3]=0x31;assert(!rtc.getEpoch());
     memcpy(rtc.regs,valid,7);rtc.regs[0]=0x80;assert(!rtc.getEpoch());
+    memcpy(rtc.regs,valid,7);rtc.regs[5]=0x82;assert(!rtc.getEpoch()); // unsupported 1900s century
+    // The RTC is rediscovered after the shared bus recovers.
+    memcpy(rtc.regs,valid,7);rtc.found=false;rtc.begins=0;
+    assert(rtc.getEpoch()==1709164800 && rtc.begins==1 && rtc.found);
+    rtc.readOk=false;assert(rtc.getEpoch()==0 && !rtc.found);
+    rtc.readOk=true;assert(rtc.getEpoch()==1709164800 && rtc.begins==2 && rtc.found);
+    // Setting time must be read back; a failed write is never reported as success.
+    assert(rtc.setEpoch(1709164800) && rtc.lastWritten==1709164800);
+    rtc.writeOk=false;assert(!rtc.setEpoch(1709164860));
+    assert(!rtc.setEpoch(0));
     GermesUI ui;Object object;lv_event_t e{&ui,&object};
     uint32_t ids[]={1,0x7fffffff,0x80000000,0xdeadbeef,0xfffffffe};
     for(auto id:ids) {

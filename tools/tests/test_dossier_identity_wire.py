@@ -25,6 +25,24 @@ int main() {
   assert(!encode(wire,sizeof(wire),"rank.0","group.x",0,""));
   assert(decode("GM:DOSSIER2:rank.0:group.horizon.7:1700000000:with:colon",b));
   assert(!strcmp(b.callsign,"with:colon"));
+  // Failed decodes must not partially overwrite the caller's last good record.
+  Beacon preserved = b;
+  assert(!decode("GM:DOSSIER2:rank.0:group.x:4294967296:bad", b));
+  assert(!strcmp(b.rankId, preserved.rankId) && !strcmp(b.groupId, preserved.groupId));
+  assert(!strcmp(b.callsign, preserved.callsign) && b.epoch == preserved.epoch);
+  assert(!decode("GM:DOSSIER2::group.x:0:name", b));
+  assert(!decode("GM:DOSSIER2:rank.0:group.x::name", b));
+  assert(!decode("GM:DOSSIER2:rank.0:group.x:0:", b));
+  assert(!decode("GM:DOSSIER2:rank.0:group.x:0:name\\rforged", b));
+  char longCall[40]; memset(longCall, 'x', sizeof(longCall)); longCall[39] = 0;
+  assert(encode(wire, sizeof(wire), "rank.0", "group.x", 0, longCall));
+  longCall[39] = 'x';
+  assert(!encode(wire, sizeof(wire), "rank.0", "group.x", 0, longCall));
+  assert(!encode(wire, sizeof(wire), "rank.0", "group.x", 0, "bad\\ncall"));
+  assert(!encode(wire, 12, "rank.0", "group.x", 0, "callsign"));
+  assert(!encode(wire, sizeof(wire), "rank..0", "group.x", 0, "callsign"));
+  assert(!encode(wire, sizeof(wire), "rank.0", "group.x/evil", 0, "callsign"));
+  assert(!HzDossierIdentity::validKey("group.hermes.10", strlen("group.hermes.10")));
   assert(HzDossierProfileMap::rankIndex("rank.0")==0);
   assert(HzDossierProfileMap::rankIndex("rank.3")==3);
   assert(HzDossierProfileMap::rankIndex("rank.unknown")==0);

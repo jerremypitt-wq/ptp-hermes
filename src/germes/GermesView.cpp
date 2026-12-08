@@ -4,6 +4,7 @@
 
 #include "germes/GermesView.h"
 #include "germes/HzDossierProfileMap.h"
+#include "germes/HzDossierProfileRuntime.h"
 #ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
 #include "germes/HzPendingTextAuth.h"
 #include "mesh/NodeDB.h" // авторитетный ключ и signer-state после проверки Router
@@ -110,6 +111,7 @@ GermesView &GermesView::instance(void)
     if (!gui) {
         // Конфиг грузим до создания драйвера: от него зависит ориентация.
         GermesConfig::instance().load();
+        HzDossierProfileRuntime::load();
         // Язык и бренд применяем до первой строки интерфейса: заставка уже
         // должна быть на выбранном языке и с выбранным названием.
         GermesLang::set((GermesLang::Lang)GermesConfig::instance().lang);

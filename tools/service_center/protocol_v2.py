@@ -41,6 +41,9 @@ def encode_frame(kind, command, sequence, payload=b""):
         raise FrameError("command must fit uint16")
     if not 0 <= int(sequence) <= 0xFFFF:
         raise FrameError("sequence must fit uint16")
+    if (kind == EVENT and int(sequence) != 0) or (
+            kind != EVENT and int(sequence) == 0):
+        raise FrameError("sequence zero is reserved for unsolicited events")
     if len(payload) > MAX_PAYLOAD:
         raise FrameError(f"payload exceeds {MAX_PAYLOAD} bytes")
     header = _HEADER.pack(
@@ -61,6 +64,9 @@ def decode_frame(data, max_payload=MAX_PAYLOAD):
         raise FrameError(f"unsupported protocol version: {version}")
     if kind not in VALID_KINDS:
         raise FrameError(f"invalid frame kind: {kind}")
+    if (kind == EVENT and sequence != 0) or (
+            kind != EVENT and sequence == 0):
+        raise FrameError("invalid sequence for frame kind")
     if length > max_payload:
         raise FrameError(f"payload exceeds negotiated limit: {length}")
     expected = _HEADER.size + length + _CRC.size

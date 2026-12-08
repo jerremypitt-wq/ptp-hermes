@@ -9,7 +9,7 @@ All integers are unsigned little-endian. The HZSC/2 frame layer carries the bund
 | Field | Encoding |
 |---|---|
 | Header | `HZDP`, version u8, rank count u8, group count u8, profile ID length u8 |
-| Profile ID | ASCII, 1–96 bytes |
+| Profile ID | ASCII, 3–96 bytes |
 | Defaults | default rank legacy index u8, default group legacy index u8 |
 | Rank | legacy index u8, permission mask u8, stable ID length u8, label length u8, ASCII ID bytes (1–63 bytes), UTF-8 label bytes |
 | Group | legacy index u8, stable ID length u8, label length u8, tag length u8, ASCII ID bytes (1–63 bytes), UTF-8 label bytes, tag bytes |

@@ -58,7 +58,7 @@ def build_catalog(packages, out):
     catalog = {"schemaVersion": 1, "packages": sorted(records, key=lambda x: (x["panel"], x["version"]))}
     target = out / "catalog.json"
     temporary = target.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(temporary, target)
     return records
 

@@ -5,6 +5,8 @@ cd /d "%~dp0"
 set "NOPAUSE="
 set "RELEASE="
 if /i "%~1"=="--ci" set "NOPAUSE=1"
+rem CI creates distributable artifacts, so it must enforce the same embedded firmware catalog as a release.
+if /i "%~1"=="--ci" set "RELEASE=1"
 if /i "%~1"=="--release" set "RELEASE=1"
 rem Выбор Питона: предпочитаем 3.13 (колёса под все зависимости есть),
 rem иначе первый доступный через py, иначе bare python.

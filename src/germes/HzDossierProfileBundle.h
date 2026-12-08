@@ -1,12 +1,12 @@
 #pragma once
 
-// Allocation-free validator for the HZDP v2 portable dossier/branding bundle.
+// Allocation-free validator for the HZDP v3 dossier, branding and home-menu bundle.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 namespace HzDossierProfileBundle {
-static const uint8_t VERSION = 2;
+static const uint8_t VERSION = 3;
 static const size_t MAX_BYTES = 12288;
 static const uint8_t MAX_RANKS = 64;
 static const uint8_t MAX_GROUPS = 15;
@@ -28,16 +28,27 @@ struct Group {
     char label[49];
     char tag[13];
 };
+struct MenuSection {
+    uint8_t position;
+    uint8_t idLength;
+    uint8_t labelLength;
+    uint8_t iconLength;
+    char id[64];
+    char label[49];
+    char icon[49];
+};
 struct Bundle {
     char profileId[97];
     char appTitle[81];
     char subtitle[121];
     uint8_t rankCount;
     uint8_t groupCount;
+    uint8_t menuCount;
     uint8_t defaultRankIndex;
     uint8_t defaultGroupIndex;
     Rank ranks[MAX_RANKS];
     Group groups[MAX_GROUPS];
+    MenuSection menu[32];
 };
 
 inline bool utf8(const uint8_t *data, size_t length, size_t maximum)
@@ -102,14 +113,15 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
     const uint8_t profileLength = data[7];
     const uint8_t titleLength = data[8];
     const uint8_t subtitleLength = data[9];
+    const uint8_t menuCount = data[10];
     if (rankCount == 0 || rankCount > MAX_RANKS ||
-        groupCount == 0 || groupCount > MAX_GROUPS ||
+        groupCount == 0 || groupCount > MAX_GROUPS || menuCount == 0 || menuCount > 32 ||
         profileLength < 3 || profileLength > 96 ||
         titleLength == 0 || titleLength > 80 || subtitleLength > 120 ||
-        static_cast<size_t>(10 + profileLength + titleLength + subtitleLength + 2) > length ||
+        static_cast<size_t>(11 + profileLength + titleLength + subtitleLength + 2) > length ||
         !profileIdValid(data + 10, profileLength)) return false;
 
-    size_t offset = 10;
+    size_t offset = 11;
     memset(&out, 0, sizeof(out));
     memcpy(out.profileId, data + offset, profileLength);
     offset += profileLength;
@@ -121,6 +133,40 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
     if (subtitleLength) memcpy(out.subtitle, data + offset, subtitleLength);
     out.subtitle[subtitleLength] = '\0';
     offset += subtitleLength;
+    out.menuCount = menuCount;
+    for (uint8_t i = 0; i < menuCount; ++i) {
+        if (offset + 4 > length) return false;
+        MenuSection &section = out.menu[i];
+        section.position = data[offset++];
+        section.idLength = data[offset++];
+        section.labelLength = data[offset++];
+        section.iconLength = data[offset++];
+        if (section.position > 31 || section.position == 6 ||
+            section.idLength == 0 || section.idLength > 63 ||
+            section.labelLength == 0 || section.labelLength > 48 ||
+            section.iconLength == 0 || section.iconLength > 48 ||
+            offset + section.idLength + section.labelLength + section.iconLength > length ||
+            !optionIdValid(data + offset, section.idLength) ||
+            !utf8(data + offset + section.idLength, section.labelLength, 48) ||
+            !utf8(data + offset + section.idLength + section.labelLength, section.iconLength, 48))
+            return false;
+        if (section.idLength == 10 && memcmp(data + offset, "os.settings", 10) == 0) return false;
+        for (uint8_t j = 0; j < i; ++j) {
+            if (out.menu[j].position == section.position ||
+                (out.menu[j].idLength == section.idLength &&
+                 memcmp(out.menu[j].id, data + offset, section.idLength) == 0))
+                return false;
+        }
+        memcpy(section.id, data + offset, section.idLength);
+        section.id[section.idLength] = '\0';
+        offset += section.idLength;
+        memcpy(section.label, data + offset, section.labelLength);
+        section.label[section.labelLength] = '\0';
+        offset += section.labelLength;
+        memcpy(section.icon, data + offset, section.iconLength);
+        section.icon[section.iconLength] = '\0';
+        offset += section.iconLength;
+    }
     if (offset + 2 > length) return false;
     out.defaultRankIndex = data[offset++];
     out.defaultGroupIndex = data[offset++];

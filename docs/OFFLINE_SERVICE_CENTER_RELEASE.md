@@ -57,3 +57,10 @@ tools\flasher\build_exe.bat --release
 5. фактическая прошивка поддерживаемого ПДА, проверка загрузки и сохранности NVS/LittleFS.
 
 Не считать приложение автономным firmware installer до выполнения этих пунктов.
+
+
+## Automated CI release path
+
+The repository also contains .github/workflows/horizon-os-offline-release.yml. It builds the 3.5-inch and 5-inch firmware packages in separate Ubuntu matrix jobs, uploads them as explicitly CI-UNTESTED artifacts, downloads both into the Windows packaging job, builds the embedded SHA-256 catalog, runs desktop/Tk safety tests, packages the one-file EXE and runs the frozen GUI self-test. The resulting EXE artifact is a CI package, not hardware-verified firmware. This workflow is the preferred automated end-to-end packaging path; the local --release script is a fail-closed developer release path for already-built ZIP packages.
+
+The workflow currently does not prove a clean offline Windows VM installation or physical PDA flashing. Those remain release acceptance tests.

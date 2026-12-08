@@ -69,7 +69,7 @@ inline bool utf8(const uint8_t *data, size_t length, size_t maximum)
 
 inline bool profileIdValid(const uint8_t *data, size_t length)
 {
-    if (!data || length < 3 || length > 63) return false;
+    if (!data || length < 3 || length > 96) return false;
     for (size_t i = 0; i < length; ++i) {
         const uint8_t c = data[i];
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
@@ -81,7 +81,7 @@ inline bool profileIdValid(const uint8_t *data, size_t length)
 
 inline bool optionIdValid(const uint8_t *data, size_t length)
 {
-    if (!data || length == 0 || length > 96) return false;
+    if (!data || length == 0 || length > 63) return false;
     for (size_t i = 0; i < length; ++i) {
         const uint8_t c = data[i];
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||

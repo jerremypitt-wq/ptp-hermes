@@ -44,6 +44,11 @@ int main() {
   assert(!encode(wire, sizeof(wire), "rank.0", "group.x/evil", 0, "callsign"));
   uint8_t invalidGroup = 77;
   assert(!HzDossierProfileMap::groupIndex("group.hermes.10", invalidGroup) && invalidGroup == 77);
+  char rankKey[64], groupKey[64];
+  assert(HzDossierProfileMap::rankKey(3, rankKey, sizeof(rankKey)) && !strcmp(rankKey,"rank.3"));
+  assert(HzDossierProfileMap::groupKey(9, groupKey, sizeof(groupKey)) && !strcmp(groupKey,"group.hermes.9"));
+  assert(!HzDossierProfileMap::rankKey(4, rankKey, sizeof(rankKey)));
+  assert(!HzDossierProfileMap::groupKey(10, groupKey, sizeof(groupKey)));
   assert(HzDossierProfileMap::rankIndex("rank.0")==0);
   assert(HzDossierProfileMap::rankIndex("rank.3")==3);
   assert(HzDossierProfileMap::rankIndex("rank.unknown")==0);

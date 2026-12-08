@@ -41,7 +41,7 @@ struct GermesConvo {
     uint32_t rev = 0; // счётчик изменений (гвард перестроений UI)
 };
 
-// Досье чужого игрока, узнанное из маяка «GM:DOSSIER:» (см. GermesView).
+// Досье чужого игрока, полученное в стабильном профильном формате.
 struct GermesDossierInfo {
     char callsign[40] = "";
     uint8_t rank = 0;
@@ -110,8 +110,7 @@ class GermesStore
     void clearAll(void); // лички + каналы (память;persisted чистит контроллер)
     void clearDossiers(void); // забыть чужие досье (память + файл)
 
-    // Справочник досье (маяки): запомнить/найти по номеру узла.
-    void upsertDossier(uint32_t node, const char *callsign, uint8_t rank, uint8_t group, uint32_t now);
+    // Справочник досье (стабильные профильные ID): запомнить/найти по номеру узла.
     void upsertDossierStable(uint32_t node, const char *callsign, const char *rankId,
                              const char *groupId, uint32_t now);
     const GermesDossierInfo *findDossier(uint32_t node) const;

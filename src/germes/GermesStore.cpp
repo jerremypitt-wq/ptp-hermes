@@ -29,12 +29,6 @@ bool stableDossierKey(const char *key)
     return key && HzDossierIdentity::validKey(key, strlen(key));
 }
 
-void makeLegacyDossierKeys(uint8_t rank, uint8_t group, char *rankKey, size_t rankCap,
-                           char *groupKey, size_t groupCap)
-{
-    snprintf(rankKey, rankCap, "rank.%u", (unsigned)(rank <= 3 ? rank : 0));
-    snprintf(groupKey, groupCap, "group.hermes.%u", (unsigned)(group <= 9 ? group : 0));
-}
 
 void putU16(uint8_t *b, uint16_t v)
 {
@@ -507,29 +501,6 @@ std::vector<const GermesConvo *> GermesStore::dmList(void) const
     return out;
 }
 
-void GermesStore::upsertDossier(uint32_t node, const char *callsign, uint8_t rank, uint8_t group, uint32_t now)
-{
-    if (!node || !callsign || !*callsign)
-        return;
-    GermesDossierInfo &d = dossierDir[node];
-    GermesStrings::copyUtf8(d.callsign, sizeof(d.callsign), callsign);
-    d.rank = rank <= 3 ? rank : 0;
-    d.group = group <= 9 ? group : 0;
-    makeLegacyDossierKeys(d.rank, d.group, d.rankId, sizeof(d.rankId), d.groupId, sizeof(d.groupId));
-    d.hasStableKeys = true;
-    d.updated = now;
-    while (dossierDir.size() > kMaxDossierDir) {
-        auto victim = dossierDir.begin();
-        for (auto it = dossierDir.begin(); it != dossierDir.end(); ++it) {
-            if (it->second.updated < victim->second.updated)
-                victim = it;
-        }
-        if (victim->first == node) break;
-        dossierDir.erase(victim);
-    }
-    saveDossier();
-}
-
 void GermesStore::upsertDossierStable(uint32_t node, const char *callsign, const char *rankId,
                                       const char *groupId, uint32_t now)
 {
@@ -565,22 +536,16 @@ void GermesStore::saveDossier(void)
     char line[256];
     for (auto &kv : dossierDir) {
         const GermesDossierInfo &d = kv.second;
-        if (!d.callsign[0]) continue;
+        if (!d.callsign[0] || !stableDossierKey(d.rankId) || !stableDossierKey(d.groupId))
+            continue;
         char cs[sizeof(d.callsign)];
         strncpy(cs, d.callsign, sizeof(cs) - 1);
         cs[sizeof(cs) - 1] = '\0';
         for (char *p = cs; *p; ++p) if (*p == '\r' || *p == '\n') *p = '?';
-        char rk[sizeof(d.rankId)], gk[sizeof(d.groupId)];
-        if (d.hasStableKeys && stableDossierKey(d.rankId) && stableDossierKey(d.groupId)) {
-            strncpy(rk, d.rankId, sizeof(rk) - 1); rk[sizeof(rk) - 1] = '\0';
-            strncpy(gk, d.groupId, sizeof(gk) - 1); gk[sizeof(gk) - 1] = '\0';
-        } else {
-            makeLegacyDossierKeys(d.rank, d.group, rk, sizeof(rk), gk, sizeof(gk));
-        }
-        int n = snprintf(line, sizeof(line), "v2 %08x %u %u %u %s %s %s\n",
-                         (unsigned)kv.first, (unsigned)d.rank, (unsigned)d.group,
-                         (unsigned)d.updated, rk, gk, cs);
-        if (n > 0 && (size_t)n < sizeof(line)) f.write((const uint8_t *)line, (size_t)n);
+        const int n = snprintf(line, sizeof(line), "v3 %08x %u %s %s %s\n",
+                               (unsigned)kv.first, (unsigned)d.updated, d.rankId, d.groupId, cs);
+        if (n > 0 && (size_t)n < sizeof(line))
+            f.write((const uint8_t *)line, (size_t)n);
     }
     f.close();
 }
@@ -591,35 +556,25 @@ void GermesStore::loadDossier(void)
     if (!f) return;
     char line[256];
     while (f.available() && dossierDir.size() < kMaxDossierDir) {
-        size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
+        const size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
         line[n] = '\0';
-        unsigned long node = 0, rank = 0, group = 0, upd = 0;
-        char cs[40] = "";
-        char rankKey[64] = "", groupKey[64] = "";
-        if (!strncmp(line, "v2 ", 3)) {
-            if (sscanf(line, "v2 %lx %lu %lu %lu %63s %63s %39[^\n]",
-                       &node, &rank, &group, &upd, rankKey, groupKey, cs) != 7 ||
-                !node || !cs[0] || !stableDossierKey(rankKey) || !stableDossierKey(groupKey))
-                continue;
-            GermesDossierInfo &d = dossierDir[(uint32_t)node];
-            GermesStrings::copyUtf8(d.callsign, sizeof(d.callsign), cs);
-            strncpy(d.rankId, rankKey, sizeof(d.rankId) - 1); d.rankId[sizeof(d.rankId) - 1] = '\0';
-            strncpy(d.groupId, groupKey, sizeof(d.groupId) - 1); d.groupId[sizeof(d.groupId) - 1] = '\0';
-            d.hasStableKeys = true;
-            d.rank = HzDossierProfileMap::rankIndex(d.rankId);
-            uint8_t localGroup = 0;
-            d.group = HzDossierProfileMap::groupIndex(d.groupId, localGroup) ? localGroup : 0;
-            d.updated = (uint32_t)upd;
-        } else {
-            if (sscanf(line, "%lx %lu %lu %lu %39[^\n]", &node, &rank, &group, &upd, cs) != 5 ||
-                !node || !cs[0] || rank > 3 || group > 9)
-                continue;
-            GermesDossierInfo &d = dossierDir[(uint32_t)node];
-            GermesStrings::copyUtf8(d.callsign, sizeof(d.callsign), cs);
-            d.rank = (uint8_t)rank; d.group = (uint8_t)group; d.updated = (uint32_t)upd;
-            makeLegacyDossierKeys(d.rank, d.group, d.rankId, sizeof(d.rankId), d.groupId, sizeof(d.groupId));
-            d.hasStableKeys = true;
-        }
+        unsigned long node = 0, updated = 0;
+        char rankKey[64] = "", groupKey[64] = "", callsign[40] = "";
+        if (sscanf(line, "v3 %lx %lu %63s %63s %39[^\n]",
+                   &node, &updated, rankKey, groupKey, callsign) != 5 ||
+            !node || !callsign[0] || !stableDossierKey(rankKey) || !stableDossierKey(groupKey))
+            continue;
+        GermesDossierInfo &d = dossierDir[(uint32_t)node];
+        GermesStrings::copyUtf8(d.callsign, sizeof(d.callsign), callsign);
+        strncpy(d.rankId, rankKey, sizeof(d.rankId) - 1);
+        d.rankId[sizeof(d.rankId) - 1] = '\0';
+        strncpy(d.groupId, groupKey, sizeof(d.groupId) - 1);
+        d.groupId[sizeof(d.groupId) - 1] = '\0';
+        d.hasStableKeys = true;
+        d.rank = HzDossierProfileMap::rankIndex(d.rankId);
+        uint8_t localGroup = 0;
+        d.group = HzDossierProfileMap::groupIndex(d.groupId, localGroup) ? localGroup : 0;
+        d.updated = (uint32_t)updated;
     }
     f.close();
 }

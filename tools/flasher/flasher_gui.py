@@ -231,12 +231,10 @@ class FlashWorker(DeviceWorker):
             return
         if self.profile_bundle is not None:
             self.q.put(("stage", "Перезапуск Horizon OS и применение игрового профиля..."))
-            self.q.put(("log", "Прошивка записана. Ожидаю запуска USB-службы Horizon OS.
-"))
+            self.q.put(("log", "Прошивка записана. Ожидаю запуска USB-службы Horizon OS.\n"))
             if not apply_profile_bundle(
                 port, self.profile_bundle, timeout=30.0, vid_hint=port_vid,
-                log=lambda message: self.q.put(("log", message + "
-")),
+                log=lambda message: self.q.put(("log", message + "\n")),
             ):
                 return False, (
                     "Прошивка установлена, но профиль не удалось передать и проверить на устройстве. "

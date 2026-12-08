@@ -137,6 +137,7 @@ int main() {
             binary = tmp / "max17048-test"
             command = [
                 cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                "-DGERMES_UI=1", "-DGERMES_HAS_EXTERNAL_FUEL=1",
                 "-I", str(tmp), "-I", str(ROOT / "src"),
                 str(production_source), str(harness),
                 "-o", str(binary),

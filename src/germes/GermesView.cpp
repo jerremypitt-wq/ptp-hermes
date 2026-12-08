@@ -1498,7 +1498,7 @@ void GermesView::handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bo
     (void)msg;
     (void)canNotify;
     if (from != 0 && from != ownNode)
-        ILOG_WARN("Germes: ignored unauthorised legacy POID from %08x", (unsigned)from);
+        ILOG_INFO("Germes: ignored unauthorised legacy POID from %08x", (unsigned)from);
 }
 
 void GermesView::purgePoiRx(uint32_t now)

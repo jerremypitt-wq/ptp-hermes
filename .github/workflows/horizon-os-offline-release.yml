@@ -2,15 +2,15 @@ name: Horizon OS Offline Release
 
 on:
   workflow_dispatch:
-  push:
-    branches: [horizon-os]
-    paths:
-      - ".github/workflows/horizon-os-offline-release.yml"
     inputs:
       release_label:
         description: Optional release label shown in the artifact name
         required: false
         default: "CI"
+  push:
+    branches: [horizon-os]
+    paths:
+      - ".github/workflows/horizon-os-offline-release.yml"
 
 permissions:
   contents: read

@@ -109,6 +109,14 @@ class DesktopIntegration(unittest.TestCase):
         self.assertTrue(any(event[0] == "log" for event in failure_events))
         self.assertEqual(failure_events[-1], ("done", False, "preflight rejected"))
 
+    def test_firmware_preflight_uses_shared_rom_transport(self):
+        flasher_source = (APPS / "flasher.py").read_text(encoding="utf-8")
+        gui_source = (APPS / "flasher_gui.py").read_text(encoding="utf-8")
+        self.assertIn("transport_class=None", flasher_source)
+        self.assertIn("transport = transport_class(sys.modules[__name__], m, port, read_baud, port_vid)", flasher_source)
+        self.assertIn("transport_class=EspToolTransport", gui_source)
+        self.assertIn("transport = EspToolTransport(flasher, m, port, baud, port_vid)", gui_source)
+
     def test_shared_serial_port_resolution(self):
         tree = ast.parse((ROOT / "tools/service_center/device_service.py").read_text(encoding="utf-8"))
         resolver = [node for node in tree.body if isinstance(node, ast.FunctionDef)

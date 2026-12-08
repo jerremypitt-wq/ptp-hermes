@@ -16,7 +16,6 @@ on:
       - 'tools/tests/test_device_service_usb.py'
       - 'tools/tests/test_dossier_identity_wire.py'
       - 'tools/service_center/**'
-      - 'tools/tests/test_device_service_usb.py'
       - 'profiles/**'
       - 'platformio.ini'
       - 'build.bat'

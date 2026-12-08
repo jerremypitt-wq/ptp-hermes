@@ -328,3 +328,5 @@ Still in progress:
 - `build_exe.bat --release` now stages the catalog before PyInstaller. The regular CI build remains able to test an empty development catalog, but release packaging cannot silently produce a firmware-less EXE.
 - Frozen GUI self-test now verifies the catalog and all listed firmware ZIPs resolve only inside PyInstaller's `_MEIPASS` bundle, not beside the EXE or from an external path.
 - Actual release EXE still requires fresh validated firmware ZIPs from the current Horizon OS build; none are currently present in the repository. This branch does not fabricate firmware binaries.
+
+- Hardened catalog staging transactionally: all input packages are validated and copied to a temporary directory first; the existing catalog is replaced only after the complete set succeeds. Empty or malformed package sets leave the previous catalog intact.

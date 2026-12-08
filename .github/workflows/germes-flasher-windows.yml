@@ -1,4 +1,4 @@
-name: GermesFlasher Windows
+name: Horizon Service Center Windows
 
 on:
   pull_request:

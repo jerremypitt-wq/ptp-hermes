@@ -1,4 +1,4 @@
-name: Germes radio boundary (host)
+name: Horizon OS radio boundary (host)
 
 on:
   pull_request:
@@ -145,7 +145,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: germes-radio-host-${{ github.event.pull_request.number || github.ref }}
+  group: horizon-os-radio-host-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

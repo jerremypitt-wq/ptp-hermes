@@ -30,7 +30,8 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    DeviceWorker, apply_rank_permissions, probe_device_info, request_rom_download, resolve_serial_port,
+    DeviceWorker, EspToolTransport, apply_rank_permissions, probe_device_info,
+    request_rom_download, resolve_serial_port,
 )
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
@@ -124,12 +125,13 @@ class FlashWorker(DeviceWorker):
             self.fail(f"плохая скорость: {self.baud_choice}")
             return
 
+        transport = EspToolTransport(flasher, m, port, baud, port_vid)
         if m.get("kind") == "map-data":
             self.q.put(("progress", "marquee"))
             backup = data_update.update_device(
                 m, self.pkgdir, self.selected, port, baud,
                 progress=lambda text: self.q.put(("stage", text)),
-                vid_hint=port_vid,
+                vid_hint=port_vid, transport=transport,
             )
             self.q.put(("progress", 100))
             return True, "ГОТОВО: карта/точки обновлены без прошивки. " + f"Резервная копия: {backup}"
@@ -195,8 +197,8 @@ class FlashWorker(DeviceWorker):
         if self.erase_all:
             self.q.put(("stage", "Стирание всего чипа..."))
             self.q.put(("progress", "marquee"))
-            code, err = flasher.run_esptool(
-                flasher.global_argv(m, port, baud, after="no-reset") + ["erase-flash"]
+            code, err = transport.run(
+                transport.argv(after="no-reset") + ["erase-flash"]
             )
             if err or code != 0:
                 self.fail(flasher.fail_text("Стирание не удалось", code, err, buttonless=preentered_download))
@@ -206,7 +208,7 @@ class FlashWorker(DeviceWorker):
 
         self.q.put(("stage", "Запись прошивки..."))
         self.q.put(("progress", 0))
-        code, err = flasher.run_esptool(
+        code, err = transport.run(
             flasher.build_write_argv(
                 m, port, baud, self.skip_fs, self.write_layout, initial_no_reset
             )
@@ -241,6 +243,8 @@ class MapUploadWorker(DeviceWorker):
             self.project, self.port, self.baud,
             progress=lambda text: self.q.put(("stage", text)),
             vid_hint=self.vid_hint,
+            transport=EspToolTransport(flasher, {"chip": "esp32s3"},
+                                       self.port, self.baud, self.vid_hint),
         )
         self.q.put(("progress", 100))
         return True, f"Карты и точки записаны. Резервная копия: {backup}"

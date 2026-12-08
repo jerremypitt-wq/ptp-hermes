@@ -33,7 +33,7 @@ class TkSmoke(unittest.TestCase):
         try:
             app.withdraw()
             app.update_idletasks()
-            self.assertTrue(hasattr(app, "open_map_editor"))
+            self.assertFalse(hasattr(app, "open_map_editor"))
             self.assertEqual(set(("overview", "firmware", "profiles", "maps")), set(app.pages))
             self.assertEqual(app.log.cget("background"), "#10171d")
             app.show_page("firmware")
@@ -50,7 +50,8 @@ class TkSmoke(unittest.TestCase):
             self.assertTrue(hasattr(app, "_profile_apply_rank_permissions"))
             self.assertTrue(app.map_editor.winfo_exists())
             self.assertEqual(app.map_editor.winfo_toplevel(), app)
-            editor = app.open_map_editor()
+            app.show_page("maps")
+            editor = app.map_editor
             self.assertEqual(editor.listbox.cget("background"), "#10171d")
             gui_smoke.run(app)
         finally:

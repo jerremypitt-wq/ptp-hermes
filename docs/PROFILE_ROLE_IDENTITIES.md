@@ -10,18 +10,15 @@ The profile's immutable option `id` is the canonical internal key. The display `
 - Built-in faction catalogs are not semantically interchangeable merely because their legacy indices match. Their keys are now namespaced (`group.hermes.N` and `group.horizon.N`). A game organizer's shared profile assigns the same group key to devices that represent the same actual game faction; its localized labels may differ.
 - The Service Center limits a profile to **15 groups total**. Existing IDs and legacy indices remain stable. Deletion of a referenced default/access rank remains blocked.
 
-## Wire protocol evolution (required before runtime rollout)
+## Wire protocol: stable IDs only
 
-Current Hermes dossier beacon is legacy `GM:DOSSIER:<rank-index>:<group-index>:...`. Its numeric indices are profile-local and must not be used to interpret mixed profile catalogs. Keep this parser for compatibility/display only.
+The only accepted dossier beacon is `GM:DOSSIER2:<rank-key>:<group-key>:<epoch>:<callsign>`. The numeric `GM:DOSSIER` envelope is retired and silently discarded; no mixed-version negotiation or dual transmission is planned because all field devices can be reflashed together.
 
-Introduce a versioned key-based beacon (proposed `GM:DOSSIER2:<rank-key>:<group-key>:<epoch>:<callsign>`) with bounded ASCII keys and explicit version. Receivers:
-1. parse/validate the new envelope independently of profile labels;
-2. store canonical rank/group keys, not just numeric display indices;
-3. resolve the key through the local profile for display;
-4. render an unknown key as `Звание <key>` / `Группа <key>` or a neutral unknown label, without rejecting the packet;
-5. treat legacy numeric beacons as unverified, profile-local display data; never infer organizer authority from them.
+The active profile's immutable IDs are placed on the wire. Numeric rank/group indexes remain local UI selectors only and are translated to canonical IDs before transmission. Receivers validate and store stable IDs, then resolve them through the local profile for presentation. Unknown IDs remain neutral/unknown; they must never be silently reinterpreted as local index zero.
 
-Do not switch transmitters until storage, packet-size/UTF-8 budget, restore path, mixed-version handling and all 3.5/5 builds are implemented and tested. Key-based identity is not authorization: privileged actions still require the separately specified organizer-signed grant and authenticated Meshtastic sender.
+The on-device dossier directory is stored only as v3 stable-key rows. Previous numeric/v2 rows are not migrated and are ignored; the next valid update writes the new v3 file. This is an intentional format break for the coordinated firmware rollout.
+
+Key-based identity is not authorization: privileged actions still require the separately specified organizer-signed grant and authenticated Meshtastic sender.
 
 ## Compatibility invariants
 
@@ -42,10 +39,9 @@ at the Meshtastic text budget of 220 bytes, checks decimal epoch overflow,
 and leaves colons in the callsign intact. It rejects malformed IDs and does
 not infer identity from labels.
 
-The receiver now recognizes Dossier2, validates it with the codec, and persists
-rank/group IDs alongside the local numeric presentation fields in the dossier
-file. The file loader migrates legacy rows on read and rewrites them in v2 form
-on the next save. Rank keys `rank.0`–`rank.3` resolve identically across both
+The receiver now recognizes only Dossier2, validates it with the codec, and persists
+rank/group IDs alongside derived local presentation fields in v3 dossier rows.
+Numeric legacy rows and v2 rows are intentionally ignored. Rank keys `rank.0`–`rank.3` resolve identically across both
 built-in profiles. Only `group.hermes.N` resolves to a Hermes local index;
 `group.horizon.N` and custom IDs remain intact. Contact-card rendering now shows an explicit
 "Подразделение другого профиля" label instead of presenting local group 0 as
@@ -61,10 +57,10 @@ Dossier2 broadcast are not yet claimed.
 
 ### Stable-key receive and storage checkpoint
 
-- Intercepts both legacy and versioned beacons before chat history.
-- Invalid/unknown Dossier2 payloads are ignored without disturbing legacy packets.
-- Persists stable rank/group IDs in `/germes.dos` v2 rows.
-- Reads the existing legacy row format and preserves callsigns.
+- Intercepts stable Dossier2 and retired numeric Dossier frames before chat history; legacy frames are dropped.
+- Invalid/unknown Dossier2 payloads are ignored.
+- Persists stable rank/group IDs in `/germes.dos` v3 rows.
+- Does not migrate legacy dossier files; coordinated reflashing is the rollout assumption.
 - C++ host tests verify shared rank mapping and that Horizon/custom group keys
   cannot be mistaken for Hermes group indexes.
 

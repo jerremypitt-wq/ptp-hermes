@@ -106,7 +106,7 @@ inline bool optionIdValid(const uint8_t *data, size_t length)
 
 inline bool parse(const uint8_t *data, size_t length, Bundle &out)
 {
-    if (!data || length < 10 || length > MAX_BYTES) return false;
+    if (!data || length < 11 || length > MAX_BYTES) return false;
     if (memcmp(data, "HZDP", 4) != 0 || data[4] != VERSION) return false;
     const uint8_t rankCount = data[5];
     const uint8_t groupCount = data[6];
@@ -119,7 +119,7 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         profileLength < 3 || profileLength > 96 ||
         titleLength == 0 || titleLength > 80 || subtitleLength > 120 ||
         static_cast<size_t>(11 + profileLength + titleLength + subtitleLength + 2) > length ||
-        !profileIdValid(data + 10, profileLength)) return false;
+        !profileIdValid(data + 11, profileLength)) return false;
 
     size_t offset = 11;
     memset(&out, 0, sizeof(out));

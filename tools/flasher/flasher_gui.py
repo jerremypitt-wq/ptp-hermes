@@ -415,7 +415,7 @@ class App(tk.Tk):
         self.firmware_version_var = tk.StringVar(value="")
         self.firmware_version_combo = ttk.Combobox(
             version_row, textvariable=self.firmware_version_var,
-            state="disabled", values=())
+            state="disabled", values=(), width=32)
         self.firmware_version_combo.grid(row=0, column=1, sticky="ew", padx=(12, 0))
         self.firmware_version_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._select_embedded_firmware())

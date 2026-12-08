@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
-from tools.service_center.horizon_profiles import (ProfileError,add_dossier_option,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,remove_dossier_option,save_profile,update_access_profile,validate_profile)
+from tools.service_center.horizon_profiles import (ProfileError,add_dossier_option,add_theme,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,rename_theme,remove_dossier_option,remove_theme,save_profile,update_access_profile,update_theme_palette,validate_profile)
 from tools.service_center.device_service import DeviceWorker,QueueWriter,resolve_serial_port
 class ProfileStoreTests(unittest.TestCase):
  def setUp(self):
@@ -163,6 +163,45 @@ class ProfileStoreTests(unittest.TestCase):
   with self.assertRaises(ProfileError): validate_profile(bad)
   bad=json.loads(json.dumps(self.profile)); bad["themes"][0]["variants"]["broken"]={"bg":"not-a-color"}
   with self.assertRaises(ProfileError): validate_profile(bad)
+
+
+ def test_theme_create_rename_palette_and_delete(self):
+  p=json.loads(json.dumps(self.profile))
+  original=p["themes"][0]
+  p=add_theme(p,"Полевой графит",original["id"])
+  created=p["themes"][-1]
+  self.assertEqual(created["name"],"Полевой графит")
+  self.assertEqual(created["variants"],original["variants"])
+  p=rename_theme(p,created["id"],"Технический")
+  self.assertEqual(p["themes"][-1]["name"],"Технический")
+  variant=next(iter(created["variants"]))
+  p=update_theme_palette(p,created["id"],variant,{"bg":"#010203","accent":"#AABBCC","text":"#DDEEFF"})
+  palette=p["themes"][-1]["variants"][variant]
+  self.assertEqual((palette["bg"],palette["accent"],palette["text"]),("#010203","#AABBCC","#DDEEFF"))
+  p=remove_theme(p,created["id"])
+  self.assertNotIn(created["id"],{item["id"] for item in p["themes"]})
+
+ def test_theme_operations_protect_last_theme_and_default(self):
+  p=json.loads(json.dumps(self.profile))
+  with self.assertRaises(ProfileError): remove_theme(p,p["themes"][0]["id"])
+  first=p["themes"][0]
+  p=add_theme(p,"Временная",first["id"])
+  added=p["themes"][-1]
+  p["ui"]["defaultThemeId"]=added["id"]
+  p["ui"]["defaultThemeVariant"]=next(iter(added["variants"]))
+  p=remove_theme(p,added["id"])
+  self.assertEqual(p["ui"]["defaultThemeId"],first["id"])
+  with self.assertRaises(ProfileError): rename_theme(p,first["id"]," ")
+
+ def test_profile_typography_is_bounded_to_supported_cyrillic_families(self):
+  p=json.loads(json.dumps(self.profile))
+  p["ui"]["typography"]={"fontFamily":"consolas"}
+  self.assertEqual(validate_profile(p)["ui"]["typography"]["fontFamily"],"consolas")
+  p["ui"]["typography"]={"fontFamily":"not-a-font"}
+  with self.assertRaises(ProfileError): validate_profile(p)
+  p=json.loads(json.dumps(self.profile))
+  p["ui"]["typography"]={"fontFamily":123}
+  with self.assertRaises(ProfileError): validate_profile(p)
 
  def test_asset_metadata_paths_and_hashes_are_validated(self):
   bad=json.loads(json.dumps(self.profile)); bad["assets"]=[{"id":"logo","path":"../outside","mediaType":"image/png"}]

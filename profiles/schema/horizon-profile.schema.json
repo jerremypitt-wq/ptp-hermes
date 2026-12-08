@@ -93,6 +93,27 @@
         "defaultThemeVariant": {
           "type": "string"
         },
+        "typography": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fontFamily": {
+              "enum": [
+                "dejavu-sans-mono",
+                "consolas",
+                "cascadia-mono",
+                "bahnschrift",
+                "lucida-console",
+                "courier-new",
+                "segoe-ui",
+                "tahoma",
+                "arial",
+                "verdana"
+              ],
+              "default": "dejavu-sans-mono"
+            }
+          }
+        },
         "branding": {
           "type": "object",
           "additionalProperties": false,

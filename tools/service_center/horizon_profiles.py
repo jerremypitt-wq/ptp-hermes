@@ -8,6 +8,18 @@ MAX_PROFILE_BYTES=2*1024*1024
 MAX_ASSET_BYTES=8*1024*1024
 FIXED_OS_SECTION={"id":"os.settings","label":"Настройки","editable":False,"removable":False,"position":6}
 PROFILE_ID_RE=re.compile(r"^[a-z0-9][a-z0-9._-]{2,95}$")
+PROFILE_FONT_FAMILIES = {
+    "dejavu-sans-mono": "DejaVu Sans Mono",
+    "consolas": "Consolas",
+    "cascadia-mono": "Cascadia Mono",
+    "bahnschrift": "Bahnschrift",
+    "lucida-console": "Lucida Console",
+    "courier-new": "Courier New",
+    "segoe-ui": "Segoe UI",
+    "tahoma": "Tahoma",
+    "arial": "Arial",
+    "verdana": "Verdana",
+}
 class ProfileError(ValueError):
     """Invalid or unsafe profile data."""
 def _dossier_option_key(kind: str) -> str:
@@ -91,6 +103,84 @@ def remove_dossier_option(profile: object, kind: str, option_id: str) -> dict:
     options.remove(item)
     return validate_profile(data)
 
+
+def add_theme(profile: object, name: str, source_theme_id: str | None = None) -> dict:
+    """Add a custom theme by cloning a known palette; IDs are stable and profile-scoped."""
+    data = validate_profile(copy.deepcopy(profile))
+    name = name.strip() if isinstance(name, str) else ""
+    if not name or len(name) > 48:
+        raise ProfileError("Название темы должно содержать от 1 до 48 символов")
+    themes = data["themes"]
+    if len(themes) >= 64:
+        raise ProfileError("В профиле разрешено не более 64 тем")
+    if any(item["name"].casefold() == name.casefold() for item in themes):
+        raise ProfileError("Тема с таким названием уже существует")
+    source = next((item for item in themes if item["id"] == source_theme_id), themes[0])
+    namespace = hashlib.sha256(data["profileId"].encode("utf-8")).hexdigest()[:10]
+    used = {item["id"] for item in themes}
+    index = 1
+    while f"theme.custom.{namespace}.{index}" in used:
+        index += 1
+    theme = {
+        "id": f"theme.custom.{namespace}.{index}",
+        "name": name,
+        "variants": copy.deepcopy(source["variants"]),
+    }
+    data["themes"].append(theme)
+    return validate_profile(data)
+
+
+def rename_theme(profile: object, theme_id: str, name: str) -> dict:
+    data = validate_profile(copy.deepcopy(profile))
+    name = name.strip() if isinstance(name, str) else ""
+    if not name or len(name) > 48:
+        raise ProfileError("Название темы должно содержать от 1 до 48 символов")
+    theme = next((item for item in data["themes"] if item["id"] == theme_id), None)
+    if theme is None:
+        raise ProfileError("Тема не найдена")
+    if any(item is not theme and item["name"].casefold() == name.casefold()
+           for item in data["themes"]):
+        raise ProfileError("Тема с таким названием уже существует")
+    theme["name"] = name
+    return validate_profile(data)
+
+
+def remove_theme(profile: object, theme_id: str) -> dict:
+    data = validate_profile(copy.deepcopy(profile))
+    themes = data["themes"]
+    theme = next((item for item in themes if item["id"] == theme_id), None)
+    if theme is None:
+        raise ProfileError("Тема не найдена")
+    if len(themes) <= 1:
+        raise ProfileError("В профиле должна остаться хотя бы одна тема")
+    themes.remove(theme)
+    ui = data["ui"]
+    if ui.get("defaultThemeId") == theme_id:
+        replacement = themes[0]
+        ui["defaultThemeId"] = replacement["id"]
+        ui["defaultThemeVariant"] = next(iter(replacement["variants"]))
+    return validate_profile(data)
+
+
+def update_theme_palette(profile: object, theme_id: str, variant_name: str,
+                         colors: dict[str, str]) -> dict:
+    data = validate_profile(copy.deepcopy(profile))
+    theme = next((item for item in data["themes"] if item["id"] == theme_id), None)
+    if theme is None:
+        raise ProfileError("Тема не найдена")
+    palette = theme["variants"].get(variant_name)
+    if palette is None:
+        raise ProfileError("Вариант палитры не найден")
+    allowed = {"bg", "accent", "text"}
+    if not isinstance(colors, dict) or not set(colors).issubset(allowed):
+        raise ProfileError("Можно менять только фон, акцент и основной цвет текста")
+    for key, value in colors.items():
+        if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            raise ProfileError(f"Некорректный цвет {key}; ожидается #RRGGBB")
+        palette[key] = value.upper()
+    return validate_profile(data)
+
+
 ACCESS_PERMISSION_LABELS = {
     "chat.announcements.send": "Отправлять сообщения в канал объявлений",
     "map.poi.publish.global": "Публиковать точки на общей карте",
@@ -160,6 +250,12 @@ def validate_profile(profile: object) -> dict:
     ui=profile.get("ui")
     if not isinstance(ui,dict) or ui.get("fixedOsSection")!=FIXED_OS_SECTION:
         raise ProfileError("Фиксированный раздел «Настройки» изменён или отсутствует")
+    typography = ui.get("typography", {})
+    if not isinstance(typography, dict) or set(typography) - {"fontFamily"}:
+        raise ProfileError("Некорректные параметры типографики профиля")
+    font_family = typography.get("fontFamily", "dejavu-sans-mono")
+    if not isinstance(font_family, str) or font_family not in PROFILE_FONT_FAMILIES:
+        raise ProfileError("Неизвестный шрифт профиля")
     sections=ui.get("homeSections")
     if not isinstance(sections,list) or not sections or len(sections)>32:
         raise ProfileError("В профиле должен быть от одного до 32 разделов главного меню")

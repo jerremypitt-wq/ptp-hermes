@@ -319,3 +319,9 @@ Still in progress:
 - The 7-inch geometry and chat selection are implemented; validation remains pending on the latest Windows workflow.
 
 - Follow-up hardening: the embedded rank/group lists now refresh when the selected profile changes, so the persistent editor cannot retain stale entries from the previously selected profile.
+
+
+### 2026-12-08 — UI integration smoke alignment
+
+- Updated the outer real-Tk smoke assertion to expect the fifth embedded «Справочники» tab introduced in the Profile Designer. This was the exact remaining failure in Windows CI after the 7-inch preview assertion was corrected.
+- The UI branch is isolated as `work/ui-preview-and-tests`; no firmware or hardware target changes are included.

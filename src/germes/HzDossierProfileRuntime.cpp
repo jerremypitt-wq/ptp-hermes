@@ -76,6 +76,10 @@ bool loaded()
     if (!attempted) load();
     return active;
 }
+const uint32_t *paletteOverride()
+{
+    return loaded() && activeBundle.hasPalette ? activeBundle.palette : nullptr;
+}
 uint8_t rankCount() { return loaded() ? activeBundle.rankCount : 0; }
 uint8_t groupCount() { return loaded() ? activeBundle.groupCount : 0; }
 uint8_t menuCount() { return loaded() ? activeBundle.menuCount : 0; }

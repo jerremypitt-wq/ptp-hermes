@@ -69,6 +69,29 @@ class DossierBundleTests(unittest.TestCase):
         with self.assertRaises(ProfileError):
             encode_dossier_bundle(profile)
 
+    def test_menu_metadata_round_trips_and_is_deployed_in_position_order(self):
+        profile = copy.deepcopy(self.profiles[0])
+        maps = next(item for item in profile["ui"]["homeSections"] if item["id"] == "maps")
+        maps["position"] = 9
+        maps["label"] = "Тактическая карта"
+        maps["icon"] = "users"
+        decoded = decode_dossier_bundle(encode_dossier_bundle(profile))
+        deployed = next(item for item in decoded["homeSections"] if item["id"] == "maps")
+        self.assertEqual(deployed["position"], 9)
+        self.assertEqual(deployed["label"], "Тактическая карта")
+        self.assertEqual(deployed["icon"], "users")
+        self.assertEqual(decoded["homeSections"], sorted(decoded["homeSections"], key=lambda item: item["position"]))
+
+    def test_menu_rejects_unimplemented_actions_and_system_settings(self):
+        profile = copy.deepcopy(self.profiles[0])
+        profile["ui"]["homeSections"][0]["id"] = "custom.editor"
+        with self.assertRaises(ProfileError):
+            encode_dossier_bundle(profile)
+        profile = copy.deepcopy(self.profiles[0])
+        profile["ui"]["homeSections"][0]["position"] = 6
+        with self.assertRaises(ProfileError):
+            encode_dossier_bundle(profile)
+
     def test_unknown_permission_is_rejected_instead_of_silently_dropped(self):
         profile = copy.deepcopy(self.profiles[0])
         profile["dossier"]["accessProfiles"][0]["permissions"].append("map.poi.teleport")

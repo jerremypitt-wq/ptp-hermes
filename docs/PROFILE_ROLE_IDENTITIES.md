@@ -76,3 +76,17 @@ before selecting local strings. A key that cannot be resolved by this firmware
 profile is rendered with a neutral "другого профиля" label. Numeric indexes
 remain a local compatibility field only; they are not used to reinterpret an
 unknown stable group.
+
+
+## CI fixture correction (2026-12-08)
+
+The host receive-path harness now includes the Dossier2 codec declaration,
+versioned prefix constants, and a stable-key persistence stub. This keeps the
+extracted production receive methods compiling against the same interface as
+GermesStore without pretending the fixture performs LittleFS persistence.
+
+The Windows desktop test failure was an accidental literal backslash-n inserted
+between the embedded-package button and package-info label during a GUI edit.
+The source line is corrected; the follow-up Windows run must pass import,
+Tk smoke, frozen one-file smoke and the package/catalog tests before an offline
+release is considered validated.

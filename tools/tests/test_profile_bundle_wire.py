@@ -20,7 +20,7 @@ class ProfileBundleWireTests(unittest.TestCase):
 
         bundle = encode_dossier_bundle(builtin_profiles()[0])
         values = ", ".join(f"0x{byte:02x}" for byte in bundle)
-        source = f\'''#include "germes/HzDossierProfileBundle.h"
+        source = f'''#include "germes/HzDossierProfileBundle.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -42,7 +42,7 @@ int main() {{
     bad[4] = 1;
     assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
 }}
-\'''
+'''
         with tempfile.TemporaryDirectory(prefix="hzdp-v2-") as directory:
             tmp = Path(directory)
             cpp = tmp / "bundle.cpp"

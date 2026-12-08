@@ -36,7 +36,7 @@ from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, ACCESS_PERMISSION_BITS, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
     builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option,
-    rename_theme, remove_dossier_option, remove_theme, save_profile, update_access_profile,
+    rename_theme, remove_dossier_option, remove_theme, save_profile, set_wallet_options, update_access_profile,
     update_theme_palette,
 )
 from device_transport import EspToolTransport  # noqa: E402
@@ -586,11 +586,22 @@ class App(tk.Tk):
             ttk.Entry(profile_tab, textvariable=var).grid(
                 row=row, column=1, sticky="ew", pady=8)
             var.trace_add("write", lambda *_args: self._refresh_profile_preview())
+        self.profile_wallet_enabled_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            profile_tab, text="Включить модуль «Кошелёк» в этом игровом профиле",
+            variable=self.profile_wallet_enabled_var,
+            command=self._profile_wallet_changed
+        ).grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 0))
         ttk.Label(
             profile_tab,
-            text="На этой странице предпросмотр показывает загрузочный экран ПДА: название, подпись и индикатор запуска.",
+            text="Переключатель задаёт доступность раздела в профиле. Баланс и начисления не хранятся в профиле и не сбрасываются при его повторной установке.",
             style="Muted.TLabel", wraplength=420, justify="left"
-        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(20, 0))
+        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Label(
+            profile_tab,
+            text="Предпросмотр этой страницы показывает загрузочный экран ПДА: название, подпись и индикатор запуска.",
+            style="Muted.TLabel", wraplength=420, justify="left"
+        ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(12, 0))
 
         themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         themes_tab.columnconfigure(0, weight=1)
@@ -827,6 +838,8 @@ class App(tk.Tk):
             return
         profile, is_builtin = self.profile_sources[source]
         self.profile_model = copy.deepcopy(profile)
+        self.profile_wallet_enabled_var.set(
+            bool(profile.get("wallet", {}).get("enabled", False)))
         self.profile_is_builtin = is_builtin
         dossier = self.profile_model.get("dossier", {})
         defaults = dossier.get("defaults", {})
@@ -858,6 +871,23 @@ class App(tk.Tk):
         if hasattr(self, "_profile_dossier_refresh"):
             self._profile_dossier_refresh()
         self._refresh_profile_preview()
+
+    def _profile_wallet_changed(self):
+        if not self.profile_model:
+            return
+        try:
+            wallet = self.profile_model.get("wallet", {})
+            self.profile_model = set_wallet_options(
+                self.profile_model,
+                bool(self.profile_wallet_enabled_var.get()),
+                wallet.get("currencyLabel", "КР"),
+                wallet.get("decimalPlaces", 0),
+            )
+            state = "включён" if self.profile_wallet_enabled_var.get() else "выключен"
+            self.status_var.set(
+                f"Модуль кошелька {state} в профиле. Сохраните профиль для применения.")
+        except ProfileError as error:
+            messagebox.showerror("Кошелёк", str(error), parent=self)
 
     def _profile_open_dossier_editor(self):
         """Show rank/group dictionaries inside the Profile Designer workspace."""
@@ -1646,6 +1676,13 @@ class App(tk.Tk):
         if font_id is None:
             raise ProfileError("Выбран неизвестный шрифт")
         profile["ui"].setdefault("typography", {})["fontFamily"] = font_id
+        wallet = profile.get("wallet", {})
+        profile = set_wallet_options(
+            profile,
+            bool(self.profile_wallet_enabled_var.get()),
+            wallet.get("currencyLabel", "КР"),
+            wallet.get("decimalPlaces", 0),
+        )
         if self.profile_is_builtin:
             base = "custom." + profile["profileId"].removeprefix("builtin.")
             existing = {p["profileId"] for p in list_custom_profiles(self.profile_custom_dir)}

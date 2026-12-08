@@ -140,15 +140,19 @@ int main() {
     FakeUI dossierUi; dossierRx.ui = &dossierUi;
     uint32_t dossierTime = 1704067200;
     const char *stableFrame = "GM:DOSSIER2:rank.1:group.hermes.3:1704067200:Callsign";
-    dossierRx.newMessage(42, 0xFFFFFFFFu, 1, stableFrame, dossierTime);
+    auto deliverDossier = [&](uint32_t to, const char *text, bool restored = false) {
+        HzRxText event{42, to, 1, text, dossierTime, restored, {}};
+        dossierRx.onRadioText(event);
+    };
+    deliverDossier(0xFFFFFFFFu, stableFrame);
     assert(dossierRx.dossierBeacons == 1 && dossierRx.lastDossierFrom == 42);
     assert(dossierRx.lastDossierCanReply && dossierRx.store.messages == 0);
-    dossierRx.newMessage(42, 99, 1, stableFrame, dossierTime);
+    deliverDossier(99, stableFrame);
     assert(dossierRx.dossierBeacons == 2 && dossierRx.lastDossierCanReply);
     assert(dossierRx.store.messages == 0 && dossierUi.messages == 0);
-    dossierRx.newMessage(42, 99, 1, "GM:DOSSIER:1:3:Callsign", dossierTime);
+    deliverDossier(99, "GM:DOSSIER:1:3:Callsign");
     assert(dossierRx.dossierBeacons == 2 && dossierRx.store.messages == 1);
-    dossierRx.newMessage(42, 0xFFFFFFFFu, 1, stableFrame, dossierTime, true);
+    deliverDossier(0xFFFFFFFFu, stableFrame, true);
     assert(dossierRx.dossierBeacons == 3 && !dossierRx.lastDossierCanReply);
 
     GermesView tx; tx.ownNode = 42;

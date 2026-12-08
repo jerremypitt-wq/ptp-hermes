@@ -31,7 +31,7 @@ class GermesRtc
     uint32_t getEpoch(void);
     bool setEpoch(uint32_t epoch);
 
-    // Тик: писать время в чип не чаще periodMs (по умолчанию 15 с).
+    // Тик: писать не чаще periodMs (15 с), кроме обнаруженной потери времени (VL).
     void tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs = 15000);
 
   private:

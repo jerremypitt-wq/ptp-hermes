@@ -83,16 +83,30 @@ def run(app):
                  app.profile_preview_canvas.winfo_exists(),
                  "Profile Designer tabs or device preview were not constructed")
         _require(set(app.profile_device_combo.cget("values")) ==
-                 {"3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная"},
+                 {"3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная",
+                  "7″ · альбомная"},
                  "device-specific preview choices are incomplete")
-        # Exercise every physical aspect ratio through the real Tk canvas.
-        for form_factor in ("3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная"):
+        # Exercise every supported screen geometry through the real Tk canvas.
+        for form_factor in ("3.5″ · книжная", "3.5″ · альбомная",
+                            "5″ · альбомная", "7″ · альбомная"):
             app.profile_device_var.set(form_factor)
             app._refresh_profile_preview()
             app.update_idletasks()
             _require(bool(app.profile_preview_canvas.find_withtag("device-frame")) and
                      bool(app.profile_preview_canvas.find_withtag("device-screen")),
                      f"device-shaped screen preview failed for {form_factor}")
+        app.profile_device_var.set("7″ · альбомная")
+        app._profile_device_changed()
+        app.update_idletasks()
+        _require(app._profile_preview_mode() == "themes" and
+                 app.profile_preview_screen_var.get() == "Общий чат",
+                 "7-inch landscape preview did not select the chat workspace")
+        preview_7 = "\\n".join(
+            app.profile_preview_canvas.itemcget(item, "text")
+            for item in app.profile_preview_canvas.find_all()
+            if app.profile_preview_canvas.type(item) == "text")
+        _require("Общий чат" in preview_7 and "Сообщение…" in preview_7,
+                 "7-inch preview is missing the tablet chat/input layout")
         app.profile_device_var.set("5″ · альбомная")
         app.profile_editor_notebook.select(1)
         app._refresh_profile_preview()

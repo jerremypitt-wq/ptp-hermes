@@ -330,3 +330,5 @@ Still in progress:
 - Host/Windows validation pending; changes isolated on `work/device-transport-unification`.
 
 - Added host tests for shared transport command construction, reset-mode override, VID hint propagation, execution and error reporting.
+
+- Firmware preflight partition reads now also use the shared transport factory. The write transport is created only after preflight sets the final ROM reset policy, preventing a stale preflight reset mode from leaking into the erase/write commands.

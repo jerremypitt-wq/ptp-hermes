@@ -1559,7 +1559,7 @@ void GermesView::handlePoiDelete(uint32_t from, uint32_t to, uint8_t ch, const c
     uint32_t claimedNode = 0, claimedRank = 0;
     if (!parseDecimal(firstSep + 1, secondSep, claimedNode) ||
         !parseDecimal(secondSep + 1, secondSep + 1 + strlen(secondSep + 1), claimedRank) ||
-        claimedNode != from || claimedRank >= GermesStrings::kRankCount)
+        claimedNode != from || claimedRank > 255u)
         return;
 
     const GmPoi *existing = mapStore.find(id);

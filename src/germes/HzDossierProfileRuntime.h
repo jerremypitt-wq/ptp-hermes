@@ -28,6 +28,8 @@ uint8_t groupIndexAt(uint8_t position);
 uint8_t permissionMask(uint8_t legacyIndex);
 uint8_t defaultRankIndex();
 uint8_t defaultGroupIndex();
+const char *appTitle();
+const char *subtitle();
 size_t rankOptionsText(char *out, size_t capacity);
 size_t groupOptionsText(char *out, size_t capacity);
 } // namespace HzDossierProfileRuntime

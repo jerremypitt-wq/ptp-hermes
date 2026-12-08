@@ -193,10 +193,11 @@ def run(app):
                 _require(restored["profileId"] == imported_id and restored_asset.read_bytes() == logo,
                          "GUI export did not preserve imported profile assets")
             app.profile_custom_dir = original_custom_dir
-        app.show_page("overview")
-        editor = app.open_map_editor()
-        _require(editor is not None and editor.winfo_exists(), "editor did not open")
-        editor.withdraw()
+        app.show_page("maps")
+        editor = app.map_editor
+        _require(editor is not None and editor.winfo_exists(), "embedded map editor did not open")
+        _require(app.pages["maps"].winfo_manager() == "grid",
+                 "map editor is not embedded in the main window")
         image = io.BytesIO()
         Image.new("RGB", (480, 320), (30, 50, 70)).save(image, "JPEG")
         project = editor_data.MapSetProject(editor_data.MapProject(image.getvalue()), "Ground", panel="35")

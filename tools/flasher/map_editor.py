@@ -10,16 +10,11 @@ from PIL import Image, ImageTk
 import editor_data
 
 
-class MapEditor(tk.Toplevel):
+class MapEditor(tk.Frame):
     """До четырёх JPG и 50 стартовых точек; пользовательские файлы не трогает."""
 
     def __init__(self, parent, on_upload):
         super().__init__(parent)
-        self.title("Сервисный Центр Горизонт — Map Studio")
-        width = max(900, min(1180, self.winfo_screenwidth() - 60))
-        height = max(620, min(790, self.winfo_screenheight() - 100))
-        self.geometry(f"{width}x{height}")
-        self.minsize(900, 620)
         self.map_set = None
         self.tab_id = 0
         self.project = None  # текущая карта; принадлежит map_set
@@ -40,7 +35,6 @@ class MapEditor(tk.Toplevel):
         self.geo_pending = None
         self._syncing_geo = False
         self._build()
-        self.protocol("WM_DELETE_WINDOW", self.close_editor)
 
     def _build(self):
         bar = ttk.Frame(self, padding=8)
@@ -828,9 +822,8 @@ class MapEditor(tk.Toplevel):
             return
         self.on_upload(self.map_set.snapshot())
 
-    def close_editor(self):
+    def confirm_close(self):
         if self.busy:
             messagebox.showwarning("Идёт запись", "Дождись окончания записи на ПДА.", parent=self)
-            return
-        if self._discard_ok():
-            self.destroy()
+            return False
+        return self._discard_ok()

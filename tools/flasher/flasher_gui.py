@@ -30,9 +30,6 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import DeviceWorker, resolve_serial_port  # noqa: E402
-from service_center.game_authority import (  # noqa: E402
-    AuthorityError, create_authority, load_authority, issue_grant, save_new_authority,
-)
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
@@ -221,7 +218,7 @@ class App(tk.Tk):
         self.pkg = None
         self.pkg_baud = 921600
         self.worker = None
-        self.map_editor_window = None
+        self.map_editor = None
         self.write_stage = False
         self._build()
         self.refresh_ports()
@@ -278,7 +275,6 @@ class App(tk.Tk):
             ("overview", "⌂   Обзор"),
             ("firmware", "▣   Прошивка"),
             ("profiles", "◈   Профили"),
-            ("authority", "⚑   Игровые права"),
             ("maps", "⌖   Редактор карт"),
         ]
         for key, label in nav_items:
@@ -319,7 +315,7 @@ class App(tk.Tk):
         self.pages["overview"] = ttk.Frame(self.page_host)
         self.pages["firmware"] = ttk.Frame(self.page_host)
         self.pages["profiles"] = ttk.Frame(self.page_host)
-        self.pages["authority"] = ttk.Frame(self.page_host)
+        self.pages["maps"] = ttk.Frame(self.page_host)
         for page in self.pages.values():
             page.grid(row=0, column=0, sticky="nsew")
             page.grid_remove()
@@ -347,12 +343,8 @@ class App(tk.Tk):
         actions.grid(row=0, column=1, sticky="nsew")
         tk.Label(actions, text="БЫСТРЫЕ ДЕЙСТВИЯ", bg="#18222b", fg="#79aaa4",
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        ttk.Button(actions, text="Выбрать пакет прошивки",
-                   style="Primary.TButton", command=self.browse_zip).pack(fill=tk.X, pady=(18, 8))
         ttk.Button(actions, text="Перейти к прошивке",
                    command=lambda: self.show_page("firmware")).pack(fill=tk.X, pady=4)
-        ttk.Button(actions, text="Открыть редактор карт",
-                   command=self.open_map_editor).pack(fill=tk.X, pady=4)
         self.overview_package = tk.StringVar(value="Пакет не выбран")
         tk.Label(actions, textvariable=self.overview_package, bg="#18222b",
                  fg="#8d9baa", font=("Segoe UI", 9), wraplength=230,
@@ -431,9 +423,6 @@ class App(tk.Tk):
             options_card, text="НАЧАТЬ ПРОШИВКУ", style="Primary.TButton",
             command=self.start_flash, state=tk.DISABLED)
         self.flash_btn.grid(row=4, column=0, sticky="ew", pady=(14, 0))
-        self.map_editor_btn = ttk.Button(
-            options_card, text="Открыть Map Studio", command=self.open_map_editor)
-        self.map_editor_btn.grid(row=5, column=0, sticky="ew", pady=(8, 0))
 
         activity_card = ttk.Frame(page, style="Card.TFrame", padding=16)
         activity_card.grid(row=3, column=0, sticky="nsew")
@@ -456,13 +445,18 @@ class App(tk.Tk):
         self.savelog_btn.grid(row=4, column=0, sticky="e", pady=(8, 0))
 
         self._build_profile_page()
-        self._build_authority_page()
+        self._build_map_page()
         self.show_page("overview")
 
+    def _build_map_page(self):
+        from map_editor import MapEditor
+        page = self.pages["maps"]
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(0, weight=1)
+        self.map_editor = MapEditor(page, self.start_map_upload)
+        self.map_editor.grid(row=0, column=0, sticky="nsew")
+
     def show_page(self, page):
-        if page == "maps":
-            self.open_map_editor()
-            return
         if page not in self.pages:
             return
         for frame in self.pages.values():
@@ -472,7 +466,7 @@ class App(tk.Tk):
             "overview": ("Обзор", "Управление устройствами и обслуживание Horizon OS"),
             "firmware": ("Прошивка", "Установка обновлений, обслуживание прошивки и данных устройства"),
             "profiles": ("Редактор профилей", "Настройка меню, оформления и стартового профиля ПДА"),
-            "authority": ("Игровые права", "Ключ организатора, реестр устройств и подписанные назначения полномочий"),
+            "maps": ("Редактор карт", "Карты, этажи и общие стартовые точки"),
         }
         title, subtitle = titles[page]
         self.page_title.configure(text=title)
@@ -483,202 +477,6 @@ class App(tk.Tk):
 
 
     # --- ключ организатора и подписанные игровые полномочия ---
-
-    def _build_authority_page(self):
-        page = self.pages["authority"]
-        page.columnconfigure(0, weight=1)
-        page.rowconfigure(1, weight=1)
-        self.game_authority = None
-        self.authority_path = None
-
-        key_card = ttk.Frame(page, style="Card.TFrame", padding=18)
-        key_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
-        key_card.columnconfigure(0, weight=1)
-        ttk.Label(key_card, text="КЛЮЧ ИГРЫ / ОРГАНИЗАТОР", style="Section.TLabel").grid(
-            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
-        self.authority_status_var = tk.StringVar(value="Ключ не открыт. Привилегированные назначения выпускать нельзя.")
-        ttk.Label(key_card, textvariable=self.authority_status_var, style="Muted.TLabel",
-                  wraplength=900).grid(row=1, column=0, columnspan=3, sticky="ew", pady=(0, 12))
-        ttk.Button(key_card, text="Создать новый ключ игры", style="Primary.TButton",
-                   command=self._authority_create).grid(row=2, column=0, sticky="w")
-        ttk.Button(key_card, text="Открыть существующий ключ…",
-                   command=self._authority_open).grid(row=2, column=1, sticky="w", padx=8)
-        ttk.Button(key_card, text="Скопировать fingerprint",
-                   command=self._authority_copy_fingerprint).grid(row=2, column=2, sticky="e")
-
-        issue_card = ttk.Frame(page, style="Card.TFrame", padding=18)
-        issue_card.grid(row=1, column=0, sticky="nsew")
-        issue_card.columnconfigure(1, weight=1)
-        ttk.Label(issue_card, text="ВЫДАТЬ ПОДПИСАННОЕ НАЗНАЧЕНИЕ УСТРОЙСТВУ",
-                  style="Section.TLabel").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 12))
-        self.authority_node_var = tk.StringVar()
-        self.authority_device_key_var = tk.StringVar()
-        self.authority_rank_var = tk.StringVar(value="rank.0")
-        self.authority_group_var = tk.StringVar()
-        self.authority_serial_var = tk.StringVar(value="1")
-        self.authority_days_var = tk.StringVar(value="7")
-        fields = (
-            (1, "Node ID (например !1234ABCD)", self.authority_node_var),
-            (2, "Meshtastic public key (64 hex)", self.authority_device_key_var),
-            (3, "Стабильный ID звания", self.authority_rank_var),
-            (4, "Стабильный ID подразделения (необязательно)", self.authority_group_var),
-            (5, "Serial назначения", self.authority_serial_var),
-            (6, "Срок действия, дней", self.authority_days_var),
-        )
-        for row, label, variable in fields:
-            ttk.Label(issue_card, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=5)
-            ttk.Entry(issue_card, textvariable=variable).grid(
-                row=row, column=1, columnspan=3, sticky="ew", pady=5)
-        ttk.Label(issue_card, text="ПОЛНОМОЧИЯ", style="Section.TLabel").grid(
-            row=7, column=0, columnspan=4, sticky="w", pady=(12, 4))
-        self.authority_capability_vars = {
-            "chat.announcements.send": tk.BooleanVar(value=False),
-            "map.poi.publish.global": tk.BooleanVar(value=False),
-            "map.poi.delete.any": tk.BooleanVar(value=False),
-        }
-        labels = (
-            ("chat.announcements.send", "Отправлять объявления"),
-            ("map.poi.publish.global", "Публиковать общие точки"),
-            ("map.poi.delete.any", "Удалять любые общие точки"),
-        )
-        for index, (capability, label) in enumerate(labels, start=8):
-            ttk.Checkbutton(issue_card, text=label,
-                            variable=self.authority_capability_vars[capability]).grid(
-                                row=index, column=0, columnspan=4, sticky="w", pady=2)
-        ttk.Label(
-            issue_card,
-            text=("Внимание: serial нужно увеличивать для каждого нового назначения этому устройству. "
-                  "До подключения постоянного реестра выдач повторную выдачу/отзыв необходимо учитывать вручную. "
-                  "Время устройства должно быть доверенным; без него прошивка отклонит grant."),
-            style="Muted.TLabel", wraplength=900, justify="left"
-        ).grid(row=11, column=0, columnspan=4, sticky="ew", pady=(12, 8))
-        ttk.Button(issue_card, text="Сформировать и сохранить .hzga",
-                   style="Primary.TButton", command=self._authority_issue).grid(
-                       row=12, column=0, columnspan=4, sticky="ew")
-
-    def _authority_create(self):
-        from tkinter import simpledialog
-        password = simpledialog.askstring(
-            "Новый ключ игры", "Задай пароль для шифрования закрытого ключа (не менее 12 символов):",
-            show="*", parent=self)
-        if password is None:
-            return
-        confirm = simpledialog.askstring("Подтверждение пароля", "Повтори пароль:", show="*", parent=self)
-        if confirm is None:
-            return
-        if password != confirm:
-            messagebox.showerror("Ключ игры", "Пароли не совпадают.", parent=self)
-            return
-        path = filedialog.asksaveasfilename(
-            parent=self, title="Сохранить зашифрованный ключ игры",
-            defaultextension=".hzkey", filetypes=[("Ключ игры Horizon", "*.hzkey")])
-        if not path:
-            return
-        try:
-            document = create_authority(password)
-            save_new_authority(path, document)
-            self.game_authority = load_authority(document, password)
-            self.authority_path = path
-            self._authority_update_status()
-            messagebox.showinfo(
-                "Ключ игры создан",
-                "Создан новый ключ организатора. Сделай резервную копию файла .hzkey и храни пароль отдельно. "
-                "Закрытый ключ зашифрован и не включается в профили или радио-пакеты.",
-                parent=self)
-        except (AuthorityError, OSError) as error:
-            messagebox.showerror("Ключ игры", str(error), parent=self)
-
-    def _authority_open(self):
-        from tkinter import simpledialog
-        path = filedialog.askopenfilename(
-            parent=self, title="Открыть ключ игры",
-            filetypes=[("Ключ игры Horizon", "*.hzkey"), ("Все файлы", "*.*")])
-        if not path:
-            return
-        password = simpledialog.askstring(
-            "Открыть ключ игры", "Пароль закрытого ключа:", show="*", parent=self)
-        if password is None:
-            return
-        try:
-            authority = load_authority(path, password)
-        except (AuthorityError, OSError) as error:
-            messagebox.showerror("Ключ игры", str(error), parent=self)
-            return
-        self.game_authority = authority
-        self.authority_path = path
-        self._authority_update_status()
-
-    def _authority_update_status(self):
-        if self.game_authority is None:
-            self.authority_status_var.set("Ключ не открыт. Привилегированные назначения выпускать нельзя.")
-            return
-        self.authority_status_var.set(
-            f"Ключ открыт: {os.path.basename(self.authority_path or '')} · "
-            f"Игра {self.game_authority.game_id.hex()} · "
-            f"Fingerprint {self.game_authority.issuer_key_id.hex()}"
-        )
-
-    def _authority_copy_fingerprint(self):
-        if self.game_authority is None:
-            messagebox.showwarning("Ключ игры", "Сначала создай или открой ключ организатора.", parent=self)
-            return
-        self.clipboard_clear()
-        self.clipboard_append(self.game_authority.issuer_key_id.hex())
-        self.update()
-        messagebox.showinfo("Fingerprint", "Fingerprint открытого ключа скопирован.", parent=self)
-
-    @staticmethod
-    def _authority_parse_node_id(value):
-        raw = value.strip().lstrip("!")
-        if raw.lower().startswith("0x"):
-            return int(raw, 16)
-        if any(character in "abcdefABCDEF" for character in raw) or len(raw) == 8:
-            return int(raw, 16)
-        return int(raw, 10)
-
-    def _authority_issue(self):
-        if self.game_authority is None:
-            messagebox.showerror("Выдача полномочий", "Сначала создай или открой ключ организатора.", parent=self)
-            return
-        try:
-            node_id = self._authority_parse_node_id(self.authority_node_var.get())
-            key_hex = re.sub(r"[\s:]", "", self.authority_device_key_var.get())
-            if not re.fullmatch(r"[0-9a-fA-F]{64}", key_hex):
-                raise AuthorityError("Публичный ключ Meshtastic должен содержать ровно 64 hex-символа.")
-            device_key = bytes.fromhex(key_hex)
-            serial = int(self.authority_serial_var.get().strip(), 10)
-            days = int(self.authority_days_var.get().strip(), 10)
-            if not 1 <= days <= 3650:
-                raise AuthorityError("Срок действия должен быть от 1 до 3650 дней.")
-            capabilities = [name for name, variable in self.authority_capability_vars.items()
-                            if variable.get()]
-            now = int(datetime.now(timezone.utc).timestamp())
-            wire = issue_grant(
-                self.game_authority, node_id=node_id, meshtastic_public_key=device_key,
-                serial=serial, issued_at=now, expires_at=int((datetime.now(timezone.utc) +
-                    timedelta(days=days)).timestamp()), rank_id=self.authority_rank_var.get().strip(),
-                group_id=self.authority_group_var.get().strip(), capabilities=capabilities)
-            path = filedialog.asksaveasfilename(
-                parent=self, title="Сохранить подписанное назначение",
-                defaultextension=".hzga",
-                initialfile=f"grant-{node_id:08x}-{serial}.hzga",
-                filetypes=[("Назначение Horizon", "*.hzga")])
-            if not path:
-                return
-            with open(path, "xb") as stream:
-                stream.write(wire)
-                stream.flush()
-                os.fsync(stream.fileno())
-            messagebox.showinfo(
-                "Назначение создано",
-                f"Подписанный grant сохранён: {path}\nРазмер: {len(wire)} байт\n"
-                f"Fingerprint устройства: {hashlib.sha256(device_key).hexdigest()}\n"
-                f"Serial: {serial}",
-                parent=self)
-        except FileExistsError:
-            messagebox.showerror("Выдача полномочий", "Файл уже существует; выбери новое имя.", parent=self)
-        except (AuthorityError, OSError, ValueError) as error:
-            messagebox.showerror("Выдача полномочий", str(error), parent=self)
 
     # --- редактор переносимых профилей ---
 
@@ -884,15 +682,29 @@ class App(tk.Tk):
         ttk.Button(rights_tab, text="Редактировать звания и подразделения…",
                    command=self._profile_open_dossier_editor).grid(
             row=4, column=0, columnspan=4, sticky="ew", pady=(20, 7))
-        ttk.Button(rights_tab, text="Настроить права доступа…",
-                   command=self._profile_open_access_editor).grid(
-            row=5, column=0, columnspan=4, sticky="ew")
-        ttk.Label(
-            rights_tab,
-            text="Здесь настраиваются стартовое досье и локальные пресеты прав. "
-                 "Это не заменяет подписанные полномочия организатора.",
-            style="Muted.TLabel", wraplength=420, justify="left"
-        ).grid(row=6, column=0, columnspan=4, sticky="w", pady=(16, 0))
+        ttk.Label(rights_tab, text="ПРАВА ДЛЯ ЗВАНИЯ", style="Section.TLabel").grid(
+            row=6, column=0, columnspan=4, sticky="w", pady=(20, 8))
+        self.profile_rights_rank_var = tk.StringVar()
+        self.profile_rights_rank_combo = ttk.Combobox(
+            rights_tab, textvariable=self.profile_rights_rank_var, state="readonly")
+        self.profile_rights_rank_combo.grid(row=7, column=0, columnspan=4, sticky="ew")
+        self.profile_rights_rank_combo.bind(
+            "<<ComboboxSelected>>", self._profile_load_rank_permissions)
+        self.profile_permission_vars = {
+            key: tk.BooleanVar(value=False) for key in ACCESS_PERMISSION_LABELS
+        }
+        for row, (key, label) in enumerate(ACCESS_PERMISSION_LABELS.items(), start=8):
+            ttk.Checkbutton(rights_tab, text=label,
+                            variable=self.profile_permission_vars[key]).grid(
+                row=row, column=0, columnspan=4, sticky="w", pady=3)
+        self.profile_rights_status_var = tk.StringVar(
+            value="Выбери звание и отметь разрешённые действия.")
+        ttk.Label(rights_tab, textvariable=self.profile_rights_status_var,
+                  style="Muted.TLabel", wraplength=420, justify="left").grid(
+            row=12, column=0, columnspan=4, sticky="w", pady=(10, 4))
+        ttk.Button(rights_tab, text="Применить права к званию",
+                   style="Primary.TButton", command=self._profile_apply_rank_permissions).grid(
+            row=13, column=0, columnspan=4, sticky="ew", pady=(8, 0))
 
         preview = ttk.Frame(page, style="Card.TFrame", padding=12)
         preview.grid(row=1, column=1, sticky="nsew")
@@ -969,6 +781,7 @@ class App(tk.Tk):
         self.profile_group_combo.configure(values=list(self.profile_group_ids))
         self.profile_rank_var.set(rank_label)
         self.profile_group_var.set(group_label)
+        self._profile_refresh_rank_permission_controls()
         self.profile_name_var.set(profile.get("name", ""))
         branding = profile.get("ui", {}).get("branding", {})
         self.profile_brand_var.set(branding.get("appTitle", profile.get("boot", {}).get("profileName", "")))
@@ -1098,128 +911,58 @@ class App(tk.Tk):
         ttk.Label(window, text="Удаление заблокировано, если запись используется в стартовом досье или профиле доступа.",
                   style="Muted.TLabel").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 12))
 
-    def _profile_open_access_editor(self):
+    def _profile_refresh_rank_permission_controls(self):
         if not self.profile_model:
-            return None
-        window = tk.Toplevel(self)
-        window.title("Права доступа профиля — Horizon OS")
-        window.geometry("760x560")
-        window.minsize(680, 500)
-        window.transient(self)
-        window.columnconfigure(0, weight=1)
-        window.rowconfigure(2, weight=1)
-        self._profile_access_editor_window = window
+            return
+        ranks = sorted(self.profile_model["dossier"]["rankOptions"],
+                       key=lambda item: item["legacyIndex"])
+        labels = [item["label"] for item in ranks]
+        self.profile_rights_rank_combo.configure(values=labels)
+        current = self.profile_rights_rank_var.get()
+        if current not in labels:
+            current = self.profile_rank_var.get() if self.profile_rank_var.get() in labels else (
+                labels[0] if labels else "")
+            self.profile_rights_rank_var.set(current)
+        self._profile_load_rank_permissions()
 
-        rank_options = sorted(
-            self.profile_model["dossier"]["rankOptions"],
-            key=lambda item: item["legacyIndex"])
-        rank_labels = {
-            f'{item["label"]}  ·  #{item["legacyIndex"]}': item
-            for item in rank_options
-        }
-        rank_var = tk.StringVar(value=next(iter(rank_labels), ""))
-        name_var = tk.StringVar()
-        header = ttk.Frame(window, padding=(14, 14, 14, 8))
-        header.grid(row=0, column=0, sticky="ew")
-        header.columnconfigure(1, weight=1)
-        ttk.Label(header, text="Звание").grid(row=0, column=0, sticky="w", padx=(0, 10))
-        rank_combo = ttk.Combobox(
-            header, textvariable=rank_var, values=list(rank_labels), state="readonly")
-        rank_combo.grid(row=0, column=1, sticky="ew")
-        ttk.Label(header, text="Название набора прав").grid(
-            row=1, column=0, sticky="w", padx=(0, 10), pady=(10, 0))
-        ttk.Entry(header, textvariable=name_var).grid(
-            row=1, column=1, sticky="ew", pady=(10, 0))
+    def _profile_load_rank_permissions(self, _event=None):
+        if not self.profile_model:
+            return
+        rank = next((item for item in self.profile_model["dossier"]["rankOptions"]
+                     if item["label"] == self.profile_rights_rank_var.get()), None)
+        if rank is None:
+            for variable in self.profile_permission_vars.values():
+                variable.set(False)
+            return
+        access = next((item for item in self.profile_model["dossier"]["accessProfiles"]
+                       if item["legacyRankIndex"] == rank["legacyIndex"]), None)
+        current = set(access.get("permissions", [])) if access else set()
+        for key, variable in self.profile_permission_vars.items():
+            variable.set(key in current)
+        self.profile_rights_status_var.set(
+            f'Настройки прав для звания «{rank["label"]}». '
+            "Изменения попадут в профиль после применения и сохранения.")
 
-        permissions_frame = ttk.LabelFrame(
-            window, text="Разрешения профиля", padding=14)
-        permissions_frame.grid(row=1, column=0, sticky="ew", padx=14, pady=8)
-        permission_vars = {}
-        for row, (permission_id, label) in enumerate(ACCESS_PERMISSION_LABELS.items()):
-            value = tk.BooleanVar(value=False)
-            permission_vars[permission_id] = value
-            ttk.Checkbutton(
-                permissions_frame, text=label, variable=value
-            ).grid(row=row, column=0, sticky="w", pady=5)
-
-        unknown_label = ttk.Label(
-            window, text="", style="Muted.TLabel", wraplength=700, justify="left")
-        unknown_label.grid(row=2, column=0, sticky="nw", padx=16, pady=(4, 8))
-        warning = ttk.Label(
-            window,
-            text=("Важно: это настройки локального профиля, а не подтверждение полномочий "
-                  "организатором. Они пока не применяются прошивкой как защищённая сетевая "
-                  "авторизация. Право редактировать/удалять собственные точки определяется "
-                  "владением точкой и здесь отдельно не переключается."),
-            style="Muted.TLabel", wraplength=700, justify="left")
-        warning.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 10))
-        footer = ttk.Frame(window, padding=(14, 0, 14, 14))
-        footer.grid(row=4, column=0, sticky="ew")
-        status = ttk.Label(footer, text="Выбери звание и настрой разрешения.",
-                           style="Muted.TLabel")
-        status.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        def selected_rank():
-            return rank_labels.get(rank_var.get())
-
-        def load_rank(_event=None):
-            rank = selected_rank()
-            if rank is None:
-                return
-            access = next((
-                item for item in self.profile_model["dossier"]["accessProfiles"]
-                if item["legacyRankIndex"] == rank["legacyIndex"]
-            ), None)
-            current = set(access.get("permissions", [])) if access else set()
-            name_var.set(access.get("name", rank["label"]) if access else rank["label"])
-            for permission_id, variable in permission_vars.items():
-                variable.set(permission_id in current)
-            unknown = sorted(current.difference(ACCESS_PERMISSION_LABELS))
-            if unknown:
-                unknown_label.configure(
-                    text=("Дополнительные разрешения не редактируются этим окном и будут "
-                          "сохранены без изменений: " + ", ".join(unknown)))
-            else:
-                unknown_label.configure(
-                    text="Неизвестные/дополнительные разрешения, если они есть, сохраняются.")
-            status.configure(
-                text=("Набор уже существует." if access else
-                      "Для этого звания набор будет создан при сохранении."))
-
-        def save_access():
-            rank = selected_rank()
-            if rank is None:
-                messagebox.showerror("Права доступа", "Сначала выбери звание.", parent=window)
-                return
-            current = next((
-                item for item in self.profile_model["dossier"]["accessProfiles"]
-                if item["legacyRankIndex"] == rank["legacyIndex"]
-            ), None)
-            permissions = [
-                item for item in (current.get("permissions", []) if current else [])
-                if item not in ACCESS_PERMISSION_LABELS
-            ]
-            permissions.extend(
-                permission_id for permission_id, variable in permission_vars.items()
-                if variable.get()
-            )
-            try:
-                self.profile_model = update_access_profile(
-                    self.profile_model, rank["legacyIndex"], name_var.get(), permissions)
-            except ProfileError as error:
-                messagebox.showerror("Права доступа", str(error), parent=window)
-                return
-            self.status_var.set(
-                "Права доступа изменены; сохрани профиль для записи изменений.")
-            status.configure(text="Изменения внесены в профиль. Не забудь сохранить .hprofile.")
-            self._refresh_profile_preview()
-
-        rank_combo.bind("<<ComboboxSelected>>", load_rank)
-        ttk.Button(footer, text="Сохранить в профиль", command=save_access).pack(
-            side=tk.RIGHT, padx=(8, 0))
-        ttk.Button(footer, text="Закрыть", command=window.destroy).pack(side=tk.RIGHT)
-        load_rank()
-        return window
+    def _profile_apply_rank_permissions(self):
+        if not self.profile_model:
+            return
+        rank = next((item for item in self.profile_model["dossier"]["rankOptions"]
+                     if item["label"] == self.profile_rights_rank_var.get()), None)
+        if rank is None:
+            messagebox.showwarning("Права звания", "Сначала выбери звание.", parent=self)
+            return
+        permissions = [key for key, variable in self.profile_permission_vars.items()
+                       if variable.get()]
+        try:
+            self.profile_model = update_access_profile(
+                self.profile_model, rank["legacyIndex"], rank["label"], permissions)
+        except ProfileError as error:
+            messagebox.showerror("Права звания", str(error), parent=self)
+            return
+        self.profile_rights_status_var.set(
+            f'Для звания «{rank["label"]}» сохранено разрешений: {len(permissions)}. '
+            "Нажми «Сохранить профиль».")
+        self._refresh_profile_preview()
 
     def _profile_current_theme(self):
         if not self.profile_model:
@@ -1976,27 +1719,8 @@ class App(tk.Tk):
         self.worker.start()
 
     def open_map_editor(self):
-        if self.worker is not None and self.worker.is_alive():
-            return
-        if self.map_editor_window is not None:
-            try:
-                if self.map_editor_window.winfo_exists():
-                    self.map_editor_window.deiconify()
-                    self.map_editor_window.lift()
-                    return self.map_editor_window
-            except tk.TclError:
-                self.map_editor_window = None
-        # Import Tk-heavy editor lazily so headless CLI/safety tests can
-        # import the flasher core without constructing optional Tk widgets.
-        from map_editor import MapEditor
-        editor = MapEditor(self, self.start_map_upload)
-        editor.bind("<Destroy>", self._map_editor_destroyed, add="+")
-        self.map_editor_window = editor
-        return editor
-
-    def _map_editor_destroyed(self, event):
-        if event.widget is self.map_editor_window:
-            self.map_editor_window = None
+        self.show_page("maps")
+        return self.map_editor
 
     def start_map_upload(self, project):
         if self.worker is not None and self.worker.is_alive():
@@ -2008,17 +1732,17 @@ class App(tk.Tk):
                 auto_pick, selected_port_vid,
             )
         except ValueError as error:
-            messagebox.showerror("Порт ПДА", str(error), parent=self.map_editor_window or self)
+            messagebox.showerror("Порт ПДА", str(error), parent=self.map_editor or self)
             return
         if note:
             self.log_line(note + "\n")
         try:
             baud = int(self.baud_value() or self.pkg_baud or 921600)
         except (TypeError, ValueError):
-            messagebox.showerror("Скорость", "Выбрана неверная скорость USB.", parent=self.map_editor_window or self)
+            messagebox.showerror("Скорость", "Выбрана неверная скорость USB.", parent=self.map_editor or self)
             return
-        if self.map_editor_window is not None:
-            self.map_editor_window.set_busy(True)
+        if self.map_editor is not None:
+            self.map_editor.set_busy(True)
         self._set_busy(True)
         self.bar.stop()
         self.bar.config(mode="indeterminate")
@@ -2090,13 +1814,8 @@ class App(tk.Tk):
         self.map_chk.config(state=st)
         self.points_chk.config(state=st)
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)
-        self.map_editor_btn.config(state=st)
-        if self.map_editor_window is not None:
-            try:
-                if self.map_editor_window.winfo_exists():
-                    self.map_editor_window.set_busy(busy)
-            except tk.TclError:
-                self.map_editor_window = None
+        if self.map_editor is not None:
+            self.map_editor.set_busy(busy)
 
     # --- лог и выход ---
 
@@ -2131,14 +1850,8 @@ class App(tk.Tk):
                 "испортит прошивку). Дождись конца.",
             )
             return
-        if self.map_editor_window is not None:
-            try:
-                if self.map_editor_window.winfo_exists():
-                    self.map_editor_window.close_editor()
-                    if self.map_editor_window is not None and self.map_editor_window.winfo_exists():
-                        return
-            except tk.TclError:
-                self.map_editor_window = None
+        if self.map_editor is not None and not self.map_editor.confirm_close():
+            return
         self._close_pkg()
         self.destroy()
 

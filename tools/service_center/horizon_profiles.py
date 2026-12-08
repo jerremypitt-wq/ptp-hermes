@@ -240,6 +240,18 @@ def update_access_profile(profile: object, legacy_rank_index: int,
     return validate_profile(data)
 
 
+def set_wallet_options(profile: object, enabled: bool, currency_label: str = "КР",
+                      decimal_places: int = 0) -> dict:
+    """Set profile wallet visibility/configuration without touching device funds."""
+    data = copy.deepcopy(profile)
+    if not isinstance(data, dict):
+        raise ProfileError("Профиль должен быть JSON-объектом")
+    data["wallet"] = {
+        "enabled": enabled,
+        "currencyLabel": currency_label,
+        "decimalPlaces": decimal_places,
+    }
+    return validate_profile(data)
 def validate_profile(profile: object) -> dict:
     if not isinstance(profile,dict): raise ProfileError("Профиль должен быть JSON-объектом")
     required={"schemaVersion","profileId","name","profileState","ui","themes","dossier","boot","network"}
@@ -468,6 +480,18 @@ def validate_profile(profile: object) -> dict:
                 scan(child,f"{path}.{key}",depth+1)
         elif isinstance(value,list):
             for i,child in enumerate(value): scan(child,f"{path}[{i}]",depth+1)
+    wallet=profile.get("wallet", {})
+    if not isinstance(wallet,dict) or set(wallet)-{"enabled","currencyLabel","decimalPlaces"}:
+        raise ProfileError("Некорректные параметры кошелька профиля")
+    enabled=wallet.get("enabled",False)
+    currency_label=wallet.get("currencyLabel","КР")
+    decimal_places=wallet.get("decimalPlaces",0)
+    if not isinstance(enabled,bool):
+        raise ProfileError("wallet.enabled должен быть boolean")
+    if not isinstance(currency_label,str) or not currency_label.strip() or len(currency_label)>16:
+        raise ProfileError("Метка валюты должна содержать от 1 до 16 символов")
+    if not isinstance(decimal_places,int) or isinstance(decimal_places,bool) or not 0<=decimal_places<=3:
+        raise ProfileError("wallet.decimalPlaces должен быть числом 0..3")
     scan(profile)
     return copy.deepcopy(profile)
 def load_profile(path: str|Path)->dict:

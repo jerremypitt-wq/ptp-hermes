@@ -11,10 +11,10 @@ All integers are unsigned little-endian. The HZSC/2 frame layer carries the bund
 | Header | `HZDP`, version u8, rank count u8, group count u8, profile ID length u8 |
 | Profile ID | ASCII, 1–96 bytes |
 | Defaults | default rank legacy index u8, default group legacy index u8 |
-| Rank | legacy index u8, permission mask u8, UTF-8 label length u8, label bytes |
-| Group | legacy index u8, UTF-8 label length u8, tag length u8, label bytes, tag bytes |
+| Rank | legacy index u8, permission mask u8, stable ID length u8, label length u8, ASCII ID bytes, UTF-8 label bytes |
+| Group | legacy index u8, stable ID length u8, label length u8, tag length u8, ASCII ID bytes, UTF-8 label bytes, tag bytes |
 
-Limits: 64 ranks, 15 groups, 48 UTF-8 bytes per label, 12 UTF-8 bytes per group tag, 8192 bytes total. Rank and group legacy indices are stable profile-local identifiers in the range 0–255 and are not compacted or renumbered. The four currently implemented device capabilities map to bits 0–3. A profile containing any permission identifier not supported by this firmware revision is rejected, never silently downgraded.
+Limits: 64 ranks, 15 groups, 48 UTF-8 bytes per label, 12 UTF-8 bytes per group tag, 8192 bytes total. Rank and group stable IDs are preserved verbatim so network dossiers can resolve labels across devices using the same profile. Legacy indices are stable profile-local numeric identifiers in the range 0–255 and are not compacted or renumbered. The four currently implemented device capabilities map to bits 0–3. A profile containing any permission identifier not supported by this firmware revision is rejected, never silently downgraded.
 
 The host computes CRC-32/ISO-HDLC over the exact bundle bytes. HZSC/2 transfer commands carry total size and CRC, then offset-addressed chunks. The device stages the bytes separately and must validate the complete bundle before activating it. A failed transfer or validation must leave the active profile untouched.
 

@@ -113,13 +113,25 @@ jobs:
       - name: Build standalone one-file EXE with both firmware targets embedded
         shell: cmd
         run: tools\flasher\build_exe.bat --ci
-      - name: Verify frozen app sees both embedded targets
+      - name: Verify frozen app in an isolated two-EXE directory
         shell: pwsh
         run: |
           python -c "import json; d=json.load(open('tools/flasher/firmware_catalog/catalog.json',encoding='utf-8')); assert {p['panel'] for p in d['packages']} == {'35','50'}"
-          $gui = Start-Process -FilePath 'tools\flasher\dist\HorizonServiceCenter.exe' -ArgumentList '--self-test' -PassThru
+          $isolated = Join-Path $env:TEMP 'Horizon-Service-Center-Isolated'
+          if (Test-Path $isolated) { Remove-Item $isolated -Recurse -Force }
+          New-Item -ItemType Directory -Path $isolated | Out-Null
+          $guiPath = Join-Path $isolated 'HorizonServiceCenter.exe'
+          $cliPath = Join-Path $isolated 'HorizonServiceCenter-CLI.exe'
+          Copy-Item 'tools/flasher/dist/HorizonServiceCenter.exe' $guiPath
+          Copy-Item 'tools/flasher/dist/HorizonServiceCenter-CLI.exe' $cliPath
+          $files = @(Get-ChildItem -Path $isolated -File)
+          if ($files.Count -ne 2) { throw "Isolated folder contains unexpected external files: $($files.Count)" }
+          $gui = Start-Process -FilePath $guiPath -WorkingDirectory $isolated -ArgumentList '--self-test' -PassThru
           if (-not $gui.WaitForExit(90000)) { $gui.Kill(); throw 'Frozen GUI smoke timeout' }
           if ($gui.ExitCode -ne 0) { throw "Frozen GUI smoke failed: $($gui.ExitCode)" }
+          $cli = Start-Process -FilePath $cliPath -WorkingDirectory $isolated -ArgumentList '--list-ports --no-pause' -PassThru
+          if (-not $cli.WaitForExit(30000)) { $cli.Kill(); throw 'Frozen CLI smoke timeout' }
+          if ($cli.ExitCode -ne 0) { throw "Frozen CLI smoke failed: $($cli.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: Horizon-Service-Center-OFFLINE-${{ inputs.release_label || 'CI' }}

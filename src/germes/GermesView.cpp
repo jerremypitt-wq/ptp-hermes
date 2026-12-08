@@ -3,6 +3,7 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesView.h"
+#include "germes/HzDossierProfileMap.h"
 #ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
 #include "germes/HzPendingTextAuth.h"
 #include "mesh/NodeDB.h" // авторитетный ключ и signer-state после проверки Router

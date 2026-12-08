@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from service_center.protocol_v2 import (
     EVENT, REQUEST, RESPONSE, Frame, FrameError, FrameParser,
     decode_frame, encode_frame, ServiceClient, ServiceProtocolError,
-    CMD_HELLO, CMD_IDENTIFY, CMD_SET_RANK_PERMISSIONS,
+    CMD_HELLO, CMD_IDENTIFY, CMD_SET_RANK_PERMISSIONS, STATUS_INVALID_STATE,
 )
 
 
@@ -96,10 +96,14 @@ class ProtocolFrameTests(unittest.TestCase):
 
 class FakeSerial:
     """In-memory serial peer exercising the real framed client."""
-    def __init__(self, panel="35", status=0, wrong_sequence_first=False):
+    def __init__(self, panel="35", status=0, wrong_sequence_first=False,
+                 hello_version=2, chip="esp32s3", board=None):
         self.panel = panel
         self.status = status
         self.wrong_sequence_first = wrong_sequence_first
+        self.hello_version = hello_version
+        self.chip = chip
+        self.board = board or ("elecrow-adv-" + panel)
         self.incoming = bytearray()
         self.requests = []
 
@@ -113,14 +117,14 @@ class FakeSerial:
         payload = struct.pack("<H", self.status)
         if self.status == 0:
             if request.command == CMD_HELLO:
-                payload += struct.pack("<BH", 2, 1024)
+                payload += struct.pack("<BH", self.hello_version, 1024)
             elif request.command == CMD_IDENTIFY:
                 import json
                 payload += json.dumps({
                     "panel": self.panel,
                     "version": "2.9.4",
-                    "chip": "esp32s3",
-                    "board": "elecrow-adv-" + self.panel,
+                    "chip": self.chip,
+                    "board": self.board,
                 }).encode("utf-8")
             elif request.command == CMD_SET_RANK_PERMISSIONS:
                 pass
@@ -182,6 +186,37 @@ class ServiceClientTests(unittest.TestCase):
             client.set_rank_permissions((0, 1, 16, 15))
         with self.assertRaises(ValueError):
             client.set_rank_permissions((0, 1, 2))
+
+    def test_mutating_command_requires_successful_hello(self):
+        link = FakeSerial()
+        client = ServiceClient(link, timeout=0.1)
+        with self.assertRaises(ServiceProtocolError) as raised:
+            client.request(CMD_SET_RANK_PERMISSIONS, bytes((0, 1, 2, 3)))
+        self.assertEqual(raised.exception.status, STATUS_INVALID_STATE)
+        self.assertEqual(link.requests, [])
+
+    def test_failed_renegotiation_clears_previous_session(self):
+        link = FakeSerial()
+        client = ServiceClient(link, timeout=0.1)
+        client.negotiate()
+        self.assertTrue(client.negotiated)
+        link.hello_version = 1
+        with self.assertRaises(ServiceProtocolError):
+            client.negotiate()
+        self.assertFalse(client.negotiated)
+
+    def test_identify_rejects_wrong_chip(self):
+        client = ServiceClient(FakeSerial(chip="esp32"), timeout=0.1)
+        client.negotiate()
+        with self.assertRaises(ServiceProtocolError):
+            client.identify()
+
+    def test_identify_rejects_panel_board_mismatch(self):
+        client = ServiceClient(
+            FakeSerial(panel="35", board="elecrow-adv-50"), timeout=0.1)
+        client.negotiate()
+        with self.assertRaises(ServiceProtocolError):
+            client.identify()
 
     def test_request_times_out_without_a_response(self):
         class SilentSerial(FakeSerial):

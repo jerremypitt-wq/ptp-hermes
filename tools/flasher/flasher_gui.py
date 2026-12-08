@@ -790,7 +790,7 @@ class App(tk.Tk):
         self.profile_preview_screen_var = tk.StringVar(value="Главное меню")
         self.profile_preview_screen_combo = ttk.Combobox(
             preview_header, textvariable=self.profile_preview_screen_var,
-            state="readonly", values=("Главное меню", "Общий чат"), width=18)
+            state="readonly", values=("Главное меню", "Общий чат", "Заставка"), width=18)
         self.profile_preview_screen_combo.grid(row=1, column=0, columnspan=2,
                                               sticky="e", pady=(8, 0))
         self.profile_preview_screen_combo.bind(
@@ -1460,6 +1460,31 @@ class App(tk.Tk):
         txt(logical_w-8, status_h/2, "MESH", dim,
             12 if compact else 16, True, "e")
 
+        def boot_screen():
+            # Mirrors GermesUI::showBoot(): centered profile title/subtitle,
+            # progress indicator, status and firmware version on the real theme.
+            branding = self.profile_model.get("ui", {}).get("branding", {})
+            boot = self.profile_model.get("boot", {})
+            title = (branding.get("appTitle") or boot.get("profileName") or
+                     self.profile_model.get("name", "HORIZON OS"))
+            subtitle = branding.get("subtitle") or boot.get("subtitle", "")
+            center = logical_h / 2
+            txt(logical_w / 2, center - (64 if compact else 90), title,
+                accent, 20 if compact else 32, True, "center",
+                width=logical_w - 28, justify="center")
+            if subtitle:
+                txt(logical_w / 2, center - (28 if compact else 38), subtitle,
+                    dim, 12 if compact else 16, False, "center",
+                    width=logical_w - 36, justify="center")
+            bar_w = 220 if logical_h > logical_w else 300
+            bar_y = center + (8 if compact else 12)
+            box((logical_w - bar_w) / 2, bar_y, bar_w, 10, panel, border)
+            box((logical_w - bar_w) / 2, bar_y, max(8, bar_w * .05), 10, accent)
+            txt(logical_w / 2, bar_y + 24, "Запуск...", dim,
+                12 if compact else 16, False, "center")
+            txt(logical_w / 2, bar_y + (46 if compact else 54),
+                "прошивка 2.9.7", dim, 12 if compact else 16, False, "center")
+
         def menu_screen(y0=status_h):
             pad = 6 if compact else 10
             title_h = 30 if compact else 44
@@ -1574,7 +1599,9 @@ class App(tk.Tk):
         if mode == "themes":
             selected_screen = getattr(self, "profile_preview_screen_var", None)
             selected_screen = selected_screen.get() if selected_screen else "Главное меню"
-            if logical_w >= 700 and selected_screen == "Общий чат":
+            if selected_screen == "Заставка":
+                boot_screen()
+            elif logical_w >= 700 and selected_screen == "Общий чат":
                 chat_screen(split=True)
             elif selected_screen == "Общий чат":
                 chat_screen()

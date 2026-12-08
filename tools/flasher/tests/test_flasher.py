@@ -149,8 +149,9 @@ check("worker-baud-default", "--baud" in calls[0]
 calls.clear()
 out = run_worker(port_choice="COM9", baud_choice="460800", erase_all=True, skip_fs=False,
                  write_layout=True)
-check("worker-erase-calls", len(calls) == 2 and "erase-flash" in calls[0]
-      and "write-flash" in calls[1], str([c[-2:] for c in calls]))
+check("worker-erase-calls", len(calls) == 3 and "get-security-info" in calls[0]
+      and "erase-flash" in calls[1] and "write-flash" in calls[2],
+      str([c[-2:] for c in calls]))
 check("worker-erase-baud", calls[0][calls[0].index("--baud") + 1] == "460800")
 
 calls.clear()

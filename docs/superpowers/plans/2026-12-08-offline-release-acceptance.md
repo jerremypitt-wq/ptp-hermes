@@ -42,12 +42,12 @@
 - Release manifest enumerates exact panel ID, firmware version, package filename, byte size and SHA-256.
 - Catalog loader returns only validated embedded package records.
 
-- [ ] Step 1: Add `test_empty_catalog_is_rejected`, `test_duplicate_panel_is_rejected`, `test_wrong_panel_is_rejected`, `test_modified_zip_hash_is_rejected`, `test_missing_manifest_is_rejected` and `test_size_or_hash_mismatch_is_rejected` to `tools/tests/test_offline_release_bundle.py`.
+- [ ] Step 1: Add `test_empty_catalog_is_rejected`, `test_duplicate_panel_is_rejected`, `test_wrong_panel_is_rejected`, `test_modified_zip_hash_is_rejected`, `test_missing_manifest_is_rejected` and `test_size_or_hash_mismatch_is_rejected` to `tools/tests/test_offline_release_bundle.py`. Also add a workflow guard that prints and validates the `click` version for the GitHub Actions Python, the PlatformIO CLI interpreter and `$HOME/.platformio/penv` before and after the firmware/package commands.
 - [ ] Step 2: Run `python tools/tests/test_offline_release_bundle.py` and `python -m unittest tools.tests.test_build_auto_package -v`.
   Expected: FAIL for any missing validation branch.
-- [ ] Step 3: Implement fail-closed catalog construction and release input verification.
+- [ ] Step 3: Diagnose which Python environment runs each PlatformIO/package command; pin `click>=8.0.4,<8.4` in that exact environment (not only a neighboring venv), run `pip check` in every participating interpreter, then implement fail-closed catalog construction and release input verification.
 - [ ] Step 4: Run focused tests.
-  Expected: PASS; invalid release inputs fail before EXE packaging.
+  Expected: PASS; all PlatformIO environments report `click<8.4`, `pip check` succeeds in each, and invalid release inputs fail before EXE packaging.
 - [ ] Step 5: Commit `fix(release): validate all embedded firmware inputs`.
 
 ### Task 2: Verify frozen dependency closure

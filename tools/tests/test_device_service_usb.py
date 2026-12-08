@@ -115,7 +115,7 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertEqual(transport.argv()[-2:], ["--after", "hard-reset"])
         self.assertEqual(transport.argv(after="no-reset")[-2:], ["--after", "no-reset"])
         self.assertTrue(transport.run_checked(transport.argv(after="no-reset") + ["read-flash"], "read"))
-        self.assertEqual(api.run_calls[-1][-3:], ["no-reset", "read-flash"][-3:])
+        self.assertEqual(api.run_calls[-1][-3:], ["--after", "no-reset", "read-flash"])
         api.result = (2, "port busy")
         with self.assertRaisesRegex(RuntimeError, "write: port busy"):
             transport.run_checked(["write-flash"], "write")

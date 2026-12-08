@@ -1593,16 +1593,15 @@ class App(tk.Tk):
                            f'установленная версия {self.device_info.get("version", "неизвестна")}')
         if self.pkg is not None:
             version = self.pkg.manifest.get("fw_version", "—")
-            package_line = f"Встроенная прошивка Horizon OS · версия {version}"
+            package_line = f"Версия Horizon OS: {version} · сборка уже встроена в Сервисный Центр"
             self.flash_btn.config(state=tk.NORMAL)
         else:
-            package_line = "Встроенная прошивка для выбранной панели не найдена."
+            package_line = "В этом Сервисном Центре нет встроенной сборки для выбранной панели."
             self.flash_btn.config(state=tk.DISABLED)
         if self.first_install_var.get():
-            mode_line = "Первичная установка: полное стирание и запись чипа; плата должна быть в ROM Download Mode."
-        elif self.manual_boot_var.get():
+            mode_line = "Первичная установка нового устройства: полная запись загрузчика, прошивки и файловой системы; потребуется BOOT/RESET."
         else:
-            mode_line = "Обновление через USB OTG J2 без BOOT/RESET. NVS и LittleFS сохраняются."
+            mode_line = "Обновление через USB OTG J2 без BOOT/RESET. Пользовательские данные NVS и LittleFS сохраняются."
         self.pkg_info.config(text=(
             f"Профиль: {profile_name}\n"
             f"Целевая панель: {panel_label}\n"
@@ -1674,7 +1673,7 @@ class App(tk.Tk):
         if self.pkg is None or not self.pkg.ok:
             messagebox.showerror(
                 "Прошивка",
-                "Для выбранной панели нет встроенной прошивки. Используй полный автономный выпуск Сервисного Центра.",
+                "Встроенная сборка для этой панели не найдена. Нужна полная версия Сервисного Центра.",
                 parent=self)
             return
         first_install = self.first_install_var.get()
@@ -1682,7 +1681,7 @@ class App(tk.Tk):
             if not any(item.get("tag") == "fs" for item in self.pkg.manifest.get("parts", [])):
                 messagebox.showerror(
                     "Первичная установка",
-                    "Встроенный пакет не содержит файловую систему и не подходит для первой установки.",
+                    "Встроенная сборка не содержит файловую систему и не подходит для первой установки.",
                     parent=self)
                 return
             if not messagebox.askyesno(

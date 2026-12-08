@@ -256,7 +256,7 @@ class ProbeTransport:
 
 probe = ProbeTransport()
 check("rom-loader-preflight", flasher.verify_rom_loader(probe) is True
-      and probe.calls == [(["--before", "no-reset", "--after", "no-reset", "chip-id"],
+      and probe.calls == [(["--before", "no-reset", "--after", "no-reset", "get-security-info"],
                            "Проверка связи с ROM-загрузчиком")], str(probe.calls))
 probe_fail = ProbeTransport(fail=True)
 try:

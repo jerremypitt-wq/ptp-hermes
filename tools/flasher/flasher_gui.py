@@ -737,7 +737,7 @@ class App(tk.Tk):
         self.profile_device_var = tk.StringVar(value="3.5″ · книжная")
         self.profile_device_combo = ttk.Combobox(
             preview_header, textvariable=self.profile_device_var, state="readonly",
-            values=("3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная"), width=19)
+            values=("3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная", "7″ · альбомная"), width=19)
         self.profile_device_combo.grid(row=0, column=1, sticky="e", padx=(8, 0))
         self.profile_device_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._profile_device_changed())

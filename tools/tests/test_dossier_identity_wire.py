@@ -36,8 +36,8 @@ int main() {
   assert(!decode("GM:DOSSIER2:rank.0:group.x:0:name\\rforged", b));
   char longCall[40]; memset(longCall, 'x', sizeof(longCall)); longCall[39] = 0;
   assert(encode(wire, sizeof(wire), "rank.0", "group.x", 0, longCall));
-  longCall[39] = 'x';
-  assert(!encode(wire, sizeof(wire), "rank.0", "group.x", 0, longCall));
+  char tooLongCall[41]; memset(tooLongCall, 'x', 40); tooLongCall[40] = 0;
+  assert(!encode(wire, sizeof(wire), "rank.0", "group.x", 0, tooLongCall));
   assert(!encode(wire, sizeof(wire), "rank.0", "group.x", 0, "bad\\ncall"));
   assert(!encode(wire, 12, "rank.0", "group.x", 0, "callsign"));
   assert(!encode(wire, sizeof(wire), "rank..0", "group.x", 0, "callsign"));

@@ -95,6 +95,8 @@ PAIRS = [
     ("Главное меню", "Main menu"),
     ("Общий чат", "General chat"),
     ("Подразделение", "Squad"),
+    ("Звание другого профиля", "Rank from another profile"),
+    ("Подразделение другого профиля", "Unit from another profile"),
     ("Объявления", "Announce"),
     ("Контакты", "Contacts"),
     ("Открытые чаты", "Open chats"),

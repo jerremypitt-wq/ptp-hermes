@@ -41,6 +41,27 @@ int main() {{
     memcpy(bad, data, sizeof(data));
     bad[4] = 1;
     assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
+
+    // The host decoder and device parser must reject the same catalog bytes.
+    size_t rankOffset = 10 + data[7] + data[8] + data[9] + 2;
+    const size_t rankIdLength = data[rankOffset + 2];
+    memcpy(bad, data, sizeof(data));
+    bad[rankOffset + 2] = 64;
+    assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
+    memcpy(bad, data, sizeof(data));
+    bad[rankOffset + 4 + rankIdLength] = 0x01;
+    assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
+
+    size_t groupOffset = rankOffset;
+    for (uint8_t i = 0; i < data[5]; ++i)
+        groupOffset += 4 + data[groupOffset + 2] + data[groupOffset + 3];
+    memcpy(bad, data, sizeof(data));
+    bad[groupOffset + 1] = 64;
+    assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
+    memcpy(bad, data, sizeof(data));
+    bad[groupOffset + 4 + data[groupOffset + 1] +
+        data[groupOffset + 2]] = 0x7f;
+    assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
 }}
 '''
         with tempfile.TemporaryDirectory(prefix="hzdp-v2-") as directory:

@@ -1321,13 +1321,13 @@ bool GermesView::mapSendDeleteDm(const char *id, uint32_t peer)
     return mapSendDmRaw(peer, nodeChannel(peer), buf);
 }
 
-void GermesView::mapDeletePoint(const char *id)
+bool GermesView::mapDeletePoint(const char *id)
 {
     if (!id || !*id)
-        return;
+        return false;
     const GmPoi *p = mapStore.find(id);
     if (!p)
-        return;
+        return false;
     // Запечённые канала не имеют (0xFF) - удаление в общий.
     uint8_t ch = p->ch > 7 ? GermesConfig::instance().generalCh : p->ch;
     bool shared = p->shared;
@@ -1338,17 +1338,18 @@ void GermesView::mapDeletePoint(const char *id)
             GermesConfig::instance().rank, GermesConfig::kPermPoiDeleteAny)) {
         if (ui)
             ui->toast("Недостаточно прав для удаления общей точки");
-        return;
+        return false;
     }
     mapStore.removeEverywhere(id);
     // Личная копия чужой точки живёт только у меня: в эфир про её удаление
     // сообщать некому и незачем.
     if (imported || !shared)
-        return;
+        return true;
     if (peer)
         mapSendDeleteDm(id, peer); // best-effort: офлайн - только локально
     else
         mapSendDelete(id, ch); // best-effort: офлайн - только локально
+    return true;
 }
 
 void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify)

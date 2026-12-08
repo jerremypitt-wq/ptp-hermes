@@ -1193,7 +1193,9 @@ void GermesUI::mapOpenPopup(const char *id)
     m->popupId[sizeof(m->popupId) - 1] = '\0';
     const GermesPalette &pal = GermesTheme::current();
     bool mine = st.isMine(id);
-    bool canDel = mine || GermesConfig::instance().rank == 3; // чужие - строго мастер
+    const GermesConfig &cfg = GermesConfig::instance();
+    bool canEdit = mine || cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny);
+    bool canDel = mine || cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiDeleteAny);
 
     lv_obj_t *card = lv_obj_create(scr);
     GermesTheme::stylePanel(card);
@@ -1239,11 +1241,11 @@ void GermesUI::mapOpenPopup(const char *id)
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 4, LV_PART_MAIN);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    // Кнопки: закрыть всегда; править - свои; удалить - свои или мастер.
+    // Кнопки: закрыть всегда; редактирование и удаление - по правам звания.
     int order[3];
     int nb = 0;
     order[nb++] = 0;
-    if (mine)
+    if (canEdit)
         order[nb++] = 1;
     if (canDel)
         order[nb++] = 2;
@@ -1483,12 +1485,22 @@ void GermesUI::mapSaveForm(void)
     GermesConfig &cfg = GermesConfig::instance();
     uint8_t dest = mapFormDestination(m->formDest);
     if (dest > 1)
-        dest = cfg.rank < kRankOfficer ? 1 : 0;
-    // В том числе при правке старой общей метки: запрещаем саму отправку,
-    // а не только скрываем пункт списка.
-    if (vis == 0 && cfg.rank < kRankOfficer && (dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh))) {
-        toast("Для твоего ранга общий канал недоступен");
-        return;
+        dest = cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiCreateGlobal) ? 0 : 1;
+    const bool editing = m->formEditId[0] != '\0';
+    const bool editingMine = editing && st.isMine(m->formEditId);
+    const bool toGlobal = dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh);
+    if (vis == 0 && toGlobal) {
+        const bool editingSharedOther = editing && existing && existing->shared && !editingMine;
+        if (editingSharedOther &&
+            !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny)) {
+            toast("Нет права редактировать общие точки");
+            return;
+        }
+        if (!editingSharedOther && !editingMine &&
+            !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiCreateGlobal)) {
+            toast("Нет права создавать общие точки");
+            return;
+        }
     }
     uint32_t peer = (vis == 2) ? mapPickPeer : 0;
     if (vis == 2 && (!peer || peer == 0xFFFFFFFFu)) {
@@ -1514,7 +1526,6 @@ void GermesUI::mapSaveForm(void)
     gmSanitizeField(comment);
     gmSanitizeField(sender);
 
-    bool editing = m->formEditId[0] != '\0';
     if (editing) {
         GmPoi *e = st.findMut(m->formEditId);
         if (!e) {
@@ -1689,8 +1700,10 @@ void GermesUI::cbMapPopup(lv_event_t *e)
     int bid = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
     std::string pid = self->mapUi->popupId;
     if (bid == 1) {
-        if (!self->view->getMapStore().isMine(pid.c_str()))
-            return; // кнопки у чужих нет, но перестраховаться дёшево
+        const GermesConfig &cfg = GermesConfig::instance();
+        const bool mine = self->view->getMapStore().isMine(pid.c_str());
+        if (!mine && !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny))
+            return;
         strncpy(self->mapUi->formEditId, pid.c_str(), sizeof(self->mapUi->formEditId) - 1);
         self->mapUi->formEditId[sizeof(self->mapUi->formEditId) - 1] = '\0';
         self->buildMapForm();
@@ -1699,7 +1712,8 @@ void GermesUI::cbMapPopup(lv_event_t *e)
         char q[160];
         gsnprintf(q, sizeof(q), "Удалить точку «%s»?", p ? p->name.c_str() : pid.c_str());
         self->askConfirm(q, "Удалить", [self, pid]() {
-            self->view->mapDeletePoint(pid.c_str());
+            if (!self->view->mapDeletePoint(pid.c_str()))
+                return;
             self->mapClosePopup();
             self->mapRefreshMarkers();
             self->toast("Точка удалена");

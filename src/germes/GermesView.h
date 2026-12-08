@@ -293,7 +293,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     bool mapSendDmRaw(uint32_t peer, uint8_t ch, const char *text); // сырой текст в личку (без истории)
     bool mapSendDelete(const char *id, uint8_t ch); // разослать удаление
     bool mapSendDeleteDm(const char *id, uint32_t peer); // удаление в личку
-    void mapDeletePoint(const char *id);    // стереть локально + разослать (shared)
+    bool mapDeletePoint(const char *id);    // стереть локально + разослать (shared)
     void sendDirectMessage(uint32_t peer, const char *text);
     void broadcastTimeSync(void); // Мастер: разослать время сети (PRIVATE_APP)
     bool applyOwnerFromDossier(void);

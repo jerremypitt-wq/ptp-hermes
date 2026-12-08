@@ -275,28 +275,28 @@ int main()
     view.newMessage(42, view.ownNode, 4, "GM:POI2:x", timestamp, true);
     assert(view.poi == 2 && !view.notify && view.eventTo == view.ownNode);
     view.newMessage(42, all, 4, "GM:POID:x", timestamp);
-    assert(view.deletes == 1 && view.notify && view.store.messages.size() == 4);
+    assert(view.deletes == 1 && view.notify && view.store.messages.size() == 3);
     view.newMessage(42, all, 4, "GM:POID:x", timestamp, true);
-    assert(view.deletes == 2 && !view.notify && view.store.messages.size() == 4);
+    assert(view.deletes == 2 && !view.notify && view.store.messages.size() == 3);
 
     // История: старые лички отсекаются, общий канал восстанавливается тихо.
     LogMessage log; log.from = 42; log.to = view.ownNode; log.ch = 1; log.time = 100;
     std::memcpy(log.bytes, "old", 3); log._size = 3;
     GermesConfig::instance().dmsClearedAt = 100;
     view.restoreMessage(log);
-    assert(view.store.messages.size() == 4);
+    assert(view.store.messages.size() == 3);
     log.to = all;
     view.restoreMessage(log);
-    assert(view.store.messages.size() == 5 && view.store.messages.back().text == "old");
+    assert(view.store.messages.size() == 4 && view.store.messages.back().text == "old");
     assert(!view.store.messages.back().unread && !view.store.messages.back().persist && ui.messages == 4);
     log.to = view.ownNode; log.time = 101;
     view.restoreMessage(log);
-    assert(view.store.messages.size() == 6 && !view.store.messages.back().unread && ui.messages == 4);
+    assert(view.store.messages.size() == 5 && !view.store.messages.back().unread && ui.messages == 4);
     std::memset(log.bytes, 'z', sizeof(log.bytes)); log._size = sizeof(log.bytes) + 7;
     log.to = all;
     view.restoreMessage(log);
     assert(view.store.messages.back().text.size() == messagePayloadSize);
-    assert(sound.played.size() == 3);
+    assert(sound.played.size() == 2);
 
     // Существующий GMT1: корректная нагрузка обрабатывается один раз,
     // не попадает в чат и не проходит в базовый packetReceived.

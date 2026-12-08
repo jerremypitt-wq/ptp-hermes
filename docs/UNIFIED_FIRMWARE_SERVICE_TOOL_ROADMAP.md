@@ -319,3 +319,12 @@ Still in progress:
 - The 7-inch geometry and chat selection are implemented; validation remains pending on the latest Windows workflow.
 
 - Follow-up hardening: the embedded rank/group lists now refresh when the selected profile changes, so the persistent editor cannot retain stale entries from the previously selected profile.
+
+
+### 2026-12-08 — Offline EXE release packaging gate (parallel branch)
+
+- Confirmed the repository currently contains only an empty `firmware_catalog/catalog.json`; the current desktop EXE can start offline, but it has no firmware images to install. This must not be described as a complete offline firmware installer.
+- Added a release staging script that discovers generated `germes-*.zip` packages, validates each through the existing package validator, copies them into the bundled catalog directory and writes their SHA-256 manifest. It refuses to stage a release if no supported 3.5-inch/5-inch package exists.
+- `build_exe.bat --release` now stages the catalog before PyInstaller. The regular CI build remains able to test an empty development catalog, but release packaging cannot silently produce a firmware-less EXE.
+- Frozen GUI self-test now verifies the catalog and all listed firmware ZIPs resolve only inside PyInstaller's `_MEIPASS` bundle, not beside the EXE or from an external path.
+- Actual release EXE still requires fresh validated firmware ZIPs from the current Horizon OS build; none are currently present in the repository. This branch does not fabricate firmware binaries.

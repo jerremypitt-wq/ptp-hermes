@@ -1,0 +1,142 @@
+#pragma once
+
+// Allocation-free validator for the HZDP v1 dossier bundle.
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace HzDossierProfileBundle {
+static const uint8_t VERSION = 1;
+static const size_t MAX_BYTES = 8192;
+static const uint8_t MAX_RANKS = 64;
+static const uint8_t MAX_GROUPS = 15;
+
+struct Rank {
+    uint8_t legacyIndex;
+    uint8_t permissions;
+    uint8_t labelLength;
+    char label[49];
+};
+struct Group {
+    uint8_t legacyIndex;
+    uint8_t labelLength;
+    uint8_t tagLength;
+    char label[49];
+    char tag[13];
+};
+struct Bundle {
+    char profileId[97];
+    uint8_t rankCount;
+    uint8_t groupCount;
+    uint8_t defaultRankIndex;
+    uint8_t defaultGroupIndex;
+    Rank ranks[MAX_RANKS];
+    Group groups[MAX_GROUPS];
+};
+
+inline bool utf8(const uint8_t *data, size_t length, size_t maximum)
+{
+    if (!data || length == 0 || length > maximum) return false;
+    size_t i = 0;
+    while (i < length) {
+        const uint8_t a = data[i++];
+        if (a == 0 || a < 0x20) return false;
+        if (a < 0x80) continue;
+        uint32_t cp = 0;
+        uint8_t extra = 0;
+        if (a >= 0xC2 && a <= 0xDF) { cp = a & 0x1Fu; extra = 1; }
+        else if (a >= 0xE0 && a <= 0xEF) { cp = a & 0x0Fu; extra = 2; }
+        else if (a >= 0xF0 && a <= 0xF4) { cp = a & 0x07u; extra = 3; }
+        else return false;
+        if (i + extra > length) return false;
+        for (uint8_t n = 0; n < extra; ++n) {
+            const uint8_t b = data[i++];
+            if ((b & 0xC0u) != 0x80u) return false;
+            cp = (cp << 6) | (b & 0x3Fu);
+        }
+        if ((extra == 1 && cp < 0x80u) ||
+            (extra == 2 && cp < 0x800u) ||
+            (extra == 3 && cp < 0x10000u) ||
+            (cp >= 0xD800u && cp <= 0xDFFFu) || cp > 0x10FFFFu)
+            return false;
+    }
+    return true;
+}
+
+inline bool profileIdValid(const uint8_t *data, size_t length)
+{
+    if (!data || length < 3 || length > 96) return false;
+    for (size_t i = 0; i < length; ++i) {
+        const uint8_t c = data[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              c == '.' || c == '_' || c == '-')) return false;
+    }
+    return data[0] >= 'a' && data[0] <= 'z' || (data[0] >= '0' && data[0] <= '9');
+}
+
+inline bool parse(const uint8_t *data, size_t length, Bundle &out)
+{
+    if (!data || length < 10 || length > MAX_BYTES) return false;
+    if (memcmp(data, "HZDP", 4) != 0 || data[4] != VERSION) return false;
+    const uint8_t rankCount = data[5];
+    const uint8_t groupCount = data[6];
+    const uint8_t profileLength = data[7];
+    if (rankCount == 0 || rankCount > MAX_RANKS ||
+        groupCount == 0 || groupCount > MAX_GROUPS ||
+        !profileIdValid(data + 8, profileLength)) return false;
+
+    size_t offset = 8;
+    Bundle candidate;
+    memset(&candidate, 0, sizeof(candidate));
+    memcpy(candidate.profileId, data + offset, profileLength);
+    offset += profileLength;
+    if (offset + 2 > length) return false;
+    candidate.defaultRankIndex = data[offset++];
+    candidate.defaultGroupIndex = data[offset++];
+    candidate.rankCount = rankCount;
+    candidate.groupCount = groupCount;
+
+    bool defaultRankFound = false;
+    bool defaultGroupFound = false;
+    for (uint8_t i = 0; i < rankCount; ++i) {
+        if (offset + 3 > length) return false;
+        Rank &rank = candidate.ranks[i];
+        rank.legacyIndex = data[offset++];
+        rank.permissions = data[offset++];
+        rank.labelLength = data[offset++];
+        if ((rank.permissions & 0xF0u) != 0 ||
+            !utf8(data + offset, rank.labelLength, 48) ||
+            offset + rank.labelLength > length) return false;
+        for (uint8_t j = 0; j < i; ++j)
+            if (candidate.ranks[j].legacyIndex == rank.legacyIndex) return false;
+        memcpy(rank.label, data + offset, rank.labelLength);
+        rank.label[rank.labelLength] = '\0';
+        offset += rank.labelLength;
+        if (rank.legacyIndex == candidate.defaultRankIndex) defaultRankFound = true;
+    }
+
+    for (uint8_t i = 0; i < groupCount; ++i) {
+        if (offset + 3 > length) return false;
+        Group &group = candidate.groups[i];
+        group.legacyIndex = data[offset++];
+        group.labelLength = data[offset++];
+        group.tagLength = data[offset++];
+        if (!utf8(data + offset, group.labelLength, 48) ||
+            offset + group.labelLength > length) return false;
+        for (uint8_t j = 0; j < i; ++j)
+            if (candidate.groups[j].legacyIndex == group.legacyIndex) return false;
+        memcpy(group.label, data + offset, group.labelLength);
+        group.label[group.labelLength] = '\0';
+        offset += group.labelLength;
+        if (!utf8(data + offset, group.tagLength, 12) ||
+            offset + group.tagLength > length) return false;
+        memcpy(group.tag, data + offset, group.tagLength);
+        group.tag[group.tagLength] = '\0';
+        offset += group.tagLength;
+        if (group.legacyIndex == candidate.defaultGroupIndex) defaultGroupFound = true;
+    }
+    if (offset != length || !defaultRankFound || !defaultGroupFound) return false;
+    out = candidate;
+    return true;
+}
+} // namespace HzDossierProfileBundle

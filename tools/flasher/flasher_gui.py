@@ -1420,6 +1420,7 @@ class App(tk.Tk):
             12 if compact else 16, True, "e")
 
         def menu_screen(y0=status_h):
+            pad = 6 if compact else 10
             title_h = 30 if compact else 44
             box(0, y0, logical_w, title_h, panel, border)
             d = self.profile_model.get("dossier", {})
@@ -1444,7 +1445,6 @@ class App(tk.Tk):
             cols = 2 if logical_w < 400 else 4
             rows = 4 if cols == 2 else 2
             gap = 4 if compact else 6
-            pad = 6 if compact else 10
             footer_h = 20 if compact else 26
             grid_y = y0 + title_h + gap
             grid_h = logical_h-grid_y-footer_h-gap
@@ -1489,7 +1489,7 @@ class App(tk.Tk):
             back_w = 64
             box(4, status_h+3, back_w-8, header_h-6, accent, accent)
             txt(back_w/2, status_h+header_h/2, "<", accent_text,
-                16 if compact else 22, True, "center")
+                20 if compact else 26, True, "center")
             txt(back_w+8, status_h+header_h*.38, "Общий чат",
                 text_color, 16 if compact else 20, True, "w")
             txt(back_w+8, status_h+header_h*.72, "GENERAL  ·  🔒",
@@ -1507,14 +1507,14 @@ class App(tk.Tk):
                     selected=i==0
                     box(6,yy,split_w-12,42,accent if selected else panel,
                         accent if selected else border)
-                    txt(14,yy+12,tag,accent_text if selected else dim,8,True)
-                    txt(14,yy+27,label,accent_text if selected else text_color,9)
+                    txt(14,yy+12,tag,accent_text if selected else dim,16,True)
+                    txt(14,yy+27,label,accent_text if selected else text_color,16)
                 chat_x=split_w
                 box(chat_x,top,logical_w-chat_x,logical_h-top-input_h,bg,border)
                 txt(chat_x+(logical_w-chat_x)/2,top+55,
-                    "Пока тихо в эфире…",dim,14,False,"center")
+                    "Пока тихо в эфире…",dim,16,False,"center")
                 txt(chat_x+(logical_w-chat_x)/2,top+78,
-                    "Напиши первым.",dim,14,False,"center")
+                    "Напиши первым.",dim,16,False,"center")
             else:
                 box(0,top,logical_w,logical_h-top-input_h,bg,border)
                 txt(logical_w/2,top+30,"Пока тихо в эфире…",
@@ -1528,7 +1528,7 @@ class App(tk.Tk):
                 14 if compact else 16,False,"w")
             box(logical_w-78,logical_h-input_h+4,72,input_h-8,accent,accent)
             txt(logical_w-42,logical_h-input_h/2,">>",accent_text,
-                10 if compact else 14,True,"center")
+                14 if compact else 16,True,"center")
 
         if mode == "themes":
             selected_screen = getattr(self, "profile_preview_screen_var", None)

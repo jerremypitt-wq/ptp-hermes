@@ -71,8 +71,9 @@ void GermesUI::showChatDm(uint32_t peer)
 
 int16_t GermesUI::chatPaneX(void) const
 {
-    // Каналы всегда занимают весь экран; навигация остаётся только в личке.
-    return GermesBoard::ui().twoPane && !chatIsChannel ? GermesBoard::ui().paneSplit : 0;
+    // На 5" планшете список каналов/личек и открытая переписка всегда рядом.
+    // На 3.5" twoPane=false, поэтому чат остаётся полноэкранным.
+    return GermesBoard::ui().twoPane ? GermesBoard::ui().paneSplit : 0;
 }
 
 void GermesUI::buildChat(void)
@@ -107,8 +108,8 @@ void GermesUI::buildChat(void)
         lv_obj_set_style_text_color(chatSub, gmColor(GermesTheme::current().text), LV_PART_MAIN);
 
     int16_t top = gStatusH() + gHeaderH() + 2;
-    // Двухпанельная раскладка (планшет, альбом): слева навигация по эфиру,
-    // справа переписка. На 3.5" навигации нет - экран целиком под чат.
+    // Двухпанельная раскладка планшета: слева каналы и личные диалоги,
+    // справа открытая переписка. На 3.5" навигации нет - чат полноэкранный.
     if (chatPaneX() > 0)
         buildChatNav(top);
 

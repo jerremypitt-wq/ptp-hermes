@@ -42,6 +42,17 @@ class ChatContrast(unittest.TestCase):
         self.assertIn("lv_obj_set_style_text_color(meta, mg", bubble)
         self.assertIn("lv_obj_set_style_text_color(body, fg", bubble)
 
+    def test_tablet_channel_chat_uses_two_pane_navigation(self):
+        chat = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
+        start = chat.index("int16_t GermesUI::chatPaneX(void) const")
+        end = chat.index("void GermesUI::buildChat(void)", start)
+        pane = chat[start:end]
+        self.assertIn("return GermesBoard::ui().twoPane ? GermesBoard::ui().paneSplit : 0;", pane)
+        self.assertIn("if (chatPaneX() > 0)\\n        buildChatNav(top);", chat)
+        board = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
+        self.assertIn("m.twoPane = (w > h)", board)
+        self.assertIn("m.paneSplit = (int16_t)(w * 30 / 100)", board)
+
     def test_tactical_settings_wiring_and_memory_budget(self):
         setup = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
         sound = setup.split("void GermesUI::cbSoundSet(", 1)[1].split("void GermesUI::cbSoundTest(", 1)[0]

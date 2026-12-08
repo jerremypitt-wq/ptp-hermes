@@ -184,7 +184,7 @@ build_flags = -D CROW_SELECT=2
         self.assertIn("UV_CONSTRAINT:", firmware_job)
         self.assertIn("fw/pio-constraints.txt", firmware_job)
         constraints = (ROOT / "fw/pio-constraints.txt").read_text(encoding="utf-8")
-        self.assertRegex(constraints, r"(?m)^click>=8\\.0\\.4,<8\\.4$")
+        self.assertIn("click>=8.0.4,<8.4", constraints)
 
 
 if __name__ == "__main__":

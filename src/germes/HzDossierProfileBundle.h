@@ -71,7 +71,8 @@ inline bool profileIdValid(const uint8_t *data, size_t length)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
               c == '.' || c == '_' || c == '-')) return false;
     }
-    return data[0] >= 'a' && data[0] <= 'z' || (data[0] >= '0' && data[0] <= '9');
+    return (data[0] >= 'a' && data[0] <= 'z') ||
+           (data[0] >= '0' && data[0] <= '9');
 }
 
 inline bool parse(const uint8_t *data, size_t length, Bundle &out)

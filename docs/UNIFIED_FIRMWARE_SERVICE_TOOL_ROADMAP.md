@@ -376,3 +376,9 @@ Older draft branches/PRs #4, #5, #6, #7, #9 and #10 were closed after their chan
 The checked-in firmware catalog remains empty. A complete package-backed offline installer is not available until the automated release workflow produces a non-empty catalog and the resulting EXE passes the isolated-folder test. A clean network-disabled Windows VM test and physical PDA flash/boot/data-preservation tests remain release acceptance items.
 
 Next work after PR #11: complete the device service protocol (current firmware commands are INFO, RIGHTS and BOOT only; diagnostics, partition/log reporting, profile apply, update/rollback and recovery authorization are still future work), then perform clean offline Windows VM acceptance and hardware tests. Do not mark the 7-inch firmware target supported until its board/panel build and physical validation are completed.
+
+
+### Protocol continuation branch — 2026-12-08
+
+- **PR #12 — `work/service-protocol-v2-design` (draft)** proposes the HZSC/2 bounded frame contract and adds a host-only encoder/decoder/stream parser with CRC32 and sequence validation. Windows CI passed, including the new protocol tests and frozen application build.
+- This is not yet merged or connected to the running app. Device firmware still speaks HZSC/1 INFO/RIGHTS/BOOT. Do not send HZSC/2 frames until the firmware parser and host service transport are implemented and released together.

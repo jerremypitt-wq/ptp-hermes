@@ -303,3 +303,11 @@ Still in progress:
 - Expanded the real-Tk smoke test to exercise all four screen form factors and assert that the 7-inch chat preview contains the chat and message-entry regions.
 - This is a desktop preview correction only. It does not enable or build the deferred 7-inch firmware target, and it is not evidence of physical panel validation.
 - Windows CI rerun is required before this correction is considered verified.
+
+
+### 2026-12-08 — Profile Designer editors consolidated into one workspace
+
+- Removed the remaining detached Tk top-level window for rank/group dictionary editing. The «Справочники» editor is now a fifth tab inside the existing Profile Designer notebook; the existing action selects that tab instead of creating another window.
+- Rank and group editing retains stable IDs, rename/delete protections, and live refresh of starter-dossier selectors and preview. The editor is built once and reused, avoiding duplicate widget trees on repeated navigation.
+- Updated the real-Tk smoke test to assert the editor is hosted by the main Profile Designer notebook and that no dossier editor top-level window is created.
+- Windows CI validation is pending. This change addresses the last explicit detached editor window found in the Service Center GUI source; physical device behavior is unchanged.

@@ -1,4 +1,4 @@
-"""Compile the firmware's allocation-free HZDP v3 parser against host vectors."""
+"""Compile the firmware's allocation-free HZDP v4 parser against host vectors."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -49,6 +49,8 @@ int main() {{
     size_t rankOffset = menuOffset + 2;
     assert(parsed.menuCount == data[10]);
     assert(parsed.menuCount > 0 && parsed.menu[0].idLength > 0);
+        assert(parsed.hasPalette && parsed.paletteThemeId[0] && parsed.paletteVariant[0]);
+        assert(parsed.palette[4] != 0);
     memcpy(bad, data, sizeof(data));
     bad[menuOffset + 4] = 'x'; // valid ASCII syntax, but unknown navigation action
     assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));

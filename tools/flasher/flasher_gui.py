@@ -30,7 +30,7 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    DeviceWorker, EspToolTransport, apply_rank_permissions, probe_device_info,
+    DeviceWorker, apply_rank_permissions, probe_device_info,
     request_rom_download, resolve_serial_port,
 )
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
@@ -40,6 +40,7 @@ from service_center.horizon_profiles import (  # noqa: E402
     rename_theme, remove_dossier_option, remove_theme, save_profile, update_access_profile,
     update_theme_palette,
 )
+from device_transport import EspToolTransport  # noqa: E402
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402

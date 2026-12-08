@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
-from tools.service_center.horizon_profiles import (ACCESS_PERMISSION_BITS,ACCESS_PERMISSION_LABELS,ProfileError,add_dossier_option,add_theme,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,rename_theme,remove_dossier_option,remove_theme,save_profile,update_access_profile,update_theme_palette,validate_profile)
+from tools.service_center.horizon_profiles import (ACCESS_PERMISSION_BITS,ACCESS_PERMISSION_LABELS,ProfileError,add_dossier_option,add_theme,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,rename_theme,remove_dossier_option,remove_theme,save_profile,update_access_profile,update_theme_palette,set_wallet_options,validate_profile)
 from tools.service_center.device_service import DeviceWorker,QueueWriter,resolve_serial_port
 class PermissionMatrixTests(unittest.TestCase):
     def test_profile_permissions_have_firmware_bit_mapping(self):
@@ -150,6 +150,22 @@ class ProfileStoreTests(unittest.TestCase):
   with self.assertRaises(ProfileError): add_dossier_option(edited,"group","Ещё одно","NEW")
   with self.assertRaises(ProfileError): rename_dossier_option(edited,"group",first["id"],"Новое подразделение","")
 
+ def test_wallet_profile_toggle_and_currency_settings(self):
+  disabled=set_wallet_options(self.profile,False)
+  self.assertFalse(disabled["wallet"]["enabled"])
+  enabled=set_wallet_options(self.profile,True,"Жетон",2)
+  self.assertEqual(enabled["wallet"],{"enabled":True,"currencyLabel":"Жетон","decimalPlaces":2})
+  # Legacy profile without wallet field remains valid and is interpreted as disabled.
+  legacy=json.loads(json.dumps(self.profile)); legacy.pop("wallet",None)
+  self.assertEqual(validate_profile(legacy)["profileId"],self.profile["profileId"])
+
+ def test_wallet_profile_rejects_bad_values(self):
+  for wallet in ({"enabled":1},{"enabled":True,"currencyLabel":""},
+                 {"enabled":False,"decimalPlaces":True},
+                 {"enabled":False,"unexpected":True}):
+   bad=json.loads(json.dumps(self.profile)); bad["wallet"]=wallet
+   with self.subTest(wallet=wallet), self.assertRaises(ProfileError): validate_profile(bad)
+  with self.assertRaises(ProfileError): set_wallet_options(self.profile,1)
  def test_schema_state_and_migration_enum_types_are_checked(self):
   for field,value in (("schemaVersion",True),("profileState",[])):
    bad=json.loads(json.dumps(self.profile)); bad[field]=value

@@ -31,6 +31,19 @@ on:
     branches: [horizon-os]
     paths:
       - ".github/workflows/horizon-os-offline-release.yml"
+      - ".github/workflows/germes-firmware-build.yml"
+      - 'fw/**'
+      - 'tools/build/**'
+      - 'src/germes/**'
+      - 'tools/flasher/**'
+      - 'tools/service_center/**'
+      - 'profiles/**'
+      - 'platformio.ini'
+      - 'build.bat'
+      - 'tools/tests/test_firmware_build_envs.py'
+      - 'tools/tests/test_build_auto_package.py'
+      - 'tools/tests/test_ui_rtc_audit_runtime.py'
+      - 'tools/tests/test_usb_service_protocol_wire.py'
 
 permissions:
   contents: read

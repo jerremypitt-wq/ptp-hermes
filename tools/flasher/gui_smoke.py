@@ -19,6 +19,7 @@ from esptool.targets.esp32s3 import ESP32S3ROM
 import editor_data
 from service_center.horizon_profiles import export_profile, import_profile
 import package
+from firmware_catalog import load_catalog
 
 
 def _require(condition, reason):
@@ -36,7 +37,7 @@ def run(app):
     messagebox.showerror = _dialog_error
     try:
         app.withdraw()
-        _require(set(("overview", "firmware", "profiles")) <= set(app.pages),
+        bundled = load_catalog()  # hash-check firmware resources in the frozen EXE\n        panels = {entry["panel"] for entry in bundled}\n        _require(not bundled or panels <= {"35", "50"},\n                 "embedded catalog contains an unsupported panel target")\n        _require(hasattr(app, "embedded_btn"), "embedded firmware picker was not constructed")\n        _require(set(("overview", "firmware", "profiles")) <= set(app.pages),
                  "overview, firmware and profile designer pages were not constructed")
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",

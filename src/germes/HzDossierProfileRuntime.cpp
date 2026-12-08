@@ -145,6 +145,8 @@ uint8_t permissionMask(uint8_t index)
 }
 uint8_t defaultRankIndex() { return loaded() ? activeBundle.defaultRankIndex : 0; }
 uint8_t defaultGroupIndex() { return loaded() ? activeBundle.defaultGroupIndex : 0; }
+const char *appTitle() { return loaded() && activeBundle.appTitle[0] ? activeBundle.appTitle : nullptr; }
+const char *subtitle() { return loaded() && activeBundle.subtitle[0] ? activeBundle.subtitle : nullptr; }
 size_t rankOptionsText(char *out, size_t capacity) { return optionsText(out, capacity, true); }
 size_t groupOptionsText(char *out, size_t capacity) { return optionsText(out, capacity, false); }
 } // namespace HzDossierProfileRuntime

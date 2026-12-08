@@ -259,6 +259,21 @@ def validate_profile(profile: object) -> dict:
     ui=profile.get("ui")
     if not isinstance(ui,dict) or ui.get("fixedOsSection")!=FIXED_OS_SECTION:
         raise ProfileError("Фиксированный раздел «Настройки» изменён или отсутствует")
+    branding = ui.get("branding", {})
+    if not isinstance(branding, dict) or set(branding) - {"brandId", "brandName", "appTitle", "subtitle"}:
+        raise ProfileError("Некорректные параметры брендинга профиля")
+    for field, limit in (("appTitle", 80), ("subtitle", 120)):
+        value = branding.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ProfileError(f"Поле ui.branding.{field} должно быть строкой")
+        try:
+            encoded = value.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise ProfileError(f"Поле ui.branding.{field} содержит некорректный Unicode") from error
+        if len(encoded) > limit:
+            raise ProfileError(f"Поле ui.branding.{field} превышает лимит {limit} байт UTF-8")
     typography = ui.get("typography", {})
     if not isinstance(typography, dict) or set(typography) - {"fontFamily"}:
         raise ProfileError("Некорректные параметры типографики профиля")

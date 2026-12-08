@@ -19,6 +19,20 @@ class PermissionMatrixTests(unittest.TestCase):
 class ProfileStoreTests(unittest.TestCase):
  def setUp(self):
   self.profiles=builtin_profiles(); self.profile=self.profiles[0]
+ def test_branding_fields_match_device_bundle_limits(self):
+  profile=json.loads(json.dumps(self.profile))
+  profile["ui"]["branding"]["appTitle"]="x"*81
+  with self.assertRaises(ProfileError):
+   validate_profile(profile)
+  profile=json.loads(json.dumps(self.profile))
+  profile["ui"]["branding"]["subtitle"]="x"*121
+  with self.assertRaises(ProfileError):
+   validate_profile(profile)
+  profile=json.loads(json.dumps(self.profile))
+  profile["ui"]["branding"]["appTitle"]="\ud800"
+  with self.assertRaises(ProfileError):
+   validate_profile(profile)
+
  def test_rank_catalog_limit_matches_firmware_bundle(self):
   profile=json.loads(json.dumps(self.profile))
   for index in range(60):

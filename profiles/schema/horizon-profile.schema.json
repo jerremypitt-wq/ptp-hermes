@@ -125,10 +125,12 @@
               "type": "string"
             },
             "appTitle": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 80
             },
             "subtitle": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 120
             }
           }
         }

@@ -135,6 +135,20 @@ def run(app):
             if app.profile_preview_canvas.type(item) == "text")
         _require("Общий чат" in preview_7 and "Сообщение..." in preview_7,
                  "7-inch preview is missing the tablet chat/input layout")
+        _require("Заставка" in app.profile_preview_screen_combo.cget("values"),
+                 "boot splash is missing from the profile preview screen selector")
+        app.profile_preview_screen_var.set("Заставка")
+        app._refresh_profile_preview()
+        app.update_idletasks()
+        preview_boot = "\\n".join(
+            app.profile_preview_canvas.itemcget(item, "text")
+            for item in app.profile_preview_canvas.find_all()
+            if app.profile_preview_canvas.type(item) == "text")
+        branding = app.profile_model.get("ui", {}).get("branding", {})
+        _require(branding.get("appTitle", "") in preview_boot and
+                 branding.get("subtitle", "") in preview_boot and
+                 "прошивка 2.9.7" in preview_boot,
+                 "boot preview does not reflect deployed profile branding and firmware version")
         app.profile_device_var.set("5″ · альбомная")
         app.profile_editor_notebook.select(1)
         app._refresh_profile_preview()

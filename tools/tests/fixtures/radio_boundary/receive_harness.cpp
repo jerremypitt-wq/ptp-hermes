@@ -268,8 +268,8 @@ int main()
     assert(view.store.findDossier(43)->rankId == "rank.future" &&
            view.store.findDossier(43)->groupId == "group.horizon.2");
     view.newMessage(42, view.ownNode, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:A", timestamp);
-    assert(view.store.dossiers.size() == 2 && view.store.messages.size() == 4 &&
-           sound.played.back() == GermesSound::DIRECT);
+    assert(view.store.dossiers.size() == 2 && view.store.messages.size() == 3 &&
+           sound.played.size() == 2 && sound.played.back() == GermesSound::DIRECT);
     view.newMessage(42, all, 4, "GM:POI:x", timestamp);
     assert(view.poi == 1 && view.notify && view.eventFrom == 42 && view.eventTo == all && view.eventCh == 4);
     view.newMessage(42, view.ownNode, 4, "GM:POI2:x", timestamp, true);

@@ -69,11 +69,14 @@ class DesktopIntegration(unittest.TestCase):
         map_class = [node for node in gui_tree.body if isinstance(node, ast.ClassDef)
                      and node.name == "MapUploadWorker"]
         transport = SimpleNamespace(upload_project=Mock(return_value="backup.bin"))
+        transport_adapter = Mock(return_value=object())
         scope = {
             "threading": threading,
             "sys": sys,
             "traceback": traceback,
             "editor_data": transport,
+            "EspToolTransport": transport_adapter,
+            "flasher": SimpleNamespace(),
         }
         exec(compile(ast.Module(body=service_classes + map_class, type_ignores=[]),
                      "<actual shared device worker>", "exec"), scope)
@@ -86,6 +89,8 @@ class DesktopIntegration(unittest.TestCase):
         self.assertFalse(worker.is_alive())
         self.assertEqual(transport.upload_project.call_args.args, (project, "COM7", 921600))
         self.assertEqual(transport.upload_project.call_args.kwargs["vid_hint"], 0x303A)
+        self.assertIs(transport.upload_project.call_args.kwargs["transport"],
+                      transport_adapter.return_value)
         success_events = []
         while not events.empty():
             success_events.append(events.get_nowait())

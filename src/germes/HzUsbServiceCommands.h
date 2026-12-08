@@ -233,7 +233,7 @@ inline bool dispatch(const Frame &request, Frame &response,
             setStatus(response, STATUS_BAD_REQUEST);
             return true;
         }
-        HzDossierProfileBundle::Bundle parsed;
+        static HzDossierProfileBundle::Bundle parsed;
         if (!HzDossierProfileBundle::parse(context.profileBytes,
                                             context.profileExpectedSize, parsed)) {
             setStatus(response, STATUS_BAD_REQUEST);

@@ -15,7 +15,7 @@ def stage_release_catalog(packages_dir, catalog_dir):
     packages = sorted(source.glob("germes-*.zip"))
     if not packages:
         raise ValueError(
-            f"No firmware ZIPs found in {source}. Build 3.5-inch and/or 5-inch "
+            f"No firmware ZIPs found in {source}. Build both 3.5-inch and 5-inch "
             "firmware packages first; an empty catalog is not a releasable installer."
         )
     target.parent.mkdir(parents=True, exist_ok=True)

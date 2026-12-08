@@ -87,7 +87,7 @@ def encode_dossier_bundle(profile: object) -> bytes:
     if len(set(rank_indices)) != len(rank_indices) or len(set(group_indices)) != len(group_indices):
         raise ProfileError("Индексы званий и подразделений должны быть уникальными")
 
-    sections = ordered_home_sections(data))
+    sections = ordered_home_sections(data)
     if not 1 <= len(sections) <= 32:
         raise ProfileError("Для устройства требуется от 1 до 32 разделов меню")
     menu_records = []

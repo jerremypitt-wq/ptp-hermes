@@ -14,11 +14,21 @@ source=r"""
 // The pure identity-envelope test deliberately runs without filesystem-backed
 // profile runtime; exercise the built-in fallback with a tiny runtime stub.
 namespace HzDossierProfileRuntime {
-bool loaded() { return false; }
-bool rankIndexForKey(const char *, uint8_t &) { return false; }
-const char *rankId(uint8_t) { return nullptr; }
-bool groupIndexForKey(const char *, uint8_t &) { return false; }
-const char *groupId(uint8_t) { return nullptr; }
+static bool active = false;
+bool loaded() { return active; }
+bool rankIndexForKey(const char *key, uint8_t &index) {
+  if (active && !strcmp(key, "rank.custom.test.1")) { index = 42; return true; }
+  return false;
+}
+const char *rankId(uint8_t index) {
+  return active && index == 42 ? "rank.custom.test.1" : nullptr;
+}
+bool groupIndexForKey(const char *key, uint8_t &index) {
+  if (active && !strcmp(key, "group.custom.test.1")) { index = 77; return true; }
+  return false;
+}
+const char *groupId(uint8_t index) {
+  return active && index == 77 ? "group.custom.test.1" : nullptr;
 }
 int main() {
   using namespace HzDossierIdentity;
@@ -69,6 +79,20 @@ int main() {
   localGroup=99;
   assert(!HzDossierProfileMap::groupIndex("group.horizon.4",localGroup));
   assert(localGroup==99); // failed resolution does not overwrite caller state
+
+  // With an active profile, stable IDs map to arbitrary legacy indices and
+  // built-in fallback IDs from another profile are not silently accepted.
+  HzDossierProfileRuntime::active = true;
+  rankValue = 0;
+  assert(HzDossierProfileMap::rankKnown("rank.custom.test.1", rankValue) && rankValue == 42);
+  assert(HzDossierProfileMap::rankKey(42, rankKey, sizeof(rankKey)) &&
+         !strcmp(rankKey, "rank.custom.test.1"));
+  rankValue = 77;
+  assert(!HzDossierProfileMap::rankKnown("rank.0", rankValue) && rankValue == 77);
+  localGroup = 0;
+  assert(HzDossierProfileMap::groupIndex("group.custom.test.1", localGroup) && localGroup == 77);
+  assert(HzDossierProfileMap::groupKey(77, groupKey, sizeof(groupKey)) &&
+         !strcmp(groupKey, "group.custom.test.1"));
 }
 """
 with tempfile.TemporaryDirectory() as d:

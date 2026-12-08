@@ -16,6 +16,8 @@ on:
       - 'fw/**'
       - 'src/germes/**'
       - 'tools/flasher/**'
+      - 'tools/service_center/**'
+      - 'profiles/**'
       - 'tools/tests/test_firmware_build_envs.py'
       - 'tools/tests/test_usb_service_protocol_wire.py'
   push:

@@ -2,7 +2,7 @@
 
 **Audit date:** 2026-12-07  
 **Horizon source baseline:** `jerremypitt-wq/pda-horizon@5cd3fcbba45924c12eabe6c2f344db992b60a2ff`  
-**Hermes integration baseline:** current `fix/35-portrait-menu-channels` branch  
+**Hermes integration baseline:** current `horizon-os` branch  
 **Status:** preliminary file-level inventory and reuse classification; not a completed semantic/line-by-line merge audit.
 
 ## 1. Executive findings

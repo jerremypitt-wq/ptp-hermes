@@ -231,6 +231,25 @@ class FlashWorker(DeviceWorker):
         return True, "ГОТОВО: прошивка установлена; игровой профиль сохранён на устройстве."
 
 
+class ProfileApplyWorker(DeviceWorker):
+    """Apply the current editable profile without reflashing the device."""
+
+    def __init__(self, q, port, bundle):
+        super().__init__(q)
+        self.port = port
+        self.bundle = bytes(bundle)
+
+    def go(self):
+        self.q.put(("stage", "Проверка устройства и передача игрового профиля..."))
+        if not apply_profile_bundle(self.port, self.bundle, timeout=25.0):
+            return False, (
+                "Профиль не удалось передать и проверить на ПДА. "
+                "Проверь подключение к USB J2 и повтори операцию."
+            )
+        self.q.put(("progress", 100))
+        return True, "ГОТОВО: игровой профиль обновлён без перепрошивки."
+
+
 class MapUploadWorker(DeviceWorker):
     """Upload a desktop map project using the main Service Center queue."""
 
@@ -552,11 +571,13 @@ class App(tk.Tk):
                    command=self._profile_save).grid(row=0, column=3, padx=(8, 0))
         ttk.Button(source, text="Экспорт", command=self._profile_export).grid(
             row=0, column=4, padx=(8, 0))
+        ttk.Button(source, text="Передать на ПДА", command=self.start_profile_apply).grid(
+            row=0, column=5, padx=(8, 0))
         ttk.Label(
             source,
             text="Встроенные профили открываются как копии. Изменения сохраняются в пользовательский профиль.",
             style="Muted.TLabel"
-        ).grid(row=1, column=0, columnspan=5, sticky="w", pady=(7, 0))
+        ).grid(row=1, column=0, columnspan=6, sticky="w", pady=(7, 0))
 
         editor = ttk.Frame(page, style="Card.TFrame", padding=12)
         editor.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
@@ -1955,6 +1976,31 @@ class App(tk.Tk):
             profile_bundle=profile_bundle,
             manual_boot=first_install,
         )
+        self.worker.start()
+
+    def start_profile_apply(self):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        if not self.profile_model:
+            messagebox.showerror("Игровой профиль", "Сначала выбери профиль.", parent=self)
+            return
+        try:
+            bundle = encode_dossier_bundle(self.profile_model)
+            port, _vid, note = resolve_serial_port(
+                self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
+                auto_pick, selected_port_vid,
+            )
+        except (ProfileError, ValueError, TypeError) as error:
+            messagebox.showerror("Установка профиля", str(error), parent=self)
+            return
+        if note:
+            self.log_line(note + "\\n")
+        self._set_busy(True)
+        self.bar.stop()
+        self.bar.config(mode="indeterminate")
+        self.bar.start(20)
+        self.status_var.set("Передача профиля на ПДА...")
+        self.worker = ProfileApplyWorker(self.q, port, bundle)
         self.worker.start()
 
     def start_map_upload(self, project):

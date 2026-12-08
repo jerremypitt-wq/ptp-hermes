@@ -164,7 +164,7 @@ class WindowsBuildBatTests(unittest.TestCase):
             with self.subTest(choice=choice):
                 result, trace = self.invoke(user_input=choice + "\n")
                 self.assert_success(result)
-                self.assertIn("Какую прошивку", result.stdout)
+                self.assertIn("Какую аппаратную цель Horizon OS", result.stdout)
                 self.assertEqual(trace, [entry for panel in panels for entry in (
                     ["maps", panel, None], ["build", panel, True])]
                     + [["package", ["--panel", panel, "--unique"]] for panel in panels])

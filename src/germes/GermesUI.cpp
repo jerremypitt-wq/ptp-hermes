@@ -116,7 +116,7 @@ void GermesUI::clearScreen(Screen s)
     routeStatus = routeBox = nullptr;
     statsList = statsSub = nullptr;
     logList = nullptr;
-    for (int i = 0; i < 7; i++)
+    for (int i = 0; i < 32; i++)
         menuBadges[i] = nullptr;
     kbdShift = false;
     // Смена экрана (например, автоматический PIN-замок) не будит панель.
@@ -1249,17 +1249,47 @@ void GermesUI::showMenu(void)
     buildMenu();
 }
 
+namespace {
+struct HomeTile {
+    const char *id;
+    const char *label;
+    const char *icon;
+    uint8_t position;
+};
+uint8_t homeAction(const char *id)
+{
+    if (!strcmp(id, "chat.general")) return 0;
+    if (!strcmp(id, "chat.group")) return 1;
+    if (!strcmp(id, "chat.announcements")) return 2;
+    if (!strcmp(id, "contacts")) return 3;
+    if (!strcmp(id, "chats.open")) return 4;
+    if (!strcmp(id, "dossier")) return 5;
+    if (!strcmp(id, "os.settings")) return 6;
+    if (!strcmp(id, "maps")) return 7;
+    return 0xFF;
+}
+uint8_t homeIcon(const char *icon)
+{
+    if (!strcmp(icon, "chat")) return 0;
+    if (!strcmp(icon, "users")) return 1;
+    if (!strcmp(icon, "megaphone")) return 2;
+    if (!strcmp(icon, "contacts")) return 3;
+    if (!strcmp(icon, "messages")) return 4;
+    if (!strcmp(icon, "dossier")) return 5;
+    if (!strcmp(icon, "settings")) return 6;
+    if (!strcmp(icon, "map")) return 7;
+    return 0xFF;
+}
+} // namespace
+
 void GermesUI::buildMenu(void)
 {
     clearScreen(Screen::MENU);
     const GermesPalette &p = GermesTheme::current();
     GermesConfig &cfg = GermesConfig::instance();
-
     addStatusBar(scr);
 
     const GermesBoard::Metrics &m = GermesBoard::ui();
-    // Заголовок с позывным. На планшете он выше: там три уровня
-    // («позывной» // подразделение // звание) читаются глазом с метра.
     const int16_t titleH = m.compact ? 30 : 44;
     lv_obj_t *title = lv_obj_create(scr);
     GermesTheme::styleHeader(title);
@@ -1267,8 +1297,6 @@ void GermesUI::buildMenu(void)
     lv_obj_set_pos(title, 0, gStatusH());
     lv_obj_remove_flag(title, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *tl = lv_label_create(title);
-    // Титул: «позывной» // подразделение // звание. Ширина фиксирована,
-    // длинный позывной уходит в точки, а не под край экрана.
     const char *profileGroup = HzDossierProfileRuntime::groupLabel(cfg.group);
     const char *profileRank = HzDossierProfileRuntime::rankLabel(cfg.rank);
     lv_label_set_text_fmt(tl, "\"%s\" // %s // %s", cfg.callsign,
@@ -1280,24 +1308,20 @@ void GermesUI::buildMenu(void)
     lv_obj_set_style_text_color(tl, gmColor(p.accent), LV_PART_MAIN);
     lv_obj_align(tl, LV_ALIGN_LEFT_MID, m.pad, 0);
 
-    struct TileDef {
-        const char *glyph;
-        const char *label;
-    };
-    // 8 плиток ровно заполняют сетку 4x2 (альбом) и 2x4 (книжная).
-    static const TileDef tiles[8] = {
-        {kGlyphGeneral, "Общий чат"}, {kGlyphGroup, "Подразделение"}, {kGlyphAnnounce, "Объявления"},
-        {kGlyphContacts, "Контакты"}, {kGlyphChats, "Открытые чаты"}, {kGlyphDossier, "Досье"},
-        {kGlyphSettings, "Настройки"}, {kGlyphMaps, "Карта"},
+    static const HomeTile defaults[] = {
+        {"chat.general", "Общий чат", "chat", 0},
+        {"chat.group", "Подразделение", "users", 1},
+        {"chat.announcements", "Объявления", "megaphone", 2},
+        {"contacts", "Контакты", "contacts", 3},
+        {"chats.open", "Открытые чаты", "messages", 4},
+        {"dossier", "Досье", "dossier", 5},
+        {"os.settings", "Настройки", "settings", 6},
+        {"maps", "Карта", "map", 7},
     };
 
-    // Метрики уже рассчитаны для фактической ориентации:
-    // 480x320 -> 4x2, 320x480 -> 2x4. Не транспонировать их повторно:
-    // двойная перестановка давала 4 индекса колонок при шаблоне на 2,
-    // из-за чего LVGL создавал неявные колонки и растягивал плитки.
     const int cols = m.menuCols;
-    int16_t top = gStatusH() + titleH + m.gap;
-    int16_t bottom = m.footerH + m.gap;
+    const int16_t top = gStatusH() + titleH + m.gap;
+    const int16_t bottom = m.footerH + m.gap;
     lv_obj_t *grid = lv_obj_create(scr);
     lv_obj_set_pos(grid, 0, top);
     lv_obj_set_size(grid, lv_pct(100), H() - top - bottom);
@@ -1306,13 +1330,14 @@ void GermesUI::buildMenu(void)
     lv_obj_set_style_pad_all(grid, m.pad, LV_PART_MAIN);
     lv_obj_set_style_pad_column(grid, m.gap, LV_PART_MAIN);
     lv_obj_set_style_pad_row(grid, m.gap, LV_PART_MAIN);
+    lv_obj_add_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
 
     static lv_coord_t col4[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
     static lv_coord_t col2[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
     static lv_coord_t row2[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
     static lv_coord_t row4[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
     lv_obj_set_layout(grid, LV_LAYOUT_GRID);
-    if (m.menuCols == 2) {
+    if (cols == 2) {
         lv_obj_set_style_grid_column_dsc_array(grid, col2, LV_PART_MAIN);
         lv_obj_set_style_grid_row_dsc_array(grid, row4, LV_PART_MAIN);
     } else {
@@ -1320,40 +1345,45 @@ void GermesUI::buildMenu(void)
         lv_obj_set_style_grid_row_dsc_array(grid, row2, LV_PART_MAIN);
     }
 
-    for (int i = 0; i < 8; i++) {
-        int col = i % cols;
-        int row = i / cols;
+    for (uint8_t position = 0; position < 32; ++position) {
+        HomeTile tile{};
+        const auto *profileTile = HzDossierProfileRuntime::menuAt(position);
+        if (profileTile) {
+            tile = {profileTile->id, profileTile->label, profileTile->icon, profileTile->position};
+        } else if (position == 6) {
+            tile = defaults[6];
+        } else if (!HzDossierProfileRuntime::loaded() && position < 8) {
+            tile = defaults[position];
+        } else {
+            continue;
+        }
+        const uint8_t action = homeAction(tile.id);
+        const uint8_t iconIndex = homeIcon(tile.icon);
+        if (action == 0xFF || iconIndex == 0xFF) continue;
         lv_obj_t *t = lv_btn_create(grid);
         GermesTheme::styleTile(t);
-        lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, col, 1, LV_GRID_ALIGN_STRETCH, row, 1);
-        // акцентная верхняя кромка
+        lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, position % cols, 1,
+                             LV_GRID_ALIGN_STRETCH, position / cols, 1);
         lv_obj_set_style_border_color(t, gmColor(p.accent), LV_PART_MAIN);
         lv_obj_set_style_border_width(t, 1, LV_PART_MAIN);
         lv_obj_set_style_border_side(t, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
-
-        // Все темы: векторные значки не зависят от набора глифов.
         const int16_t glyphDy = m.compact ? (isPortrait() ? -16 : -12) : -26;
-        lv_obj_t *g = GermesTheme::icon(t, (GermesIcon::Id)(GermesIcon::GeneralChat + i),
+        lv_obj_t *g = GermesTheme::icon(t, (GermesIcon::Id)(GermesIcon::GeneralChat + iconIndex),
                                       m.compact ? 22 : 34, p.accent);
         lv_obj_align(g, LV_ALIGN_CENTER, 0, glyphDy);
-
         lv_obj_t *l = lv_label_create(t);
-        lv_label_set_text(l, tiles[i].label);
-        lv_obj_set_style_text_font(l, m.compact ? GermesTheme::fontNormal() : GermesTheme::fontMedium(),
-                                   LV_PART_MAIN);
+        lv_label_set_text(l, tile.label);
+        lv_obj_set_style_text_font(l, m.compact ? GermesTheme::fontSmall() : GermesTheme::fontNormal(), LV_PART_MAIN);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        // Полная ширина плитки без стандартного внутреннего отступа кнопки.
         lv_obj_set_style_pad_hor(t, 4, LV_PART_MAIN);
         lv_obj_set_width(l, lv_pct(100));
-        const lv_font_t *tileFont = m.compact
-                                        ? GermesTheme::fontSmall() : GermesTheme::fontNormal();
+        const lv_font_t *tileFont = m.compact ? GermesTheme::fontSmall() : GermesTheme::fontNormal();
         lv_obj_set_style_text_font(l, tileFont, LV_PART_MAIN);
         lv_obj_set_height(l, lv_font_get_line_height(tileFont));
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_align(l, LV_ALIGN_CENTER, 0, m.compact ? (isPortrait() ? 18 : 14) : 26);
 
-        // бейдж непрочитанных (только у чатов)
-        if (i <= 4) {
+        if (action <= 4 && action != 3) {
             lv_obj_t *b = lv_label_create(t);
             lv_obj_set_style_bg_color(b, gmColor(p.accent), LV_PART_MAIN);
             lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
@@ -1363,13 +1393,12 @@ void GermesUI::buildMenu(void)
             lv_obj_set_style_pad_hor(b, 6, LV_PART_MAIN);
             lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -4, 4);
             lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
-            menuBadges[i] = b;
+            menuBadges[position] = b;
         }
-        lv_obj_set_user_data(t, (void *)(intptr_t)i);
+        lv_obj_set_user_data(t, (void *)(intptr_t)action);
         lv_obj_add_event_cb(t, cbTile, LV_EVENT_CLICKED, this);
     }
 
-    // Подпись в меню: «ПТК «Гермес» v.2.1.0.ZI» / «CFT "Hermes" v.2.1.0.ZI».
     char footer[80];
     GermesBrand::footer((GermesBrand::Id)cfg.brand, kFirmwareVersion, footer, sizeof(footer));
     addFooterHint(scr, footer);
@@ -1379,68 +1408,47 @@ void GermesUI::buildMenu(void)
 
 void GermesUI::refreshMenuBadges(void)
 {
-    if (current != Screen::MENU)
-        return;
+    if (current != Screen::MENU) return;
     GermesConfig &cfg = GermesConfig::instance();
     GermesStore &st = view->getStore();
-    uint32_t counts[5] = {0};
-    const GermesConvo *c0 = st.findChannelConvo(cfg.generalCh);
-    const GermesConvo *c1 = st.findChannelConvo(cfg.groupCh);
-    const GermesConvo *c2 = st.findChannelConvo(cfg.announceCh);
-    // Если два раздела смотрят в один канал - показать счётчик один раз
-    counts[0] = c0 ? c0->unread : 0;
-    counts[1] = (c1 && cfg.groupCh != cfg.generalCh) ? c1->unread : 0;
-    counts[2] = (c2 && cfg.announceCh != cfg.generalCh && cfg.announceCh != cfg.groupCh) ? c2->unread : 0;
-    counts[4] = st.unreadDms();
-    for (int i = 0; i < 5; i++) {
-        if (i == 3)
-            continue; // у контактов бейджа нет
-        lv_obj_t *b = menuBadges[i];
-        if (!b || !lv_obj_is_valid(b))
-            continue;
-        if (counts[i] > 0) {
-            char buf[16];
-            gsnprintf(buf, sizeof(buf), "%u", (unsigned)(counts[i] > 99 ? 99 : counts[i]));
-            lv_label_set_text(b, buf);
-            lv_obj_remove_flag(b, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
-        }
+    const uint32_t general = st.findChannelConvo(cfg.generalCh) ? st.findChannelConvo(cfg.generalCh)->unread : 0;
+    const uint32_t group = (cfg.groupCh != cfg.generalCh && st.findChannelConvo(cfg.groupCh)) ? st.findChannelConvo(cfg.groupCh)->unread : 0;
+    const uint32_t announcements = (cfg.announceCh != cfg.generalCh && cfg.announceCh != cfg.groupCh && st.findChannelConvo(cfg.announceCh)) ? st.findChannelConvo(cfg.announceCh)->unread : 0;
+    const uint32_t dm = st.unreadDms();
+    for (uint8_t position = 0; position < 32; ++position) {
+        lv_obj_t *badge = menuBadges[position];
+        if (!badge || !lv_obj_is_valid(badge)) continue;
+        const auto *section = HzDossierProfileRuntime::menuAt(position);
+        const char *id = section ? section->id : nullptr;
+        uint32_t count = 0;
+        if (id && !strcmp(id, "chat.general")) count = general;
+        else if (id && !strcmp(id, "chat.group")) count = group;
+        else if (id && !strcmp(id, "chat.announcements")) count = announcements;
+        else if (id && !strcmp(id, "chats.open")) count = dm;
+        if (count) {
+            char text[16];
+            gsnprintf(text, sizeof(text), "%u", (unsigned)(count > 99 ? 99 : count));
+            lv_label_set_text(badge, text);
+            lv_obj_remove_flag(badge, LV_OBJ_FLAG_HIDDEN);
+        } else lv_obj_add_flag(badge, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
 void GermesUI::cbTile(lv_event_t *e)
 {
     GermesUI *self = (GermesUI *)lv_event_get_user_data(e);
-    int id = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    const int id = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
     GermesConfig &cfg = GermesConfig::instance();
     switch (id) {
-    case 0:
-        self->showChatChannel(cfg.generalCh);
-        break;
-    case 1:
-        self->showChatChannel(cfg.groupCh);
-        break;
-    case 2:
-        self->showChatChannel(cfg.announceCh);
-        break;
-    case 3:
-        self->showContacts();
-        break;
-    case 4:
-        self->showOpenChats();
-        break;
-    case 5:
-        self->showDossier();
-        break;
-    case 6:
-        self->showSettings(); // вход свободный, под PIN только раздел «Мастер»
-        break;
-    case 7:
-        self->showMap();
-        break;
-    default:
-        break;
+    case 0: self->showChatChannel(cfg.generalCh); break;
+    case 1: self->showChatChannel(cfg.groupCh); break;
+    case 2: self->showChatChannel(cfg.announceCh); break;
+    case 3: self->showContacts(); break;
+    case 4: self->showOpenChats(); break;
+    case 5: self->showDossier(); break;
+    case 6: self->showSettings(); break;
+    case 7: self->showMap(); break;
+    default: break;
     }
 }
 

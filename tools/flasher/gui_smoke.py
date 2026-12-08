@@ -53,8 +53,9 @@ def run(app):
         if bundled:
             _require(app.pkg is not None,
                      "embedded firmware catalog was present but no panel package was selected")
-        _require(hasattr(app, "flash_btn") and hasattr(app, "first_install_check") and hasattr(app, "manual_boot_check"),
-                 "one-click firmware controls were not constructed")
+        _require(hasattr(app, "flash_btn") and hasattr(app, "first_install_check") and
+                 not hasattr(app, "manual_boot_check"),
+                 "one-click firmware controls or simplified USB update mode are incorrect")
         _require(app.flash_btn.cget("text") == "УСТАНОВИТЬ ПРОШИВКУ",
                  "firmware action is not the single install action")
         app.show_page("overview")

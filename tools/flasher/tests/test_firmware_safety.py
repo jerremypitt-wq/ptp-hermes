@@ -168,6 +168,48 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("VID=303A", logs)
         self.assertIn("--before usb-reset", logs)
 
+    def test_running_device_update_requires_usb_j2_service_handshake(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(
+            q, manifest, "COM8 [303A:1001] USB Serial/JTAG",
+            "921600", False, True,
+        )
+        with patch.object(flasher_gui, "request_rom_download", return_value=False):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(self.calls, [])
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        done = next(item for item in events if item[0] == "done")
+        self.assertFalse(done[1])
+        self.assertIn("не подтвердило переход", done[2])
+
+    def test_running_device_update_rejects_non_native_usb_without_reset(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(
+            q, manifest, "COM9 [1A86:55D4] USB-UART",
+            "921600", False, True,
+        )
+        with patch.object(flasher_gui, "request_rom_download") as request:
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
+        request.assert_not_called()
+        self.assertEqual(self.calls, [])
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        done = next(item for item in events if item[0] == "done")
+        self.assertFalse(done[1])
+        self.assertIn("USB OTG J2", done[2])
+
     def test_preentered_usb_download_mode_skips_any_reset(self):
         manifest, error = flasher.load_manifest(self.root)
         self.assertIsNone(error)

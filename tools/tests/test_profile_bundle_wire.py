@@ -49,6 +49,9 @@ int main() {{
     size_t rankOffset = menuOffset + 2;
     assert(parsed.menuCount == data[10]);
     assert(parsed.menuCount > 0 && parsed.menu[0].id[0] != '\0');
+    memcpy(bad, data, sizeof(data));
+    bad[menuOffset + 4] = 'x'; // valid ASCII syntax, but unknown navigation action
+    assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
     const size_t rankIdLength = data[rankOffset + 2];
     memcpy(bad, data, sizeof(data));
     bad[rankOffset + 2] = 64;

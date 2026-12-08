@@ -295,3 +295,11 @@ Still in progress:
   the 3.5″/5.0″ firmware CI matrix are pending for this checkpoint.
 - Profile application to a device and signed organizer grants remain unimplemented.
 - Dossier wire protocol is single-format: `GM:DOSSIER2` stable rank/group IDs on broadcast and direct text. Numeric `GM:DOSSIER` is dropped, not displayed as chat. Devices move together by reflashing; no dual-beacon or capability negotiation is planned. The legacy on-device dossier directory format is retired in favor of v3 stable-key records.
+
+
+### 2026-12-08 — Preview geometry regression correction
+
+- The 7-inch landscape option was already exposed in the Profile Designer, but the renderer still routed it through the 3.5-inch portrait fallback. Corrected its logical framebuffer geometry to 1024×600 and selected the wide chat workspace for both 5-inch and 7-inch landscape previews.
+- Expanded the real-Tk smoke test to exercise all four screen form factors and assert that the 7-inch chat preview contains the chat and message-entry regions.
+- This is a desktop preview correction only. It does not enable or build the deferred 7-inch firmware target, and it is not evidence of physical panel validation.
+- Windows CI rerun is required before this correction is considered verified.

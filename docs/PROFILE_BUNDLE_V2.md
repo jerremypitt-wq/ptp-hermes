@@ -1,6 +1,6 @@
 # HZSC/2 profile bundle v3
 
-The deployable profile payload is a compact binary bundle. HZDP v2 transfers profile ID, app title and subtitle, the full rank catalog, permission mask for every rank, group catalog, and default rank/group indices. Theme palettes, navigation, network configuration and map assets are not included yet and must not be reported as deployed.
+The deployable profile payload is a compact binary bundle. HZDP v3 transfers profile identity and branding, the enabled home navigation catalog, full rank/group catalogs, rank permission masks, and default rank/group indices. Theme palettes, network configuration and map assets are not included and must not be reported as deployed.
 
 ## Wire encoding
 

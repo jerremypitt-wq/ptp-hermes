@@ -50,7 +50,6 @@ class Max17048Runtime(unittest.TestCase):
 #include <cassert>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include "germes/GermesFuel.h"
 
 namespace {
@@ -62,7 +61,6 @@ void setReg(uint8_t reg, uint16_t value) { regs[reg] = value; }
 
 namespace GermesI2cBus {
 bool readRegister(uint8_t address, uint8_t reg, uint8_t *data, size_t size) {
-    std::fprintf(stderr, "readRegister addr=%02x reg=%02x size=%zu failAll=%d failReg=%d\\n", address, reg, size, failAll, failReg);
     if (address != 0x36 || failAll || failReg == reg || !data || size != 2)
         return false;
     data[0] = static_cast<uint8_t>(regs[reg] >> 8);

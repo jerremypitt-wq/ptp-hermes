@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 import flasher
-from service_center.device_service import EspToolTransport
+from device_transport import EspToolTransport
 from partition_table import BLOCK, read_data_partition
 
 MIN_FREE_BLOCKS = 16  # 64 KiB для метаданных и дальнейшей работы ПДА

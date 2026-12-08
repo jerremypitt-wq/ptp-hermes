@@ -154,6 +154,10 @@ int main() {
     assert(dossierRx.dossierBeacons == 2 && dossierRx.store.messages == 1);
     deliverDossier(0xFFFFFFFFu, stableFrame, true);
     assert(dossierRx.dossierBeacons == 3 && !dossierRx.lastDossierCanReply);
+    // The legacy direct frame above is intentionally ordinary chat and emits
+    // a sound; isolate the existing map-path assertions from that fixture.
+    assert(GermesSound::instance().plays == 1);
+    GermesSound::instance().plays = 0;
 
     GermesView tx; tx.ownNode = 42;
     GmPoi p; strcpy(p.id, "42-7"); p.type = 1; p.tab = 77; p.name = "Roof";

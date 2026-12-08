@@ -1521,7 +1521,7 @@ class App(tk.Tk):
             box(0,logical_h-input_h,logical_w,input_h,panel,border)
             field_w=logical_w-86
             box(6,logical_h-input_h+4,field_w,input_h-8,panel2,border)
-            txt(14,logical_h-input_h/2,"Сообщение…",dim,
+            txt(14,logical_h-input_h/2,"Сообщение...",dim,
                 9 if compact else 12,False,"w")
             box(logical_w-78,logical_h-input_h+4,72,input_h-8,accent,accent)
             txt(logical_w-42,logical_h-input_h/2,">>",accent_text,

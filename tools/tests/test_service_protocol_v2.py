@@ -262,7 +262,7 @@ class ServiceClientTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.set_profile_bundle(b"NOPE" + bytes(8))
         with self.assertRaises(ValueError):
-            client.set_profile_bundle(b"HZDP" + bytes(9000))
+            client.set_profile_bundle(b"HZDP" + bytes(13000))
         self.assertEqual(len(link.requests), before)
     def test_request_times_out_without_a_response(self):
         class SilentSerial(FakeSerial):

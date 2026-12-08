@@ -8,7 +8,9 @@ import sys
 import threading
 import traceback
 
-from .protocol_v2 import ServiceClient
+from .protocol_v2 import (
+    ServiceClient, ServiceProtocolError, STATUS_BUSY, STATUS_INVALID_STATE,
+)
 
 
 class QueueWriter:
@@ -93,22 +95,30 @@ def _open_usb_service_port(port):
     import serial
 
     link = serial.Serial()
-    link.port = port
-    link.baudrate = 115200
-    link.timeout = 0.12
-    link.write_timeout = 1.0
-    link.dsrdtr = False
-    link.rtscts = False
-    link.dtr = False
-    link.rts = False
-    link.open()
-    return link
+    try:
+        link.port = port
+        link.baudrate = 115200
+        link.timeout = 0.12
+        link.write_timeout = 1.0
+        link.dsrdtr = False
+        link.rtscts = False
+        link.dtr = False
+        link.rts = False
+        link.open()
+        return link
+    except Exception:
+        try:
+            link.close()
+        except Exception:
+            pass
+        raise
 
 
 def probe_device_info(port, timeout=1.5):
     """Negotiate HZSC/2 and read the running device identity."""
-    link = _open_usb_service_port(port)
+    link = None
     try:
+        link = _open_usb_service_port(port)
         link.reset_input_buffer()
         client = ServiceClient(link, timeout=max(0.2, float(timeout)))
         client.negotiate()
@@ -116,15 +126,20 @@ def probe_device_info(port, timeout=1.5):
     except Exception:
         return None
     finally:
-        link.close()
+        if link is not None:
+            try:
+                link.close()
+            except Exception:
+                pass
 
 
 def request_rom_download(port, timeout=2.5):
     """Ask the running firmware to enter ESP32-S3 ROM download mode over USB J2."""
     import time
 
-    link = _open_usb_service_port(port)
+    link = None
     try:
+        link = _open_usb_service_port(port)
         link.reset_input_buffer()
         client = ServiceClient(link, timeout=max(0.5, float(timeout)))
         client.negotiate()
@@ -135,26 +150,56 @@ def request_rom_download(port, timeout=2.5):
     except Exception:
         return False
     finally:
-        link.close()
+        if link is not None:
+            try:
+                link.close()
+            except Exception:
+                pass
 
 
 def apply_rank_permissions(port, masks, timeout=25.0):
-    """Apply the active profile's four rank permission masks over HZSC/2."""
+    """Apply the active profile's four rank permission masks over HZSC/2.
+
+    The operation is idempotent, so it is safe to retry while USB CDC
+    re-enumerates after a firmware flash. Non-transient device rejections fail
+    immediately instead of consuming the full retry window.
+    """
+    import time
+
     if not isinstance(masks, (tuple, list)) or len(masks) != 4:
         raise ValueError("Для игровых прав нужны четыре маски 0..15")
     if any(isinstance(value, bool) or not isinstance(value, int) or
            value < 0 or value > 0x0F for value in masks):
         raise ValueError("Для игровых прав нужны четыре маски 0..15")
 
-    link = _open_usb_service_port(port)
-    try:
-        link.reset_input_buffer()
-        client = ServiceClient(link, timeout=max(1.0, min(float(timeout), 5.0)))
-        client.negotiate()
-        client.set_rank_permissions(masks)
-        return True
-    except Exception:
-        return False
-    finally:
-        link.close()
+    deadline = time.monotonic() + max(1.0, float(timeout))
+    while time.monotonic() < deadline:
+        link = None
+        try:
+            link = _open_usb_service_port(port)
+            link.reset_input_buffer()
+            remaining = max(0.1, deadline - time.monotonic())
+            client = ServiceClient(link, timeout=min(1.5, remaining))
+            client.negotiate()
+            client.set_rank_permissions(masks)
+            return True
+        except ServiceProtocolError as error:
+            if error.status not in {STATUS_BUSY, STATUS_INVALID_STATE}:
+                return False
+        except (TimeoutError, OSError):
+            pass
+        except Exception:
+            return False
+        finally:
+            if link is not None:
+                try:
+                    link.close()
+                except Exception:
+                    pass
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.25, remaining))
+    return False
 

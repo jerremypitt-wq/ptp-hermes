@@ -51,6 +51,7 @@ APP_TITLE = "Сервисный Центр Горизонт — обслужив
 AUTO_PORT = "Авто"
 PCT_RE = re.compile(r"\(\s*(\d{1,3})\s*%\)")
 LOG_LINE_CAP = 5000
+DIAGNOSTIC_LINE_CAP = 20000
 
 
 def parse_progress(text):
@@ -284,6 +285,9 @@ class App(tk.Tk):
         except tk.TclError:
             pass
         self.q = queue.Queue()
+        self._log_buffer = []
+        self.diagnostic_window = None
+        self.diagnostic_text = None
         self.pkg = None
         self.pkg_baud = 921600
         self.worker = None
@@ -353,8 +357,9 @@ class App(tk.Tk):
             button.pack(fill=tk.X, padx=10, pady=3)
             self.nav_buttons[key] = button
         tk.Frame(rail, bg="#293740", height=1).pack(fill=tk.X, padx=16, pady=16)
-        ttk.Button(rail, text="◌   Диагностика", style="Nav.TButton",
-                   state=tk.DISABLED).pack(fill=tk.X, padx=10, pady=3)
+        self.diagnostics_button = ttk.Button(rail, text="◌   Диагностика", style="Nav.TButton",
+                   command=self.open_diagnostics)
+        self.diagnostics_button.pack(fill=tk.X, padx=10, pady=3)
         tk.Label(rail, text="HORIZON OS\nСервисная среда", justify=tk.LEFT,
                  bg="#111920", fg="#657783", font=("Segoe UI", 8)).pack(
                      side=tk.BOTTOM, anchor="w", padx=20, pady=20)
@@ -2103,9 +2108,77 @@ class App(tk.Tk):
 
     # --- лог и выход ---
 
+
+    def open_diagnostics(self):
+        """Open a live, selectable diagnostic log with one-click clipboard export."""
+        window = self.diagnostic_window
+        if window is not None and window.winfo_exists():
+            window.deiconify()
+            window.lift()
+            return
+        window = tk.Toplevel(self)
+        self.diagnostic_window = window
+        window.title("Горизонт — журнал диагностики")
+        window.geometry("960x620")
+        window.minsize(620, 360)
+        shell = ttk.Frame(window, padding=12)
+        shell.pack(fill=tk.BOTH, expand=True)
+        shell.rowconfigure(0, weight=1)
+        shell.columnconfigure(0, weight=1)
+        viewer = scrolledtext.ScrolledText(
+            shell, wrap=tk.NONE, state=tk.NORMAL, font=("Consolas", 10),
+            bg="#10171d", fg="#d2dedf", insertbackground="#ffffff",
+            selectbackground="#285b69", relief="flat", padx=10, pady=8)
+        viewer.grid(row=0, column=0, columnspan=4, sticky="nsew")
+        viewer.insert("1.0", "".join(self._log_buffer))
+        viewer.config(state=tk.DISABLED)
+        viewer.see(tk.END)
+        self.diagnostic_text = viewer
+
+        def copy_all():
+            text = viewer.get("1.0", "end-1c")
+            window.clipboard_clear()
+            window.clipboard_append(text)
+            window.update()
+            self.status_var.set(f"Журнал скопирован ({len(text)} символов)")
+
+        ttk.Button(shell, text="Копировать весь лог", command=copy_all).grid(
+            row=1, column=0, sticky="w", pady=(10, 0))
+        ttk.Button(shell, text="Выделить всё", command=lambda: (
+            viewer.config(state=tk.NORMAL), viewer.tag_add("sel", "1.0", "end-1c"),
+            viewer.config(state=tk.DISABLED), viewer.focus_set())).grid(
+            row=1, column=1, sticky="w", padx=8, pady=(10, 0))
+        ttk.Button(shell, text="Сохранить…", command=self.save_log).grid(
+            row=1, column=2, sticky="w", pady=(10, 0))
+        ttk.Button(shell, text="Закрыть", command=window.destroy).grid(
+            row=1, column=3, sticky="e", pady=(10, 0))
+        viewer.bind("<Control-a>", lambda event: (
+            viewer.config(state=tk.NORMAL), viewer.tag_add("sel", "1.0", "end-1c"),
+            viewer.config(state=tk.DISABLED), "break"))
+        window.protocol("WM_DELETE_WINDOW", window.destroy)
+
     def log_line(self, s):
+        text = str(s)
+        self._log_buffer.append(text)
+        if len(self._log_buffer) > DIAGNOSTIC_LINE_CAP:
+            del self._log_buffer[:len(self._log_buffer) - DIAGNOSTIC_LINE_CAP]
+        viewer = self.diagnostic_text
+        if viewer is not None and self.diagnostic_window is not None:
+            try:
+                if self.diagnostic_window.winfo_exists():
+                    viewer.config(state=tk.NORMAL)
+                    viewer.insert(tk.END, text)
+                    viewer.see(tk.END)
+                    viewer.config(state=tk.DISABLED)
+                else:
+                    self.diagnostic_text = None
+                    self.diagnostic_window = None
+            except tk.TclError:
+                self.diagnostic_text = None
+                self.diagnostic_window = None
         self.log.config(state=tk.NORMAL)
-        self.log.insert(tk.END, s)
+
+        self.log.insert(tk.END, text)
         if int(self.log.index("end-1c").split(".")[0]) > LOG_LINE_CAP:
             self.log.delete("1.0", f"{LOG_LINE_CAP // 2}.0")
         self.log.see(tk.END)

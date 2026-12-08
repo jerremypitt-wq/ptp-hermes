@@ -42,7 +42,7 @@ def run(app):
         _require(not bundled or panels <= {"35", "50"},
                  "embedded catalog contains an unsupported panel target")
         _require(hasattr(app, "embedded_btn"), "embedded firmware picker was not constructed")
-        _require(set(("overview", "firmware", "profiles")) <= set(app.pages),
+        _require(set(("overview", "firmware", "profiles", "authority")) <= set(app.pages),
                  "overview, firmware and profile designer pages were not constructed")
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",
@@ -50,6 +50,11 @@ def run(app):
         app.show_page("overview")
         _require(app.pages["overview"].winfo_manager() == "grid",
                  "overview navigation did not activate its page")
+        app.show_page("authority")
+        _require(app.pages["authority"].winfo_manager() == "grid",
+                 "game authority page did not activate")
+        _require(app.game_authority is None and hasattr(app, "_authority_issue"),
+                 "game authority controls were not constructed")
         app.show_page("profiles")
         _require(app.pages["profiles"].winfo_manager() == "grid",
                  "profile designer navigation did not activate its page")

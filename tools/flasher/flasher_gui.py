@@ -10,7 +10,9 @@
 порт, журнал, очередь событий и базовый поток операций устройства.
 """
 import copy
+from datetime import datetime, timedelta, timezone
 import faulthandler
+import hashlib
 import os
 import queue
 import shutil
@@ -18,7 +20,7 @@ import re
 import sys
 import tkinter as tk
 import traceback
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _TOOLS = os.path.dirname(_HERE)
@@ -28,6 +30,9 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import DeviceWorker, resolve_serial_port  # noqa: E402
+from service_center.game_authority import (  # noqa: E402
+    AuthorityError, create_authority, load_authority, issue_grant, save_new_authority,
+)
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, ACCESS_PERMISSION_LABELS, add_dossier_option, builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option, remove_dossier_option, save_profile, update_access_profile,
@@ -270,6 +275,7 @@ class App(tk.Tk):
             ("overview", "⌂   Обзор"),
             ("firmware", "▣   Прошивка"),
             ("profiles", "◈   Профили"),
+            ("authority", "⚑   Игровые права"),
             ("maps", "⌖   Редактор карт"),
         ]
         for key, label in nav_items:
@@ -310,6 +316,7 @@ class App(tk.Tk):
         self.pages["overview"] = ttk.Frame(self.page_host)
         self.pages["firmware"] = ttk.Frame(self.page_host)
         self.pages["profiles"] = ttk.Frame(self.page_host)
+        self.pages["authority"] = ttk.Frame(self.page_host)
         for page in self.pages.values():
             page.grid(row=0, column=0, sticky="nsew")
             page.grid_remove()
@@ -446,6 +453,7 @@ class App(tk.Tk):
         self.savelog_btn.grid(row=4, column=0, sticky="e", pady=(8, 0))
 
         self._build_profile_page()
+        self._build_authority_page()
         self.show_page("overview")
 
     def show_page(self, page):
@@ -461,6 +469,7 @@ class App(tk.Tk):
             "overview": ("Обзор", "Управление устройствами и обслуживание Horizon OS"),
             "firmware": ("Прошивка", "Установка обновлений, обслуживание прошивки и данных устройства"),
             "profiles": ("Редактор профилей", "Настройка меню, оформления и стартового профиля ПДА"),
+            "authority": ("Игровые права", "Ключ организатора, реестр устройств и подписанные назначения полномочий"),
         }
         title, subtitle = titles[page]
         self.page_title.configure(text=title)
@@ -468,6 +477,203 @@ class App(tk.Tk):
         for key, button in self.nav_buttons.items():
             button.configure(style="NavActive.TButton" if key == page else "Nav.TButton")
 
+
+
+    # --- ключ организатора и подписанные игровые полномочия ---
+
+    def _build_authority_page(self):
+        page = self.pages["authority"]
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(1, weight=1)
+        self.game_authority = None
+        self.authority_path = None
+
+        key_card = ttk.Frame(page, style="Card.TFrame", padding=18)
+        key_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        key_card.columnconfigure(0, weight=1)
+        ttk.Label(key_card, text="КЛЮЧ ИГРЫ / ОРГАНИЗАТОР", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
+        self.authority_status_var = tk.StringVar(value="Ключ не открыт. Привилегированные назначения выпускать нельзя.")
+        ttk.Label(key_card, textvariable=self.authority_status_var, style="Muted.TLabel",
+                  wraplength=900).grid(row=1, column=0, columnspan=3, sticky="ew", pady=(0, 12))
+        ttk.Button(key_card, text="Создать новый ключ игры", style="Primary.TButton",
+                   command=self._authority_create).grid(row=2, column=0, sticky="w")
+        ttk.Button(key_card, text="Открыть существующий ключ…",
+                   command=self._authority_open).grid(row=2, column=1, sticky="w", padx=8)
+        ttk.Button(key_card, text="Скопировать fingerprint",
+                   command=self._authority_copy_fingerprint).grid(row=2, column=2, sticky="e")
+
+        issue_card = ttk.Frame(page, style="Card.TFrame", padding=18)
+        issue_card.grid(row=1, column=0, sticky="nsew")
+        issue_card.columnconfigure(1, weight=1)
+        ttk.Label(issue_card, text="ВЫДАТЬ ПОДПИСАННОЕ НАЗНАЧЕНИЕ УСТРОЙСТВУ",
+                  style="Section.TLabel").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 12))
+        self.authority_node_var = tk.StringVar()
+        self.authority_device_key_var = tk.StringVar()
+        self.authority_rank_var = tk.StringVar(value="rank.0")
+        self.authority_group_var = tk.StringVar()
+        self.authority_serial_var = tk.StringVar(value="1")
+        self.authority_days_var = tk.StringVar(value="7")
+        fields = (
+            (1, "Node ID (например !1234ABCD)", self.authority_node_var),
+            (2, "Meshtastic public key (64 hex)", self.authority_device_key_var),
+            (3, "Стабильный ID звания", self.authority_rank_var),
+            (4, "Стабильный ID подразделения (необязательно)", self.authority_group_var),
+            (5, "Serial назначения", self.authority_serial_var),
+            (6, "Срок действия, дней", self.authority_days_var),
+        )
+        for row, label, variable in fields:
+            ttk.Label(issue_card, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=5)
+            ttk.Entry(issue_card, textvariable=variable).grid(
+                row=row, column=1, columnspan=3, sticky="ew", pady=5)
+        ttk.Label(issue_card, text="ПОЛНОМОЧИЯ", style="Section.TLabel").grid(
+            row=7, column=0, columnspan=4, sticky="w", pady=(12, 4))
+        self.authority_capability_vars = {
+            "chat.announcements.send": tk.BooleanVar(value=False),
+            "map.poi.publish.global": tk.BooleanVar(value=False),
+            "map.poi.delete.any": tk.BooleanVar(value=False),
+        }
+        labels = (
+            ("chat.announcements.send", "Отправлять объявления"),
+            ("map.poi.publish.global", "Публиковать общие точки"),
+            ("map.poi.delete.any", "Удалять любые общие точки"),
+        )
+        for index, (capability, label) in enumerate(labels, start=8):
+            ttk.Checkbutton(issue_card, text=label,
+                            variable=self.authority_capability_vars[capability]).grid(
+                                row=index, column=0, columnspan=4, sticky="w", pady=2)
+        ttk.Label(
+            issue_card,
+            text=("Внимание: serial нужно увеличивать для каждого нового назначения этому устройству. "
+                  "До подключения постоянного реестра выдач повторную выдачу/отзыв необходимо учитывать вручную. "
+                  "Время устройства должно быть доверенным; без него прошивка отклонит grant."),
+            style="Muted.TLabel", wraplength=900, justify="left"
+        ).grid(row=11, column=0, columnspan=4, sticky="ew", pady=(12, 8))
+        ttk.Button(issue_card, text="Сформировать и сохранить .hzga",
+                   style="Primary.TButton", command=self._authority_issue).grid(
+                       row=12, column=0, columnspan=4, sticky="ew")
+
+    def _authority_create(self):
+        password = simpledialog.askstring(
+            "Новый ключ игры", "Задай пароль для шифрования закрытого ключа (не менее 12 символов):",
+            show="*", parent=self)
+        if password is None:
+            return
+        confirm = simpledialog.askstring("Подтверждение пароля", "Повтори пароль:", show="*", parent=self)
+        if confirm is None:
+            return
+        if password != confirm:
+            messagebox.showerror("Ключ игры", "Пароли не совпадают.", parent=self)
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self, title="Сохранить зашифрованный ключ игры",
+            defaultextension=".hzkey", filetypes=[("Ключ игры Horizon", "*.hzkey")])
+        if not path:
+            return
+        try:
+            document = create_authority(password)
+            save_new_authority(path, document)
+            self.game_authority = load_authority(document, password)
+            self.authority_path = path
+            self._authority_update_status()
+            messagebox.showinfo(
+                "Ключ игры создан",
+                "Создан новый ключ организатора. Сделай резервную копию файла .hzkey и храни пароль отдельно. "
+                "Закрытый ключ зашифрован и не включается в профили или радио-пакеты.",
+                parent=self)
+        except (AuthorityError, OSError) as error:
+            messagebox.showerror("Ключ игры", str(error), parent=self)
+
+    def _authority_open(self):
+        path = filedialog.askopenfilename(
+            parent=self, title="Открыть ключ игры",
+            filetypes=[("Ключ игры Horizon", "*.hzkey"), ("Все файлы", "*.*")])
+        if not path:
+            return
+        password = simpledialog.askstring(
+            "Открыть ключ игры", "Пароль закрытого ключа:", show="*", parent=self)
+        if password is None:
+            return
+        try:
+            authority = load_authority(path, password)
+        except (AuthorityError, OSError) as error:
+            messagebox.showerror("Ключ игры", str(error), parent=self)
+            return
+        self.game_authority = authority
+        self.authority_path = path
+        self._authority_update_status()
+
+    def _authority_update_status(self):
+        if self.game_authority is None:
+            self.authority_status_var.set("Ключ не открыт. Привилегированные назначения выпускать нельзя.")
+            return
+        self.authority_status_var.set(
+            f"Ключ открыт: {os.path.basename(self.authority_path or '')} · "
+            f"Игра {self.game_authority.game_id.hex()} · "
+            f"Fingerprint {self.game_authority.issuer_key_id.hex()}"
+        )
+
+    def _authority_copy_fingerprint(self):
+        if self.game_authority is None:
+            messagebox.showwarning("Ключ игры", "Сначала создай или открой ключ организатора.", parent=self)
+            return
+        self.clipboard_clear()
+        self.clipboard_append(self.game_authority.issuer_key_id.hex())
+        self.update()
+        messagebox.showinfo("Fingerprint", "Fingerprint открытого ключа скопирован.", parent=self)
+
+    @staticmethod
+    def _authority_parse_node_id(value):
+        raw = value.strip().lstrip("!")
+        if raw.lower().startswith("0x"):
+            return int(raw, 16)
+        if any(character in "abcdefABCDEF" for character in raw) or len(raw) == 8:
+            return int(raw, 16)
+        return int(raw, 10)
+
+    def _authority_issue(self):
+        if self.game_authority is None:
+            messagebox.showerror("Выдача полномочий", "Сначала создай или открой ключ организатора.", parent=self)
+            return
+        try:
+            node_id = self._authority_parse_node_id(self.authority_node_var.get())
+            key_hex = re.sub(r"[\s:]", "", self.authority_device_key_var.get())
+            if not re.fullmatch(r"[0-9a-fA-F]{64}", key_hex):
+                raise AuthorityError("Публичный ключ Meshtastic должен содержать ровно 64 hex-символа.")
+            device_key = bytes.fromhex(key_hex)
+            serial = int(self.authority_serial_var.get().strip(), 10)
+            days = int(self.authority_days_var.get().strip(), 10)
+            if not 1 <= days <= 3650:
+                raise AuthorityError("Срок действия должен быть от 1 до 3650 дней.")
+            capabilities = [name for name, variable in self.authority_capability_vars.items()
+                            if variable.get()]
+            now = int(datetime.now(timezone.utc).timestamp())
+            wire = issue_grant(
+                self.game_authority, node_id=node_id, meshtastic_public_key=device_key,
+                serial=serial, issued_at=now, expires_at=int((datetime.now(timezone.utc) +
+                    timedelta(days=days)).timestamp()), rank_id=self.authority_rank_var.get().strip(),
+                group_id=self.authority_group_var.get().strip(), capabilities=capabilities)
+            path = filedialog.asksaveasfilename(
+                parent=self, title="Сохранить подписанное назначение",
+                defaultextension=".hzga",
+                initialfile=f"grant-{node_id:08x}-{serial}.hzga",
+                filetypes=[("Назначение Horizon", "*.hzga")])
+            if not path:
+                return
+            with open(path, "xb") as stream:
+                stream.write(wire)
+                stream.flush()
+                os.fsync(stream.fileno())
+            messagebox.showinfo(
+                "Назначение создано",
+                f"Подписанный grant сохранён: {path}\nРазмер: {len(wire)} байт\n"
+                f"Fingerprint устройства: {hashlib.sha256(device_key).hexdigest()}\n"
+                f"Serial: {serial}",
+                parent=self)
+        except FileExistsError:
+            messagebox.showerror("Выдача полномочий", "Файл уже существует; выбери новое имя.", parent=self)
+        except (AuthorityError, OSError, ValueError) as error:
+            messagebox.showerror("Выдача полномочий", str(error), parent=self)
 
     # --- редактор переносимых профилей ---
 

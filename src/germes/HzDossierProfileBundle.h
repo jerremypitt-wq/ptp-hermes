@@ -105,8 +105,8 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         rank.permissions = data[offset++];
         rank.labelLength = data[offset++];
         if ((rank.permissions & 0xF0u) != 0 ||
-            !utf8(data + offset, rank.labelLength, 48) ||
-            offset + rank.labelLength > length) return false;
+            offset + rank.labelLength > length ||
+            !utf8(data + offset, rank.labelLength, 48)) return false;
         for (uint8_t j = 0; j < i; ++j)
             if (candidate.ranks[j].legacyIndex == rank.legacyIndex) return false;
         memcpy(rank.label, data + offset, rank.labelLength);
@@ -121,15 +121,15 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         group.legacyIndex = data[offset++];
         group.labelLength = data[offset++];
         group.tagLength = data[offset++];
-        if (!utf8(data + offset, group.labelLength, 48) ||
-            offset + group.labelLength > length) return false;
+        if (offset + group.labelLength > length ||
+            !utf8(data + offset, group.labelLength, 48)) return false;
         for (uint8_t j = 0; j < i; ++j)
             if (candidate.groups[j].legacyIndex == group.legacyIndex) return false;
         memcpy(group.label, data + offset, group.labelLength);
         group.label[group.labelLength] = '\0';
         offset += group.labelLength;
-        if (!utf8(data + offset, group.tagLength, 12) ||
-            offset + group.tagLength > length) return false;
+        if (offset + group.tagLength > length ||
+            !utf8(data + offset, group.tagLength, 12)) return false;
         memcpy(group.tag, data + offset, group.tagLength);
         group.tag[group.tagLength] = '\0';
         offset += group.tagLength;

@@ -1,11 +1,23 @@
 // Real production palettes, button styles, font selection and icon rasterizer.
 #include "germes/GermesTheme.h"
 #include "germes/GermesConfig.h"
+#include "germes/HzDossierProfileRuntime.h"
 #include <cassert>
 #include <cstdio>
 #include <vector>
 GermesConfig &GermesConfig::instance(){static GermesConfig c;return c;}
 bool germesIconRasterDump(uint8_t, uint8_t *, int);
+namespace {
+bool useProfilePalette = false;
+const uint32_t profilePalette[16] = {
+  0x010203,0x111213,0x212223,0x313233,0x414243,0x515253,
+  0x616263,0x717273,0x818283,0x919293,0xA1A2A3,0xB1B2B3,
+  0xC1C2C3,0xD1D2D3,0xE1E2E3,0xF1F2F3
+};
+}
+const uint32_t *HzDossierProfileRuntime::paletteOverride() {
+  return useProfilePalette ? profilePalette : nullptr;
+}
 int main(int argc,char **argv){
     lv_init();
     auto *display=lv_display_create(800,480);
@@ -63,6 +75,13 @@ int main(int argc,char **argv){
         assert(lv_color_eq(lv_obj_get_style_bg_color(button,0),gmColor(GermesTheme::current().accent)));
         lv_obj_delete(button);
     }
+    useProfilePalette = true;
+    GermesConfig::instance().theme = 6;
+    const auto &profile = GermesTheme::current();
+    assert(profile.bg == profilePalette[0] && profile.accent == profilePalette[4]);
+    assert(profile.tileEnd == profilePalette[15]);
+    assert(GermesTheme::fontNormal() == &ui_font_gm_16);
+    useProfilePalette = false;
     lv_display_delete(display);
     lv_deinit();
 }

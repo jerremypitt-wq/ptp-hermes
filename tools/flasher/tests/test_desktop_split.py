@@ -55,7 +55,7 @@ class DesktopIntegration(unittest.TestCase):
     def test_preview_supports_all_panel_form_factors_and_tablet_chat(self):
         source = (APPS / "flasher_gui.py").read_text(encoding="utf-8")
         self.assertIn('"7″ · альбомная"', source)
-        self.assertIn('logical_w, logical_h = 1024, 600', source)
+        self.assertIn('logical_w, logical_h = 800, 480', source)
         self.assertIn('form in ("5″ · альбомная", "7″ · альбомная")', source)
         self.assertIn('if logical_w >= 700 and selected_screen == "Общий чат":', source)
 

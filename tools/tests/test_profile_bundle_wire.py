@@ -1,0 +1,60 @@
+"""Compile the firmware's allocation-free HZDP v2 parser against host vectors."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class ProfileBundleWireTests(unittest.TestCase):
+    def test_firmware_parser_accepts_branding_and_rejects_bad_lengths(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ is not installed")
+        import sys
+        sys.path.insert(0, str(ROOT / "tools"))
+        from service_center.horizon_profiles import builtin_profiles
+        from service_center.profile_bundle import encode_dossier_bundle
+
+        bundle = encode_dossier_bundle(builtin_profiles()[0])
+        values = ", ".join(f"0x{byte:02x}" for byte in bundle)
+        source = f\'''#include "germes/HzDossierProfileBundle.h"
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+int main() {{
+    const uint8_t data[] = {{{values}}};
+    HzDossierProfileBundle::Bundle parsed;
+    assert(HzDossierProfileBundle::parse(data, sizeof(data), parsed));
+    assert(parsed.appTitle[0] != '\\0');
+    assert(parsed.subtitle[0] != '\\0');
+    assert(parsed.rankCount > 0 && parsed.groupCount > 0);
+    uint8_t bad[sizeof(data)];
+    memcpy(bad, data, sizeof(data));
+    bad[8] = 81;
+    assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
+    memcpy(bad, data, sizeof(data));
+    bad[9] = 121;
+    assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
+    memcpy(bad, data, sizeof(data));
+    bad[4] = 1;
+    assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
+}}
+\'''
+        with tempfile.TemporaryDirectory(prefix="hzdp-v2-") as directory:
+            tmp = Path(directory)
+            cpp = tmp / "bundle.cpp"
+            binary = tmp / "bundle-test"
+            cpp.write_text(source, encoding="utf-8")
+            subprocess.run(
+                [cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                 "-I", str(ROOT / "src"), str(cpp), "-o", str(binary)],
+                check=True,
+            )
+            subprocess.run([str(binary)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

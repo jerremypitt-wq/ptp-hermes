@@ -257,8 +257,7 @@ class ProfileApplyWorker(DeviceWorker):
         self.q.put(("stage", "Проверка устройства и передача игрового профиля..."))
         if not apply_profile_bundle(
             self.port, self.bundle, timeout=30.0, vid_hint=self.vid_hint,
-            log=lambda message: self.q.put(("log", message + "
-")),
+            log=lambda message: self.q.put(("log", message + "\n")),
         ):
             return False, (
                 "Профиль не удалось передать и проверить на ПДА. "

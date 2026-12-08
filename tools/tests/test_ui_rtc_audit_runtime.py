@@ -42,7 +42,7 @@ struct GermesRtc {
     bool found=true, vl=false, readOk=true, writeOk=true, beginOk=true;
     uint8_t regs[7]={};
     unsigned begins=0;
-    uint32_t lastWritten=0, lastWriteMs=0;
+    uint32_t lastWritten=0, lastWriteMs=0, lastCheckMs=0;
     bool begin() { ++begins; found=beginOk; if(found) vl=(regs[0]&0x80)!=0; return found; }
     bool readRegs(uint8_t, uint8_t *out, uint8_t size) const {
         if (!readOk)

@@ -208,9 +208,12 @@ void GermesRtc::tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs)
     if (epoch == 0)
         return;
     bool timeInvalid = vl;
-    if (lastWritten != 0 && epoch == lastWritten) {
-        // Refresh the status bit even when the game clock has not changed;
-        // the RTC may have lost backup power since the previous write.
+    if (lastWritten != 0 && epoch == lastWritten && !timeInvalid) {
+        // Refresh the status bit even when the game clock has not changed,
+        // but never poll the I2C bus on every UI tick.
+        if (lastCheckMs != 0 && (uint32_t)(nowMs - lastCheckMs) < 1000u)
+            return;
+        lastCheckMs = nowMs;
         const uint32_t current = getEpoch();
         timeInvalid = (current == 0 || vl);
         if (!timeInvalid)
@@ -226,8 +229,10 @@ void GermesRtc::tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs)
     if (!timeInvalid && lastWriteMs != 0 &&
         (uint32_t)(nowMs - lastWriteMs) < periodMs)
         return;
-    if (setEpoch(epoch))
+    if (setEpoch(epoch)) {
         lastWriteMs = nowMs;
+        lastCheckMs = nowMs;
+    }
 }
 
 #endif // GERMES_UI

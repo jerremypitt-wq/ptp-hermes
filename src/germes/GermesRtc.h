@@ -42,6 +42,7 @@ class GermesRtc
     bool found = false;
     bool vl = false;
     uint32_t lastWriteMs = 0;
+    uint32_t lastCheckMs = 0;
     uint32_t lastWritten = 0;
 
     GermesRtc(const GermesRtc &) = delete;

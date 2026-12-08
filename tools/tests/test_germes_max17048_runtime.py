@@ -22,11 +22,19 @@ class Max17048Runtime(unittest.TestCase):
             tmp = Path(directory)
             (tmp / "germes").mkdir()
             (tmp / "util").mkdir()
-            (tmp / "germes_target.h").write_text(
-                "#pragma once\n#define GERMES_UI 1\n#define GERMES_HAS_EXTERNAL_FUEL 1\n",
+            fake_target = "#pragma once\n#define GERMES_UI 1\n#define GERMES_HAS_EXTERNAL_FUEL 1\n"
+            (tmp / "germes_target.h").write_text(fake_target, encoding="utf-8")
+            (tmp / "germes" / "germes_target.h").write_text(fake_target, encoding="utf-8")
+            (tmp / "germes" / "GermesFuel.h").write_text(
+                (ROOT / "src/germes/GermesFuel.h").read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
             (tmp / "germes" / "GermesHardware.h").write_text("#pragma once\n", encoding="utf-8")
+            production_source = tmp / "GermesFuel.cpp"
+            production_source.write_text(
+                (ROOT / "src/germes/GermesFuel.cpp").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
             (tmp / "germes" / "GermesI2cBus.h").write_text(
                 "#pragma once\n#include <cstdint>\n#include <cstddef>\n"
                 "namespace GermesI2cBus { bool readRegister(uint8_t,uint8_t,uint8_t*,size_t); }\n",
@@ -128,7 +136,7 @@ int main() {
             command = [
                 cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror",
                 "-I", str(tmp), "-I", str(ROOT / "src"),
-                str(ROOT / "src/germes/GermesFuel.cpp"), str(harness),
+                str(production_source), str(harness),
                 "-o", str(binary),
             ]
             built = subprocess.run(command, capture_output=True, text=True)

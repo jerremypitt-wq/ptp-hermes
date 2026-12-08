@@ -1410,14 +1410,14 @@ class App(tk.Tk):
         # Real status strip: time, mesh/network state and battery indicators.
         status_h = 22 if compact else 26
         box(0, 0, logical_w, status_h, palette.get("headerBg", panel2), border)
-        txt(8, status_h/2, "◉  ~19:34", text_color, 9 if compact else 10,
+        txt(8, status_h/2, "◉  ~19:34", text_color, 12 if compact else 16,
             False, "w")
         txt(logical_w*.50, status_h/2, "Сеть: 1", text_color,
-            9 if compact else 10, False, "center")
+            12 if compact else 16, False, "center")
         txt(logical_w-46, status_h/2, "65%", text_color,
-            9 if compact else 10, False, "e")
+            12 if compact else 16, False, "e")
         txt(logical_w-8, status_h/2, "MESH", dim,
-            7 if compact else 9, True, "e")
+            12 if compact else 16, True, "e")
 
         def menu_screen(y0=status_h):
             title_h = 30 if compact else 44
@@ -1431,9 +1431,9 @@ class App(tk.Tk):
             rank = ranks.get(rank_id, self.profile_rank_var.get() or "Звание")
             group = groups.get(group_id, self.profile_group_var.get() or "Подразделение")
             dossier_line = f'"{callsign}"  //  {group}  //  {rank}'
-            txt(logical_w/2, y0+title_h/2, dossier_line, accent,
-                11 if compact else 14, True, "center", width=logical_w-14,
-                justify="center")
+            txt(pad, y0+title_h/2, dossier_line, accent,
+                14 if compact else 20, True, "w", width=logical_w-2*pad,
+                justify="left")
 
             fixed = copy.deepcopy(self.profile_model.get("ui", {}).get(
                 "fixedOsSection", {"id":"os.settings","label":"Настройки","position":6}))
@@ -1468,16 +1468,19 @@ class App(tk.Tk):
                 else:
                     kind = next((token for token in kinds if token in kind), kinds[idx])
                 icon_size = 22 if compact else 34
-                icon(kind, x+cell_w/2, y+cell_h/2-(16 if compact else 26),
+                portrait = logical_h > logical_w
+                glyph_dy = -16 if compact and portrait else (-12 if compact else -26)
+                label_dy = 18 if compact and portrait else (14 if compact else 26)
+                icon(kind, x+cell_w/2, y+cell_h/2+glyph_dy,
                      icon_size, accent)
-                txt(x+cell_w/2, y+cell_h/2+(18 if compact else 26),
+                txt(x+cell_w/2, y+cell_h/2+label_dy,
                     item.get("label", default_labels[idx]), text_color,
-                    8 if compact else 12, False, "center",
+                    12 if compact else 16, False, "center",
                     width=cell_w-10, justify="center")
             footer = "ПДА «Горизонт»  v.1.15.8" if compact else "HORIZON OS  ·  СИСТЕМА ПОЛЕВОЙ СВЯЗИ"
             box(0, logical_h-footer_h, logical_w, footer_h, panel2, border)
             txt(logical_w/2, logical_h-footer_h/2, footer, dim,
-                8 if compact else 10, False, "center", width=logical_w-12,
+                12 if compact else 16, False, "center", width=logical_w-12,
                 justify="center")
 
         def chat_screen(split=False):
@@ -1488,9 +1491,9 @@ class App(tk.Tk):
             txt(back_w/2, status_h+header_h/2, "<", accent_text,
                 16 if compact else 22, True, "center")
             txt(back_w+8, status_h+header_h*.38, "Общий чат",
-                text_color, 12 if compact else 16, True, "w")
+                text_color, 16 if compact else 20, True, "w")
             txt(back_w+8, status_h+header_h*.72, "GENERAL  ·  🔒",
-                dim, 8 if compact else 10, False, "w")
+                dim, 12 if compact else 16, False, "w")
             top = status_h+header_h+2
             input_h = 48 if compact else 52
             if split and not compact:
@@ -1515,14 +1518,14 @@ class App(tk.Tk):
             else:
                 box(0,top,logical_w,logical_h-top-input_h,bg,border)
                 txt(logical_w/2,top+30,"Пока тихо в эфире…",
-                    dim,12 if compact else 16,False,"center")
+                    dim,14 if compact else 16,False,"center")
                 txt(logical_w/2,top+52,"Напиши первым.",
                     dim,12 if compact else 16,False,"center")
             box(0,logical_h-input_h,logical_w,input_h,panel,border)
             field_w=logical_w-86
             box(6,logical_h-input_h+4,field_w,input_h-8,panel2,border)
             txt(14,logical_h-input_h/2,"Сообщение...",dim,
-                9 if compact else 12,False,"w")
+                14 if compact else 16,False,"w")
             box(logical_w-78,logical_h-input_h+4,72,input_h-8,accent,accent)
             txt(logical_w-42,logical_h-input_h/2,">>",accent_text,
                 10 if compact else 14,True,"center")

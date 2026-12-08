@@ -5,7 +5,7 @@ import struct
 import re
 import zlib
 
-from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, validate_profile
+from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, ordered_home_sections, validate_profile
 
 MAGIC = b"HZDP"
 VERSION = 3
@@ -87,8 +87,7 @@ def encode_dossier_bundle(profile: object) -> bytes:
     if len(set(rank_indices)) != len(rank_indices) or len(set(group_indices)) != len(group_indices):
         raise ProfileError("Индексы званий и подразделений должны быть уникальными")
 
-    sections = [item for item in data["ui"]["homeSections"] if item.get("enabled", True)]
-    sections.sort(key=lambda item: item["position"])
+    sections = ordered_home_sections(data))
     if not 1 <= len(sections) <= 32:
         raise ProfileError("Для устройства требуется от 1 до 32 разделов меню")
     menu_records = []

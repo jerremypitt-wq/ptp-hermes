@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
-from tools.service_center.horizon_profiles import (ACCESS_PERMISSION_BITS,ACCESS_PERMISSION_LABELS,ProfileError,add_dossier_option,add_theme,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,rename_theme,remove_dossier_option,remove_theme,save_profile,update_access_profile,update_theme_palette,validate_profile)
+from tools.service_center.horizon_profiles import (ACCESS_PERMISSION_BITS,ACCESS_PERMISSION_LABELS,ProfileError,ordered_home_sections,add_dossier_option,add_theme,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,rename_theme,remove_dossier_option,remove_theme,save_profile,update_access_profile,update_theme_palette,validate_profile)
 from tools.service_center.device_service import DeviceWorker,QueueWriter,resolve_serial_port
 class PermissionMatrixTests(unittest.TestCase):
     def test_profile_permissions_have_firmware_bit_mapping(self):
@@ -14,6 +14,26 @@ class PermissionMatrixTests(unittest.TestCase):
             "map.poi.delete.any": 8,
         })
         self.assertEqual(set(ACCESS_PERMISSION_LABELS), set(ACCESS_PERMISSION_BITS))
+
+
+class ProfileHomeSectionsTests(unittest.TestCase):
+ def test_enabled_sections_are_positioned_and_system_settings_is_inserted(self):
+  profile=builtin_profiles()[0]
+  profile["ui"]["homeSections"][0]["enabled"]=False
+  sections=ordered_home_sections(profile,include_fixed=True)
+  positions=[item["position"] for item in sections]
+  self.assertEqual(positions,sorted(positions))
+  self.assertNotIn(0,positions)
+  settings=next(item for item in sections if item["id"]=="os.settings")
+  self.assertEqual(settings["position"],6)
+  self.assertFalse(settings["editable"])
+  self.assertFalse(settings["removable"])
+
+ def test_enabled_flag_must_be_boolean(self):
+  profile=builtin_profiles()[0]
+  profile["ui"]["homeSections"][0]["enabled"]="false"
+  with self.assertRaises(ProfileError):
+   validate_profile(profile)
 
 
 class ProfileStoreTests(unittest.TestCase):

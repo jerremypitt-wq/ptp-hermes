@@ -173,7 +173,7 @@ class GermesUI
 
     // --- Меню ---
     void buildMenu(void);
-    lv_obj_t *menuBadges[7] = {nullptr};
+    lv_obj_t *menuBadges[32] = {nullptr};
     void refreshMenuBadges(void);
 
     // --- Чат ---

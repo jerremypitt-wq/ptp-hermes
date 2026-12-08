@@ -1,4 +1,4 @@
-"""Tests for the deterministic HZSC/2 dossier bundle."""
+"""Tests for the deterministic HZDP v3 profile bundle."""
 import copy
 import sys
 import unittest
@@ -10,6 +10,13 @@ from service_center.horizon_profiles import ProfileError, builtin_profiles
 from service_center.profile_bundle import (
     MAGIC, VERSION, bundle_crc32, decode_dossier_bundle, encode_dossier_bundle,
 )
+
+
+def _rank_offset(bundle):
+    offset = 11 + bundle[7] + bundle[8] + bundle[9]
+    for _ in range(bundle[10]):
+        offset += 4 + bundle[offset + 1] + bundle[offset + 2] + bundle[offset + 3]
+    return offset + 2
 
 
 class DossierBundleTests(unittest.TestCase):
@@ -24,6 +31,9 @@ class DossierBundleTests(unittest.TestCase):
             self.assertEqual(decoded["profileId"], profile["profileId"])
             self.assertEqual(decoded["appTitle"], profile["ui"]["branding"]["appTitle"])
             self.assertEqual(decoded["subtitle"], profile["ui"]["branding"]["subtitle"])
+            self.assertEqual(decoded["homeSections"], sorted(
+                [item for item in profile["ui"]["homeSections"] if item.get("enabled", True)],
+                key=lambda item: item["position"]))
             self.assertEqual(len(decoded["ranks"]), len(profile["dossier"]["rankOptions"]))
             self.assertEqual(len(decoded["groups"]), len(profile["dossier"]["groupOptions"]))
             for actual, expected in zip(decoded["groups"], profile["dossier"]["groupOptions"]):
@@ -59,6 +69,29 @@ class DossierBundleTests(unittest.TestCase):
         with self.assertRaises(ProfileError):
             encode_dossier_bundle(profile)
 
+    def test_menu_metadata_round_trips_and_is_deployed_in_position_order(self):
+        profile = copy.deepcopy(self.profiles[0])
+        maps = next(item for item in profile["ui"]["homeSections"] if item["id"] == "maps")
+        maps["position"] = 9
+        maps["label"] = "Тактическая карта"
+        maps["icon"] = "users"
+        decoded = decode_dossier_bundle(encode_dossier_bundle(profile))
+        deployed = next(item for item in decoded["homeSections"] if item["id"] == "maps")
+        self.assertEqual(deployed["position"], 9)
+        self.assertEqual(deployed["label"], "Тактическая карта")
+        self.assertEqual(deployed["icon"], "users")
+        self.assertEqual(decoded["homeSections"], sorted(decoded["homeSections"], key=lambda item: item["position"]))
+
+    def test_menu_rejects_unimplemented_actions_and_system_settings(self):
+        profile = copy.deepcopy(self.profiles[0])
+        profile["ui"]["homeSections"][0]["id"] = "custom.editor"
+        with self.assertRaises(ProfileError):
+            encode_dossier_bundle(profile)
+        profile = copy.deepcopy(self.profiles[0])
+        profile["ui"]["homeSections"][0]["position"] = 6
+        with self.assertRaises(ProfileError):
+            encode_dossier_bundle(profile)
+
     def test_unknown_permission_is_rejected_instead_of_silently_dropped(self):
         profile = copy.deepcopy(self.profiles[0])
         profile["dossier"]["accessProfiles"][0]["permissions"].append("map.poi.teleport")
@@ -87,14 +120,14 @@ class DossierBundleTests(unittest.TestCase):
     def test_decoder_rejects_ids_longer_than_firmware_limit(self):
         bundle = bytearray(encode_dossier_bundle(self.profiles[0]))
         profile_len, title_len, subtitle_len = bundle[7], bundle[8], bundle[9]
-        rank_offset = 10 + profile_len + title_len + subtitle_len + 2
+        rank_offset = _rank_offset(bundle)
         bundle[rank_offset + 2] = 64
         with self.assertRaises(ProfileError):
             decode_dossier_bundle(bundle)
 
         bundle = bytearray(encode_dossier_bundle(self.profiles[0]))
         profile_len, title_len, subtitle_len = bundle[7], bundle[8], bundle[9]
-        offset = 10 + profile_len + title_len + subtitle_len + 2
+        offset = _rank_offset(bundle)
         for _ in range(bundle[5]):
             offset += 4 + bundle[offset + 2] + bundle[offset + 3]
         bundle[offset + 1] = 64
@@ -104,14 +137,14 @@ class DossierBundleTests(unittest.TestCase):
     def test_decoder_rejects_control_characters_in_catalog_text(self):
         bundle = bytearray(encode_dossier_bundle(self.profiles[0]))
         profile_len, title_len, subtitle_len = bundle[7], bundle[8], bundle[9]
-        rank_offset = 10 + profile_len + title_len + subtitle_len + 2
+        rank_offset = _rank_offset(bundle)
         bundle[rank_offset + 4 + bundle[rank_offset + 2]] = 0x01
         with self.assertRaises(ProfileError):
             decode_dossier_bundle(bundle)
 
         bundle = bytearray(encode_dossier_bundle(self.profiles[0]))
         profile_len, title_len, subtitle_len = bundle[7], bundle[8], bundle[9]
-        offset = 10 + profile_len + title_len + subtitle_len + 2
+        offset = _rank_offset(bundle)
         for _ in range(bundle[5]):
             offset += 4 + bundle[offset + 2] + bundle[offset + 3]
         group_id_len, group_label_len = bundle[offset + 1], bundle[offset + 2]

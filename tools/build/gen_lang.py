@@ -365,6 +365,8 @@ PAIRS = [
     ("Выбери контакт", "Pick a contact"),
     ("Выбери контакт слева", "Pick a contact on the left"),
     ("Нет права отправлять сообщения в канал объявлений", "You do not have permission to send announcements"),
+    ("Нет права редактировать общие точки", "No permission to edit shared points"),
+    ("Нет права создавать общие точки", "No permission to create shared points"),
     ("Кому отправить точку", "Who gets the point"),
     ("Выбери раздел", "Pick a section"),
     ("Лог", "Log"),

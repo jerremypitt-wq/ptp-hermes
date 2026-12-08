@@ -258,14 +258,17 @@ int main()
     view.newMessage(42, all, 1, "GM:DOSSIER2:rank.3:group.hermes.9:0:Replay", timestamp, true);
     assert(view.store.findDossier(42)->callsign == "Replay" && view.store.findDossier(42)->rankId == "rank.3" &&
            view.announcements == 1 && sound.played.size() == 2);
-    view.newMessage(43, all, 1, "GM:DOSSIER2:rank.4:group.hermes.2:0:invalid", timestamp);
+    // Unknown but syntactically valid IDs are preserved, not remapped to rank/group zero.
+    view.newMessage(43, all, 1, "GM:DOSSIER2:rank.future:group.horizon.2:0:OtherProfile", timestamp);
     view.newMessage(44, all, 1, "GM:DOSSIER2:rank.1:bad/key:0:invalid", timestamp);
     view.newMessage(0, all, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:invalid", timestamp);
     view.newMessage(view.ownNode, all, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:self", timestamp);
     view.newMessage(45, all, 1, "GM:DOSSIER:1:2:0:retired", timestamp);
-    assert(view.store.dossiers.size() == 1 && view.announcements == 1);
+    assert(view.store.dossiers.size() == 2 && view.announcements == 2);
+    assert(view.store.findDossier(43)->rankId == "rank.future" &&
+           view.store.findDossier(43)->groupId == "group.horizon.2");
     view.newMessage(42, view.ownNode, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:A", timestamp);
-    assert(view.store.dossiers.size() == 1 && view.store.messages.size() == 4 &&
+    assert(view.store.dossiers.size() == 2 && view.store.messages.size() == 4 &&
            sound.played.back() == GermesSound::DIRECT);
     view.newMessage(42, all, 4, "GM:POI:x", timestamp);
     assert(view.poi == 1 && view.notify && view.eventFrom == 42 && view.eventTo == all && view.eventCh == 4);

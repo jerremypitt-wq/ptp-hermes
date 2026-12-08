@@ -636,6 +636,27 @@ class FirmwareSafety(unittest.TestCase):
         self.assertFalse(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
         self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
 
+    def test_gui_worker_manual_rom_mode_skips_usb_service_handshake(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(
+            q, manifest, "COM8", "921600", False, True, manual_boot=True)
+        with patch.object(flasher_gui, "request_rom_download") as request:
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        request.assert_not_called()
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.calls[0][self.calls[0].index("--before") + 1], "no-reset")
+        self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
+        self.assertFalse(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+
     def test_gui_worker_full_erase_allows_a_blank_device(self):
         manifest, error = flasher.load_manifest(self.root)
         self.assertIsNone(error)

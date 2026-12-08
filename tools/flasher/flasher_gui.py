@@ -87,7 +87,8 @@ class FlashWorker(DeviceWorker):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
-                 pkgdir=None, selected=(), write_layout=False, rank_permissions=None):
+                 pkgdir=None, selected=(), write_layout=False, rank_permissions=None,
+                 manual_boot=False):
         super().__init__(q)
         self.manifest = manifest
         self.port_choice = port_choice
@@ -98,6 +99,7 @@ class FlashWorker(DeviceWorker):
         self.selected = selected
         self.write_layout = write_layout
         self.rank_permissions = tuple(rank_permissions) if rank_permissions is not None else None
+        self.manual_boot = bool(manual_boot)
 
     def error_text(self, error):
         return str(error) if self.manifest.get("kind") == "map-data" else \
@@ -155,15 +157,19 @@ class FlashWorker(DeviceWorker):
             # Existing Horizon OS devices must enter ROM download mode through
             # their native USB Serial/JTAG service command. Never fall back to
             # DTR/RTS reset pulses: the user must not need BOOT/RESET on updates.
-            preentered_download = bool(self.erase_all)
-            if not self.erase_all:
+            preentered_download = bool(self.erase_all or self.manual_boot)
+            if self.manual_boot and not self.erase_all:
+                self.q.put(("log", "Ручной ROM Download Mode: команда перехода пропущена.\\n"))
+            elif not self.erase_all:
                 if port_vid != flasher.VID_ESP_JTAG:
                     self.fail(
                         "Для обновления без кнопок подключи ПДА напрямую к USB OTG J2. "
                         "USB-UART адаптеры и другие разъёмы не поддерживают безопасный "
-                        "автоматический вход в режим прошивки."
+                        "автоматический вход в режим прошивки. Для старой версии используй "
+                        "ручной ROM Download Mode."
                     )
                     return
+                self.q.put(("log", f"USB VID={port_vid:04X}\\n"))
                 self.q.put(("stage", "ПДА переводится в режим обновления через USB J2..."))
                 try:
                     preentered_download = request_rom_download(port)
@@ -173,7 +179,8 @@ class FlashWorker(DeviceWorker):
                     self.fail(
                         "ПДА не подтвердило переход в режим обновления. "
                         "Кнопки не нажимались и обычный сброс не выполнялся. "
-                        "Если это новое устройство, выбери «Первичная установка»."
+                        "Для первой миграции со старой версии введи плату в ROM Download Mode "
+                        "и отметь соответствующий флажок."
                     )
                     return
                 print("ПДА подтвердило автоматический переход в ROM Download Mode.")
@@ -423,6 +430,13 @@ class App(tk.Tk):
             variable=self.first_install_var, command=self._update_firmware_summary)
         self.first_install_check.grid(
             row=2, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        self.manual_boot_var = tk.BooleanVar(value=False)
+        self.manual_boot_check = ttk.Checkbutton(
+            connection_card,
+            text="Плата уже в ROM Download Mode (ручной вход BOOT/RESET, без стирания данных)",
+            variable=self.manual_boot_var, command=self._update_firmware_summary)
+        self.manual_boot_check.grid(
+            row=3, column=0, columnspan=3, sticky="w", pady=(6, 0))
         options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         options_card.columnconfigure(0, weight=1)
@@ -1599,9 +1613,11 @@ class App(tk.Tk):
             package_line = "В этом Сервисном Центре нет встроенной сборки для выбранной панели."
             self.flash_btn.config(state=tk.DISABLED)
         if self.first_install_var.get():
-            mode_line = "Первичная установка нового устройства: полная запись загрузчика, прошивки и файловой системы; потребуется BOOT/RESET."
+            mode_line = "Первичная установка: полное стирание и запись чипа; плата должна быть в ROM Download Mode."
+        elif self.manual_boot_var.get():
+            mode_line = "Ручной ROM Download Mode: обновляется приложение, NVS и LittleFS сохраняются."
         else:
-            mode_line = "Обновление через USB OTG J2 без BOOT/RESET. Пользовательские данные NVS и LittleFS сохраняются."
+            mode_line = "Обычное обновление: автоматический переход через USB J2 без BOOT/RESET; NVS и LittleFS сохраняются."
         self.pkg_info.config(text=(
             f"Профиль: {profile_name}\n"
             f"Целевая панель: {panel_label}\n"
@@ -1701,6 +1717,7 @@ class App(tk.Tk):
             first_install, not first_install, pkgdir=self.pkg.pkgdir,
             selected=(), write_layout=first_install,
             rank_permissions=self._profile_rank_permission_masks(),
+            manual_boot=(first_install or self.manual_boot_var.get()),
         )
         self.worker.start()
 
@@ -1791,6 +1808,7 @@ class App(tk.Tk):
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)
         if hasattr(self, "first_install_check"):
             self.first_install_check.config(state=st)
+            self.manual_boot_check.config(state=st)
         if self.map_editor is not None:
             self.map_editor.set_busy(busy)
 

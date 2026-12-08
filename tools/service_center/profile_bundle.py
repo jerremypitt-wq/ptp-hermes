@@ -1,4 +1,4 @@
-"""Compact HZDP v3 bundle: dossier catalogs, branding and home navigation."""
+"""Compact HZDP v4 bundle: dossier catalogs, branding, home navigation and selected theme palette."""
 from __future__ import annotations
 
 import struct
@@ -8,7 +8,7 @@ import zlib
 from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, ordered_home_sections, validate_profile
 
 MAGIC = b"HZDP"
-VERSION = 3
+VERSION = 4
 MAX_RANKS = 64
 MAX_GROUPS = 15
 MAX_BUNDLE_BYTES = 12288
@@ -17,6 +17,9 @@ _DEFAULTS = struct.Struct("<BB")
 _RANK = struct.Struct("<BBBB")
 _GROUP = struct.Struct("<BBBB")
 _MENU = struct.Struct("<BBBB")
+_THEME = struct.Struct("<BB")
+_PALETTE_FIELDS = ("bg", "panel", "panel2", "border", "accent", "accentText", "text", "textDim", "incoming", "outgoing", "danger", "dangerText", "dangerFg", "ok", "headerBg", "tileEnd")
+_PALETTE_FALLBACKS = {"dangerText": "#FFFFFF", "dangerFg": "#FFAAAA"}
 _MENU_IDS = {b"chat.general", b"chat.group", b"chat.announcements", b"contacts", b"chats.open", b"dossier", b"maps"}
 _MENU_ICONS = {b"chat", b"users", b"megaphone", b"contacts", b"messages", b"dossier", b"settings", b"map"}
 
@@ -110,6 +113,25 @@ def encode_dossier_bundle(profile: object) -> bytes:
     out.extend(profile_id)
     out.extend(app_title)
     out.extend(subtitle)
+    themes = data["themes"]
+    selected_id = data["ui"].get("defaultThemeId")
+    selected = next((item for item in themes if item["id"] == selected_id), themes[0])
+    variant_name = data["ui"].get("defaultThemeVariant") or selected.get("defaultVariant") or next(iter(selected["variants"]))
+    if not isinstance(variant_name, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,16}", variant_name):
+        raise ProfileError("Имя варианта палитры должно быть ASCII длиной 1–16 символов")
+    palette = selected["variants"].get(variant_name)
+    if not isinstance(palette, dict):
+        raise ProfileError("Выбранный вариант палитры отсутствует в теме профиля")
+    theme_id = _option_id(selected["id"], "ID темы профиля")
+    variant = variant_name.encode("ascii")
+    out.extend(_THEME.pack(len(theme_id), len(variant)))
+    out.extend(theme_id)
+    out.extend(variant)
+    for field in _PALETTE_FIELDS:
+        color = palette.get(field, _PALETTE_FALLBACKS.get(field))
+        if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ProfileError(f"Некорректный цвет выбранной темы: {field}")
+        out.extend(bytes.fromhex(color[1:]))
     for position, sid, label, icon in menu_records:
         out.extend(_MENU.pack(position, len(sid), len(label), len(icon)))
         out.extend(sid); out.extend(label); out.extend(icon)
@@ -215,6 +237,19 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         menu.append({"id": sid_bytes.decode("ascii"), "label": label, "icon": icon, "position": position})
     if len({item["id"] for item in menu}) != len(menu) or len({item["position"] for item in menu}) != len(menu):
         raise ProfileError("Повторяется ID или позиция раздела меню")
+    if offset + _THEME.size > len(raw):
+        raise ProfileError("Обрезана запись выбранной темы")
+    theme_id_len, variant_len = _THEME.unpack_from(raw, offset)
+    offset += _THEME.size
+    if not 1 <= theme_id_len <= 63 or not 1 <= variant_len <= 16 or offset + theme_id_len + variant_len + 48 > len(raw):
+        raise ProfileError("Некорректная запись выбранной темы")
+    theme_id_bytes = bytes(raw[offset:offset + theme_id_len]); offset += theme_id_len
+    variant_bytes = bytes(raw[offset:offset + variant_len]); offset += variant_len
+    if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,62}", theme_id_bytes) or not re.fullmatch(rb"[A-Za-z0-9._-]{1,16}", variant_bytes):
+        raise ProfileError("Некорректный ID темы или вариант палитры")
+    palette = {field: "#" + bytes(raw[offset + n * 3:offset + n * 3 + 3]).hex().upper()
+               for n, field in enumerate(_PALETTE_FIELDS)}
+    offset += 48
     default_rank, default_group = _DEFAULTS.unpack_from(raw, offset)
     offset += _DEFAULTS.size
     ranks = []
@@ -280,4 +315,5 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         "ranks": ranks,
         "groups": groups,
         "homeSections": menu,
+        "theme": {"id": theme_id_bytes.decode("ascii"), "variant": variant_bytes.decode("ascii"), "palette": palette},
     }

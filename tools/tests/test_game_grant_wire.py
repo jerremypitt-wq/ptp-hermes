@@ -107,7 +107,7 @@ int main()
     rejects(bad, HzGameGrant::Error::UnsupportedVersion);
     bad.assign(wire, wire + sizeof(wire)); bad[bad.size()-65] = 4;
     rejects(bad, HzGameGrant::Error::UnknownCapability);
-    bad.assign(wire, wire + sizeof(wire)); bad[bad.size()-64-1] = 3;
+    bad.assign(wire, wire + sizeof(wire)); bad[bad.size()-64-2] = 3;
     rejects(bad, HzGameGrant::Error::NonCanonical);
     bad.assign(wire, wire + sizeof(wire)); bad.pop_back();
     rejects(bad, HzGameGrant::Error::Truncated);

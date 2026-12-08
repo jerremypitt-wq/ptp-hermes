@@ -84,6 +84,8 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
     const uint8_t profileLength = data[7];
     if (rankCount == 0 || rankCount > MAX_RANKS ||
         groupCount == 0 || groupCount > MAX_GROUPS ||
+        profileLength < 3 || profileLength > 96 ||
+        static_cast<size_t>(8 + profileLength + 2) > length ||
         !profileIdValid(data + 8, profileLength)) return false;
 
     size_t offset = 8;

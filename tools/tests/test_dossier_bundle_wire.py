@@ -33,6 +33,7 @@ int main() {
     assert(parsed.ranks[2].permissions == 3);
     assert(parsed.ranks[3].permissions == 15);
     assert(parsed.ranks[2].label[0] != '\0');
+    assert(parsed.ranks[2].id[0] == 'r');
     assert(parsed.groups[0].tag[0] != '\0');
 
     assert(!parse(bytes, sizeof(bytes) - 1, parsed));

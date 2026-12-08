@@ -37,6 +37,7 @@ class UiRtcAudit(unittest.TestCase):
 #include <cassert>
 #include <cctype>
 #include <string>
+#define ILOG_ERROR(...) ((void)0)
 struct GermesRtc {
     bool found=true, vl=false, readOk=true, writeOk=true, beginOk=true;
     uint8_t regs[7]={};

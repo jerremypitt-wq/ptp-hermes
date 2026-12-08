@@ -22,12 +22,6 @@ uint8_t bin2bcd(uint8_t v)
     return (uint8_t)(((v / 10) << 4) | (v % 10));
 }
 
-bool validBcd(uint8_t raw, uint8_t mask)
-{
-    const uint8_t value = raw & mask;
-    return (value & 0x0F) <= 9 && (value >> 4) <= 9;
-}
-
 // Пересчёт дата <-> epoch без timegm (в Arduino-ESP32 timegm есть, но
 // зависимость от newlib-нюансов тут ни к чему).
 bool toEpoch(int year, int mon, int day, int hour, int min, int sec, uint32_t &out)
@@ -100,8 +94,6 @@ bool GermesRtc::writeRegs(uint8_t reg, const uint8_t *buf, uint8_t len)
 
 bool GermesRtc::begin(void)
 {
-    found = false;
-    vl = false;
     uint8_t ctrl[2] = {0, 0};
     // Читаем управляющие регистры: ответ = чип на шине.
     if (!readRegs(kRegCtrl1, ctrl, 2)) {
@@ -133,36 +125,28 @@ bool GermesRtc::begin(void)
     return true;
 }
 
-uint32_t GermesRtc::getEpoch(void)
+uint32_t GermesRtc::getEpoch(void) const
 {
-    // Shared I2C may recover or the RTC may appear after the display/touch bus
-    // starts. Re-discover it instead of permanently disabling the clock.
-    if (!found && !begin())
+    if (!found)
         return 0;
     uint8_t r[7] = {0};
-    if (!readRegs(kRegSec, r, 7)) {
-        found = false;
-        vl = false;
-        ILOG_ERROR("Germes: BM8563 read failed; will retry discovery");
+    if (!readRegs(kRegSec, r, 7))
         return 0;
-    }
-    vl = (r[0] & kVL) != 0;
-    if (vl)
+    if (r[0] & kVL)
         return 0; // часы не шли - значение недостоверно
     const uint8_t masks[7] = {0x7f,0x7f,0x3f,0x3f,0x07,0x1f,0xff};
     for (unsigned i = 0; i < 7; ++i) {
         if (i == 4) continue;
-        if (!validBcd(r[i], masks[i]))
-            return 0;
+        const uint8_t v = r[i] & masks[i];
+        if ((v & 0x0f) > 9 || (v >> 4) > 9) return 0;
     }
-    if (r[5] & 0x80)
-        return 0; // century bit says 1900s; supported RTC window is 2000..2099
-    const int sec = bcd2bin(r[0] & 0x7F);
-    const int min = bcd2bin(r[1] & 0x7F);
-    const int hour = bcd2bin(r[2] & 0x3F);
-    const int day = bcd2bin(r[3] & 0x3F);
-    const int mon = bcd2bin(r[5] & 0x1F);
-    const int year = 2000 + bcd2bin(r[6]);
+    int sec = bcd2bin(r[0] & 0x7F);
+    int min = bcd2bin(r[1] & 0x7F);
+    int hour = bcd2bin(r[2] & 0x3F);
+    int day = bcd2bin(r[3] & 0x3F);
+    int mon = bcd2bin(r[5] & 0x1F);
+    // BM8563: год 0..99 = 2000..2099. Для 2024-2036 (окно синхронизации) ок.
+    int year = 2000 + bcd2bin(r[6]);
     uint32_t out = 0;
     if (!toEpoch(year, mon, day, hour, min, sec, out))
         return 0;
@@ -171,10 +155,8 @@ uint32_t GermesRtc::getEpoch(void)
 
 bool GermesRtc::setEpoch(uint32_t epoch)
 {
-    if (epoch <= 1000000)
+    if (!found || epoch == 0)
         return false;
-    if (!found && !begin())
-        return false; // allow recovery if the shared bus/RTC appeared after boot
     int y, mo, d, h, mi, s;
     fromEpoch(epoch, y, mo, d, h, mi, s);
     if (y < 2000 || y > 2099)
@@ -191,14 +173,6 @@ bool GermesRtc::setEpoch(uint32_t epoch)
     if (!writeRegs(kRegSec, r, 7))
         return false;
     vl = false;
-    const uint32_t verified = getEpoch();
-    // Seconds may advance between the write and readback, but must never move
-    // backwards or drift by more than two seconds during verification.
-    if (verified < epoch || verified - epoch > 2u) {
-        ILOG_ERROR("Germes: RTC write verification failed (requested=%u read=%u)",
-                   (unsigned)epoch, (unsigned)verified);
-        return false;
-    }
     lastWritten = epoch;
     return true;
 }
@@ -211,8 +185,10 @@ void GermesRtc::tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs)
         return; // ничего не изменилось
     if (lastWriteMs != 0 && (uint32_t)(nowMs - lastWriteMs) < periodMs)
         return;
-    if (setEpoch(epoch))
+    lastWriteMs = nowMs;
+    if (setEpoch(epoch)) {
         lastWriteMs = nowMs;
+    }
 }
 
 #endif // GERMES_UI

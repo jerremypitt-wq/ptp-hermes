@@ -85,7 +85,12 @@ public:
     FakeUI *ui = nullptr;
     bool msgsDirty = false;
     uint32_t getActTime() const { return 1704067200; }
-    void handleDossierBeacon(uint32_t, const char *, bool) {}
+    int dossierBeacons = 0;
+    uint32_t lastDossierFrom = 0;
+    bool lastDossierCanReply = false;
+    void handleDossierBeacon(uint32_t from, const char *, bool canReply) {
+        ++dossierBeacons; lastDossierFrom = from; lastDossierCanReply = canReply;
+    }
     void newMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t &, bool restore = false);
     void onRadioText(HzRxText &) override;
     bool onRadioPrivatePayload(const HzRxPrivatePayload &) override { return false; }
@@ -129,6 +134,23 @@ public:
 
 MAIN = r'''
 int main() {
+    // Stable-key dossier frames are reserved protocol traffic on both
+    // broadcast and direct text. Legacy direct text remains ordinary chat.
+    GermesView dossierRx; dossierRx.ownNode = 99;
+    FakeUI dossierUi; dossierRx.ui = &dossierUi;
+    uint32_t dossierTime = 1704067200;
+    const char *stableFrame = "GM:DOSSIER2:rank.1:group.hermes.3:1704067200:Callsign";
+    dossierRx.newMessage(42, 0xFFFFFFFFu, 1, stableFrame, dossierTime);
+    assert(dossierRx.dossierBeacons == 1 && dossierRx.lastDossierFrom == 42);
+    assert(dossierRx.lastDossierCanReply && dossierRx.store.messages == 0);
+    dossierRx.newMessage(42, 99, 1, stableFrame, dossierTime);
+    assert(dossierRx.dossierBeacons == 2 && dossierRx.lastDossierCanReply);
+    assert(dossierRx.store.messages == 0 && dossierUi.messages == 0);
+    dossierRx.newMessage(42, 99, 1, "GM:DOSSIER:1:3:Callsign", dossierTime);
+    assert(dossierRx.dossierBeacons == 2 && dossierRx.store.messages == 1);
+    dossierRx.newMessage(42, 0xFFFFFFFFu, 1, stableFrame, dossierTime, true);
+    assert(dossierRx.dossierBeacons == 3 && !dossierRx.lastDossierCanReply);
+
     GermesView tx; tx.ownNode = 42;
     GmPoi p; strcpy(p.id, "42-7"); p.type = 1; p.tab = 77; p.name = "Roof";
     p.sender = "Sender"; p.x = 200; p.y = 300; p.ch = 1; p.comment = std::string(150, 'x');

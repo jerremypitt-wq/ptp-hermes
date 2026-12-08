@@ -371,3 +371,11 @@ Work is intentionally split into independent review branches so Windows CI/packa
 After these branches are integrated, run `.github/workflows/horizon-os-offline-release.yml`. It builds the 3.5-inch and 5-inch packages from the pinned firmware source, embeds both in the one-file Windows EXE, and tests the EXEs from a directory containing only the two executables. The artifact remains explicitly CI-UNTESTED until physical panel validation.
 
 Next work after these merge checkpoints: complete the device service protocol (HELLO/IDENTIFY, diagnostics, partition/log reporting, profile apply, update/rollback), then perform clean offline Windows VM acceptance and hardware tests. Do not mark the 7-inch firmware target supported until its board/panel build and physical validation are completed.
+
+
+### 2026-12-08 — Shared ROM-loader transport (rebased on integrated UI baseline)
+
+- Rebased the transport work on the merged Profile Designer/preview baseline so its Windows tests run against the current UI.
+- Added one EspToolTransport adapter for firmware partition preflight, erase and write plus Map Studio partition discovery, LittleFS update and readback verification. The live-device USB service handshake remains a separate control-plane API.
+- The write transport is created after preflight establishes the final reset mode; this prevents a stale reset policy from leaking into the write phase.
+- Added unit and integration assertions for shared command construction, reset behavior, VID/baud propagation, worker wiring and error reporting. Hardware validation remains pending.

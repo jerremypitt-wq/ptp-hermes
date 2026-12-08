@@ -1,5 +1,6 @@
 """Compile the allocation-free firmware HZDP parser against host-built bundles."""
 import subprocess
+import copy
 import sys
 import tempfile
 from pathlib import Path
@@ -9,7 +10,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 from service_center.horizon_profiles import builtin_profiles
 from service_center.profile_bundle import encode_dossier_bundle
 
-profile = next(item for item in builtin_profiles() if item["profileId"] == "builtin.hermes")
+profile = copy.deepcopy(next(item for item in builtin_profiles() if item["profileId"] == "builtin.hermes"))
+old_index = profile["dossier"]["rankOptions"][2]["legacyIndex"]
+profile["dossier"]["rankOptions"][2]["legacyIndex"] = 255
+for access in profile["dossier"]["accessProfiles"]:
+    if access["legacyRankIndex"] == old_index:
+        access["legacyRankIndex"] = 255
 bundle = encode_dossier_bundle(profile)
 values = ", ".join(f"0x{byte:02X}" for byte in bundle)
 first_rank_offset = 8 + bundle[7] + 2
@@ -31,6 +37,7 @@ int main() {
     assert(parsed.defaultGroupIndex == 0);
     assert(parsed.ranks[0].permissions == 0);
     assert(parsed.ranks[2].permissions == 3);
+    assert(parsed.ranks[2].legacyIndex == 255);
     assert(parsed.ranks[3].permissions == 15);
     assert(parsed.ranks[2].label[0] != '\0');
     assert(parsed.ranks[2].id[0] == 'r');

@@ -164,7 +164,7 @@ def fake_fail(argv):
     return 2, None
 
 
-out = run_worker(fake_fail, port_choice="COM9", baud_choice="", erase_all=False,
+out = run_worker(fake_fail, port_choice="COM9 [303A:1001] USB Serial/JTAG", baud_choice="", erase_all=False,
                  skip_fs=False)
 dones = [r for k, *r in out if k == "done"]
 check("worker-fail", dones and dones[0][0] is False and "код 2" in dones[0][1], str(dones))
@@ -174,18 +174,18 @@ def fake_noconnect(argv):
     return 2, "Failed to connect to ESP32-S3: No serial data received."
 
 
-out = run_worker(fake_noconnect, port_choice="COM9", baud_choice="", erase_all=False,
+out = run_worker(fake_noconnect, port_choice="COM9 [303A:1001] USB Serial/JTAG", baud_choice="", erase_all=False,
                  skip_fs=True)
 dones = [r for k, *r in out if k == "done"]
 check("worker-fail-hint", dones and dones[0][0] is False
-      and "зажми BOOT" in dones[0][1] and "USB" in dones[0][1], str(dones))
+      and "USB OTG J2" in dones[0][1] and "без кнопок" in dones[0][1], str(dones))
 
 
 def fake_busy(argv):
     return 2, "could not open port 'COM4': PermissionError access is denied"
 
 
-out = run_worker(fake_busy, port_choice="COM9", baud_choice="", erase_all=False,
+out = run_worker(fake_busy, port_choice="COM9 [303A:1001] USB Serial/JTAG", baud_choice="", erase_all=False,
                  skip_fs=True)
 dones = [r for k, *r in out if k == "done"]
 check("worker-fail-busy", dones and dones[0][0] is False

@@ -72,7 +72,7 @@ class RadioBoundaryRuntime(unittest.TestCase):
         standalone = (ROOT / "platformio.ini").read_text(encoding="utf-8")
         patterns = (
             (overlay, r'DEVICEUI_PIN\s*=\s*"([0-9a-f]{40})"'),
-            (offline_release, r'if \[ "\$revision" != \'([0-9a-f]{40})\' \]'),
+            (offline_release, r'test "\$revision" = "([0-9a-f]{40})"'),
             (standalone, r'device-ui#([0-9a-f]{40})'),
         )
         for text, pattern in patterns:

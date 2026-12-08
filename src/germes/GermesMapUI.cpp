@@ -218,7 +218,8 @@ namespace {
 // Индекс списка зависит от ранга, а сохранённое значение назначения - нет.
 uint8_t mapFormDestination(lv_obj_t *dropdown)
 {
-    uint8_t first = GermesConfig::instance().rank < kRankOfficer ? 1 : 0;
+    const GermesConfig &cfg = GermesConfig::instance();
+    uint8_t first = cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiCreateGlobal) ? 0 : 1;
     return dropdown ? (uint8_t)lv_dropdown_get_selected(dropdown) + first : first;
 }
 
@@ -1318,8 +1319,10 @@ void GermesUI::buildMapForm(void)
         vVis = 0;
     if (vDest > 1)
         vDest = 0;
-    if (cfg.rank < kRankOfficer && vDest == 0)
-        vDest = 1; // ранее созданная общая точка при понижении ранга
+    const bool canCreateGlobal = cfg.hasRankPermission(
+        cfg.rank, GermesConfig::kPermPoiCreateGlobal);
+    if (!canCreateGlobal && vDest == 0)
+        vDest = 1; // ранее созданная общая точка при отсутствии права
 
     lv_obj_t *body = lv_obj_create(scr);
     lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
@@ -1398,9 +1401,9 @@ void GermesUI::buildMapForm(void)
     sectionLabel(m->formDestRow, "Кому видна точка");
     m->formDest = lv_dropdown_create(m->formDestRow);
     GermesTheme::styleField(m->formDest);
-    lv_dropdown_set_options(m->formDest, cfg.rank < kRankOfficer ? "Подразделение"
-                                                    : "Общая\nПодразделение");
-    lv_dropdown_set_selected(m->formDest, vDest - (cfg.rank < kRankOfficer ? 1 : 0));
+    lv_dropdown_set_options(m->formDest, canCreateGlobal ? "Общая\nПодразделение"
+                                                         : "Подразделение");
+    lv_dropdown_set_selected(m->formDest, vDest - (canCreateGlobal ? 0 : 1));
     lv_obj_set_width(m->formDest, lv_pct(100));
     styleDropdownListLocal(m->formDest);
 

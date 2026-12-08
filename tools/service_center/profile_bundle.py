@@ -1,10 +1,4 @@
-"""Compact, deterministic dossier bundle for HZSC/2 profile deployment.
-
-This first bundle revision deploys the complete rank/group catalogs and the
-permission matrix. UI/theme/network/assets are deliberately not serialized by
-this revision; they remain host-side profile data until their runtime contracts
-are implemented.
-"""
+"""Compact HZDP v3 bundle: dossier catalogs, branding and home navigation."""
 from __future__ import annotations
 
 import struct
@@ -14,14 +8,15 @@ import zlib
 from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, validate_profile
 
 MAGIC = b"HZDP"
-VERSION = 2
+VERSION = 3
 MAX_RANKS = 64
 MAX_GROUPS = 15
 MAX_BUNDLE_BYTES = 12288
-_HEADER = struct.Struct("<4sBBBBBB")
+_HEADER = struct.Struct("<4sBBBBBBB")
 _DEFAULTS = struct.Struct("<BB")
 _RANK = struct.Struct("<BBBB")
 _GROUP = struct.Struct("<BBBB")
+_MENU = struct.Struct("<BBBB")
 
 
 def _utf8(value: object, field: str, limit: int) -> bytes:
@@ -90,11 +85,31 @@ def encode_dossier_bundle(profile: object) -> bytes:
     if len(set(rank_indices)) != len(rank_indices) or len(set(group_indices)) != len(group_indices):
         raise ProfileError("Индексы званий и подразделений должны быть уникальными")
 
+    sections = [item for item in data["ui"]["homeSections"] if item.get("enabled", True)]
+    sections.sort(key=lambda item: item["position"])
+    if not 1 <= len(sections) <= 32:
+        raise ProfileError("Для устройства требуется от 1 до 32 разделов меню")
+    menu_records = []
+    used_positions, used_ids = set(), set()
+    for section in sections:
+        sid = _option_id(section["id"], "ID раздела меню")
+        if sid == b"os.settings" or section["position"] == 6 or section["position"] in used_positions or sid in used_ids:
+            raise ProfileError("Конфликт позиции или системного раздела в меню")
+        label = _utf8(section["label"], "Название раздела меню", 48)
+        icon = _utf8(section["icon"], "Иконка раздела меню", 48)
+        if not 0 <= section["position"] <= 31:
+            raise ProfileError("Позиция раздела меню вне диапазона")
+        used_positions.add(section["position"]); used_ids.add(sid)
+        menu_records.append((section["position"], sid, label, icon))
+
     out = bytearray(_HEADER.pack(MAGIC, VERSION, len(ranks), len(groups), len(profile_id),
-                                  len(app_title), len(subtitle)))
+                                  len(app_title), len(subtitle), len(menu_records)))
     out.extend(profile_id)
     out.extend(app_title)
     out.extend(subtitle)
+    for position, sid, label, icon in menu_records:
+        out.extend(_MENU.pack(position, len(sid), len(label), len(icon)))
+        out.extend(sid); out.extend(label); out.extend(icon)
     out.extend(_DEFAULTS.pack(rank_by_id[defaults["rankId"]]["legacyIndex"],
                               group_by_id[defaults["groupId"]]["legacyIndex"]))
 
@@ -156,11 +171,11 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     raw = memoryview(bundle)
     if len(raw) < _HEADER.size + _DEFAULTS.size or len(raw) > MAX_BUNDLE_BYTES:
         raise ProfileError("Некорректный размер пакета досье")
-    magic, version, rank_count, group_count, profile_len, title_len, subtitle_len = _HEADER.unpack_from(raw)
+    magic, version, rank_count, group_count, profile_len, title_len, subtitle_len, menu_count = _HEADER.unpack_from(raw)
     if magic != MAGIC or version != VERSION:
         raise ProfileError("Неизвестный формат пакета досье")
-    if not 1 <= rank_count <= MAX_RANKS or not 1 <= group_count <= MAX_GROUPS:
-        raise ProfileError("Некорректное количество званий или подразделений")
+    if not 1 <= rank_count <= MAX_RANKS or not 1 <= group_count <= MAX_GROUPS or not 1 <= menu_count <= 32:
+        raise ProfileError("Некорректное количество каталогов или разделов меню")
     offset = _HEADER.size
     if profile_len == 0 or profile_len > 96 or offset + profile_len + 2 > len(raw):
         raise ProfileError("Некорректный идентификатор профиля")
@@ -179,6 +194,22 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     subtitle = _decode_utf8(
         raw[offset:offset + subtitle_len], "subtitle", 120, allow_empty=True)
     offset += subtitle_len
+    menu = []
+    for _ in range(menu_count):
+        if offset + _MENU.size > len(raw):
+            raise ProfileError("Обрезана запись раздела меню")
+        position, id_length, label_length, icon_length = _MENU.unpack_from(raw, offset)
+        offset += _MENU.size
+        if position > 31 or position == 6 or not 1 <= id_length <= 63 or not 1 <= label_length <= 48 or not 1 <= icon_length <= 48 or offset + id_length + label_length + icon_length > len(raw):
+            raise ProfileError("Некорректная запись раздела меню")
+        sid_bytes = bytes(raw[offset:offset + id_length]); offset += id_length
+        if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,62}", sid_bytes) or sid_bytes == b"os.settings":
+            raise ProfileError("Некорректный ID раздела меню")
+        label = _decode_utf8(raw[offset:offset + label_length], "menu.label", 48); offset += label_length
+        icon = _decode_utf8(raw[offset:offset + icon_length], "menu.icon", 48); offset += icon_length
+        menu.append({"id": sid_bytes.decode("ascii"), "label": label, "icon": icon, "position": position})
+    if len({item["id"] for item in menu}) != len(menu) or len({item["position"] for item in menu}) != len(menu):
+        raise ProfileError("Повторяется ID или позиция раздела меню")
     default_rank, default_group = _DEFAULTS.unpack_from(raw, offset)
     offset += _DEFAULTS.size
     ranks = []
@@ -243,4 +274,5 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         "defaultGroupIndex": default_group,
         "ranks": ranks,
         "groups": groups,
+        "homeSections": menu,
     }

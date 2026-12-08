@@ -42,10 +42,26 @@ at the Meshtastic text budget of 220 bytes, checks decimal epoch overflow,
 and leaves colons in the callsign intact. It rejects malformed IDs and does
 not infer identity from labels.
 
-The old `GM:DOSSIER` beacon remains the active runtime path for compatibility.
-**The new envelope is not yet transmitted or consumed by the device runtime.**
-That switch is intentionally held until the on-device dossier store can retain
-canonical IDs and resolve them against the active profile; otherwise a Horizon
-group key would be silently rendered as a Hermes numeric group. The next
-firmware step must add persistent key fields, unknown-key display fallback,
-and mixed-version receiver behavior together before enabling Dossier2 TX.
+The receiver now recognizes Dossier2, validates it with the codec, and persists
+rank/group IDs alongside the local numeric presentation fields in the dossier
+file. The file loader migrates legacy rows on read and rewrites them in v2 form
+on the next save. Rank keys `rank.0`–`rank.3` resolve identically across both
+built-in profiles. Only `group.hermes.N` resolves to a Hermes local index;
+`group.horizon.N` and custom IDs remain intact and use a neutral local fallback,
+never masquerading as an unrelated local faction.
+
+**Transmit is still legacy `GM:DOSSIER`.** This is intentional until the
+profile-aware local settings are connected to the firmware's own dossier editor
+and receiver UI can render unknown group labels explicitly. Thus receiving and
+storage of stable IDs is implemented; end-to-end mixed-profile display and
+Dossier2 broadcast are not yet claimed.
+
+
+### Stable-key receive and storage checkpoint
+
+- Intercepts both legacy and versioned beacons before chat history.
+- Invalid/unknown Dossier2 payloads are ignored without disturbing legacy packets.
+- Persists stable rank/group IDs in `/germes.dos` v2 rows.
+- Reads the existing legacy row format and preserves callsigns.
+- C++ host tests verify shared rank mapping and that Horizon/custom group keys
+  cannot be mistaken for Hermes group indexes.

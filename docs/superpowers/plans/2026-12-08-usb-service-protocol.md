@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++11/Arduino ESP32-S3 USB Serial/JTAG, Python 3.10+, pyserial, zlib CRC32, existing PlatformIO environments and host test harnesses.
 
-**Spec:** `docs/superpowers/specs/2026-12-08-horizon-parallel-program-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-08-usb-service-protocol-design.md`
 
 ## Global Constraints
 
@@ -56,15 +56,15 @@
 - Modify: `src/germes/GermesUsbService.h`
 - Modify: `src/germes/GermesUsbService.cpp`
 - Create: a focused codec header under `src/germes/` if the parser can be tested independently.
-- Test: new native host harness under `tools/tests/`; include it in `tools/tests/run_native.py` if it is a native critical-path suite.
+- Test: create `tools/tests/test_usb_service_protocol.py`; include it in `tools/tests/run_native.py` if it is a native critical-path suite.
 
 **Interfaces:**
 - `GermesUsbService::begin(const char *firmwareVersion, const char *panelId)`.
 - `GermesUsbService::poll()` remains the non-blocking entry point.
 - Parser consumes arbitrary byte spans and emits validated frames; dispatcher receives only validated frames and returns a bounded response frame.
 
-- [ ] Step 1: Add native tests for the exact HZSC/2 header layout, CRC32 vector, split-frame parsing, concatenated frames, noise recovery, bad CRC, invalid kind/version and oversized payload.
-- [ ] Step 2: Run the new native test.
+- [ ] Step 1: Add `test_frame_roundtrip`, `test_crc32_reference_vector`, `test_parser_fragmentation`, `test_parser_concatenated_frames`, `test_parser_noise_resynchronization`, `test_parser_rejects_bad_crc`, `test_parser_rejects_invalid_kind_version` and `test_parser_rejects_oversized_payload` in `tools/tests/test_usb_service_protocol.py`.
+- [ ] Step 2: Run `python tools/tests/test_usb_service_protocol.py`.
   Expected: FAIL because the firmware codec/parser does not yet exist.
 - [ ] Step 3: Implement the C++ codec with the same constants and CRC coverage as `protocol_v2.py`; keep a fixed-size receive buffer and no heap allocation per byte.
 - [ ] Step 4: Run the new native test.
@@ -84,7 +84,7 @@
 - Command IDs follow the accepted PR #12 contract: HELLO, IDENTIFY, GET_STATUS, GET_DIAGNOSTICS, GET_PARTITIONS and GET_LOG_PAGE.
 - Host exposes `negotiate_service(port, timeout) -> DeviceInfo` and `get_device_status(port, timeout) -> DeviceStatus`; use typed validated results rather than raw untrusted JSON dictionaries.
 
-- [ ] Step 1: Add fake-device tests for negotiation success, unsupported version, missing capability, malformed response, wrong sequence/command, timeout and disconnect.
+- [ ] Step 1: Add `test_negotiate_service_success`, `test_negotiate_rejects_unsupported_version`, `test_negotiate_rejects_missing_capability`, `test_negotiate_rejects_malformed_response`, `test_request_rejects_wrong_sequence_or_command`, `test_request_times_out` and `test_request_handles_disconnect` to `tools/tests/test_device_service_usb.py`.
 - [ ] Step 2: Run `python -m unittest tools.tests.test_device_service_usb -v`.
   Expected: FAIL for the new HZSC/2 behavior while existing HZSC/1 tests remain unchanged until the cutover task.
 - [ ] Step 3: Implement HELLO and IDENTIFY on firmware; return board/panel identity, chip, firmware version, protocol version and capability bitmap.
@@ -107,7 +107,7 @@
 - Device commands: SET_PROFILE_BEGIN, SET_PROFILE_CHUNK and SET_PROFILE_COMMIT from PR #12.
 - Transfer metadata contains schema version, byte length, SHA-256 and profile ID; chunks contain explicit offset and byte count.
 
-- [ ] Step 1: Add tests for complete transfer, duplicate chunk, missing chunk, out-of-order chunk, bad hash, invalid schema, storage-full, disconnect before commit and retry after commit.
+- [ ] Step 1: Create `tools/tests/test_service_profile_transfer.py` with `test_complete_transfer_commits`, `test_duplicate_chunk_is_idempotent`, `test_missing_chunk_prevents_commit`, `test_out_of_order_chunk_is_rejected`, `test_bad_hash_prevents_commit`, `test_invalid_profile_prevents_commit`, `test_storage_full_preserves_active_profile`, `test_disconnect_before_commit_preserves_active_profile` and `test_retry_after_commit_reports_existing_result`.
 - [ ] Step 2: Run the focused host/native tests.
   Expected: FAIL for unimplemented transaction states.
 - [ ] Step 3: Implement staging-file writes with strict size/offset bounds, full-bundle validation and SHA-256 verification.

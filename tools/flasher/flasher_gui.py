@@ -2212,7 +2212,7 @@ class App(tk.Tk):
             return
         try:
             with open(path, "w", encoding="utf-8") as f:
-                f.write(self.log.get("1.0", tk.END))
+                f.write("".join(self._log_buffer))
             self.status_var.set(f"Лог сохранён: {path}")
         except OSError as e:
             messagebox.showerror("Лог", f"Не могу сохранить:\n{e}")

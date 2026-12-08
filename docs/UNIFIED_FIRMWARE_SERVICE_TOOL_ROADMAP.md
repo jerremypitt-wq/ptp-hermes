@@ -328,3 +328,5 @@ Still in progress:
 - Firmware flashing workers use the same adapter for erase and image-write commands; USB service handshake commands remain separate because they run against the live firmware control plane, not the ROM loader.
 - Existing low-level safety logic is retained: map updates still stage a RAM image, preserve unrelated files, back up before write, and compare readback. This is the first transport-unification slice, not completion of the full DeviceService protocol.
 - Host/Windows validation pending; changes isolated on `work/device-transport-unification`.
+
+- Added host tests for shared transport command construction, reset-mode override, VID hint propagation, execution and error reporting.

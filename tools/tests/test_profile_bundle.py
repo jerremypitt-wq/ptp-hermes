@@ -1,4 +1,4 @@
-"""Tests for the deterministic HZSC/2 dossier bundle."""
+"""Tests for the deterministic HZDP v3 profile bundle."""
 import copy
 import sys
 import unittest

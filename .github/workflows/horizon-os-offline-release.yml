@@ -80,7 +80,7 @@ jobs:
           pattern: HorizonOS-firmware-*-CI-UNTESTED
           path: release_firmware
           merge-multiple: true
-      - name: Build signed-by-hash embedded package catalog
+      - name: Build SHA-256-validated embedded package catalog
         shell: pwsh
         run: |
           $packages = Get-ChildItem -Path release_firmware -Filter '*.zip' -File

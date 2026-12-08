@@ -126,8 +126,8 @@ class FlashWorker(DeviceWorker):
             self.fail(f"плохая скорость: {self.baud_choice}")
             return
 
-        transport = EspToolTransport(flasher, m, port, baud, port_vid)
         if m.get("kind") == "map-data":
+            transport = EspToolTransport(flasher, m, port, baud, port_vid)
             self.q.put(("progress", "marquee"))
             backup = data_update.update_device(
                 m, self.pkgdir, self.selected, port, baud,
@@ -190,7 +190,11 @@ class FlashWorker(DeviceWorker):
             initial_no_reset = flasher.prepare_firmware(
                 m, port, baud, self.skip_fs, self.write_layout, self.erase_all,
                 port_vid=port_vid, preentered_download=preentered_download,
+                transport_class=EspToolTransport,
             )
+            # Construct the write transport only after prepare_firmware has
+            # fixed the reset mode for the active ROM-loader session.
+            transport = EspToolTransport(flasher, m, port, baud, port_vid)
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))
             return

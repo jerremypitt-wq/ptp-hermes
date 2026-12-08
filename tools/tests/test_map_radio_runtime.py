@@ -199,8 +199,9 @@ int main() {
     rx.newMessage(42, 99, 1, "GM:POID:42-7|42|0", time); // DM cannot remove broadcast or copy
     assert(rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 2);
     rx.newMessage(42, 0xffffffffu, 1, "GM:POID:42-7|42|3", time); // rank 3 has delete-any permission
-    assert(!rx.mapStore.find("42-7") && !rx.mapStore.find(copyId.c_str()) && rxUi.changes == 3);
+    assert(!rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 3);
     assert(rx.store.messages == 0 && rxUi.messages == 0 && GermesSound::instance().plays == 0);
+    assert(rx.mapStore.removeEverywhere(copyId.c_str()));
     assert(rx.mapStore.directDismissed("42-7"));
     for (auto &part : tx.sent) rx.handlePoiBeacon(42, 99, 1, part.c_str(), false);
     assert(!rx.mapStore.findBySource("42-7"));

@@ -217,10 +217,9 @@ struct GmMapUi {
 
 namespace {
 // Индекс списка зависит от ранга, а сохранённое значение назначения - нет.
-uint8_t mapFormDestination(lv_obj_t *dropdown)
+uint8_t mapFormDestination(const GmMapUi *m, lv_obj_t *dropdown)
 {
-    const GermesConfig &cfg = GermesConfig::instance();
-    const uint8_t first = mapUi ? mapUi->formDestFirst : 1;
+    const uint8_t first = m ? m->formDestFirst : 1;
     return dropdown ? (uint8_t)lv_dropdown_get_selected(dropdown) + first : first;
 }
 

@@ -4,6 +4,7 @@
 #include "germes/GermesUsbService.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesAtomicFile.h"
+#include "germes/HzDossierProfileRuntime.h"
 #include "germes/HzUsbServiceProtocol.h"
 #include "germes/HzUsbServiceCommands.h"
 #include <Arduino.h>
@@ -50,7 +51,7 @@ void handleRequest(const Frame &request)
                             profileFile.beginVerify() &&
                             profileFile.compare(serviceContext.profileBytes, size) &&
                             profileFile.commit();
-        if (stored) {
+        if (stored && HzDossierProfileRuntime::load()) {
             finishProfileCommit(serviceContext, true);
         } else {
             setStatus(responseFrame, STATUS_STORAGE_ERROR);

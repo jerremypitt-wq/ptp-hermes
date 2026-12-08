@@ -1,11 +1,12 @@
 @echo off
 rem Build the standalone Horizon Service Center and recovery CLI.
+rem Firmware catalog generation is a separate release step. CI must prepare and
+rem validate the catalog from completed firmware artifacts before calling this.
 chcp 65001 >nul
 cd /d "%~dp0"
 set "NOPAUSE="
 set "RELEASE="
 if /i "%~1"=="--ci" set "NOPAUSE=1"
-if /i "%~1"=="--ci" set "RELEASE=1"
 if /i "%~1"=="--release" set "RELEASE=1"
 
 rem Prefer Python 3.13, then the active Python launcher, then python on PATH.

@@ -74,8 +74,7 @@ int16_t GermesUI::chatPaneX(void) const
 {
     // На 5" планшете список каналов/личек и открытая переписка всегда рядом.
     // На 3.5" twoPane=false, поэтому чат остаётся полноэкранным.
-    return (!chatIsChannel && GermesBoard::ui().twoPane)
-        ? GermesBoard::ui().paneSplit : 0;
+    return GermesBoard::ui().twoPane ? GermesBoard::ui().paneSplit : 0;
 }
 
 void GermesUI::buildChat(void)

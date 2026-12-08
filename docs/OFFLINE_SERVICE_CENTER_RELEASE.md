@@ -1,33 +1,68 @@
-> **Статус проверки:** этот документ фиксирует целевую архитектуру выпуска.
-> Наличие one-file EXE и встроенного каталога не доказывает автономную работу
-> на чистом Windows-ПК без сети. Такой сценарий требует отдельного теста
-> с отключённым интернетом и подтверждения успешной прошивки физического ПДА.
+> **Статус проверки на 2026-12-08:** настольное приложение уже содержит встроенный каталог прошивок и не предлагает выбрать произвольный ZIP в обычном сценарии. Однако репозиторий пока не содержит самих firmware ZIP (каталог пуст), поэтому собранный CI EXE является проверкой упаковки приложения, а не готовым установщиком Horizon OS. Чистая Windows-машина без сети и физическое ПДА пока не проверены.
 
 # Offline Service Center and firmware distribution
 
-Status: release architecture / current gap, 2026-12-07.
+## Цель выпуска
 
-## User-facing release goal
+Пользователь скачивает один HorizonServiceCenter.exe, запускает его на Windows-ПК, подключает ПДА по USB, выбирает версию Horizon OS и устанавливает её. Во время запуска и установки приложение не вызывает pip, PlatformIO, Git, браузер, пакетные менеджеры и не загружает прошивку или библиотеки из интернета.
 
-The release must be a **single self-contained Windows executable**. After downloading it, the user connects a supported PDA over USB, chooses the installed Horizon OS release and target panel (3.5 or 5 inches), confirms the detected device, and flashes. The runtime installer must not invoke pip, PlatformIO, Git, a browser, external package managers or download firmware/dependencies. It must work offline after the EXE is downloaded.
+Выпускаемый EXE должен включать:
+- интерфейс Service Center и встроенный Map Studio;
+- встроенные профили Horizon/Hermes;
+- каталог и ZIP-пакеты поддерживаемых прошивок 3.5″/5″;
+- esptool, pyserial, LittleFS, Pillow, cryptography и необходимые ресурсы;
+- ROM recovery CLI/компоненты, необходимые для восстановления.
 
-## Build-time vs runtime dependencies
+## Текущее устройство каталога
 
-- Developer/CI firmware builds may resolve pinned toolchains and source dependencies. This is a build pipeline, not the user installation path.
-- CI builds and audits Panel 35 and Panel 50 images, then creates validated flash ZIPs with manifest, exact addresses, partition map and filesystem image.
-- The Windows release job embeds those validated ZIPs under `firmware_packages/` into the PyInstaller one-file Service Center. PyInstaller must collect esptool, serial libraries, LittleFS tools/runtime and all GUI assets.
-- At runtime the EXE discovers its bundled catalog from `sys._MEIPASS/firmware_packages`, validates each package through the same safe ZIP/manifest verifier, and presents version + board + release channel. It may also permit a manually selected signed/verified offline package for recovery, but ordinary installation should not require external files.
-- Package manifest includes firmware version, panel target, chip, flash mode/size, exact part offsets, SHA-256 for every image, source commit, Meshtastic dependency revision, profile/protocol compatibility and a CI-only/hardware-verified status. A panel mismatch is a hard stop, not a warning.
-- No network code is used in the install/flash path. No code compiles firmware on the user's PC. No optional library is pip-installed at runtime.
+- GUI получает пакеты только через firmware_catalog.load_catalog(); каталог валидирует схему, безопасное имя, наличие ZIP и SHA-256 перед тем, как показывать пакет.
+- build_firmware_catalog.py валидирует ZIP через тот же ZipPackage, который используется установщиком, и строит manifest с панелью, версией и SHA-256.
+- build_service_center_release.py ищет в корне репозитория germes-*.zip, проверяет полный набор и только затем заменяет каталог. Пустой или некорректный набор не может молча превратиться в release.
+- build_exe.bat --release выполняет staging каталога перед PyInstaller. Обычный build_exe.bat --ci допускает пустой dev-каталог, чтобы CI мог проверить само приложение, но это не release-сборка.
+- Frozen GUI self-test проверяет, что каталог и все его ZIP-файлы разрешаются только внутри PyInstaller _MEIPASS, а не рядом с EXE.
+- В текущем репозитории tools/flasher/firmware_catalog/catalog.json пока пуст, ZIP-пакеты прошивок не закоммичены. Следовательно, release-сборка должна завершиться отказом, пока не подготовлены реальные проверенные образы.
 
-## Safety and independence
+## Воспроизводимый release-процесс
 
-- Firmware target is selected separately from game/profile data. Branding/theme/rank/group labels are presentation/configuration and cannot fork the radio protocol.
-- Normal firmware update preserves NVS/LittleFS and player data. Full chip erase, partition rewrite and filesystem format are recovery/clean-install actions with separate explicit confirmation.
-- The release executable can offer several firmware versions; profiles and map packages remain separately versioned payloads. Updating firmware does not silently apply a profile or alter group/rank labels.
-- Service Center's GUI must be able to identify, flash, diagnose and recover without a Python installation. ROM/esptool recovery remains included.
-- 7-inch builds are intentionally excluded from current release catalog until supported hardware and validation are available.
+Сборка поддерживаемых панелей и ZIP-пакетов из корня репозитория:
 
-## Current implementation gap
+```powershell
+py -3.13 tools\build\build.py --all --package
+```
 
-Current CI generates per-panel ZIP artifacts and the Service Center is packaged as a PyInstaller one-file EXE with its Python dependencies bundled. The GUI still selects a firmware ZIP from a file picker, and the current Windows workflow does not yet embed a version catalog into the EXE. Therefore the release does **not yet** meet the final "download one EXE, no other files" goal. Do not describe it as complete until a release workflow embeds both panel packages, offline catalog selection works, and a clean Windows VM with network disabled completes the flash-package validation and GUI smoke tests (actual hardware flashing still requires a device test).
+После успешной сборки пакетов — из корня репозитория:
+
+```powershell
+tools\flasher\build_exe.bat --release
+```
+
+Результат — tools/flasher/dist/HorizonServiceCenter.exe. Рядом с ним не должны требоваться папки профилей, прошивок, Python, esptool или иные runtime-файлы.
+
+## Безопасность и независимость
+
+- Цель прошивки (board/panel) выбирается отдельно от игрового профиля.
+- Профиль не должен менять radio protocol, аппаратные ограничения или разметку разделов.
+- Обычное обновление сохраняет NVS/LittleFS и пользовательские данные. Полное стирание, изменение таблицы разделов и форматирование файловой системы — отдельные явно подтверждаемые операции.
+- Пакет должен включать версию прошивки, panel target, chip, flash mode/size, адреса частей, SHA-256, source commit и совместимость протокола/профиля.
+- Несовпадение панели — жёсткий запрет установки.
+- 7″ остаётся исключённой из release-каталога до отдельной поддержки и аппаратной проверки.
+
+## Что ещё не доказано
+
+Успешная сборка PyInstaller и frozen self-test не доказывают, что EXE работает на чистом Windows-ПК без интернета. Перед выпуском необходимы:
+1. реальные ZIP-пакеты 3.5″ и 5″, собранные из одного проверенного source commit;
+2. успешный build_exe.bat --release и непустой каталог с валидными SHA-256;
+3. установка и запуск EXE в чистой Windows VM с отключённой сетью, без Python и без соседних runtime-файлов;
+4. проверка выбора версии/панели и preflight без записи;
+5. фактическая прошивка поддерживаемого ПДА, проверка загрузки и сохранности NVS/LittleFS.
+
+Не считать приложение автономным firmware installer до выполнения этих пунктов.
+
+
+## Automated CI release path
+
+The repository also contains .github/workflows/horizon-os-offline-release.yml. It builds the 3.5-inch and 5-inch firmware packages in separate Ubuntu matrix jobs, uploads them as explicitly CI-UNTESTED artifacts, downloads both into the Windows packaging job, builds the embedded SHA-256 catalog, runs desktop/Tk safety tests, packages the one-file EXE and runs the frozen GUI self-test. The resulting EXE artifact is a CI package, not hardware-verified firmware. This workflow is the preferred automated end-to-end packaging path; the local --release script is a fail-closed developer release path for already-built ZIP packages.
+
+The workflow currently does not prove a clean offline Windows VM installation or physical PDA flashing. Those remain release acceptance tests.
+
+The automated Windows release job now copies only the GUI and CLI EXEs into a fresh isolated temporary directory and runs both from that directory (GUI embedded-resource self-test and CLI port-list smoke). This catches accidental dependencies on sibling profiles, firmware folders, Python installations or build-tree files. It is not a full network-disabled VM test, which remains a separate release acceptance item.

@@ -105,9 +105,17 @@ bool decode(const uint8_t *wire, size_t wireSize, Grant &out, Error *error)
         return false;
     }
     out.capabilityCount = *cursor++;
-    if (out.capabilityCount == 0 || out.capabilityCount > kMaxCapabilities ||
-        static_cast<size_t>(end - cursor) != out.capabilityCount) {
+    if (out.capabilityCount == 0 || out.capabilityCount > kMaxCapabilities) {
         setError(error, Error::InvalidField);
+        return false;
+    }
+    const size_t remainingCapabilities = static_cast<size_t>(end - cursor);
+    if (remainingCapabilities < out.capabilityCount) {
+        setError(error, Error::Truncated);
+        return false;
+    }
+    if (remainingCapabilities > out.capabilityCount) {
+        setError(error, Error::NonCanonical);
         return false;
     }
     uint8_t previous = 0;

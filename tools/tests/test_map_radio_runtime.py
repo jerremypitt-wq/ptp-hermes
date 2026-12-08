@@ -178,7 +178,9 @@ int main() {
     tx.sent.clear(); tx.rejectAfter = -1;
     const uint8_t savedRank = GermesConfig::instance().rank;
     GermesConfig::instance().rank = 0;
-    assert(!tx.mapSendPoint(p) && tx.sent.empty()); // no create permission
+    GmPoi denied = p;
+    denied.ch = GermesConfig::instance().generalCh;
+    assert(!tx.mapSendPoint(denied) && tx.sent.empty()); // no create permission on the common channel
     GermesConfig::instance().rank = savedRank;
     assert(tx.mapSendPoint(p));
     assert(tx.sent.size() == 2);

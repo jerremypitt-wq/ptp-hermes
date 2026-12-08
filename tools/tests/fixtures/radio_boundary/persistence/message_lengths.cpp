@@ -3,6 +3,17 @@
 #include "germes/GermesStore.h"
 #include <cassert>
 #include <string>
+
+// This harness validates the built-in fallback mapping only. The profile
+// runtime's real persistence/parser path is exercised by its dedicated tests.
+namespace HzDossierProfileRuntime {
+bool loaded() { return false; }
+bool rankIndexForKey(const char *, uint8_t &) { return false; }
+const char *rankId(uint8_t) { return nullptr; }
+bool groupIndexForKey(const char *, uint8_t &) { return false; }
+const char *groupId(uint8_t) { return nullptr; }
+}
+
 fs::FS PortduinoFS;
 int main()
 {

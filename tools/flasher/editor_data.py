@@ -19,6 +19,7 @@ from pathlib import Path
 
 import data_update
 import flasher
+from device_transport import EspToolTransport
 
 # В PyInstaller poi_pack включается через --paths ../build. В исходниках
 # каталог build лежит рядом с flasher и добавляется один раз перед импортом.
@@ -511,16 +512,19 @@ def export_project(project, partitions, destination):
         return data_update.export_data_zip(manifest, tmp, destination)
 
 
-def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint=None):
+def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint=None, transport=None):
     """Без ZIP прошивки: узнать раздел с ПДА, затем использовать штатный безопасный путь."""
     project = project.snapshot()  # неизменяемая копия на время долгой записи
-    base = flasher.global_argv({"chip": "esp32s3"}, port, baud, vid_hint=vid_hint)
-    first = base[:-2] + ["--after", "no-reset"]
+    transport = transport or EspToolTransport(
+        flasher, {"chip": "esp32s3"}, port, baud, vid_hint)
+    first = transport.argv(after="no-reset")
     with tempfile.TemporaryDirectory(prefix="hz-editor-") as tmp:
         part = Path(tmp) / "partitions.bin"
         if progress:
             progress("Чтение таблицы разделов с ПДА...")
-        data_update._esptool(first + ["read-flash", "0x8000", "0x1000", str(part)], "Чтение таблицы")
+        transport.run_checked(
+            first + ["read-flash", "0x8000", "0x1000", str(part)],
+            "Чтение таблицы")
         if part.stat().st_size != 0x1000:
             raise ValueError("Таблица разделов прочитана не полностью; запись запрещена.")
         offset, size, label = _read_partition(part)
@@ -532,4 +536,5 @@ def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint
         # алгоритм: повторная сверка раздела, backup, patch, запись, readback.
         return data_update.update_device(m, Path(tmp) / "data", {"map", "points"},
                                          port, baud, progress=progress, backup_dir=backup_dir,
-                                         initial_no_reset=True, vid_hint=vid_hint)
+                                         initial_no_reset=True, vid_hint=vid_hint,
+                                         transport=transport)

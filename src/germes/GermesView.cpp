@@ -1490,55 +1490,15 @@ void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const c
 
 void GermesView::handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bool canNotify)
 {
-    // Личное удаление автором гасит только его личную копию (свой доставкой),
-    // публичную точку с тем же ID и мою локальную копию оно не трогает.
-    if (from == 0 || from == ownNode || !msg || to != 0xFFFFFFFFu)
-        return;
-    // GM:POID:<id>|<node>|<rank>
-    const char *p = msg + kPoiDelPrefixLen;
-    const char *s1 = strchr(p, '|');
-    if (!s1 || s1 == p || (size_t)(s1 - p) > 27)
-        return;
-    char id[28];
-    memcpy(id, p, (size_t)(s1 - p));
-    id[s1 - p] = '\0';
-    if (!gmPoiIdOk(id))
-        return;
-    const char *s2 = strchr(s1 + 1, '|');
-    if (!s2)
-        return;
-    uint32_t node = 0, rank = 0;
-    const char *rankEnd = s2 + 1;
-    while (*rankEnd >= '0' && *rankEnd <= '9')
-        ++rankEnd;
-    // Старый протокол допускал завершающий CR/LF, но не произвольный
-    // текст после него. Числа проверяем без знака и переполнения uint32.
-    const char *tail = rankEnd;
-    while (*tail == '\r' || *tail == '\n')
-        ++tail;
-    if (*tail || !GermesFileParsing::parseUnsigned(s1 + 1, s2, 10, node) ||
-        !GermesFileParsing::parseUnsigned(s2 + 1, rankEnd, 10, rank) || rank > 3)
-        return;
-    if (node != from)
-        return; // заявленный удаляющий - не отправитель: мимо
-    // Права: автор точки или мастер (ранг 3). Нет в кэше досье - верим
-    // заявленному рангу 3 (игра, задокументировано в docs/MAP.md §2.2).
-    bool author = gmPoiAuthorNode(id) == from;
-    bool master = false;
-    if (rank == 3) {
-        const GermesDossierInfo *d = store.findDossier(from);
-        master = !d || d->rank == 3;
-    }
-    if (!author && !master)
-        return;
-    if (!mapStore.find(id) || mapStore.isMine(id))
-        return; // уже нет, могила или это моя локальная копия
-    mapStore.removeEverywhere(id);
-    ILOG_INFO("Germes: POID '%s' applied from %08x", id, (unsigned)from);
-    if (canNotify && ui) {
-        ui->toast("Точка удалена");
-        ui->mapOnNetUpdate();
-    }
+    // Fail closed until organizer-signed grants and authenticated XEdDSA
+    // enforcement are implemented end-to-end. The retired GM:POID payload
+    // contains a self-asserted rank and is never authority, even when its
+    // claimed node ID matches MeshPacket.from.
+    (void)to;
+    (void)msg;
+    (void)canNotify;
+    if (from != 0 && from != ownNode)
+        ILOG_WARN("Germes: ignored unauthorised legacy POID from %08x", (unsigned)from);
 }
 
 void GermesView::purgePoiRx(uint32_t now)

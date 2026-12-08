@@ -25,6 +25,7 @@ on:
       - tools/tests/test_radio_boundary_runtime.py
       - tools/tests/test_meshtastic_pki_path.py
       - tools/tests/test_meshtastic_auth_context.py
+      - tools/tests/test_game_grant_wire.py
       - tools/tests/test_build_menu.py
       - tools/tests/test_radio_view_runtime.py
       - tools/tests/test_radio_receive_runtime.py
@@ -180,6 +181,7 @@ jobs:
           python tools/tests/test_radio_boundary_runtime.py
           python tools/tests/test_meshtastic_pki_path.py
           python tools/tests/test_meshtastic_auth_context.py
+          python -m unittest tools.tests.test_game_grant_wire
           python tools/tests/test_build_menu.py
           python tools/tests/test_radio_view_runtime.py
           python tools/tests/test_radio_receive_runtime.py

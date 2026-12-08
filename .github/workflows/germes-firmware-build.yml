@@ -11,6 +11,7 @@ on:
       - 'tools/build/**'
       - 'tools/tests/test_build_menu.py'
       - 'tools/tests/test_meshtastic_auth_context.py'
+      - 'tools/tests/test_game_grant_wire.py'
       - 'tools/tests/test_service_center_profiles.py'
       - 'tools/tests/test_dossier_identity_wire.py'
       - 'tools/service_center/**'

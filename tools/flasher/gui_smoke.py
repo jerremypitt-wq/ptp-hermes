@@ -50,6 +50,14 @@ def run(app):
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",
                  "firmware navigation did not activate its page")
+        _require(set(app.firmware_target_combo.cget("values")) ==
+                 {"3.5″ · SPI", "5.0″ · RGB"},
+                 "firmware target selector must be independent from profile preview")
+        app.firmware_target_var.set("5.0″ · RGB")
+        app.profile_device_var.set("7″ · альбомная")
+        app._profile_device_changed()
+        _require(app.firmware_target_var.get() == "5.0″ · RGB",
+                 "changing the 7-inch preview must not change the firmware target")
         if bundled:
             _require(app.pkg is not None,
                      "embedded firmware catalog was present but no panel package was selected")

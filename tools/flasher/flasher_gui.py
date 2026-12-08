@@ -201,10 +201,7 @@ class FlashWorker(DeviceWorker):
                 # anything; a stale app-mode COM port must never wipe flash.
                 self.q.put(("stage", "Проверка связи с ROM-загрузчиком..."))
                 self.q.put(("progress", "marquee"))
-                transport.run_checked(
-                    transport.argv(after="no-reset") + ["chip-id"],
-                    "Проверка связи с ROM-загрузчиком",
-                )
+                flasher.verify_rom_loader(transport)
                 self.q.put(("log", "ROM-загрузчик ответил; полное стирание ещё не выполнялось.\n"))
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))

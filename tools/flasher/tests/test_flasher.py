@@ -241,6 +241,31 @@ with patch.object(flasher, "run_esptool", side_effect=busy_once):
         ["--chip", "esp32s3", "--port", "COM8", "--baud", "921600", "--before", "no-reset", "erase-flash"])
 check("esptool-busy-no-retry", code == 2 and len(busy_calls) == 1, str(busy_calls))
 
+print("== destructive ROM preflight ==")
+class ProbeTransport:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.calls = []
+    def argv(self, after=None):
+        return ["--before", "no-reset", "--after", after]
+    def run_checked(self, argv, label):
+        self.calls.append((argv, label))
+        if self.fail:
+            raise RuntimeError("ROM loader did not answer")
+        return True
+
+probe = ProbeTransport()
+check("rom-loader-preflight", flasher.verify_rom_loader(probe) is True
+      and probe.calls == [(["--before", "no-reset", "--after", "no-reset", "chip-id"],
+                           "Проверка связи с ROM-загрузчиком")], str(probe.calls))
+probe_fail = ProbeTransport(fail=True)
+try:
+    flasher.verify_rom_loader(probe_fail)
+    preflight_failed = False
+except RuntimeError:
+    preflight_failed = True
+check("rom-loader-preflight-blocks-erase", preflight_failed and len(probe_fail.calls) == 1)
+
 
 def fake_ports():
     return [P("COM3", 0x303A, "USB Serial/JTAG")], None

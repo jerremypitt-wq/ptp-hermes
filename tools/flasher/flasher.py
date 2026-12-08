@@ -540,6 +540,14 @@ def validate_layout_images(parts):
         raise ValueError("для записи разметки нужны bootloader.bin и partitions.bin")
 
 
+def verify_rom_loader(transport):
+    """Prove that the selected port answers as an ESP ROM loader before erase."""
+    return transport.run_checked(
+        transport.argv(after="no-reset") + ["chip-id"],
+        "Проверка связи с ROM-загрузчиком",
+    )
+
+
 def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False,
                      port_vid=None, preentered_download=False, transport_class=None):
     """Preflight before any erase/write; return whether ESP is left in download mode.

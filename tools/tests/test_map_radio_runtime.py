@@ -187,8 +187,8 @@ int main() {
     std::string copyId = copy->id;
     rx.newMessage(42, 99, 1, "GM:POID:42-7|42|0", time); // DM cannot remove broadcast or copy
     assert(rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 2);
-    rx.newMessage(42, 0xffffffffu, 1, "GM:POID:42-7|42|0", time);
-    assert(!rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 3);
+    rx.newMessage(42, 0xffffffffu, 1, "GM:POID:42-7|42|3", time); // claimed master rank is not authority
+    assert(rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 2);
     assert(rx.store.messages == 0 && rxUi.messages == 0 && GermesSound::instance().plays == 0);
     assert(rx.mapStore.removeEverywhere(copyId.c_str()));
     assert(rx.mapStore.directDismissed("42-7"));
@@ -214,8 +214,8 @@ int main() {
     mixed.handlePoiDelete(42, 0xffffffffu, "GM:POID:42-8|+42|0", false);
     mixed.handlePoiDelete(42, 0xffffffffu, "GM:POID:42-8|42|3\rforged", false);
     assert(mixed.mapStore.find("42-8"));
-    mixed.handlePoiDelete(42, 0xffffffffu, "GM:POID:42-8|42|0\r\n", false);
-    assert(!mixed.mapStore.find("42-8"));
+    mixed.handlePoiDelete(42, 0xffffffffu, "GM:POID:42-8|42|3\\r\\n", false);
+    assert(mixed.mapStore.find("42-8")); // self-claimed rank is never authority
 
     tx.sent.clear(); p.tab = 0; p.comment = "old";
     assert(tx.mapSendPoint(p));

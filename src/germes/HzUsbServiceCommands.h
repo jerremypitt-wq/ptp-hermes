@@ -277,7 +277,7 @@ inline bool dispatch(const Frame &request, Frame &response,
 
 } // namespace HzUsbServiceCommands
 
-inline void finishProfileCommit(Context &context, bool success)
+inline void HzUsbServiceCommands::finishProfileCommit(HzUsbServiceCommands::Context &context, bool success)
 {
     if (success) {
         context.profileTransferActive = false;

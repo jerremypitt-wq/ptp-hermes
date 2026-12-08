@@ -19,7 +19,7 @@ from pathlib import Path
 
 import data_update
 import flasher
-from service_center.device_service import EspToolTransport
+from device_transport import EspToolTransport
 
 # В PyInstaller poi_pack включается через --paths ../build. В исходниках
 # каталог build лежит рядом с flasher и добавляется один раз перед импортом.

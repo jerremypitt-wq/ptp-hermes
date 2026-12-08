@@ -92,7 +92,7 @@ const HzDossierProfileBundle::MenuSection *menuById(const char *id)
     for (uint8_t i = 0; i < activeBundle.menuCount; ++i)
         if (!strcmp(activeBundle.menu[i].id, id)) return &activeBundle.menu[i];
     return nullptr;
-} }
+}
 const HzDossierProfileBundle::Rank *rankAt(uint8_t position)
 {
     return loaded() && position < activeBundle.rankCount ? &activeBundle.ranks[position] : nullptr;

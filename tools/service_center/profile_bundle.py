@@ -35,8 +35,8 @@ def _utf8(value: object, field: str, limit: int) -> bytes:
 
 
 def _option_id(value: object, field: str) -> bytes:
-    encoded = _utf8(value, field, 96)
-    if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,95}", encoded):
+    encoded = _utf8(value, field, 63)
+    if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,62}", encoded):
         raise ProfileError(f"{field}: ожидается стабильный ASCII ID")
     return encoded
 
@@ -149,7 +149,7 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
             raise ProfileError("Обрезана запись звания")
         index, mask, id_length, label_length = _RANK.unpack_from(raw, offset)
         offset += _RANK.size
-        if (mask & ~0x0F or not 1 <= id_length <= 96 or
+        if (mask & ~0x0F or not 1 <= id_length <= 63 or
                 not 1 <= label_length <= 48 or
                 offset + id_length + label_length > len(raw)):
             raise ProfileError("Некорректная запись звания")

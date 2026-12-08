@@ -113,6 +113,9 @@ def encode_dossier_bundle(profile: object) -> bytes:
     out.extend(profile_id)
     out.extend(app_title)
     out.extend(subtitle)
+    for position, sid, label, icon in menu_records:
+        out.extend(_MENU.pack(position, len(sid), len(label), len(icon)))
+        out.extend(sid); out.extend(label); out.extend(icon)
     themes = data["themes"]
     selected_id = data["ui"].get("defaultThemeId")
     selected = next((item for item in themes if item["id"] == selected_id), themes[0])
@@ -132,9 +135,6 @@ def encode_dossier_bundle(profile: object) -> bytes:
         if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             raise ProfileError(f"Некорректный цвет выбранной темы: {field}")
         out.extend(bytes.fromhex(color[1:]))
-    for position, sid, label, icon in menu_records:
-        out.extend(_MENU.pack(position, len(sid), len(label), len(icon)))
-        out.extend(sid); out.extend(label); out.extend(icon)
     out.extend(_DEFAULTS.pack(rank_by_id[defaults["rankId"]]["legacyIndex"],
                               group_by_id[defaults["groupId"]]["legacyIndex"]))
 

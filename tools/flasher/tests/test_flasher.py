@@ -14,6 +14,7 @@ import sys
 import tempfile
 import types
 import zipfile
+from unittest.mock import patch
 from types import SimpleNamespace
 
 FLASHER = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -118,8 +119,9 @@ def run_worker(_runner=fake_run, **kw):
     q = queue.Queue()
     flasher.run_esptool = _runner
     w = gui.FlashWorker(q, MANY, **kw)
-    w.start()
-    w.join(timeout=30)
+    with patch.object(gui, "request_rom_download", return_value=True):
+        w.start()
+        w.join(timeout=30)
     assert not w.is_alive(), "worker hung"
     out = []
     try:
@@ -131,13 +133,13 @@ def run_worker(_runner=fake_run, **kw):
 
 
 calls.clear()
-out = run_worker(port_choice="COM9 [1A86:7523] USB-SERIAL CH340", baud_choice="",
+out = run_worker(port_choice="COM8 [303A:1001] USB Serial/JTAG", baud_choice="",
                  erase_all=False, skip_fs=False)
 kinds = [k for k, *_ in out]
 check("worker-stages", "stage" in kinds and ("done", True) in [(k, r[0]) for k, *r in out],
       str(kinds))
 logs = "".join(r[0] for k, *r in out if k == "log")
-check("worker-log-pct", "( 42 %)" in logs and "COM9" in logs, logs[:300])
+check("worker-log-pct", "( 42 %)" in logs and "COM8" in logs, logs[:300])
 check("worker-argv", calls and "write-flash" in calls[0] and "-z" in calls[0]
       and "--flash-mode" in calls[0] and "0x10000" in calls[0]
       and calls[0].count("/tmp/fake/littlefs.bin") == 1, str(calls))

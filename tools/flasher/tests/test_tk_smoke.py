@@ -34,7 +34,7 @@ class TkSmoke(unittest.TestCase):
             app.withdraw()
             app.update_idletasks()
             self.assertFalse(hasattr(app, "open_map_editor"))
-            self.assertEqual(set(("overview", "firmware", "profiles", "maps")), set(app.pages))
+            self.assertEqual(set(("overview", "firmware", "profiles", "maps", "diagnostics")), set(app.pages))
             self.assertEqual(app.log.cget("background"), "#10171d")
             self.assertEqual(str(app.diagnostics_button["state"]), "normal")
             app.log_line("smoke diagnostic marker\n")
@@ -44,9 +44,7 @@ class TkSmoke(unittest.TestCase):
             app.log_line("live diagnostic marker\n")
             app.update_idletasks()
             self.assertIn("live diagnostic marker", app.diagnostic_text.get("1.0", "end"))
-            app.diagnostic_window.destroy()
-            app.diagnostic_window = None
-            app.diagnostic_text = None
+            self.assertEqual(app.pages["diagnostics"].winfo_manager(), "grid")
             app.show_page("firmware")
             self.assertEqual(app.pages["firmware"].winfo_manager(), "grid")
             app.show_page("overview")

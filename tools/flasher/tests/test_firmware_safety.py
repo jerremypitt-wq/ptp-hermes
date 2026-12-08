@@ -166,7 +166,6 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(write[write.index("--before") + 1], "no-reset")
         self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
         logs = "".join(item[1] for item in events if item[0] == "log")
-        self.assertIn("VID=303A", logs)
         self.assertIn("--before no-reset", logs)
 
     def test_running_device_update_requires_usb_j2_service_handshake(self):

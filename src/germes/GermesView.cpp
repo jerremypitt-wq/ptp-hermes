@@ -656,7 +656,9 @@ void GermesView::onRadioText(HzRxText &message)
     const bool restore = message.restored;
     if (!msg)
         return;
-    if (to == 0xFFFFFFFFu &&\n        (!strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen) ||\n         !strncmp(msg, kDossier2BeaconPrefix, kDossier2BeaconPrefixLen))) {
+    if (to == 0xFFFFFFFFu &&
+        (!strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen) ||
+         !strncmp(msg, kDossier2BeaconPrefix, kDossier2BeaconPrefixLen))) {
         // Маяк досье: обновить справочник, в историю/тосты/звук не идёт.
         // Восстановленные маяки из /messages тоже разбираем (перестроить
         // справочник после перезагрузки), но не отвечаем на них.

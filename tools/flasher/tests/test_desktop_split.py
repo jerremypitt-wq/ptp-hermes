@@ -52,7 +52,13 @@ class DesktopIntegration(unittest.TestCase):
         self.assertTrue(any("--name HorizonServiceCenter-CLI " in line and "flasher.py" in line
                             for line in commands))
 
-    def test_map_upload_worker_success_and_failure(self):
+    def test_preview_supports_all_panel_form_factors_and_tablet_chat(self):
+        source = (APPS / "flasher_gui.py").read_text(encoding="utf-8")
+        self.assertIn('"7″ · альбомная"', source)
+        self.assertIn('logical_w, logical_h = 1024, 600', source)
+        self.assertIn('form in ("5″ · альбомная", "7″ · альбомная")', source)
+        self.assertIn('if logical_w >= 700 and selected_screen == "Общий чат":', source)
+\n    def test_map_upload_worker_success_and_failure(self):
         service_tree = ast.parse((ROOT / "tools/service_center/device_service.py").read_text(encoding="utf-8"))
         service_classes = [node for node in service_tree.body if isinstance(node, ast.ClassDef)
                            and node.name in ("QueueWriter", "DeviceWorker")]

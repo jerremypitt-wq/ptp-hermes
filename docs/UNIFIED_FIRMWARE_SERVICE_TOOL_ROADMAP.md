@@ -360,22 +360,18 @@ Still in progress:
 - Empty catalog remains explicit: no version is fabricated and installation stays disabled. This repository still has no firmware ZIP packages staged, so release build remains gated until actual 3.5″/5″ packages are built.
 
 
-## Parallel continuation checkpoints — 2026-12-08
+## Parallel continuation checkpoints — 2026-12-08 (updated after UI integration)
 
-Work is intentionally split into independent review branches so Windows CI/package builds can run while other work continues:
+The first workstream is integrated into horizon-os:
+- **PR #3 merged** as `b0c2f2c572aa67930a3bef96471d1eae50cf9d65`. The Profile Designer is a single-window workspace; preview geometry/typography follows firmware metrics; the firmware target is independent from preview; the embedded catalog UI supports multiple validated versions.
+- Windows CI passed on the final PR #3 head: project tests, real Tk smoke, one-file GUI/CLI packaging, and frozen GUI/CLI smoke. The embedded catalog in that test build was empty, so this is not a package-backed offline installer or hardware validation.
 
-1. **PR #3 — `work/ui-preview-and-tests`**: single-window Profile Designer, firmware-derived preview geometry/typography, separate firmware target selection, multi-version embedded catalog UI. Merge this baseline first because the other branches' Tk smoke tests depend on the corrected preview behavior.
-2. **PR #4 — `work/device-transport-unification`**: shared `EspToolTransport` for firmware preflight/erase/write and Map Studio partition discovery/LittleFS update/readback. Keep live-device USB service protocol separate from ROM-loader operations. Merge/test after PR #3.
-3. **PR #5 — `work/offline-exe-verification`**: fail-closed release catalog staging, atomic replacement, duplicate/missing version rejection, both supported panels required, frozen resource-path checks, and isolated GUI/CLI EXE smoke. Merge after PR #3 and PR #4.
+The remaining work is kept in two independent branches:
+1. **PR #8 — `work/device-transport-v2`**: one `EspToolTransport` for firmware preflight/erase/write and Map Studio partition discovery/LittleFS update/readback. It is rebased on the integrated UI baseline. Windows CI is rerunning after correcting a stale source assertion; hardware validation remains pending.
+2. **PR #9 — `work/offline-exe-v2`**: fail-closed and atomic firmware catalog staging, required 3.5-inch + 5-inch packages, version/panel uniqueness, frozen resource-path checks, and isolated GUI/CLI EXE smoke. Its Windows workflow is in progress. The automated release workflow builds packages from pinned firmware sources and marks outputs CI-UNTESTED.
 
-After these branches are integrated, run `.github/workflows/horizon-os-offline-release.yml`. It builds the 3.5-inch and 5-inch packages from the pinned firmware source, embeds both in the one-file Windows EXE, and tests the EXEs from a directory containing only the two executables. The artifact remains explicitly CI-UNTESTED until physical panel validation.
+Older draft branches/PRs #4, #5, #6 and #7 were closed after their changes were rebased onto the integrated UI baseline; continue from PR #8 and PR #9, not those older branches.
+
+After PR #8 and PR #9 are integrated, run `.github/workflows/horizon-os-offline-release.yml`. It builds the 3.5-inch and 5-inch packages from the pinned firmware source, embeds both in the one-file Windows EXE, and tests the EXEs from a directory containing only the two executables. The artifact remains explicitly CI-UNTESTED until physical panel validation.
 
 Next work after these merge checkpoints: complete the device service protocol (HELLO/IDENTIFY, diagnostics, partition/log reporting, profile apply, update/rollback), then perform clean offline Windows VM acceptance and hardware tests. Do not mark the 7-inch firmware target supported until its board/panel build and physical validation are completed.
-
-
-### 2026-12-08 — Shared ROM-loader transport (rebased on integrated UI baseline)
-
-- Rebased the transport work on the merged Profile Designer/preview baseline so its Windows tests run against the current UI.
-- Added one EspToolTransport adapter for firmware partition preflight, erase and write plus Map Studio partition discovery, LittleFS update and readback verification. The live-device USB service handshake remains a separate control-plane API.
-- The write transport is created after preflight establishes the final reset mode; this prevents a stale reset policy from leaking into the write phase.
-- Added unit and integration assertions for shared command construction, reset behavior, VID/baud propagation, worker wiring and error reporting. Hardware validation remains pending.

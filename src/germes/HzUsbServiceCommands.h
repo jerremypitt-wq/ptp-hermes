@@ -101,6 +101,7 @@ inline bool dispatch(const Frame &request, Frame &response,
         return true;
 
     if (request.command == CMD_HELLO) {
+        context.negotiated = false;
         if (request.payloadLength != 3 || request.payload[0] != VERSION) {
             setStatus(response, STATUS_VERSION_MISMATCH);
             return true;

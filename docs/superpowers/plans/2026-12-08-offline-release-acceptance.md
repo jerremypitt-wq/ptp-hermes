@@ -36,14 +36,14 @@
 - Modify: `tools/flasher/build_service_center_release.py`
 - Modify: `tools/flasher/build_firmware_catalog.py`
 - Modify: `tools/flasher/firmware_catalog.py`
-- Test: `tools/tests/test_build_auto_package.py`
+- Test: create `tools/tests/test_offline_release_bundle.py`; also run `tools/tests/test_build_auto_package.py`.
 
 **Interfaces:**
 - Release manifest enumerates exact panel ID, firmware version, package filename, byte size and SHA-256.
 - Catalog loader returns only validated embedded package records.
 
 - [ ] Step 1: Add `test_empty_catalog_is_rejected`, `test_duplicate_panel_is_rejected`, `test_wrong_panel_is_rejected`, `test_modified_zip_hash_is_rejected`, `test_missing_manifest_is_rejected` and `test_size_or_hash_mismatch_is_rejected` to `tools/tests/test_offline_release_bundle.py`.
-- [ ] Step 2: Run `python -m unittest tools.tests.test_build_auto_package -v`.
+- [ ] Step 2: Run `python tools/tests/test_offline_release_bundle.py` and `python -m unittest tools.tests.test_build_auto_package -v`.
   Expected: FAIL for any missing validation branch.
 - [ ] Step 3: Implement fail-closed catalog construction and release input verification.
 - [ ] Step 4: Run focused tests.
@@ -63,7 +63,7 @@
 - Frozen app resolves resources from its own bundle and never falls back to a source checkout or network.
 
 - [ ] Step 1: Add frozen smoke checks for firmware catalog presence, package hashes, profile built-ins, map resources, serial library and esptool entry point to `tools/flasher/gui_smoke.py`.
-- [ ] Step 2: Run Windows frozen smoke.
+- [ ] Step 2: Run `python tools/flasher/gui_smoke.py` on Windows after building the EXE.
   Expected: FAIL if any dependency/resource is missing from the one-file bundle.
 - [ ] Step 3: Update packaging/hidden imports and resource inclusion based on the exact missing-resource report.
 - [ ] Step 4: Run `tools/flasher/build_exe.bat` and the full Windows CI workflow.
@@ -94,14 +94,14 @@
 - Modify: `tools/flasher/flasher.py`
 - Modify: `tools/flasher/partition_table.py`
 - Modify: `tools/flasher/README.md`
-- Test: `tools/tests/test_build_auto_package.py`, partition-table tests and physical hardware acceptance log.
+- Test: `tools/tests/test_offline_release_bundle.py` and physical hardware acceptance log.
 
 **Interfaces:**
 - Preflight compares chip, board/panel, flash geometry and critical partition contract before any write.
 - Normal update writes only the intended application/boot selection fields and never invokes full-chip erase or filesystem format.
 
-- [ ] Step 1: Add tests for wrong chip, wrong panel, partition offset/size mismatch, missing partition entry and a package with a malformed flash manifest.
-- [ ] Step 2: Run focused package/partition tests.
+- [ ] Step 1: Add `test_wrong_chip_is_rejected`, `test_wrong_panel_is_rejected`, `test_partition_offset_mismatch_is_rejected`, `test_partition_size_mismatch_is_rejected`, `test_missing_required_partition_is_rejected` and `test_malformed_flash_manifest_is_rejected` to `tools/tests/test_offline_release_bundle.py`.
+- [ ] Step 2: Run `python tools/tests/test_offline_release_bundle.py`.
   Expected: FAIL until each mismatch is rejected before flash write.
 - [ ] Step 3: Implement fail-closed preflight and preserve the existing explicit destructive recovery path.
 - [ ] Step 4: On test devices only, back up NVS/LittleFS and user files, flash 3.5/5 with the normal path, reboot, verify profile/data and restore test data if required.

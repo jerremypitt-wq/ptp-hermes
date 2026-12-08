@@ -162,8 +162,8 @@ class FlashWorker(DeviceWorker):
             # their native USB Serial/JTAG service command. Never fall back to
             # DTR/RTS reset pulses: the user must not need BOOT/RESET on updates.
             preentered_download = bool(self.erase_all or self.manual_boot)
-            if self.manual_boot and not self.erase_all:
-                self.q.put(("log", "Ручной ROM Download Mode: команда перехода пропущена.\n"))
+            if self.manual_boot:
+                self.q.put(("log", "Ручной ROM Download Mode подтверждён: команда перехода пропущена.\n"))
             elif not self.erase_all:
                 if port_vid != flasher.VID_ESP_JTAG:
                     self.fail(
@@ -195,6 +195,14 @@ class FlashWorker(DeviceWorker):
             )
             # Construct the write transport only after preflight fixes reset policy.
             transport = EspToolTransport(flasher, m, port, baud, port_vid)
+            if self.erase_all:
+                # A blank-device recovery is destructive. Confirm that the
+                # selected COM port really speaks ROM esptool BEFORE erasing
+                # anything; a stale app-mode COM port must never wipe flash.
+                self.q.put(("stage", "Проверка связи с ROM-загрузчиком..."))
+                self.q.put(("progress", "marquee"))
+                flasher.verify_rom_loader(transport)
+                self.q.put(("log", "ROM-загрузчик ответил; полное стирание ещё не выполнялось.\n"))
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))
             return
@@ -222,8 +230,12 @@ class FlashWorker(DeviceWorker):
             self.fail(flasher.fail_text("Запись не удалась", code, err, buttonless=preentered_download))
             return
         if self.profile_bundle is not None:
-            self.q.put(("stage", "Применение игрового профиля через USB-сервис..."))
-            if not apply_profile_bundle(port, self.profile_bundle, timeout=25.0):
+            self.q.put(("stage", "Перезапуск Horizon OS и применение игрового профиля..."))
+            self.q.put(("log", "Прошивка записана. Ожидаю запуска USB-службы Horizon OS.\n"))
+            if not apply_profile_bundle(
+                port, self.profile_bundle, timeout=30.0, vid_hint=port_vid,
+                log=lambda message: self.q.put(("log", message + "\n")),
+            ):
                 return False, (
                     "Прошивка установлена, но профиль не удалось передать и проверить на устройстве. "
                     "Повтори применение профиля без повторной прошивки."
@@ -235,14 +247,18 @@ class FlashWorker(DeviceWorker):
 class ProfileApplyWorker(DeviceWorker):
     """Apply the current editable profile without reflashing the device."""
 
-    def __init__(self, q, port, bundle):
+    def __init__(self, q, port, bundle, vid_hint=None):
         super().__init__(q)
         self.port = port
         self.bundle = bytes(bundle)
+        self.vid_hint = vid_hint
 
     def go(self):
         self.q.put(("stage", "Проверка устройства и передача игрового профиля..."))
-        if not apply_profile_bundle(self.port, self.bundle, timeout=25.0):
+        if not apply_profile_bundle(
+            self.port, self.bundle, timeout=30.0, vid_hint=self.vid_hint,
+            log=lambda message: self.q.put(("log", message + "\n")),
+        ):
             return False, (
                 "Профиль не удалось передать и проверить на ПДА. "
                 "Проверь подключение к USB J2 и повтори операцию."
@@ -2028,7 +2044,7 @@ class App(tk.Tk):
         self.bar.config(mode="indeterminate")
         self.bar.start(20)
         self.status_var.set("Передача профиля на ПДА...")
-        self.worker = ProfileApplyWorker(self.q, port, bundle)
+        self.worker = ProfileApplyWorker(self.q, port, bundle, port_vid)
         self.worker.start()
 
     def start_map_upload(self, project):

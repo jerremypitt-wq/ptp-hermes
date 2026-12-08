@@ -672,10 +672,12 @@ class FirmwareSafety(unittest.TestCase):
         while not q.empty():
             events.append(q.get_nowait())
         self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
-        self.assertEqual(len(self.calls), 2)
-        self.assertIn("erase-flash", self.calls[0])
-        self.assertIn("write-flash", self.calls[1])
-        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertEqual(len(self.calls), 3)
+        self.assertIn("get-security-info", self.calls[0])
+        self.assertIn("erase-flash", self.calls[1])
+        self.assertIn("write-flash", self.calls[2])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[2]))
+        self.assertEqual(self.calls[0][self.calls[0].index("--before") + 1], "no-reset")
 
     def test_gui_worker_refuses_mismatch_with_fs_replacement(self):
         manifest, error = flasher.load_manifest(self.root)

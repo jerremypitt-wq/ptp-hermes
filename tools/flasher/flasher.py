@@ -540,6 +540,14 @@ def validate_layout_images(parts):
         raise ValueError("для записи разметки нужны bootloader.bin и partitions.bin")
 
 
+def verify_rom_loader(transport):
+    """Prove that the selected port answers as an ESP ROM loader before erase."""
+    return transport.run_checked(
+        transport.argv(after="no-reset") + ["get-security-info"],
+        "Проверка связи с ROM-загрузчиком",
+    )
+
+
 def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False,
                      port_vid=None, preentered_download=False, transport_class=None):
     """Preflight before any erase/write; return whether ESP is left in download mode.
@@ -562,7 +570,7 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     m["_reset_modes"] = (("no-reset", "watchdog-reset") if preentered_download
                          else reset_modes_for_port(port, vid_hint=port_vid))
     if preentered_download:
-        print("ПДА переведён в ROM Download Mode командой через USB J2; повторный reset не выполняется.")
+        print("Плата уже должна находиться в ROM Download Mode; используется --before no-reset, повторный reset не выполняется.")
 
     if erase_all:
         if skip_fs:

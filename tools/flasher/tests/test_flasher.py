@@ -149,8 +149,9 @@ check("worker-baud-default", "--baud" in calls[0]
 calls.clear()
 out = run_worker(port_choice="COM9", baud_choice="460800", erase_all=True, skip_fs=False,
                  write_layout=True)
-check("worker-erase-calls", len(calls) == 2 and "erase-flash" in calls[0]
-      and "write-flash" in calls[1], str([c[-2:] for c in calls]))
+check("worker-erase-calls", len(calls) == 3 and "get-security-info" in calls[0]
+      and "erase-flash" in calls[1] and "write-flash" in calls[2],
+      str([c[-2:] for c in calls]))
 check("worker-erase-baud", calls[0][calls[0].index("--baud") + 1] == "460800")
 
 calls.clear()
@@ -240,6 +241,31 @@ with patch.object(flasher, "run_esptool", side_effect=busy_once):
     code, error = flasher.run_esptool_resilient(
         ["--chip", "esp32s3", "--port", "COM8", "--baud", "921600", "--before", "no-reset", "erase-flash"])
 check("esptool-busy-no-retry", code == 2 and len(busy_calls) == 1, str(busy_calls))
+
+print("== destructive ROM preflight ==")
+class ProbeTransport:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.calls = []
+    def argv(self, after=None):
+        return ["--before", "no-reset", "--after", after]
+    def run_checked(self, argv, label):
+        self.calls.append((argv, label))
+        if self.fail:
+            raise RuntimeError("ROM loader did not answer")
+        return True
+
+probe = ProbeTransport()
+check("rom-loader-preflight", flasher.verify_rom_loader(probe) is True
+      and probe.calls == [(["--before", "no-reset", "--after", "no-reset", "get-security-info"],
+                           "Проверка связи с ROM-загрузчиком")], str(probe.calls))
+probe_fail = ProbeTransport(fail=True)
+try:
+    flasher.verify_rom_loader(probe_fail)
+    preflight_failed = False
+except RuntimeError:
+    preflight_failed = True
+check("rom-loader-preflight-blocks-erase", preflight_failed and len(probe_fail.calls) == 1)
 
 
 def fake_ports():

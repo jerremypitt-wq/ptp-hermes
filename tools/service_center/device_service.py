@@ -206,31 +206,81 @@ def apply_rank_permissions(port, masks, timeout=25.0):
 
 
 
-def apply_profile_bundle(port, bundle, timeout=25.0):
-    """Apply one validated HZDP dossier bundle over the running USB service."""
+def _resolve_reenumerated_service_port(port, vid_hint=None):
+    """Keep the selected port, but follow a unique native USB device after reset."""
+    try:
+        from serial.tools import list_ports
+        candidates = list(list_ports.comports())
+    except Exception:
+        return port
+    same = next((item for item in candidates if item.device == port), None)
+    if same is not None:
+        return port
+    if vid_hint is None:
+        return port
+    matches = [item for item in candidates if item.device and item.vid == vid_hint]
+    return matches[0].device if len(matches) == 1 else port
+
+
+def apply_profile_bundle(port, bundle, timeout=25.0, *, vid_hint=None, log=None):
+    """Apply one validated HZDP dossier bundle over the running USB service.
+
+    After a flash the ESP32-S3 may reset and re-enumerate on another COM number.
+    The method waits for HZSC/2 readiness, follows only a unique matching VID,
+    and reports the last protocol/transport error instead of hiding it.
+    """
     import time
+
+    def report(message):
+        if log is not None:
+            try:
+                log(str(message))
+            except Exception:
+                pass
 
     bundle = bytes(bundle)
     if len(bundle) < 10 or len(bundle) > 12288 or bundle[:4] != b"HZDP":
         raise ValueError("Некорректный пакет профиля")
     deadline = time.monotonic() + max(1.0, float(timeout))
+    attempt = 0
+    last_error = "USB-служба Horizon OS не ответила"
+    report(f"Профиль: пакет подготовлен ({len(bundle)} байт, HZDP v{bundle[4]}).")
+    # Give the just-flashed application time to mount LittleFS and start USB service.
+    time.sleep(min(0.75, max(0.0, (deadline - time.monotonic()) * 0.1)))
     while time.monotonic() < deadline:
+        attempt += 1
         link = None
+        active_port = _resolve_reenumerated_service_port(port, vid_hint)
         try:
-            link = _open_usb_service_port(port)
+            if active_port != port:
+                report(f"USB-порт после перезапуска изменился: {port} → {active_port}.")
+                port = active_port
+            link = _open_usb_service_port(active_port)
             link.reset_input_buffer()
             remaining = max(0.1, deadline - time.monotonic())
             client = ServiceClient(link, timeout=min(2.0, remaining))
             client.negotiate()
-            client.identify()
-            client.set_profile_bundle(bundle)
+            identity = client.identify()
+            report(
+                "USB-служба ответила: "
+                f"плата {identity['panel']}, Horizon OS {identity['version']}."
+            )
+            result = client.set_profile_bundle(bundle)
+            report(
+                f"Передача профиля подтверждена: {result['bytes']} байт, "
+                f"{result['chunks']} блок(ов), CRC32={result['crc32']:08X}."
+            )
             return True
         except ServiceProtocolError as error:
+            last_error = str(error)
             if error.status not in {STATUS_BUSY, STATUS_INVALID_STATE}:
+                report(f"USB-служба отклонила профиль: {last_error}")
                 return False
-        except (TimeoutError, OSError):
-            pass
-        except Exception:
+        except (TimeoutError, OSError) as error:
+            last_error = f"{type(error).__name__}: {error}"
+        except Exception as error:
+            last_error = f"{type(error).__name__}: {error}"
+            report(f"Ошибка USB-протокола профиля: {last_error}")
             return False
         finally:
             if link is not None:
@@ -239,8 +289,11 @@ def apply_profile_bundle(port, bundle, timeout=25.0):
                 except Exception:
                     pass
 
+        if attempt == 1 or attempt % 5 == 0:
+            report(f"Ожидание USB-службы Horizon OS (попытка {attempt}): {last_error}")
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
         time.sleep(min(0.25, remaining))
+    report(f"Передача профиля не выполнена за отведённое время: {last_error}")
     return False

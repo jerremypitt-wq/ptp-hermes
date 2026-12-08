@@ -152,6 +152,39 @@ class UsbServiceHandshake(unittest.TestCase):
             device_service.apply_profile_bundle("COM8", b"NOPE" + bytes(8))
         self.assertEqual(FakeSerial.instances, [])
 
+    def test_apply_profile_bundle_reports_identity_and_transfer(self):
+        events = []
+        bundle = b"HZDP" + bytes((4,)) + bytes(range(256)) * 2
+        with patch.dict(sys.modules, {"serial": self.module}):
+            self.assertTrue(device_service.apply_profile_bundle(
+                "COM8", bundle, timeout=2.0, log=events.append))
+        self.assertTrue(any("USB-служба ответила" in item for item in events))
+        self.assertTrue(any("Передача профиля подтверждена" in item for item in events))
+
+    def test_apply_profile_bundle_surfaces_protocol_rejection(self):
+        class RejectingSerial(FakeSerial):
+            def write(self, data):
+                self.writes.append(bytes(data))
+                request = decode_frame(data)
+                self.commands.append(request)
+                status = 5 if request.command == CMD_SET_PROFILE_BEGIN else 0
+                payload = struct.pack("<H", status)
+                if request.command == CMD_HELLO:
+                    payload += struct.pack("<BH", 2, 1024)
+                elif request.command == CMD_IDENTIFY:
+                    payload += json.dumps({
+                        "panel": "50", "version": "horizon-os",
+                        "chip": "esp32s3", "board": "elecrow-adv-50",
+                    }).encode("utf-8")
+                self.incoming.extend(encode_frame(RESPONSE, request.command, request.sequence, payload))
+                return len(data)
+        events = []
+        bundle = b"HZDP" + bytes((4,)) + bytes(range(256)) * 2
+        with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=RejectingSerial)}):
+            self.assertFalse(device_service.apply_profile_bundle(
+                "COM8", bundle, timeout=2.0, log=events.append))
+        self.assertTrue(any("отклонила профиль" in item and "status 5" in item for item in events))
+
     def test_apply_rank_permissions_retries_after_usb_reenumeration(self):
         class FirstOpenFailsSerial(FakeSerial):
             open_attempts = 0

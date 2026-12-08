@@ -44,7 +44,7 @@ inline bool utf8(const uint8_t *data, size_t length, size_t maximum)
     size_t i = 0;
     while (i < length) {
         const uint8_t a = data[i++];
-        if (a == 0 || a < 0x20) return false;
+        if (a == 0 || a < 0x20 || a == 0x7F) return false;
         if (a < 0x80) continue;
         uint32_t cp = 0;
         uint8_t extra = 0;

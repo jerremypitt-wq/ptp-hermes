@@ -1448,7 +1448,7 @@ class App(tk.Tk):
                 else:
                     kind = next((token for token in kinds if token in kind), kinds[idx])
                 icon_size = 22 if compact else 34
-                icon(x+cell_w/2, y+cell_h/2-(16 if compact else 26),
+                icon(kind, x+cell_w/2, y+cell_h/2-(16 if compact else 26),
                      icon_size, accent)
                 txt(x+cell_w/2, y+cell_h/2+(18 if compact else 26),
                     item.get("label", default_labels[idx]), text_color,

@@ -25,6 +25,12 @@ def stage_release_catalog(packages_dir, catalog_dir):
     backup_dir = target.with_name(target.name + ".previous")
     try:
         records = build_catalog(packages, staged_dir)
+        panels = {record["panel"] for record in records}
+        if panels != {"35", "50"}:
+            raise ValueError(
+                "a complete offline Service Center release requires both panel targets "
+                f"35 and 50; found {', '.join(sorted(panels)) or 'none'}"
+            )
         if backup_dir.exists():
             shutil.rmtree(backup_dir)
         if target.exists():

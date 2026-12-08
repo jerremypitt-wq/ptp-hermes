@@ -43,7 +43,7 @@
 - Existing `DeviceWorker` event contract remains `log/stage/progress/done`.
 
 - [ ] Step 1: Add `test_navigation_changes_embedded_page`, `test_busy_operation_blocks_conflicting_navigation`, `test_disconnect_returns_to_device_page`, `test_reconnect_refreshes_identity` and `test_only_one_tk_root_is_created` to `tools/tests/test_service_center_navigation.py`.
-- [ ] Step 2: Run the new navigation tests.
+- [ ] Step 2: Run `python tools/tests/test_service_center_navigation.py`.
   Expected: FAIL until state is centralized.
 - [ ] Step 3: Implement one application state controller and bind page enablement/availability to that state.
 - [ ] Step 4: Run navigation tests and `python tools/flasher/gui_smoke.py`.
@@ -65,7 +65,7 @@
 - All editor callbacks return to the same application shell and shared status/log area.
 
 - [ ] Step 1: Add `test_profile_designer_stays_embedded`, `test_map_studio_stays_embedded`, `test_editor_switch_preserves_profile_state` and `test_editor_switch_preserves_map_project` to `tools/tests/test_service_center_navigation.py`.
-- [ ] Step 2: Run focused GUI tests.
+- [ ] Step 2: Run `python tools/tests/test_service_center_navigation.py` and `python -m unittest tools.tests.test_map_editor_handlers tools.tests.test_service_center_profiles -v`.
   Expected: FAIL for any existing detached editor route.
 - [ ] Step 3: Embed both workspaces in the existing page host; remove the firmware-page map-editor launch button and any detached editor entry points.
 - [ ] Step 4: Run `python -m unittest tools.tests.test_map_editor_handlers tools.tests.test_service_center_profiles -v` and GUI smoke.
@@ -87,7 +87,7 @@
 - Hardware-only widgets are explicitly marked; preview does not claim to emulate radio/hardware behavior.
 
 - [ ] Step 1: Add `test_hermes_preview_35_portrait`, `test_hermes_preview_35_landscape`, `test_hermes_preview_50`, `test_horizon_preview_35_portrait`, `test_horizon_preview_35_landscape`, `test_horizon_preview_50` and `test_7_inch_preview_does_not_enable_build_target` to `tools/tests/test_profile_preview_contract.py`.
-- [ ] Step 2: Run the preview contract tests.
+- [ ] Step 2: Run `python tools/tests/test_profile_preview_contract.py`.
   Expected: FAIL for mismatched/undefined firmware descriptors and unsupported profile tokens.
 - [ ] Step 3: Implement a shared descriptor/token layer and use it in the preview; do not hardcode a second set of menu labels, capability IDs or theme keys.
 - [ ] Step 4: Run preview tests and compare screenshots/layout metrics against the corresponding firmware screen fixtures.
@@ -109,7 +109,7 @@
 - `install_selected(device, summary, progress_callback) -> InstallResult`; package selection stays internal to catalog/compatibility logic.
 
 - [ ] Step 1: Add `test_detected_35_selects_35_package`, `test_detected_50_selects_50_package`, `test_missing_compatible_package_blocks_install`, `test_ambiguous_device_requires_selection`, `test_profile_only_apply_does_not_flash` and `test_firmware_install_includes_selected_profile` to `tools/tests/test_guided_install.py`.
-- [ ] Step 2: Run focused tests.
+- [ ] Step 2: Run `python tools/tests/test_guided_install.py`.
   Expected: FAIL until the guided install controller exists.
 - [ ] Step 3: Implement the install summary with device identity, current/new OS version, board, selected game profile and data-preservation note.
 - [ ] Step 4: Replace manual package chooser in normal flow with one primary action `Установить прошивку`; expose advanced recovery only in a clearly separate service path.
@@ -129,7 +129,7 @@
 - A completion dialog is shown only after a positive device response and post-operation verification.
 
 - [ ] Step 1: Add `test_diagnostics_are_read_only`, `test_unsupported_diagnostics_capability_is_visible`, `test_incomplete_result_is_not_success` and `test_reconnect_after_reboot_refreshes_status` to `tools/tests/test_service_center_diagnostics.py`.
-- [ ] Step 2: Run focused tests.
+- [ ] Step 2: Run `python tools/tests/test_service_center_diagnostics.py`.
   Expected: FAIL until diagnostics and post-operation verification are wired.
 - [ ] Step 3: Connect diagnostics to HZSC/2 read-only commands; do not block UI while waiting for device responses.
 - [ ] Step 4: Verify profile identity/version after profile apply and firmware identity after reboot; distinguish "written" from "booted and verified".

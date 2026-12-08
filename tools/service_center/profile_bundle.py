@@ -8,6 +8,7 @@ are implemented.
 from __future__ import annotations
 
 import struct
+import re
 import zlib
 
 from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, validate_profile
@@ -29,6 +30,13 @@ def _utf8(value: object, field: str, limit: int) -> bytes:
     encoded = value.encode("utf-8")
     if not encoded or len(encoded) > limit or b"\x00" in encoded:
         raise ProfileError(f"{field}: длина должна быть от 1 до {limit} байт UTF-8")
+    return encoded
+
+
+def _option_id(value: object, field: str) -> bytes:
+    encoded = _utf8(value, field, 96)
+    if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,95}", encoded):
+        raise ProfileError(f"{field}: ожидается стабильный ASCII ID")
     return encoded
 
 
@@ -72,9 +80,7 @@ def encode_dossier_bundle(profile: object) -> bytes:
 
     for item in ranks:
         index = item["legacyIndex"]
-        option_id = _utf8(item["id"], f"ID звания {index}", 96)
-        if any(byte > 0x7F for byte in option_id):
-            raise ProfileError("ID звания должен содержать только ASCII")
+        option_id = _option_id(item["id"], f"ID звания {index}")
         label = _utf8(item["label"], f"Звание {index}", 48)
         access = access_by_index.get(index, {})
         permissions = access.get("permissions", [])
@@ -93,9 +99,7 @@ def encode_dossier_bundle(profile: object) -> bytes:
 
     for item in groups:
         index = item["legacyIndex"]
-        option_id = _utf8(item["id"], f"ID подразделения {index}", 96)
-        if any(byte > 0x7F for byte in option_id):
-            raise ProfileError("ID подразделения должен содержать только ASCII")
+        option_id = _option_id(item["id"], f"ID подразделения {index}")
         label = _utf8(item["label"], f"Подразделение {index}", 48)
         tag = _utf8(item["tag"], f"Тег подразделения {index}", 12)
         out.extend(_GROUP.pack(index, len(option_id), len(label), len(tag)))
@@ -146,7 +150,10 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
                 offset + id_length + label_length > len(raw)):
             raise ProfileError("Некорректная запись звания")
         try:
-            option_id = bytes(raw[offset:offset + id_length]).decode("ascii")
+            option_id_bytes = bytes(raw[offset:offset + id_length])
+            if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,95}", option_id_bytes):
+                raise ProfileError("Некорректный ID звания")
+            option_id = option_id_bytes.decode("ascii")
             offset += id_length
             label = bytes(raw[offset:offset + label_length]).decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -163,7 +170,10 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
                 offset + id_length + label_len + tag_len > len(raw)):
             raise ProfileError("Некорректная запись подразделения")
         try:
-            option_id = bytes(raw[offset:offset + id_length]).decode("ascii")
+            option_id_bytes = bytes(raw[offset:offset + id_length])
+            if not re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,95}", option_id_bytes):
+                raise ProfileError("Некорректный ID подразделения")
+            option_id = option_id_bytes.decode("ascii")
             offset += id_length
             label = bytes(raw[offset:offset + label_len]).decode("utf-8")
             offset += label_len
@@ -174,10 +184,10 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         groups.append({"id": option_id, "legacyIndex": index, "label": label, "tag": tag})
     if offset != len(raw):
         raise ProfileError("В пакете досье присутствуют лишние данные")
-    if len({item["legacyIndex"] for item in ranks}) != len(ranks):
-        raise ProfileError("Повторяется индекс звания")
-    if len({item["legacyIndex"] for item in groups}) != len(groups):
-        raise ProfileError("Повторяется индекс подразделения")
+    if len({item["legacyIndex"] for item in ranks}) != len(ranks) or len({item["id"] for item in ranks}) != len(ranks):
+        raise ProfileError("Повторяется индекс или ID звания")
+    if len({item["legacyIndex"] for item in groups}) != len(groups) or len({item["id"] for item in groups}) != len(groups):
+        raise ProfileError("Повторяется индекс или ID подразделения")
     if default_rank not in {item["legacyIndex"] for item in ranks}:
         raise ProfileError("Стартовое звание отсутствует в каталоге")
     if default_group not in {item["legacyIndex"] for item in groups}:

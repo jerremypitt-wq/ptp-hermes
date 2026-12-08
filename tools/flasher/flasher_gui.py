@@ -1503,7 +1503,7 @@ class App(tk.Tk):
         if mode == "themes":
             selected_screen = getattr(self, "profile_preview_screen_var", None)
             selected_screen = selected_screen.get() if selected_screen else "Главное меню"
-            if logical_w >= 700:
+            if logical_w >= 700 and selected_screen == "Общий чат":
                 chat_screen(split=True)
             elif selected_screen == "Общий чат":
                 chat_screen()
@@ -1686,6 +1686,10 @@ class App(tk.Tk):
         return "50" if self.profile_device_var.get().startswith("5") else "35"
 
     def _profile_device_changed(self):
+        if hasattr(self, "profile_preview_screen_var"):
+            self.profile_preview_screen_var.set(
+                "Общий чат" if self.profile_device_var.get() == "5″ · альбомная"
+                else "Главное меню")
         self._refresh_profile_preview()
         if not self.device_info:
             self._select_embedded_firmware()

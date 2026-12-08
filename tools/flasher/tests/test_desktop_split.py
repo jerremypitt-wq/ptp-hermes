@@ -46,7 +46,10 @@ class DesktopIntegration(unittest.TestCase):
         editor_source = (APPS / "editor_data.py").read_text(encoding="utf-8")
         data_source = (APPS / "data_update.py").read_text(encoding="utf-8")
         self.assertIn("vid_hint=vid_hint", editor_source)
-        self.assertIn("global_argv(m, port, baud, vid_hint=vid_hint)", data_source)
+        data_source = (APPS / "data_update.py").read_text(encoding="utf-8")
+        self.assertIn("EspToolTransport(flasher, m, port, baud, vid_hint)", data_source)
+        self.assertIn("transport=transport", editor_source)
+        self.assertIn('"Проверка ФС", transport)', data_source)
 
         bat = (APPS / "build_exe.bat").read_text(encoding="utf-8")
         commands = [line for line in bat.splitlines() if "-m PyInstaller" in line]
@@ -77,11 +80,14 @@ class DesktopIntegration(unittest.TestCase):
         map_class = [node for node in gui_tree.body if isinstance(node, ast.ClassDef)
                      and node.name == "MapUploadWorker"]
         transport = SimpleNamespace(upload_project=Mock(return_value="backup.bin"))
+        transport_adapter = Mock(return_value=object())
         scope = {
             "threading": threading,
             "sys": sys,
             "traceback": traceback,
             "editor_data": transport,
+            "EspToolTransport": transport_adapter,
+            "flasher": SimpleNamespace(),
         }
         exec(compile(ast.Module(body=service_classes + map_class, type_ignores=[]),
                      "<actual shared device worker>", "exec"), scope)
@@ -94,6 +100,8 @@ class DesktopIntegration(unittest.TestCase):
         self.assertFalse(worker.is_alive())
         self.assertEqual(transport.upload_project.call_args.args, (project, "COM7", 921600))
         self.assertEqual(transport.upload_project.call_args.kwargs["vid_hint"], 0x303A)
+        self.assertIs(transport.upload_project.call_args.kwargs["transport"],
+                      transport_adapter.return_value)
         success_events = []
         while not events.empty():
             success_events.append(events.get_nowait())
@@ -111,6 +119,14 @@ class DesktopIntegration(unittest.TestCase):
             failure_events.append(events.get_nowait())
         self.assertTrue(any(event[0] == "log" for event in failure_events))
         self.assertEqual(failure_events[-1], ("done", False, "preflight rejected"))
+
+    def test_firmware_preflight_uses_shared_rom_transport(self):
+        flasher_source = (APPS / "flasher.py").read_text(encoding="utf-8")
+        gui_source = (APPS / "flasher_gui.py").read_text(encoding="utf-8")
+        self.assertIn("transport_class=None", flasher_source)
+        self.assertIn("transport = transport_class(sys.modules[__name__], m, port, read_baud, port_vid)", flasher_source)
+        self.assertIn("transport_class=EspToolTransport", gui_source)
+        self.assertIn("transport = EspToolTransport(flasher, m, port, baud, port_vid)", gui_source)
 
     def test_shared_serial_port_resolution(self):
         tree = ast.parse((ROOT / "tools/service_center/device_service.py").read_text(encoding="utf-8"))

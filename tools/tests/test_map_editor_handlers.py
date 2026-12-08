@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tools/flasher"))
 # doubles exercise the actual handler methods, not widget rendering/layout.
 tk = types.ModuleType("tkinter")
 tk.Toplevel = type("Toplevel", (), {})
+tk.Frame = type("Frame", (), {})
 tk.END = "end"
 tk.filedialog = types.SimpleNamespace(askopenfilename=Mock(), asksaveasfilename=Mock())
 tk.messagebox = types.SimpleNamespace(askyesno=Mock(return_value=True), showerror=Mock(), showinfo=Mock())

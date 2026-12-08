@@ -29,3 +29,23 @@ Do not switch transmitters until storage, packet-size/UTF-8 budget, restore path
 - Group membership is classification metadata. It must not be used as an implicit destination or capability unless a separate protocol operation explicitly defines that behavior.
 - Unknown profile IDs and future keys are data, not fatal protocol errors.
 - Profiles do not overwrite firmware/NVS/LittleFS or clear stored player data.
+
+## Wire envelope implementation checkpoint (2026-12-08)
+
+A bounded C++ codec now defines and native-tests the versioned envelope:
+
+`GM:DOSSIER2:<rankId>:<groupId>:<epoch>:<callsign>`
+
+The codec accepts stable ASCII keys (letters/digits/dot/underscore/hyphen),
+caps each key at 63 bytes, caps callsign at 39 bytes and the complete payload
+at the Meshtastic text budget of 220 bytes, checks decimal epoch overflow,
+and leaves colons in the callsign intact. It rejects malformed IDs and does
+not infer identity from labels.
+
+The old `GM:DOSSIER` beacon remains the active runtime path for compatibility.
+**The new envelope is not yet transmitted or consumed by the device runtime.**
+That switch is intentionally held until the on-device dossier store can retain
+canonical IDs and resolve them against the active profile; otherwise a Horizon
+group key would be silently rendered as a Hermes numeric group. The next
+firmware step must add persistent key fields, unknown-key display fallback,
+and mixed-version receiver behavior together before enabling Dossier2 TX.

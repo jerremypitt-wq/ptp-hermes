@@ -22,6 +22,8 @@ class DossierBundleTests(unittest.TestCase):
             bundle = encode_dossier_bundle(profile)
             decoded = decode_dossier_bundle(bundle)
             self.assertEqual(decoded["profileId"], profile["profileId"])
+            self.assertEqual(decoded["appTitle"], profile["ui"]["branding"]["appTitle"])
+            self.assertEqual(decoded["subtitle"], profile["ui"]["branding"]["subtitle"])
             self.assertEqual(len(decoded["ranks"]), len(profile["dossier"]["rankOptions"]))
             self.assertEqual(len(decoded["groups"]), len(profile["dossier"]["groupOptions"]))\n            for actual, expected in zip(decoded["groups"], profile["dossier"]["groupOptions"]):\n                self.assertEqual(actual["id"], expected["id"])
             for actual, expected in zip(decoded["ranks"], profile["dossier"]["rankOptions"]):
@@ -42,6 +44,17 @@ class DossierBundleTests(unittest.TestCase):
         self.assertEqual(bundle[:4], MAGIC)
         self.assertEqual(bundle[4], VERSION)
         self.assertEqual(bundle_crc32(bundle), bundle_crc32(bytes(bundle)))
+
+    def test_profile_branding_is_bounded_and_utf8(self):
+        profile = copy.deepcopy(self.profiles[0])
+        profile["ui"]["branding"]["appTitle"] = "Командный ПДА «Горизонт»"
+        profile["ui"]["branding"]["subtitle"] = "Сеть полевого управления"
+        decoded = decode_dossier_bundle(encode_dossier_bundle(profile))
+        self.assertEqual(decoded["appTitle"], "Командный ПДА «Горизонт»")
+        self.assertEqual(decoded["subtitle"], "Сеть полевого управления")
+        profile["ui"]["branding"]["appTitle"] = "x" * 81
+        with self.assertRaises(ProfileError):
+            encode_dossier_bundle(profile)
 
     def test_unknown_permission_is_rejected_instead_of_silently_dropped(self):
         profile = copy.deepcopy(self.profiles[0])

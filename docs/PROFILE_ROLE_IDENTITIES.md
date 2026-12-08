@@ -47,8 +47,10 @@ rank/group IDs alongside the local numeric presentation fields in the dossier
 file. The file loader migrates legacy rows on read and rewrites them in v2 form
 on the next save. Rank keys `rank.0`–`rank.3` resolve identically across both
 built-in profiles. Only `group.hermes.N` resolves to a Hermes local index;
-`group.horizon.N` and custom IDs remain intact and use a neutral local fallback,
-never masquerading as an unrelated local faction.
+`group.horizon.N` and custom IDs remain intact. Contact-card rendering now shows an explicit
+"Подразделение другого профиля" label instead of presenting local group 0 as
+if it were the sender's group. Unknown rank keys likewise render as
+"Звание другого профиля" rather than being mislabeled as the lowest rank.
 
 **Transmit is still legacy `GM:DOSSIER`.** This is intentional until the
 profile-aware local settings are connected to the firmware's own dossier editor
@@ -65,3 +67,12 @@ Dossier2 broadcast are not yet claimed.
 - Reads the existing legacy row format and preserves callsigns.
 - C++ host tests verify shared rank mapping and that Horizon/custom group keys
   cannot be mistaken for Hermes group indexes.
+
+
+### Receiver UI fallback
+
+The contact-card formatter and sender label now resolve stable rank/group keys
+before selecting local strings. A key that cannot be resolved by this firmware
+profile is rendered with a neutral "другого профиля" label. Numeric indexes
+remain a local compatibility field only; they are not used to reinterpret an
+unknown stable group.

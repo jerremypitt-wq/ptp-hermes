@@ -1335,7 +1335,7 @@ bool GermesView::mapDeletePoint(const char *id)
     bool imported = p->sourceId[0] != '\0';
     uint32_t peer = p->dmPeer;
     if (shared && !imported && gmPoiAuthorNode(id) != ownNode &&
-        (p->ch != GermesConfig::instance().generalCh ||
+        (ch != GermesConfig::instance().generalCh ||
          !GermesConfig::instance().hasRankPermission(
              GermesConfig::instance().rank, GermesConfig::kPermPoiDeleteAny))) {
         if (ui)

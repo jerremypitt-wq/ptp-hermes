@@ -132,6 +132,8 @@ def run(app):
             if app.profile_preview_canvas.type(item) == "text")
         _require("Общий чат" in preview_7 and "Сообщение..." in preview_7,
                  "7-inch preview is missing the tablet chat/input layout")
+        _require("не подтверждены" in app.profile_preview_hint_var.get(),
+                 "7-inch preview must disclose that its physical resolution is unverified")
         app.profile_device_var.set("5″ · альбомная")
         app.profile_editor_notebook.select(1)
         app._refresh_profile_preview()

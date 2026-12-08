@@ -52,8 +52,8 @@ class DossierBundleTests(unittest.TestCase):
 
     def test_profile_palette_is_applied_as_selected_variant(self):
         profile = copy.deepcopy(self.profiles[0])
-        theme = profile["themes"][0]
-        variant = next(iter(theme["variants"]))
+        theme = next(item for item in profile["themes"] if item["id"] == profile["ui"]["defaultThemeId"])
+        variant = profile["ui"]["defaultThemeVariant"]
         theme["variants"][variant]["accent"] = "#123456"
         decoded = decode_dossier_bundle(encode_dossier_bundle(profile))
         self.assertEqual(decoded["theme"]["palette"]["accent"], "#123456")

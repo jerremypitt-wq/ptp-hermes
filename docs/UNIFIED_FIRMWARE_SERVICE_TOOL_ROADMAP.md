@@ -371,8 +371,3 @@ Work is intentionally split into independent review branches so Windows CI/packa
 After these branches are integrated, run `.github/workflows/horizon-os-offline-release.yml`. It builds the 3.5-inch and 5-inch packages from the pinned firmware source, embeds both in the one-file Windows EXE, and tests the EXEs from a directory containing only the two executables. The artifact remains explicitly CI-UNTESTED until physical panel validation.
 
 Next work after these merge checkpoints: complete the device service protocol (HELLO/IDENTIFY, diagnostics, partition/log reporting, profile apply, update/rollback), then perform clean offline Windows VM acceptance and hardware tests. Do not mark the 7-inch firmware target supported until its board/panel build and physical validation are completed.
-
-
-### 2026-12-08 — Offline release packaging
-
-- Add a fail-closed catalog staging step, embed validated 3.5-inch/5-inch packages, and test frozen EXEs from an isolated directory.

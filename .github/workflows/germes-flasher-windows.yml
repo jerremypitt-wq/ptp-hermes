@@ -24,7 +24,7 @@ on:
       - profiles/**
       - .github/workflows/germes-flasher-windows.yml
   push:
-    branches: [main, fix/35-portrait-menu-channels]
+    branches: [main, horizon-os]
     paths:
       - build.bat
       - package.bat

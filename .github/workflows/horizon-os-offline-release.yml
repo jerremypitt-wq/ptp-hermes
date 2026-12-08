@@ -17,6 +17,10 @@ permissions:
 
 concurrency:
   group: horizon-offline-release-${{ github.ref }}
+  cancel-in-progress: true
+
+concurrency:
+  group: horizon-offline-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -33,12 +37,14 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install pinned build tools
-        run: python -m pip install "platformio==6.1.19" "pillow>=10,<13"
+        run: python -m pip install "platformio==6.1.19" "pillow>=10,<13" "click>=8.0.4,<8.4"
       - name: Pin Meshtastic hybrid-build environment
         shell: bash
         run: |
           python -m venv "$HOME/.platformio/penv"
           "$HOME/.platformio/penv/bin/python" -m pip install "pioarduino==6.1.19"
+          "$HOME/.platformio/penv/bin/python" -m pip install "click>=8.0.4,<8.4"
+          "$HOME/.platformio/penv/bin/python" -m pip check
       - name: Verify target and authorization-context regression tests
         run: |
           python tools/tests/test_build_menu.py

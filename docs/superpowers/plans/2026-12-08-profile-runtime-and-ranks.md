@@ -73,7 +73,7 @@
   Expected: FAIL because the profile runtime does not exist.
 - [ ] Step 3: Implement bounded parsing and validation using the existing profile schema contract; avoid allocating unbounded nested structures.
 - [ ] Step 4: Implement active-profile staging and last-known-good recovery; do not format the filesystem or overwrite user dossier data.
-- [ ] Step 5: Run the new native test and `python tools/tests/test_firmware_profile.py`.
+- [ ] Step 5: Run `python tools/tests/test_profile_runtime.py` and `python tools/tests/test_firmware_profile.py`.
   Expected: PASS; corrupt profile is reported and previous valid profile remains active.
 - [ ] Step 6: Commit `feat(firmware): load validated portable game profiles`.
 
@@ -98,7 +98,7 @@
   Expected: FAIL for the current hard-coded announcement threshold and fixed four-entry runtime mapping.
 - [ ] Step 3: Route all relevant action checks through the common capability query; preserve own-object ownership rules and the current behavior of sharing directly with a contact.
 - [ ] Step 4: Verify that both the UI affordance and the final submit/delete handler enforce the same local permission.
-- [ ] Step 5: Run native permission tests and `python tools/tests/test_dossier_identity_wire.py`.
+- [ ] Step 5: Run `python tools/tests/test_rank_permissions_runtime.py` and `python tools/tests/test_dossier_identity_wire.py`.
   Expected: PASS; unknown rank IDs are neutral, known rank IDs map by stable key.
 - [ ] Step 6: Commit `feat(firmware): enforce profile rank capabilities consistently`.
 
@@ -137,7 +137,7 @@
 - Firmware validates and activates the profile independently of the firmware build/board target.
 
 - [ ] Step 1: Add `test_apply_valid_profile`, `test_invalid_profile_is_not_activated`, `test_unsupported_schema_is_not_activated`, `test_storage_full_keeps_previous_profile`, `test_disconnect_before_commit_keeps_previous_profile` and `test_rollback_restores_previous_profile` to `tools/tests/test_profile_apply_transaction.py`.
-- [ ] Step 2: Run the new simulator tests.
+- [ ] Step 2: Run `python tools/tests/test_profile_apply_transaction.py`.
   Expected: FAIL before the transfer/runtime integration.
 - [ ] Step 3: Integrate the profile transfer with the runtime staging/validation/commit functions; preserve dossier values unless the user explicitly chooses to replace them.
 - [ ] Step 4: Run `python tools/tests/run_all.py`, native storage tests and `build.bat --panel 35` / `build.bat --panel 50`.

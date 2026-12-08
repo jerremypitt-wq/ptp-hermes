@@ -11,6 +11,7 @@ from service_center.protocol_v2 import (
     EVENT, REQUEST, RESPONSE, Frame, FrameError, FrameParser,
     decode_frame, encode_frame, ServiceClient, ServiceProtocolError,
     CMD_HELLO, CMD_IDENTIFY, CMD_SET_RANK_PERMISSIONS, STATUS_INVALID_STATE,
+    CMD_SET_PROFILE_BEGIN, CMD_SET_PROFILE_CHUNK, CMD_SET_PROFILE_COMMIT,
 )
 
 
@@ -218,6 +219,40 @@ class ServiceClientTests(unittest.TestCase):
         with self.assertRaises(ServiceProtocolError):
             client.identify()
 
+    def test_profile_bundle_transfer_uses_ordered_bounded_chunks(self):
+        link = FakeSerial()
+        client = ServiceClient(link, timeout=0.1)
+        client.negotiate()
+        bundle = b"HZDP" + bytes((1,)) + bytes(range(256)) * 7
+        result = client.set_profile_bundle(bundle, chunk_size=512)
+        frames = link.requests[1:]
+        self.assertEqual(frames[0].command, CMD_SET_PROFILE_BEGIN)
+        size, checksum = struct.unpack("<II", frames[0].payload)
+        self.assertEqual(size, len(bundle))
+        import zlib
+        self.assertEqual(checksum, zlib.crc32(bundle) & 0xFFFFFFFF)
+        chunks = [frame for frame in frames if frame.command == CMD_SET_PROFILE_CHUNK]
+        rebuilt = bytearray()
+        for frame in chunks:
+            offset, = struct.unpack_from("<I", frame.payload)
+            self.assertEqual(offset, len(rebuilt))
+            rebuilt.extend(frame.payload[4:])
+            self.assertLessEqual(len(frame.payload), 1024)
+        self.assertEqual(bytes(rebuilt), bundle)
+        self.assertEqual(frames[-1].command, CMD_SET_PROFILE_COMMIT)
+        self.assertEqual(result["bytes"], len(bundle))
+        self.assertEqual(result["chunks"], len(chunks))
+
+    def test_profile_bundle_rejects_bad_magic_and_oversize_before_io(self):
+        link = FakeSerial()
+        client = ServiceClient(link, timeout=0.1)
+        client.negotiate()
+        before = len(link.requests)
+        with self.assertRaises(ValueError):
+            client.set_profile_bundle(b"NOPE" + bytes(8))
+        with self.assertRaises(ValueError):
+            client.set_profile_bundle(b"HZDP" + bytes(9000))
+        self.assertEqual(len(link.requests), before)
     def test_request_times_out_without_a_response(self):
         class SilentSerial(FakeSerial):
             def write(self, data):

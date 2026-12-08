@@ -24,6 +24,7 @@ static const uint16_t STATUS_BAD_REQUEST = 2;
 static const uint16_t STATUS_BUSY = 3;
 static const uint16_t STATUS_INVALID_STATE = 4;
 static const uint16_t STATUS_STORAGE_ERROR = 5;
+static const uint16_t STATUS_VERSION_MISMATCH = 8;
 
 struct Context {
     const char *panel;

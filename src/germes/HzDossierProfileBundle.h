@@ -104,6 +104,23 @@ inline bool optionIdValid(const uint8_t *data, size_t length)
            (data[0] >= '0' && data[0] <= '9');
 }
 
+inline bool menuIdValid(const uint8_t *data, size_t length)
+{
+    static const char *ids[] = {"chat.general", "chat.group", "chat.announcements",
+                                "contacts", "chats.open", "dossier", "maps"};
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i)
+        if (strlen(ids[i]) == length && memcmp(data, ids[i], length) == 0) return true;
+    return false;
+}
+inline bool menuIconValid(const uint8_t *data, size_t length)
+{
+    static const char *icons[] = {"chat", "users", "megaphone", "contacts",
+                                  "messages", "dossier", "settings", "map"};
+    for (size_t i = 0; i < sizeof(icons) / sizeof(icons[0]); ++i)
+        if (strlen(icons[i]) == length && memcmp(data, icons[i], length) == 0) return true;
+    return false;
+}
+
 inline bool parse(const uint8_t *data, size_t length, Bundle &out)
 {
     if (!data || length < 11 || length > MAX_BYTES) return false;
@@ -146,11 +163,10 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
             section.labelLength == 0 || section.labelLength > 48 ||
             section.iconLength == 0 || section.iconLength > 48 ||
             offset + section.idLength + section.labelLength + section.iconLength > length ||
-            !optionIdValid(data + offset, section.idLength) ||
+            !menuIdValid(data + offset, section.idLength) ||
             !utf8(data + offset + section.idLength, section.labelLength, 48) ||
-            !utf8(data + offset + section.idLength + section.labelLength, section.iconLength, 48))
+            !menuIconValid(data + offset + section.idLength + section.labelLength, section.iconLength))
             return false;
-        if (section.idLength == 10 && memcmp(data + offset, "os.settings", 10) == 0) return false;
         for (uint8_t j = 0; j < i; ++j) {
             if (out.menu[j].position == section.position ||
                 (out.menu[j].idLength == section.idLength &&

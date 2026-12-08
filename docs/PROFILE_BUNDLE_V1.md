@@ -1,6 +1,6 @@
-# HZSC/2 dossier bundle v1
+# HZSC/2 profile bundle v2
 
-The first deployable profile payload is a compact binary dossier bundle. It is intentionally narrower than the complete portable profile: it transfers the profile ID, the full rank catalog, the permission mask for every rank, the full group catalog, and default rank/group indices. Theme, navigation, boot branding, network configuration and map assets are not included yet and must not be reported as deployed.
+The deployable profile payload is a compact binary bundle. HZDP v2 transfers profile ID, app title and subtitle, the full rank catalog, permission mask for every rank, group catalog, and default rank/group indices. Theme palettes, navigation, network configuration and map assets are not included yet and must not be reported as deployed.
 
 ## Wire encoding
 
@@ -8,8 +8,10 @@ All integers are unsigned little-endian. The HZSC/2 frame layer carries the bund
 
 | Field | Encoding |
 |---|---|
-| Header | `HZDP`, version u8, rank count u8, group count u8, profile ID length u8 |
+| Header | `HZDP`, version u8 (=2), rank count u8, group count u8, profile ID length u8, app-title length u8, subtitle length u8 |
 | Profile ID | ASCII, 3–96 bytes |
+| App title | UTF-8, 1–80 bytes |
+| Subtitle | UTF-8, 0–120 bytes |
 | Defaults | default rank legacy index u8, default group legacy index u8 |
 | Rank | legacy index u8, permission mask u8, stable ID length u8, label length u8, ASCII ID bytes (1–63 bytes), UTF-8 label bytes |
 | Group | legacy index u8, stable ID length u8, label length u8, tag length u8, ASCII ID bytes (1–63 bytes), UTF-8 label bytes, tag bytes |
@@ -20,4 +22,4 @@ The host computes CRC-32/ISO-HDLC over the exact bundle bytes. HZSC/2 transfer c
 
 ## Scope
 
-This format is the first runtime milestone, not the final complete profile serialization. The remaining profile sections will be added through explicit versioned fields once their firmware runtime consumers are implemented. The JSON profile remains the editable source of truth in Service Center.
+This format is the first runtime milestone, not the final complete profile serialization. HZDP v2 keeps the editable JSON profile as the source of truth and deploys the current dossier plus branding runtime fields. The next bundle revision will add theme palettes and menu/navigation settings only together with their firmware consumers. The JSON profile remains the editable source of truth in Service Center.

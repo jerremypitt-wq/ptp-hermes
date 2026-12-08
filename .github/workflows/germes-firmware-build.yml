@@ -9,6 +9,11 @@ on:
       - 'fw/pio-constraints.txt'
       - 'tools/tests/test_firmware_build_envs.py'
       - 'tools/tests/test_usb_service_protocol_wire.py'
+      - 'tools/tests/test_profile_bundle.py'
+      - 'tools/tests/test_profile_bundle_wire.py'
+      - 'tools/service_center/**'
+      - 'profiles/**'
+      - 'src/germes/**'
   push:
     branches:
       - horizon-os
@@ -54,8 +59,10 @@ jobs:
             tools.tests.test_build_menu \
             tools.tests.test_build_auto_package \
             tools.tests.test_service_center_profiles \
+            tools.tests.test_profile_bundle \
             tools.tests.test_chat_contrast
           python tools/tests/test_dossier_identity_wire.py
+          python tools/tests/test_profile_bundle_wire.py
           python tools/tests/test_usb_service_protocol_wire.py
           python tools/tests/test_device_service_usb.py
 

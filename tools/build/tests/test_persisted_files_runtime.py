@@ -98,6 +98,14 @@ HARNESS = r'''#include "PortduinoFS.h"
 #include <cstdint>
 #include <cstring>
 #include <string>
+
+// This harness intentionally tests legacy config/map loading without an
+// installed portable profile. Keep the optional runtime at its built-in path.
+namespace HzDossierProfileRuntime {
+bool loaded() { return false; }
+uint8_t permissionMask(uint8_t) { return 0; }
+const char *groupTag(uint8_t) { return nullptr; }
+}
 fs::FS PortduinoFS;
 
 static void test_line_boundary() {

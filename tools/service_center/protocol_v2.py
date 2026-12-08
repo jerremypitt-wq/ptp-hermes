@@ -197,11 +197,20 @@ class ServiceClient:
 
     def request(self, command, payload=b"", timeout=None):
         payload = bytes(payload)
+        if command == CMD_HELLO:
+            self.negotiated = False
+        elif not self.negotiated:
+            raise ServiceProtocolError(
+                "HELLO negotiation must succeed before service commands",
+                status=STATUS_INVALID_STATE,
+            )
         if len(payload) > self.max_payload:
             raise FrameError(f"request payload exceeds negotiated limit: {len(payload)}")
         sequence = self._next_sequence()
         wire = encode_frame(REQUEST, command, sequence, payload)
-        self.link.write(wire)
+        written = self.link.write(wire)
+        if written is not None and written != len(wire):
+            raise OSError(f"short USB service write: {written}/{len(wire)} bytes")
         self.link.flush()
         wait = self.timeout if timeout is None else max(0.01, float(timeout))
         deadline = time.monotonic() + wait
@@ -228,6 +237,8 @@ class ServiceClient:
         raise TimeoutError(f"timeout waiting for HZSC/2 command 0x{command:04x}")
 
     def negotiate(self):
+        self.negotiated = False
+        self.parser.reset()
         response = self.request(CMD_HELLO, struct.pack("<BH", VERSION, self.max_payload))
         if len(response) != 3:
             raise ServiceProtocolError("HELLO response has an invalid length")
@@ -257,6 +268,11 @@ class ServiceClient:
             raise ServiceProtocolError("device reports an unsupported panel")
         if not isinstance(identity.get("version"), str) or not identity["version"]:
             raise ServiceProtocolError("device did not report a firmware version")
+        if identity.get("chip") != "esp32s3":
+            raise ServiceProtocolError("device reports an unsupported chip")
+        expected_board = f"elecrow-adv-{identity['panel']}"
+        if identity.get("board") != expected_board:
+            raise ServiceProtocolError("device panel and board identity do not match")
         return identity
 
     def get_status(self):

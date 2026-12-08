@@ -1,6 +1,6 @@
 # Map Studio migration audit
 
-**Status:** Stage A (source audit) completed; Map Stage M2 implementation started. Legacy Horizon importer and canonical format v3 are committed; host migration/regression tests passed. Windows packaging and simulated radio/map checks remain in progress.  
+**Status (2026-12-08):** source audit, canonical archive importer/format v3, georeference editing UI, and single-app Service Center integration (M1–M4) are implemented. Host tests passed at earlier checkpoints; latest packaging and simulated radio/map CI must be checked against the current branch head. Hardware map upload is not claimed.  
 **Date:** 2026-12-07  
 **Canonical repository:** `jerremypitt-wq/ptp-hermes`  
 **Scope:** existing Horizon Map Studio versus the current Hermes map editor/data model. This document records source inspection; it does not claim that the Horizon UI has already been ported.
@@ -97,8 +97,8 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 ## Known limitations / not yet claimed
 
 - This audit does not prove that the current uploader is safe in every power-loss/failure scenario.
-- The georeference UI is not yet integrated.
-- The Horizon archive importer and canonical format extension are not yet implemented.
+- The georeference UI is integrated into the embedded Map Studio editor; it remains editor-only metadata.
+- The Horizon legacy archive importer and canonical format extension are implemented and covered by host migration tests.
 - No actual PDA upload or hardware test has been performed as part of this audit.
 - This work does not include 7-inch firmware builds; that target remains deferred by product decision.
 
@@ -118,7 +118,7 @@ Recommended direction: keep the Hermes data model as canonical; add a backward-c
 
 - Commit `30b5b7d4fad4e70948ccea2e4fd952b8d600331f`: added WGS84 georeference editing mode to the existing Hermes map editor. The map canvas displays anchors; the side panel supports add/edit/delete; map-tab switching resets selection safely.
 - Commit `861a72c2740b1bab0a50c7d980f2f3c3b8cba0bc`: extended the real Tk smoke test to create an anchor, persist/reopen it and verify it is not present in the exported PDA data package.
-- **Verification pending:** Windows test/build workflow for the new GUI changes is running. No visual inspection or physical PDA upload is claimed.
+- **Historical verification note:** the Windows workflow for that GUI checkpoint was running when this entry was first written. Later M4 validation is recorded below. No physical PDA upload is claimed.
 
 
 ### 2026-12-07 — Map Stage M4: single-app integration

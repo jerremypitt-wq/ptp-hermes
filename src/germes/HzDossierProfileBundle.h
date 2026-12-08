@@ -194,7 +194,7 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         offset + themeIdLength + variantLength + 48 + 2 > length ||
         !optionIdValid(data + offset, themeIdLength)) return false;
     memcpy(out.paletteThemeId, data + offset, themeIdLength);
-    out.paletteThemeId[themeIdLength] = '\\0';
+    out.paletteThemeId[themeIdLength] = '\0';
     offset += themeIdLength;
     for (uint8_t i = 0; i < variantLength; ++i) {
         const uint8_t c = data[offset + i];
@@ -202,7 +202,7 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
               (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) return false;
         out.paletteVariant[i] = static_cast<char>(c);
     }
-    out.paletteVariant[variantLength] = '\\0';
+    out.paletteVariant[variantLength] = '\0';
     offset += variantLength;
     for (uint8_t i = 0; i < 16; ++i) {
         out.palette[i] = (static_cast<uint32_t>(data[offset]) << 16) |

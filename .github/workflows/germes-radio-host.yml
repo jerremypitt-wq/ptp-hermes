@@ -3,6 +3,7 @@ name: Germes radio boundary (host)
 on:
   pull_request:
     paths:
+      - 'tools/tests/**'
       - tools/tests/check_sx1262_radiolib.sh
       - tools/tests/test_native_sx1262_rx_runtime.py
       - tools/tests/fixtures/native_sx1262_rx/**

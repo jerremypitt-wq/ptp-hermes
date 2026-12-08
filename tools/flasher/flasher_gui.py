@@ -698,7 +698,7 @@ class App(tk.Tk):
         self.profile_group_combo = ttk.Combobox(
             rights_tab, textvariable=self.profile_group_var, state="readonly")
         self.profile_group_combo.grid(row=2, column=3, sticky="ew", pady=6)
-        ttk.Button(rights_tab, text="Редактировать звания и подразделения…",
+        ttk.Button(rights_tab, text="Справочники званий и подразделений",
                    command=self._profile_open_dossier_editor).grid(
             row=4, column=0, columnspan=4, sticky="ew", pady=(20, 7))
         ttk.Label(rights_tab, text="ПРАВА ДЛЯ ЗВАНИЯ", style="Section.TLabel").grid(
@@ -724,6 +724,11 @@ class App(tk.Tk):
         ttk.Button(rights_tab, text="Применить права к званию",
                    style="Primary.TButton", command=self._profile_apply_rank_permissions).grid(
             row=13, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+
+        self.profile_dossier_tab = ttk.Frame(self.profile_editor_notebook, padding=12)
+        self.profile_editor_notebook.add(self.profile_dossier_tab, text="Справочники")
+        self.profile_dossier_tab.columnconfigure(0, weight=1)
+        self.profile_dossier_tab.rowconfigure(0, weight=1)
 
         preview = ttk.Frame(page, style="Card.TFrame", padding=12)
         preview.grid(row=1, column=1, sticky="nsew")
@@ -823,18 +828,17 @@ class App(tk.Tk):
         self._refresh_profile_preview()
 
     def _profile_open_dossier_editor(self):
+        """Show rank/group dictionaries inside the Profile Designer workspace."""
         if not self.profile_model:
             return
-        window = tk.Toplevel(self)
-        window.title("Справочники досье — Horizon OS")
-        window.geometry("720x470")
-        window.transient(self)
-        window.columnconfigure(0, weight=1)
-        window.rowconfigure(0, weight=1)
+        window = self.profile_dossier_tab
+        self.profile_editor_notebook.select(window)
+        if getattr(self, "_profile_dossier_widgets_built", False):
+            return
+        self._profile_dossier_widgets_built = True
         notebook = ttk.Notebook(window)
-        notebook.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
+        notebook.grid(row=0, column=0, sticky="nsew")
         window._profile_dossier_notebook = notebook
-        self._profile_dossier_editor_window = window
         pages = {}
         for kind, title in (("rank", "Звания"), ("group", "Подразделения")):
             frame = ttk.Frame(notebook, padding=12)

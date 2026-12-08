@@ -294,4 +294,4 @@ Still in progress:
   IDs, permission updates, and invalid input. Windows Tk/EXE validation and
   the 3.5″/5.0″ firmware CI matrix are pending for this checkpoint.
 - Profile application to a device and signed organizer grants remain unimplemented.
-- Stable-key dossier receive now reserves `GM:DOSSIER2` on both broadcast and direct text, so a future negotiated unicast migration will not leak protocol frames into the chat. Legacy `GM:DOSSIER` remains broadcast-only. Transmit-side migration is intentionally gated: do not broadcast `GM:DOSSIER2` until capability negotiation/addressed delivery is implemented and tested against old clients.
+- Dossier wire protocol is single-format: `GM:DOSSIER2` stable rank/group IDs on broadcast and direct text. Numeric `GM:DOSSIER` is dropped, not displayed as chat. Devices move together by reflashing; no dual-beacon or capability negotiation is planned. The legacy on-device dossier directory format is retired in favor of v3 stable-key records.

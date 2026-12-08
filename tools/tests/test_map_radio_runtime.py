@@ -35,10 +35,10 @@ PRELUDE = r'''#include "PortduinoFS.h"
 fs::FS PortduinoFS;
 uint32_t clockMs = 1;
 uint32_t millis() { return clockMs; }
-constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
-constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
-constexpr const char *kDossier2BeaconPrefix = "GM:DOSSIER2:";
-constexpr size_t kDossier2BeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
+constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER2:";
+constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
+constexpr const char *kLegacyDossierPrefix = "GM:DOSSIER:";
+constexpr size_t kLegacyDossierPrefixLen = sizeof("GM:DOSSIER:") - 1;
 constexpr uint8_t kHzSendOk = 0;
 constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
@@ -134,8 +134,8 @@ public:
 
 MAIN = r'''
 int main() {
-    // Stable-key dossier frames are reserved protocol traffic on both
-    // broadcast and direct text. Legacy direct text remains ordinary chat.
+    // Only the stable-key dossier envelope is accepted on broadcast and DM.
+    // The retired numeric envelope is silently discarded.
     GermesView dossierRx; dossierRx.ownNode = 99;
     FakeUI dossierUi; dossierRx.ui = &dossierUi;
     uint32_t dossierTime = 1704067200;
@@ -151,13 +151,10 @@ int main() {
     assert(dossierRx.dossierBeacons == 2 && dossierRx.lastDossierCanReply);
     assert(dossierRx.store.messages == 0 && dossierUi.messages == 0);
     deliverDossier(99, "GM:DOSSIER:1:3:Callsign");
-    assert(dossierRx.dossierBeacons == 2 && dossierRx.store.messages == 1);
+    assert(dossierRx.dossierBeacons == 2 && dossierRx.store.messages == 0);
+    assert(dossierUi.messages == 0 && GermesSound::instance().plays == 0);
     deliverDossier(0xFFFFFFFFu, stableFrame, true);
     assert(dossierRx.dossierBeacons == 3 && !dossierRx.lastDossierCanReply);
-    // The legacy direct frame above is intentionally ordinary chat and emits
-    // a sound; isolate the existing map-path assertions from that fixture.
-    assert(GermesSound::instance().plays == 1);
-    GermesSound::instance().plays = 0;
 
     GermesView tx; tx.ownNode = 42;
     GmPoi p; strcpy(p.id, "42-7"); p.type = 1; p.tab = 77; p.name = "Roof";

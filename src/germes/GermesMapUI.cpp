@@ -1492,7 +1492,7 @@ void GermesUI::mapSaveForm(void)
         vis = 1; // даже при подменённом виджете чужая копия остаётся личной
     bool shared = (vis != 1); // личная - только та, что «частная»
     GermesConfig &cfg = GermesConfig::instance();
-    uint8_t dest = mapFormDestination(m->formDest);
+    uint8_t dest = mapFormDestination(m, m->formDest);
     if (dest > 1)
         dest = cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiCreateGlobal) ? 0 : 1;
     const bool editing = m->formEditId[0] != '\0';

@@ -12,7 +12,8 @@ namespace HzDossierProfileMap {
 inline bool rankKnown(const char *key, uint8_t &index)
 {
     if (!key || !HzDossierIdentity::validKey(key, strlen(key))) return false;
-    if (HzDossierProfileRuntime::rankIndexForKey(key, index)) return true;
+    if (HzDossierProfileRuntime::loaded())
+        return HzDossierProfileRuntime::rankIndexForKey(key, index);
     for (uint8_t i = 0; i < 4; ++i) {
         char expected[16];
         snprintf(expected, sizeof(expected), "rank.%u", (unsigned)i);
@@ -33,8 +34,9 @@ inline uint8_t rankIndex(const char *key)
 inline bool rankKey(uint8_t index, char *out, size_t capacity)
 {
     if (!out || capacity == 0) return false;
-    const char *profileId = HzDossierProfileRuntime::rankId(index);
-    if (profileId) {
+    if (HzDossierProfileRuntime::loaded()) {
+        const char *profileId = HzDossierProfileRuntime::rankId(index);
+        if (!profileId) return false;
         const int length = snprintf(out, capacity, "%s", profileId);
         return length > 0 && static_cast<size_t>(length) < capacity;
     }
@@ -46,8 +48,9 @@ inline bool rankKey(uint8_t index, char *out, size_t capacity)
 inline bool groupKey(uint8_t index, char *out, size_t capacity)
 {
     if (!out || capacity == 0) return false;
-    const char *profileId = HzDossierProfileRuntime::groupId(index);
-    if (profileId) {
+    if (HzDossierProfileRuntime::loaded()) {
+        const char *profileId = HzDossierProfileRuntime::groupId(index);
+        if (!profileId) return false;
         const int length = snprintf(out, capacity, "%s", profileId);
         return length > 0 && static_cast<size_t>(length) < capacity;
     }
@@ -59,7 +62,8 @@ inline bool groupKey(uint8_t index, char *out, size_t capacity)
 inline bool groupIndex(const char *key, uint8_t &index)
 {
     if (!key || !HzDossierIdentity::validKey(key, strlen(key))) return false;
-    if (HzDossierProfileRuntime::groupIndexForKey(key, index)) return true;
+    if (HzDossierProfileRuntime::loaded())
+        return HzDossierProfileRuntime::groupIndexForKey(key, index);
     static const char prefix[] = "group.hermes.";
     if (strncmp(key, prefix, sizeof(prefix) - 1) != 0) return false;
     const char *number = key + sizeof(prefix) - 1;

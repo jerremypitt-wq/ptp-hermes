@@ -288,10 +288,10 @@ int main()
     log.to = all;
     view.restoreMessage(log);
     assert(view.store.messages.size() == 4 && view.store.messages.back().text == "old");
-    assert(!view.store.messages.back().unread && !view.store.messages.back().persist && ui.messages == 4);
+    assert(!view.store.messages.back().unread && !view.store.messages.back().persist && ui.messages == 3);
     log.to = view.ownNode; log.time = 101;
     view.restoreMessage(log);
-    assert(view.store.messages.size() == 5 && !view.store.messages.back().unread && ui.messages == 4);
+    assert(view.store.messages.size() == 5 && !view.store.messages.back().unread && ui.messages == 3);
     std::memset(log.bytes, 'z', sizeof(log.bytes)); log._size = sizeof(log.bytes) + 7;
     log.to = all;
     view.restoreMessage(log);

@@ -58,8 +58,13 @@ def run(app):
                  "firmware version ordering must compare numeric components")
         _require(app.firmware_version_combo.winfo_exists(),
                  "embedded firmware version catalog control was not constructed")
-        _require(len(app.firmware_version_combo.cget("values")) == 0,
-                 "empty repository catalog should not invent firmware versions")
+        catalog_versions = app.firmware_version_combo.cget("values")
+        if bundled:
+            _require(len(catalog_versions) > 0 and app.pkg is not None,
+                     "embedded firmware packages did not populate the version selector")
+        else:
+            _require(len(catalog_versions) == 0,
+                     "empty repository catalog should not invent firmware versions")
         app.firmware_target_var.set("5.0″ · RGB")
         app._select_embedded_firmware()
         _require("5.0″ · RGB · 800×480" in app.pkg_info.cget("text"),

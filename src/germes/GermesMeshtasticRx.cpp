@@ -88,9 +88,9 @@ void GmMeshtasticRx::deviceMetrics(IHzRadioRx &sink, uint32_t node, const meshta
 }
 
 void GmMeshtasticRx::text(IHzRadioRx &sink, uint32_t from, uint32_t to, uint8_t channel, const char *message,
-                          uint32_t &timestamp, bool restored)
+                          uint32_t &timestamp, bool restored, const HzRxPacketAuth &transportAuth)
 {
-    HzRxText event{from, to, channel, message, timestamp, restored};
+    HzRxText event{from, to, channel, message, timestamp, restored, transportAuth};
     sink.onRadioText(event);
     // ViewController пишет сообщение в свой журнал ПОСЛЕ callback и использует
     // эту метку. Поэтому изменение времени обязательно вернуть вызывающему.

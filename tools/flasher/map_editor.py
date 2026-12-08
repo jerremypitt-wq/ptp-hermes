@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Окно отдельного GermesMapEditor: набор карт и стартовых точек."""
+"""Map Studio child window: multi-map projects, POIs and WGS84 anchors."""
 import io
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -15,7 +15,7 @@ class MapEditor(tk.Toplevel):
 
     def __init__(self, parent, on_upload):
         super().__init__(parent)
-        self.title("Гермес — редактор карты и стартовых точек")
+        self.title("Сервисный Центр Горизонт — Map Studio")
         width = max(900, min(1180, self.winfo_screenwidth() - 60))
         height = max(620, min(790, self.winfo_screenheight() - 100))
         self.geometry(f"{width}x{height}")
@@ -35,6 +35,10 @@ class MapEditor(tk.Toplevel):
         self.drag_index = None
         self.dragged = False
         self._syncing_list = False
+        self.geo_mode = False
+        self.geo_selected = None
+        self.geo_pending = None
+        self._syncing_geo = False
         self._build()
         self.protocol("WM_DELETE_WINDOW", self.close_editor)
 
@@ -73,6 +77,8 @@ class MapEditor(tk.Toplevel):
         self.next_id_label = ttk.Label(options, text="")
         self.next_id_label.pack(side=tk.LEFT, padx=10)
         ttk.Button(options, text="Следующий ID…", command=self.set_next_id).pack(side=tk.LEFT)
+        self.geo_mode_btn = ttk.Button(options, text="Геопривязка", command=self.toggle_geo_mode)
+        self.geo_mode_btn.pack(side=tk.LEFT, padx=8)
         ttk.Button(options, text="ЭКСПОРТ ZIP ДАННЫХ", command=self.export_zip).pack(side=tk.RIGHT, padx=3)
 
         ttk.Label(self, text="Левая кнопка: выбрать точку; пустая карта: место новой точки. "
@@ -146,8 +152,181 @@ class MapEditor(tk.Toplevel):
         self.apply_btn = ttk.Button(buttons, text="Добавить / сохранить точку", command=self.apply)
         self.apply_btn.pack(side=tk.LEFT, padx=2)
         ttk.Button(buttons, text="Удалить точку", command=self.delete).pack(side=tk.LEFT, padx=2)
+        self.points_panel = right
+        self.geo_panel = self._build_geo_panel(main)
+        self.geo_panel.grid_remove()
         self.status = tk.StringVar(value="Открой JPG 3:2 от 480×320 до 1281×854 или сохранённый проект.")
         ttk.Label(self, textvariable=self.status, wraplength=1050).pack(fill=tk.X, padx=12, pady=6)
+
+    def _build_geo_panel(self, main):
+        panel = ttk.Frame(main, padding=10)
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(2, weight=1)
+        ttk.Label(panel, text="ГЕОПРИВЯЗКА · текущая карта",
+                  font=("Arial", 11, "bold")).grid(row=0, column=0, sticky="w")
+        self.geo_count = ttk.Label(panel, text="0/20 опорных точек")
+        self.geo_count.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.geo_list = tk.Listbox(panel, height=7, exportselection=False)
+        self.geo_list.grid(row=2, column=0, sticky="nsew", pady=(5, 10))
+        self.geo_list.bind("<<ListboxSelect>>", self._geo_from_list)
+        card = ttk.LabelFrame(panel, text="Опорная точка · WGS84", padding=9)
+        card.grid(row=3, column=0, sticky="ew")
+        card.columnconfigure(1, weight=1)
+        self.geo_name = tk.StringVar()
+        self.geo_x = tk.StringVar()
+        self.geo_y = tk.StringVar()
+        self.geo_lat = tk.StringVar()
+        self.geo_lon = tk.StringVar()
+        self.geo_x_label = ttk.Label(card, text="X")
+        self.geo_y_label = ttk.Label(card, text="Y")
+        for row, (caption, variable) in enumerate((
+                ("Название", self.geo_name), ("X", self.geo_x), ("Y", self.geo_y),
+                ("Широта", self.geo_lat), ("Долгота", self.geo_lon))):
+            label = self.geo_x_label if caption == "X" else self.geo_y_label if caption == "Y" else ttk.Label(card, text=caption)
+            label.grid(row=row, column=0, sticky="w", pady=3)
+            entry = ttk.Entry(card, textvariable=variable)
+            entry.grid(row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
+            if caption == "Широта":
+                self.geo_lat_entry = entry
+        ttk.Label(card, text="Кликни по карте, чтобы задать пиксель X/Y; затем введи координаты в десятичных градусах.",
+                  wraplength=260).grid(row=5, column=0, columnspan=2, sticky="w", pady=(5, 2))
+        buttons = ttk.Frame(card)
+        buttons.grid(row=6, column=0, columnspan=2, sticky="ew", pady=8)
+        ttk.Button(buttons, text="Добавить / сохранить", command=self.geo_apply).pack(side=tk.LEFT, padx=2)
+        ttk.Button(buttons, text="Удалить", command=self.geo_delete).pack(side=tk.LEFT, padx=2)
+        return panel
+
+    def toggle_geo_mode(self):
+        if self.busy or not self.project:
+            return
+        if not self._commit_form():
+            return
+        self.geo_mode = not getattr(self, "geo_mode", False)
+        self.geo_selected = self.geo_pending = None
+        if getattr(self, "geo_mode", False):
+            self.points_panel.grid_remove()
+            self.geo_panel.grid(row=0, column=1, sticky="nsew")
+            self.geo_mode_btn.configure(text="Стартовые точки")
+            self._geo_fill()
+            self._geo_refresh()
+            self.set_status("Геопривязка: кликни по карте, введи широту/долготу. Эти данные остаются только в .hzmap и не отправляются на ПДА.")
+        else:
+            self.geo_panel.grid_remove()
+            self.points_panel.grid()
+            self.geo_mode_btn.configure(text="Геопривязка")
+            self._refresh_list()
+            self.set_status("Режим стартовых точек.")
+
+    def _geo_form_changed(self):
+        if not self.project or self.geo_selected is None:
+            return bool(self.geo_name.get().strip() or self.geo_lat.get().strip() or self.geo_lon.get().strip())
+        anchors = self.map_set.tab(self.tab_id).anchors
+        if not 0 <= self.geo_selected < len(anchors):
+            return True
+        anchor = anchors[self.geo_selected]
+        return (self.geo_name.get() != anchor["name"] or self.geo_x.get() != str(anchor["x"]) or
+                self.geo_y.get() != str(anchor["y"]) or self.geo_lat.get() != str(anchor["lat"]) or
+                self.geo_lon.get() != str(anchor["lon"]))
+
+    def _geo_fill(self, index=None):
+        anchor = self.map_set.tab(self.tab_id).anchors[index] if index is not None and self.map_set else None
+        self.geo_name.set(anchor["name"] if anchor else "")
+        self.geo_x.set(str(anchor["x"] if anchor else self.geo_pending[0] if self.geo_pending else ""))
+        self.geo_y.set(str(anchor["y"] if anchor else self.geo_pending[1] if self.geo_pending else ""))
+        self.geo_lat.set(str(anchor["lat"]) if anchor else "")
+        self.geo_lon.set(str(anchor["lon"]) if anchor else "")
+        if self.project:
+            self.geo_x_label.configure(text=f"X (0–{self.project.width - 1})")
+            self.geo_y_label.configure(text=f"Y (0–{self.project.height - 1})")
+
+    def _geo_refresh(self):
+        if not self.map_set:
+            return
+        self._syncing_geo = True
+        self.geo_list.delete(0, tk.END)
+        anchors = self.map_set.tab(self.tab_id).anchors
+        for i, anchor in enumerate(anchors, 1):
+            self.geo_list.insert(tk.END, f"{i:02d}  {anchor['name']} · {anchor['lat']:.6f}, {anchor['lon']:.6f}")
+        if self.geo_selected is not None and self.geo_selected < len(anchors):
+            self.geo_list.selection_set(self.geo_selected)
+            self.geo_list.see(self.geo_selected)
+        self.geo_count.configure(text=f"{len(anchors)}/20 опорных точек")
+        self._syncing_geo = False
+        self._draw_points()
+
+    def _geo_commit(self, explicit=False):
+        if self.busy or not self.project:
+            return False
+        if (self.geo_selected is None and not self.geo_name.get().strip() and
+                not self.geo_lat.get().strip() and not self.geo_lon.get().strip() and not explicit):
+            return True
+        try:
+            try:
+                anchor = {"name": self.geo_name.get().strip(), "x": int(self.geo_x.get()),
+                          "y": int(self.geo_y.get()),
+                          "lat": float(self.geo_lat.get().strip().replace(",", ".")),
+                          "lon": float(self.geo_lon.get().strip().replace(",", "."))}
+            except ValueError as exc:
+                raise ValueError("Укажи название, целые пиксели X/Y и широту/долготу в десятичных градусах.") from exc
+            anchors = self.map_set.tab(self.tab_id).anchors
+            updated = anchors.copy()
+            if self.geo_selected is None:
+                updated.append(anchor)
+            else:
+                updated[self.geo_selected] = anchor
+            updated = editor_data.validate_anchors(updated, self.project.width, self.project.height)
+            if updated != anchors:
+                self.map_set.tab(self.tab_id).anchors = updated
+                self.geo_selected = len(updated) - 1 if self.geo_selected is None else self.geo_selected
+                self.geo_pending = None
+                self.dirty = True
+                self._geo_fill(self.geo_selected)
+                self._geo_refresh()
+                self.set_status("Геопривязка сохранена в проекте. На ПДА она не передаётся.")
+            return True
+        except ValueError as exc:
+            messagebox.showerror("Геопривязка", str(exc), parent=self)
+            return False
+
+    def geo_apply(self):
+        if not self.busy:
+            self._geo_commit(explicit=True)
+
+    def geo_delete(self):
+        if self.busy or self.geo_selected is None or not self.project:
+            return
+        if not messagebox.askyesno("Удалить привязку", "Удалить выбранную опорную точку?", parent=self):
+            return
+        anchors = self.map_set.tab(self.tab_id).anchors
+        del anchors[self.geo_selected]
+        self.geo_selected = self.geo_pending = None
+        self._geo_fill()
+        self._geo_refresh()
+        self.dirty = True
+        self.set_status("Геопривязка удалена. Сохрани .hzmap, чтобы закрепить изменение.")
+
+    def _geo_select(self, index):
+        if index is not None and index == self.geo_selected:
+            return True
+        if not self._geo_commit():
+            self._geo_refresh()
+            return False
+        self.geo_selected = index
+        self.geo_pending = None
+        self._geo_fill(index)
+        self._geo_refresh()
+        return True
+
+    def _geo_from_list(self, _event):
+        if self._syncing_geo or not self.geo_list.curselection():
+            return
+        index = self.geo_list.curselection()[0]
+        if self._geo_select(index):
+            anchor = self.map_set.tab(self.tab_id).anchors[index]
+            self.canvas.xview_moveto(max(0, (anchor["x"] * self.scale -
+                self.canvas.winfo_width() / 2) / (self.project.width * self.scale)))
+            self.canvas.yview_moveto(max(0, (anchor["y"] * self.scale -
+                self.canvas.winfo_height() / 2) / (self.project.height * self.scale)))
 
     def set_status(self, text):
         self.status.set(text)
@@ -168,7 +347,8 @@ class MapEditor(tk.Toplevel):
                 self.comment.get("1.0", "end-1c") != point["comment"])
 
     def _discard_ok(self):
-        return not (self.dirty or self._form_changed()) or messagebox.askyesno(
+        changed = self._geo_form_changed() if getattr(self, "geo_mode", False) else self._form_changed()
+        return not (self.dirty or changed) or messagebox.askyesno(
             "Несохранённый проект", "Несохранённые изменения пропадут. Продолжить?", parent=self)
 
     def _set_project(self, project, path=None):
@@ -178,6 +358,7 @@ class MapEditor(tk.Toplevel):
         self.project_path = path
         self.dirty = path is None
         self.panel_combo.set(project.panel)
+        self.geo_selected = self.geo_pending = None
         self._activate_tab(0)
 
     def _refresh_tabs(self):
@@ -191,6 +372,7 @@ class MapEditor(tk.Toplevel):
 
     def _activate_tab(self, tab_id):
         self.tab_id = tab_id
+        self.geo_selected = self.geo_pending = None
         self.project = self.map_set.tab(tab_id).project
         project = self.project
         self.x_label.config(text=f"X (0–{project.width - 1})")
@@ -202,6 +384,8 @@ class MapEditor(tk.Toplevel):
         self._refresh_tabs()
         self._redraw_image()
         self._refresh_list()
+        self._geo_fill()
+        self._geo_refresh()
         out_w, out_h = editor_data.poi_pack.output_size(project.width, project.height)
         self.set_status(f"Карта ID {tab_id}: JPG {project.width}×{project.height}; на ПДА {out_w}×{out_h}. "
                         f"Всего точек: {self.map_set.point_count()}/50.")
@@ -336,7 +520,7 @@ class MapEditor(tk.Toplevel):
         if self.busy or not self._discard_ok():
             return
         path = filedialog.askopenfilename(parent=self, title="Открой проект карты",
-                                          filetypes=[("Проект Гермеса", "*.hzmap"), ("Все файлы", "*.*")])
+                                          filetypes=[("Проект карты Horizon OS", "*.hzmap"), ("Все файлы", "*.*")])
         if path:
             try:
                 self._set_project(editor_data.MapSetProject.load(path), path)
@@ -348,7 +532,7 @@ class MapEditor(tk.Toplevel):
             return False
         path = self.project_path or filedialog.asksaveasfilename(
             parent=self, title="Сохранить редактируемый проект", defaultextension=".hzmap",
-            filetypes=[("Проект Гермеса", "*.hzmap")])
+            filetypes=[("Проект карты Horizon OS", "*.hzmap")])
         if not path:
             return False
         try:
@@ -374,6 +558,7 @@ class MapEditor(tk.Toplevel):
 
     def _draw_points(self):
         self.canvas.delete("points")
+        self.canvas.delete("geo")
         if not self.project:
             return
         for index, p in enumerate(self.project.points):
@@ -388,10 +573,23 @@ class MapEditor(tk.Toplevel):
             self.canvas.create_text(p["x"] * self.scale, p["y"] * self.scale - 17,
                                     text=p["name"], anchor="s", fill="white",
                                     font=("Courier New", 11, "bold"), tags="points")
-        if self.pending is not None:
+        if self.pending is not None and not getattr(self, "geo_mode", False):
             sx, sy = (n * self.scale for n in self.pending)
             self.canvas.create_line(sx-9, sy, sx+9, sy, fill="white", width=2, tags="points")
             self.canvas.create_line(sx, sy-9, sx, sy+9, fill="white", width=2, tags="points")
+        if getattr(self, "geo_mode", False) and self.map_set:
+            for i, anchor in enumerate(self.map_set.tab(self.tab_id).anchors):
+                sx, sy = anchor["x"] * self.scale, anchor["y"] * self.scale
+                radius = 11 if i == self.geo_selected else 8
+                self.canvas.create_polygon(sx, sy-radius, sx+radius, sy, sx, sy+radius, sx-radius, sy,
+                                           fill="#09b80f", outline="white" if i == self.geo_selected else "#101c10",
+                                           width=2, tags="geo")
+                self.canvas.create_text(sx, sy, text=str(i + 1), fill="black",
+                                        font=("Arial", 9, "bold"), tags="geo")
+            if self.geo_pending:
+                sx, sy = (n * self.scale for n in self.geo_pending)
+                self.canvas.create_line(sx-11, sy, sx+11, sy, fill="#09b80f", width=2, tags="geo")
+                self.canvas.create_line(sx, sy-11, sx, sy+11, fill="#09b80f", width=2, tags="geo")
 
     def _refresh_list(self):
         self._syncing_list = True
@@ -432,6 +630,8 @@ class MapEditor(tk.Toplevel):
                                           self.project.width, self.project.height)
 
     def _commit_form(self, explicit=False):
+        if getattr(self, "geo_mode", False):
+            return self._geo_commit(explicit)
         if self.busy or not self.project:
             return False
         if self.selected is None and not self.name.get().strip() and not explicit:
@@ -510,6 +710,20 @@ class MapEditor(tk.Toplevel):
         if self.busy:
             return
         xy = self._map_pos(event)
+        if getattr(self, "geo_mode", False):
+            if not xy:
+                return
+            anchors = self.map_set.tab(self.tab_id).anchors
+            radius = max(12, round(14 / self.scale))
+            hits = [((a["x"] - xy[0]) ** 2 + (a["y"] - xy[1]) ** 2, i)
+                    for i, a in enumerate(anchors)]
+            index = min((pair for pair in hits if pair[0] <= radius ** 2), default=(0, None))[1]
+            if self._geo_select(index) and index is None:
+                self.geo_pending = xy
+                self._geo_fill()
+                self._draw_points()
+                self.set_status(f"Опорная точка: пиксель X={xy[0]}, Y={xy[1]}. Введи широту и долготу.")
+            return
         if not xy:
             return
         index = self._hit(xy)
@@ -525,6 +739,8 @@ class MapEditor(tk.Toplevel):
             self.set_status(f"Место: x{xy[0]}, y{xy[1]}. Заполни карточку и нажми «Добавить / сохранить». ")
 
     def motion(self, event):
+        if getattr(self, "geo_mode", False):
+            return
         if self.busy or self.drag_index is None or not self.project:
             return
         xy = self._map_pos(event)
@@ -540,6 +756,8 @@ class MapEditor(tk.Toplevel):
             self._draw_points()
 
     def release(self, _event):
+        if getattr(self, "geo_mode", False):
+            return
         if self.dragged:
             self._refresh_list()
         self.drag_index = None
@@ -547,6 +765,10 @@ class MapEditor(tk.Toplevel):
 
     def double_click(self, event):
         if self.busy:
+            return
+        if getattr(self, "geo_mode", False):
+            self.press(event)
+            self.geo_lat_entry.focus_set()
             return
         xy = self._map_pos(event)
         if xy and self._hit(xy) is None and self._select(None):

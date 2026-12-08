@@ -6,6 +6,8 @@ on:
       - build.bat
       - package.bat
       - tools/flasher/**
+      - tools/flasher/tests/test_firmware_catalog.py
+      - tools/flasher/build_firmware_catalog.py
       - fw/overlay.py
       - tools/tests/test_overlay_storage.py
       - tools/tests/fixtures/overlay/**
@@ -17,9 +19,12 @@ on:
       - tools/tests/test_build_menu.py
       - tools/tests/test_build_bat_windows.py
       - tools/tests/test_map_editor_handlers.py
+      - tools/tests/test_service_center_profiles.py
+      - tools/service_center/**
+      - profiles/**
       - .github/workflows/germes-flasher-windows.yml
   push:
-    branches: [main]
+    branches: [main, fix/35-portrait-menu-channels]
     paths:
       - build.bat
       - package.bat
@@ -35,11 +40,20 @@ on:
       - tools/tests/test_build_menu.py
       - tools/tests/test_build_bat_windows.py
       - tools/tests/test_map_editor_handlers.py
+      - tools/tests/test_service_center_profiles.py
+      - tools/service_center/**
+      - profiles/**
       - .github/workflows/germes-flasher-windows.yml
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Keep only the newest desktop build for this branch/PR; old queued builds
+# should not delay verification of the current commit.
+concurrency:
+  group: horizon-service-center-windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   flasher:
@@ -69,8 +83,11 @@ jobs:
             'tools/flasher/tests/test_tk_smoke.py',
             'tools/flasher/tests/test_desktop_split.py',
             'tools/flasher/tests/test_flasher.py',
+            'tools/flasher/tests/test_firmware_catalog.py',
+            'tools/tests/test_dossier_identity_wire.py',
             'tools/tests/test_overlay_storage.py',
             'tools/tests/test_map_editor_handlers.py',
+            'tools/tests/test_service_center_profiles.py',
             'tools/tests/test_build_auto_package.py',
             'tools/tests/test_build_menu.py',
             'tools/tests/test_build_bat_windows.py'
@@ -92,10 +109,13 @@ jobs:
       - name: Smoke test frozen GUI and CLI
         shell: pwsh
         run: |
-          $gui = Start-Process -FilePath 'tools\flasher\dist\GermesFlasher.exe' -ArgumentList '--self-test' -PassThru
-          if (-not $gui.WaitForExit(120000)) {
+          $gui = Start-Process -FilePath 'tools\flasher\dist\HorizonServiceCenter.exe' -ArgumentList '--self-test' -PassThru
+          if (-not $gui.WaitForExit(90000)) {
             $gui.Kill()
-            Write-Output '::error::Frozen GUI self-test timed out'
+            $log = Get-ChildItem -Path $env:TEMP -Filter 'hzflash-selftest-*.txt' -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            $details = if ($log) { Get-Content -LiteralPath $log.FullName -Raw } else { 'No self-test stack trace was produced.' }
+            $details = $details -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+            Write-Output "::error::Frozen GUI self-test timed out%0A$details"
             exit 1
           }
           if ($gui.ExitCode -ne 0) {
@@ -105,26 +125,14 @@ jobs:
             Write-Output "::error::Frozen GUI self-test failed%0A$details"
             exit 1
           }
-          $editor = Start-Process -FilePath 'tools\flasher\dist\GermesMapEditor.exe' -ArgumentList '--self-test' -PassThru
-          if (-not $editor.WaitForExit(120000)) {
-            $editor.Kill()
-            Write-Output '::error::Frozen map editor self-test timed out'
-            exit 1
-          }
-          if ($editor.ExitCode -ne 0) {
-            Get-ChildItem -Path $env:TEMP -Filter 'hzmap-error-*.txt' -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content
-            Write-Output '::error::Frozen map editor self-test failed'
-            exit 1
-          }
-          & tools\flasher\dist\GermesFlasher-CLI.exe --list-ports --no-pause
+          & tools\flasher\dist\HorizonServiceCenter-CLI.exe --list-ports --no-pause
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: Germes-Desktop-Windows
+          name: Horizon-Service-Center-Windows
           path: |
-            tools/flasher/dist/GermesFlasher.exe
-            tools/flasher/dist/GermesFlasher-CLI.exe
-            tools/flasher/dist/GermesMapEditor.exe
+            tools/flasher/dist/HorizonServiceCenter.exe
+            tools/flasher/dist/HorizonServiceCenter-CLI.exe
             tools/flasher/README-BUYER.txt
           if-no-files-found: error
           retention-days: 14

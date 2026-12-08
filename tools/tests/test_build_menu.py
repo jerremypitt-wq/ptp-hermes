@@ -45,21 +45,23 @@ class BuildMenuTests(unittest.TestCase):
         options = {
             "1": (["35"], "--panel 35"),
             "2": (["50"], "--panel 50"),
-            "3": (["70"], "--panel 70"),
-            "4": (["35", "50", "70"], "--all"),
+            "3": (["35", "50"], "--all"),
         }
         for answer, (panels, package_args) in options.items():
             with self.subTest(answer=answer):
                 # The interactive choice must override a different GERMES_ENV.
                 code, trace, output, calls = run_build(
-                    ["--choose"], [answer], default_env=build.ENVS["70"])
+                    ["--choose"], [answer], default_env=build.ENVS["50"])
                 self.assertEqual(code, 0)
                 self.assertEqual(calls, 1)
                 self.assertEqual(trace, [("check",)] + [entry for panel in panels for entry in (
                     ("maps", panel, None), ("build", panel, True))])
-                self.assertIn(f"package.bat {package_args}", output)
-                self.assertIn(f"{package_args}.", output)
-                self.assertNotIn("35|50|70", output)
+                if len(panels) == 1:
+                    self.assertIn(f"package.bat {package_args}", output)
+                else:
+                    for panel in panels:
+                        self.assertIn(f"package.bat --panel {panel}", output)
+                self.assertNotIn("7.0", output)
 
     def test_invalid_or_empty_choice_reprompts_and_never_defaults_to_seven(self):
         code, trace, output, calls = run_build(["--choose"], ["", "wrong", " 2 "])
@@ -82,11 +84,10 @@ class BuildMenuTests(unittest.TestCase):
         cases = [
             (["--choose", "--panel", "35"], ["35"], True, None),
             (["--choose", "--env", build.ENVS["50"], "--no-fs"], ["50"], False, None),
-            (["--choose", "--all", "--game", "map set/Карта"], ["35", "50", "70"], True,
+            (["--choose", "--all", "--game", "map set/Карта"], ["35", "50"], True,
              "map set/Карта"),
             (["--choose", "35", "--game", "map set/Карта"], ["35"], True, "map set/Карта"),
             (["--choose", "50", "--no-fs"], ["50"], False, None),
-            (["--choose", "70"], ["70"], True, None),
         ]
         for args, panels, with_fs, source in cases:
             with self.subTest(args=args):
@@ -99,13 +100,15 @@ class BuildMenuTests(unittest.TestCase):
                         expected.append(("maps", panel, source))
                     expected.append(("build", panel, with_fs))
                 self.assertEqual(trace, expected)
-                package_args = "--panel " + panels[0] if len(panels) == 1 else "--all"
-                self.assertIn(f"package.bat {package_args}", output)
+                for panel in panels:
+                    package_command = f"package.bat --panel {panel}"
+                    self.assertIn(package_command, output)
+                    if not with_fs:
+                        self.assertIn(package_command + " --no-fs", output)
+                    else:
+                        self.assertNotIn(package_command + " --no-fs", output)
                 if not with_fs:
-                    self.assertIn(f"package.bat {package_args} --no-fs", output)
                     self.assertIn("--no-fs не обновляет образ ФС", output)
-                else:
-                    self.assertNotIn(f"package.bat {package_args} --no-fs", output)
 
     def test_non_selector_options_still_ask_and_are_forwarded(self):
         code, trace, output, calls = run_build(
@@ -114,24 +117,31 @@ class BuildMenuTests(unittest.TestCase):
         self.assertEqual(calls, 1)
         self.assertEqual(trace, [("check",), ("maps", "35", "map directory"), ("build", "35", True)])
         self.assertIn("package.bat --panel 35", output)
-        code, trace, _, calls = run_build(["--choose", "--no-fs"], ["4"])
+        code, trace, _, calls = run_build(["--choose", "--no-fs"], ["3"])
         self.assertEqual((code, calls), (0, 1))
         self.assertEqual(trace, [("check",), ("build", "35", False),
-                                 ("build", "50", False), ("build", "70", False)])
+                                 ("build", "50", False)])
 
     def test_direct_build_without_choose_preserves_previous_environment_default(self):
-        for env, panel in ((build.ENVS["35"], "35"), (build.ENVS["70"], "70")):
+        for env, panel in ((build.ENVS["35"], "35"), (build.ENVS["50"], "50")):
             with self.subTest(env=env):
                 code, trace, output, calls = run_build([], default_env=env)
                 self.assertEqual((code, calls), (0, 0))
                 self.assertEqual(trace[-1], ("build", panel, True))
                 self.assertIn(f"package.bat --panel {panel}", output)
 
+    def test_dormant_7_inch_environment_is_rejected_before_build(self):
+        code, trace, output, calls = run_build([], default_env="elecrow-adv-70-germes")
+        self.assertEqual(code, 1)
+        self.assertEqual(trace, [])
+        self.assertEqual(calls, 0)
+        self.assertIn("7.0 временно отключена", output)
+
     def test_conflicting_selectors_fail_before_prompt_or_work(self):
         for args in (["--choose", "--all", "--panel", "35"],
                      ["--choose", "35", "--all"],
                      ["--choose", "50", "--env", build.ENVS["35"]],
-                     ["--choose", "70", "--panel", "70"]):
+                     ["--choose", "35", "--panel", "50"]):
             with self.subTest(args=args):
                 code, trace, output, calls = run_build(args)
                 self.assertNotEqual(code, 0)

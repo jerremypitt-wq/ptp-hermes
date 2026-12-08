@@ -30,11 +30,10 @@ def load_build_mod():
 
 def main(argv=None, root=None):
     ap = argparse.ArgumentParser(description="ZIP-пакет прошивки (шаг 2 из 2).")
-    ap.add_argument("panel_short", nargs="?", choices=["35", "50", "70"],
-                    help="краткая форма выбора панели: 35, 50 или 70")
-    ap.add_argument("--panel", choices=["35", "50", "70"], default=None,
-                    help='под какую плату пакет: 35 (3.5"), 50 (5.0"), '
-                         '70 (7.0"). По умолчанию - из --env или GERMES_ENV')
+    ap.add_argument("panel_short", nargs="?", choices=["35", "50"],
+                    help="краткая форма выбора панели: 35 или 50")
+    ap.add_argument("--panel", choices=["35", "50"], default=None,
+                    help='под какую плату пакет: 35 (3.5"), 50 (5.0"). По умолчанию - из --env или GERMES_ENV')
     ap.add_argument("--env", default=None,
                     help="env PlatformIO напрямую (альтернатива --panel)")
     ap.add_argument("--all", action="store_true",
@@ -90,10 +89,18 @@ def main(argv=None, root=None):
     elif args.panel:
         panels = [args.panel]
     elif args.env:
-        panels = [hzbuild.panel_of_env(args.env) or "70"]
+        panel = hzbuild.panel_of_env(args.env)
+        if panel is None:
+            print("ОШИБКА: env не относится к активным панелям 3.5\"/5.0\"; 7.0\" временно отключена.")
+            return 1
+        panels = [panel]
     else:
         env = os.environ.get("GERMES_ENV") or hzbuild.ENV
-        panels = [hzbuild.panel_of_env(env) or "70"]
+        panel = hzbuild.panel_of_env(env)
+        if panel is None:
+            print("ОШИБКА: GERMES_ENV не относится к активным панелям 3.5\"/5.0\"; 7.0\" временно отключена.")
+            return 1
+        panels = [panel]
 
     if len(panels) > 1 and args.out:
         print("ОШИБКА: --out с --all несовместим (у каждого пакета своё имя)")

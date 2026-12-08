@@ -2,7 +2,7 @@
 #ifdef GERMES_UI
 #include "germes/GermesI2cBus.h"
 #include "util/ILog.h"
-#if GERMES_PANEL_RGB && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
 #include <LovyanGFX.hpp>
 namespace {
 bool bound = false;
@@ -25,8 +25,14 @@ bool ready(uint8_t address)
 namespace GermesI2cBus {
 bool begin()
 {
-#if GERMES_PANEL_RGB && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
-    if (bound) return matchingPins(); // Do not restart the live touch controller.
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+    if (bound) return matchingPins();
+    // Display/touch may have initialized this LGFX I2C port already.
+    // Reuse it when pins match; never restart the active GT911 bus.
+    if (matchingPins()) {
+        bound = true;
+        return true;
+    }
     bound = lgfx::i2c::init(kPort, kSda, kScl).has_value();
     return bound;
 #else
@@ -35,7 +41,7 @@ bool begin()
 }
 bool write(uint8_t address, const uint8_t *data, size_t size)
 {
-#if GERMES_PANEL_RGB && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
     if (size > 255 || (size && !data) || !ready(address)) return false;
     // GT911 uses 400 kHz in its own driver. Board-controller transactions
     // use the 100 kHz Wire default of Elecrow's V1.2/V1.3 examples instead.
@@ -52,7 +58,7 @@ bool write(uint8_t address, const uint8_t *data, size_t size)
 bool probe(uint8_t address) { return write(address, nullptr, 0); }
 bool readRegister(uint8_t address, uint8_t reg, uint8_t *data, size_t size)
 {
-#if GERMES_PANEL_RGB && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
     if (!data || !size || !ready(address)) return false;
     return lgfx::i2c::transactionWriteRead(kPort, address, &reg, 1, data, size, kPeripheralFreq).has_value();
 #else

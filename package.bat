@@ -2,9 +2,9 @@
 setlocal
 rem Ручная упаковка прошивки - ПО ОДНОМУ ZIP на каждую диагональ.
 rem После build.bat этот шаг уже выполняется автоматически.
-rem   package.bat            7.0" (по умолчанию)
+rem   package.bat            3.5" (по умолчанию, если GERMES_ENV не задан)
 rem   package.bat --panel 35  3.5"
-rem   package.bat --all      все собранные панели (germes-<версия>-35in/-50in/-70in)
+rem   package.bat --all      обе активные панели (germes-<версия>-35in/-50in)
 rem Краткая форма с сохранением дополнительных аргументов: package.bat 35 --no-fs
 rem Внутри ZIP лежит flash.json с полем "panel" - флешер покажет, под какой
 rem экран пакет, чтобы образ 3.5" не залили на 7".

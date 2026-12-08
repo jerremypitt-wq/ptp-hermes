@@ -223,11 +223,12 @@ lv_obj_t *GermesUI::simpleKeyDropdown(lv_obj_t *parent, uint8_t selected)
     char opts[160] = "";
     for (uint8_t i = 0; i < kSimpleKeyCount; i++) {
         strcat(opts, kSimpleKeys[i]);
-        if (i + 1 < kSimpleKeyCount)
-            strcat(opts, "\n");
+        strcat(opts, "\n");
     }
+    // Последний пункт сохраняет неизвестный/пользовательский PSK без замены.
+    strcat(opts, "Не менять (текущий)");
     lv_dropdown_set_options(dd, opts);
-    lv_dropdown_set_selected(dd, selected < kSimpleKeyCount ? selected : 1);
+    lv_dropdown_set_selected(dd, selected <= kSimpleKeyCount ? selected : 1);
     lv_obj_set_width(dd, lv_pct(100));
     styleDropdownList(dd);
     return dd;
@@ -243,7 +244,7 @@ static uint8_t currentKeyIndex(GermesView *view, uint8_t ch)
         return 0;
     if (c->settings.psk.size == 1 && c->settings.psk.bytes[0] < kSimpleKeyCount)
         return c->settings.psk.bytes[0];
-    return 1; // свой длинный ключ - в списке нет, будет заменён
+    return kSimpleKeyCount; // пользовательский PSK: по умолчанию не менять
 }
 
 static bool hasCustomKey(GermesView *view, uint8_t ch)
@@ -792,7 +793,7 @@ void GermesUI::setNavPrev(void)
 
 // Тело раздела. На планшете - внутри правой панели (шапка и левое меню
 // остаются на месте), на 3.5" - прежний полноэкранный список.
-lv_obj_t *GermesUI::setBody(void)
+lv_obj_t *GermesUI::setBody(bool reserveFooter)
 {
     lv_obj_t *host = setTwoPane() ? (setContent ? setContent : setPane) : scr;
     lv_obj_t *body = lv_obj_create(host);
@@ -803,7 +804,7 @@ lv_obj_t *GermesUI::setBody(void)
         lv_obj_set_flex_grow(body, 1);
     }
     else
-        lv_obj_set_size(body, lv_pct(100), H() - y0 - 2);
+        lv_obj_set_size(body, lv_pct(100), H() - y0 - (reserveFooter ? 56 : 2));
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -1413,8 +1414,11 @@ void GermesUI::cbTimeApply(lv_event_t *e)
     int32_t days = timeDaysSinceEpoch(self->timeY, self->timeMo, self->timeD);
     uint32_t epoch = (uint32_t)days * 86400 + (uint32_t)self->timeH * 3600 + (uint32_t)self->timeM * 60;
     self->view->setManualTime(epoch);
+    // Пересобрать раздел через штатный вход: он удаляет старое содержимое
+    // экрана/панели перед созданием новых виджетов. Прямой buildSetTime()
+    // оставлял прежний body на месте и при каждом «Применить» дублировал UI.
+    self->settingsOpen(SetSel::TIME);
     self->toast("Дата и время установлены");
-    self->buildSetTime();
 }
 
 // ---------------- настройки: звук ----------------
@@ -1590,7 +1594,7 @@ void GermesUI::buildSetChannelDetail(void)
     uint8_t kind = setDetailKind > 2 ? 0 : setDetailKind;
     uint8_t cur = kind == 0 ? cfg.generalCh : (kind == 1 ? cfg.groupCh : cfg.announceCh);
 
-    lv_obj_t *body = setBody();
+    lv_obj_t *body = setBody(true);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -1623,9 +1627,9 @@ void GermesUI::buildSetChannelDetail(void)
     setDetailKey = simpleKeyDropdown(body, currentKeyIndex(view, cur));
     if (hasCustomKey(view, cur)) {
         lv_obj_t *w = lv_label_create(body);
-        lv_label_set_text(w, "Внимание: на канале свой длинный ключ, он будет заменён.");
+        lv_label_set_text(w, "На канале свой ключ. Он сохранится, пока вы явно не выберете другой.");
         lv_obj_set_style_text_font(w, GermesTheme::fontSmall(), LV_PART_MAIN);
-        lv_obj_set_style_text_color(w, gmColor(GermesTheme::current().dangerFg), LV_PART_MAIN);
+        lv_obj_set_style_text_color(w, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
     }
 
     // Компактно: кнопка по ширине содержимого у правого края панели, а не
@@ -1684,6 +1688,8 @@ void GermesUI::cbSetApplyChannelDetail(lv_event_t *e)
 
     const char *nm = self->setDetailName ? lv_textarea_get_text(self->setDetailName) : "";
     uint8_t key = self->setDetailKey ? (uint8_t)lv_dropdown_get_selected(self->setDetailKey) : 0xFF;
+    if (key == kSimpleKeyCount)
+        key = 0xFF; // «Не менять»: сохранить текущий PSK без пересоздания ключа
     // Что реально меняется на радио: сравнить с ТЕКУЩИМ состоянием целевого
     // канала ДО отправки. Перезагрузку спросим позже, на выходе из каналов.
     const meshtastic_Channel *rc = self->view->radioChannel(ch);
@@ -1751,7 +1757,7 @@ void GermesUI::buildSetDevice(void)
     addNavHeader(scr, "Устройство", "Настройки радиомодуля");
 #endif
 
-    lv_obj_t *body = setBody();
+    lv_obj_t *body = setBody(true);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -2110,11 +2116,57 @@ void GermesUI::cbSetApplyDisplay(lv_event_t *e)
 
 void GermesUI::refreshVbatInfo(int scale)
 {
+    (void)scale;
     if (!setVbatInfo || !lv_obj_is_valid(setVbatInfo))
         return;
+    if (view->fuelPresent()) {
+        const GmBatteryStats &bs = view->batteryStats();
+        const int pct = view->myBattery();
+        const int mv = view->batteryMv();
+        if (pct < 0 || mv < 0) {
+            lv_label_set_text(setVbatInfo, "MAX17048 обнаружен, но SOC/напряжение сейчас недоступны. Проверьте соединение J13.");
+            return;
+        }
+        const int remaining = bs.remainingMinutes(pct, view->batteryRateKnown(), view->batteryRate());
+        char session[24], last[24], estimate[32], lastInfo[96];
+        auto duration = [](uint32_t sec, char *out, size_t cap) {
+            gsnprintf(out, cap, "%lu ч %02lu мин", (unsigned long)(sec / 3600),
+                      (unsigned long)((sec % 3600) / 60));
+        };
+        duration(bs.sessionSeconds, session, sizeof(session));
+        duration(bs.lastSessionSeconds, last, sizeof(last));
+        if (bs.sessions) {
+            gsnprintf(lastInfo, sizeof(lastInfo), "Последний разряд: %s · %d%% → %d%%%s",
+                      last, bs.lastSessionStartPct, bs.lastSessionEndPct,
+                      bs.lastSessionIncomplete ? " · прерван" : "");
+        } else {
+            gsnprintf(lastInfo, sizeof(lastInfo), "Завершённых сессий пока нет");
+        }
+        if (remaining >= 0)
+            gsnprintf(estimate, sizeof(estimate), "%d ч %02d мин", remaining / 60, remaining % 60);
+        else
+            gsnprintf(estimate, sizeof(estimate), "пока недостаточно данных");
+        char text[320];
+        if (bs.sessionActive) {
+            gsnprintf(text, sizeof(text),
+                "MAX17048 · J13\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: %s\nОсталось до 10%%: %s\nСессия: %d%% → %d%% · %d–%d мВ\nВсего разрядов: %lu ч %02lu мин",
+                pct, mv / 1000, (mv % 1000) / 10, session, estimate,
+                bs.sessionStartPct, bs.sessionEndPct, bs.sessionMinMv, bs.sessionMaxMv,
+                (unsigned long)(bs.dischargeSeconds / 3600),
+                (unsigned long)((bs.dischargeSeconds % 3600) / 60));
+        } else {
+            gsnprintf(text, sizeof(text),
+                "MAX17048 · J13\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: ожидание подтверждения разряда\nПрогноз: %s\n%s\nСессий: %lu · всего разряд: %lu ч %02lu мин",
+                pct, mv / 1000, (mv % 1000) / 10, estimate, lastInfo,
+                (unsigned long)bs.sessions, (unsigned long)(bs.dischargeSeconds / 3600),
+                (unsigned long)((bs.dischargeSeconds % 3600) / 60));
+        }
+        lv_label_set_text(setVbatInfo, text);
+        return;
+    }
     int raw = view->batteryRawMv();
     if (raw < 0) {
-        lv_label_set_text(setVbatInfo, "Делитель не найден.\nПроверьте пайку и J15 pin 2.");
+        lv_label_set_text(setVbatInfo, "MAX17048 не обнаружен. Проверьте J13, питание и I2C.");
         return;
     }
     int mv = raw * 2 * scale / 1000;
@@ -2127,15 +2179,32 @@ void GermesUI::buildSetBattery(void)
     // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
     // уже собран каркасом настроек, и этот блок не выполняется.
     if (!setTwoPane() && current != screenFor(SetSel::BATTERY))
-        openSetScreen(SetSel::BATTERY, "Батарея", "Замер и калибровка");
+        openSetScreen(SetSel::BATTERY, "Батарея", "Автономность и состояние");
     // На планшете экран уже собран каркасом (шапка + левое меню): раздел
     // строится в правой панели. На 3.5" - по-прежнему полный экран.
     GermesConfig &cfg = GermesConfig::instance();
 
-    lv_obj_t *body = setBody();
+    lv_obj_t *body = setBody(true);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+
+    if (view->fuelPresent()) {
+        sectionLabel(body, "Монитор аккумулятора");
+        setVbatInfo = lv_label_create(body);
+        lv_label_set_long_mode(setVbatInfo, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(setVbatInfo, lv_pct(100));
+        lv_obj_set_style_text_font(setVbatInfo, GermesTheme::fontMedium(), LV_PART_MAIN);
+        refreshVbatInfo(cfg.vbatScale);
+        sectionLabel(body, "Оценка автономности");
+        lv_obj_t *hint = lv_label_create(body);
+        lv_label_set_text(hint, "Прогноз строится по CRATE и наблюдаемому расходу SOC. Он уточняется по мере работы; расчёт ведётся до 10% заряда. После перезапуска время выключения не прибавляется.");
+        lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(hint, lv_pct(100));
+        lv_obj_set_style_text_font(hint, GermesTheme::fontSmall(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(hint, gmColor(GermesTheme::current().textDim), LV_PART_MAIN);
+        return;
+    }
 
     sectionLabel(body, "Замер делителя");
     setVbatInfo = lv_label_create(body);
@@ -2224,7 +2293,7 @@ void GermesUI::buildSetPin(void)
     // уже собран каркасом настроек, и этот блок не выполняется.
     if (!setTwoPane() && current != screenFor(SetSel::PIN))
         openSetScreen(SetSel::PIN, "Мастер-пароль", "PIN для досье и сброса");
-    lv_obj_t *body = setBody();
+    lv_obj_t *body = setBody(true);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);

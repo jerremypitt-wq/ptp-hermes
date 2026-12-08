@@ -61,20 +61,31 @@ bool GermesFuel::begin(void)
     return false; // No bus probe and no missing-device warning on stock boards.
 #endif
     uint16_t version = 0;
-    // VERSION отвечает 0x0011/0x0012 у настоящего чипа; 0 и 0xFFFF - пустая шина.
-    if (read(kRegVersion, version) && version != 0 && version != 0xFFFF) {
+    // I2C-сканер подтверждает только ACK адреса; отдельно проверяем чтение VERSION.
+    // У MAX17048 регистр VERSION должен вернуть ненулевое значение, не 0xFFFF.
+    const bool versionRead = read(kRegVersion, version);
+    if (versionRead && version != 0 && version != 0xFFFF) {
         found = true;
-        ILOG_INFO("Germes: MAX17048 на 0x%02X (общая шина с тачем)", kAddr);
+        ILOG_INFO("Germes: MAX17048 на 0x%02X (VERSION=0x%04X, общая шина с тачем)",
+                  kAddr, (unsigned)version);
     } else {
-        ILOG_INFO("Germes: MAX17048 нет на 0x%02X (заряд - из телеметрии радио)", kAddr);
+        ILOG_WARN("Germes: MAX17048 не прошёл VERSION на 0x%02X (read=%u raw=0x%04X)",
+                  kAddr, (unsigned)versionRead, (unsigned)version);
     }
     return found;
 }
 
 bool GermesFuel::poll(void)
 {
-    if (!found)
-        return false;
+    // J13 module may be connected after boot or recover after a loose cable.
+    // Re-probe on each scheduled poll instead of requiring a reboot.
+    if (!found) {
+        uint16_t version = 0;
+        if (!read(kRegVersion, version) || version == 0 || version == 0xFFFF)
+            return false;
+        found = true;
+        ILOG_INFO("Germes: MAX17048 снова обнаружен на 0x%02X", kAddr);
+    }
 
     uint16_t rawV = 0, rawSoc = 0, rawRate = 0;
     bool okV = read(kRegVcell, rawV);

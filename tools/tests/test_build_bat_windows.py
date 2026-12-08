@@ -160,8 +160,7 @@ class WindowsBuildBatTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
 
     def test_menu_choices_from_real_cmd(self):
-        for choice, panels in (("1", ["35"]), ("2", ["50"]), ("3", ["70"]),
-                               ("4", ["35", "50", "70"])):
+        for choice, panels in (("1", ["35"]), ("2", ["50"]), ("3", ["35", "50"])):
             with self.subTest(choice=choice):
                 result, trace = self.invoke(user_input=choice + "\n")
                 self.assert_success(result)
@@ -191,12 +190,11 @@ class WindowsBuildBatTests(unittest.TestCase):
              [["maps", "35", "map directory with spaces"], ["build", "35", True]],
              [["--panel", "35", "--unique"]]),
             (("50", "--no-fs"), [["build", "50", False]], [["--panel", "50", "--unique", "--no-fs"]]),
-            (("70",), [["maps", "70", None], ["build", "70", True]], [["--panel", "70", "--unique"]]),
             (("--panel", "50"), [["maps", "50", None], ["build", "50", True]], [["--panel", "50", "--unique"]]),
             (("--env", "elecrow-adv-35-germes"),
              [["maps", "35", None], ["build", "35", True]], [["--panel", "35", "--unique"]]),
-            (("--all", "--no-fs"), [["build", p, False] for p in ("35", "50", "70")],
-             [["--panel", p, "--unique", "--no-fs"] for p in ("35", "50", "70")]),
+            (("--all", "--no-fs"), [["build", p, False] for p in ("35", "50")],
+             [["--panel", p, "--unique", "--no-fs"] for p in ("35", "50")]),
         ]
         for args, expected, packages in cases:
             with self.subTest(args=args):
@@ -209,8 +207,10 @@ class WindowsBuildBatTests(unittest.TestCase):
     def test_extra_options_without_panel_still_prompt(self):
         result, trace = self.invoke(("--game", "map directory"), "3\n")
         self.assert_success(result)
-        self.assertEqual(trace, [["maps", "70", "map directory"], ["build", "70", True],
-                                 ["package", ["--panel", "70", "--unique"]]])
+        self.assertEqual(trace, [["maps", "35", "map directory"], ["build", "35", True],
+                                 ["maps", "50", "map directory"], ["build", "50", True],
+                                 ["package", ["--panel", "35", "--unique"]],
+                                 ["package", ["--panel", "50", "--unique"]]])
         self.assertIn("СБОРКА И УПАКОВКА ГОТОВЫ", result.stdout)
 
     def test_help_failure_and_launcher_fallback(self):
@@ -240,6 +240,12 @@ class WindowsBuildBatTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIsNone(trace)
         self.assertIn("Не найден Python", result.stdout)
+
+    def test_seven_inch_target_is_rejected(self):
+        result, trace = self.invoke(("--panel", "70"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(trace, [])
+        self.assertIn("invalid choice", result.stderr.lower())
 
     def test_manual_package_shortcut_preserves_no_fs_and_other_flags(self):
         result, trace = self.invoke(("35", "--no-fs", "--unique"), script="package.bat")

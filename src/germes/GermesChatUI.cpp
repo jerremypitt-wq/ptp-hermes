@@ -5,6 +5,7 @@
 #include "germes/GermesBoard.h"
 #include "germes/GermesConfig.h"
 #include "germes/GermesStrings.h"
+#include "germes/HzDossierProfileMap.h"
 #include "germes/GermesTheme.h"
 #include "germes/GermesUI.h"
 #include "germes/GermesView.h"
@@ -931,9 +932,17 @@ void GermesUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
     lv_label_set_long_mode(call, LV_LABEL_LONG_WRAP);
     lv_obj_t *nm = lv_label_create(col);
     if (d && d->callsign[0]) {
-        char who[72];
-        gsnprintf(who, sizeof(who), "%s, %s", kRanks[d->rank < kRankCount ? d->rank : 0],
-                 kGroups[d->group < kGroupCount ? d->group : 0]);
+        char who[96];
+        uint8_t rank = 0, group = 0;
+        const bool knownRank = !d->hasStableKeys || HzDossierProfileMap::rankKnown(d->rankId, rank);
+        const bool knownGroup = !d->hasStableKeys || HzDossierProfileMap::groupIndex(d->groupId, group);
+        const char *rankLabel = knownRank
+            ? kRanks[d->hasStableKeys ? rank : (d->rank < kRankCount ? d->rank : 0)]
+            : "Звание другого профиля";
+        const char *groupLabel = knownGroup
+            ? kGroups[d->hasStableKeys ? group : (d->group < kGroupCount ? d->group : 0)]
+            : "Подразделение другого профиля";
+        gsnprintf(who, sizeof(who), "%s, %s", rankLabel, groupLabel);
         lv_label_set_text(nm, who);
     } else {
         lv_label_set_text(nm, "Досье неизвестно");

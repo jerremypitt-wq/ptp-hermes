@@ -3,9 +3,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// События приложения, а не формат радиопакета. Адрес отправителя и данные
-// НЕ являются доказательством подлинности: проверка и защита от повторов —
-// ответственность транспорта; текущий Meshtastic-путь их не гарантирует.
+// Доказательство уровня транспорта для одного живого пакета. Заполняется
+// только после проверки XEdDSA и сверки ключа с авторитетным NodeDB.
+// Указатель на ключ действителен только в течение синхронного callback.
+struct HzRxPacketAuth {
+    bool signatureVerified = false;
+    uint32_t packetId = 0;
+    uint8_t portnum = 0;
+    const uint8_t *senderPublicKey = nullptr;
+    size_t senderPublicKeySize = 0;
+};
+
+// События приложения, а не формат радиопакета. Само поле from не доказывает
+// личность; для восстановленной истории transportAuth всегда пустой.
 struct HzRxText {
     uint32_t from;
     uint32_t to; // 0xFFFFFFFF = всем
@@ -13,6 +23,7 @@ struct HzRxText {
     const char *text; // NUL-строка; принадлежит вызывающему до возврата
     uint32_t timestamp; // обработчик может уточнить для журнала транспорта
     bool restored; // из истории: без звука, уведомления и ответного маяка
+    HzRxPacketAuth transportAuth{};
 };
 
 struct HzRxPrivatePayload {

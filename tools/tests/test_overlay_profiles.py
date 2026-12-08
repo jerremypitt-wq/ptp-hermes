@@ -17,6 +17,32 @@ PIN = "f77bb709cd83449467520d14344308c63690b624"
 
 
 class FirmwareOverlayProfiles(unittest.TestCase):
+    def test_7_inch_is_not_selectable_and_default_is_safe_35(self):
+        with tempfile.TemporaryDirectory(prefix="gm-overlay-disabled-") as directory:
+            rejected = subprocess.run(
+                [sys.executable, str(OVERLAY), "--fw", directory, "--panel", "70", "--no-bootpatch"],
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("invalid choice", rejected.stderr)
+            self.assertIn("'35', '50'", rejected.stderr)
+
+            defaulted = subprocess.run(
+                [sys.executable, str(OVERLAY), "--fw", directory, "--no-bootpatch"],
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(defaulted.returncode, 0)  # temporary tree is intentionally incomplete
+            self.assertIn("безопасный профиль по умолчанию: 35", defaulted.stdout)
+            self.assertIn("Панель: CrowPanel Advance 3.5", defaulted.stdout)
+
+            mismatched = subprocess.run(
+                [sys.executable, str(OVERLAY), "--fw", directory, "--panel", "35",
+                 "--env", "elecrow-adv1-43-50-70-tft", "--no-bootpatch"],
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(mismatched.returncode, 0)
+            self.assertIn("общий RGB env Meshtastic допустим только для панели 5.0", mismatched.stderr)
+
     def test_each_board_and_conflicting_flags(self):
         cxx = shutil.which("g++")
         if not cxx:
@@ -44,7 +70,7 @@ class FirmwareOverlayProfiles(unittest.TestCase):
                 for name in ("deviceonly.pb.h", "deviceonly.pb.cpp", "deviceonly_legacy.pb.h", "deviceonly_legacy.pb.cpp"):
                     (generated / name).write_bytes(archive.extractfile("meshtastic/" + name).read())
             (fw / "platformio.ini").write_text(PIN)
-            for panel in ("35", "50", "70"):
+            for panel in ("35", "50"):
                 result = subprocess.run([sys.executable, str(OVERLAY), "--fw", str(fw),
                                          "--panel", panel, "--no-bootpatch"],
                                         text=True, capture_output=True)
@@ -74,7 +100,7 @@ class FirmwareOverlayProfiles(unittest.TestCase):
                 preprocessed = subprocess.run([cxx, "-std=c++17", "-E", "-x", "c++", "-"], input=source,
                                               text=True, capture_output=True)
                 self.assertEqual(preprocessed.returncode, 0, preprocessed.stderr)
-                wrong = "70" if panel == "35" else "35"
+                wrong = "50" if panel == "35" else "35"
                 conflict = subprocess.run([cxx, "-std=c++17", "-DGERMES_PANEL_" + wrong, "-E", "-x", "c++", "-"],
                                           input=source, text=True, capture_output=True)
                 self.assertNotEqual(conflict.returncode, 0)

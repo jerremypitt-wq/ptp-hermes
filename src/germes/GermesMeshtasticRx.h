@@ -10,7 +10,7 @@
 // ещё декодирует Meshtastic и вызывает новые события; это не Native-бэкенд.
 namespace GmMeshtasticRx {
 void text(IHzRadioRx &sink, uint32_t from, uint32_t to, uint8_t channel, const char *message,
-          uint32_t &timestamp, bool restored);
+          uint32_t &timestamp, bool restored, const HzRxPacketAuth &transportAuth = HzRxPacketAuth{});
 bool privatePayload(IHzRadioRx &sink, const meshtastic_MeshPacket &packet);
 HzNodeWriteResult userSnapshot(IHzRadioRx &sink, uint32_t node, uint8_t channel, uint32_t lastHeard,
                                const meshtastic_User &user);

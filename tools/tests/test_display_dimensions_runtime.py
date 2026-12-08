@@ -86,6 +86,41 @@ extern TwoWire Wire, Wire1;
 
 
 class DisplayDimensions(unittest.TestCase):
+    def test_35_menu_metrics_match_both_orientations(self):
+        board = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
+        ui = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
+        self.assertIn("m.menuCols = (w > h) ? 4 : 2;", board)
+        self.assertIn("m.menuRows = (w > h) ? 2 : 4;", board)
+        self.assertIn("const int cols = m.menuCols;", ui)
+        self.assertIn("if (m.menuCols == 2)", ui)
+        self.assertNotIn("isPortrait() ? m.menuRows : m.menuCols", ui)
+
+    def test_compact_settings_reserve_footer_space(self):
+        ui = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
+        header = (ROOT / "src/germes/GermesUI.h").read_text(encoding="utf-8")
+        self.assertIn("setBody(bool reserveFooter = false)", header)
+        self.assertIn("reserveFooter ? 56 : 2", ui)
+        for name in ("buildSetChannelDetail", "buildSetDevice", "buildSetBattery", "buildSetPin"):
+            start = ui.index(f"void GermesUI::{name}(void)")
+            end = ui.find("\nvoid GermesUI::", start + 1)
+            body = ui[start:end if end >= 0 else len(ui)]
+            self.assertIn("setBody(true)", body, name)
+
+    def test_custom_channel_psk_is_preserved_by_default(self):
+        ui = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
+        self.assertIn('strcat(opts, "Не менять (текущий)")', ui)
+        self.assertIn("return kSimpleKeyCount; // пользовательский PSK: по умолчанию не менять", ui)
+        self.assertIn("if (key == kSimpleKeyCount)", ui)
+        self.assertIn("key = 0xFF", ui)
+
+    def test_time_apply_reopens_section_instead_of_appending_duplicate_widgets(self):
+        ui = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
+        start = ui.index("void GermesUI::cbTimeApply(lv_event_t *e)")
+        end = ui.find("\\nvoid GermesUI::", start + 1)
+        callback = ui[start:end]
+        self.assertIn("self->settingsOpen(SetSel::TIME);", callback)
+        self.assertNotIn("self->buildSetTime();", callback)
+
     def test_view_factory_dimensions_for_each_panel_and_orientation(self):
         cxx = shutil.which("g++")
         if not cxx:

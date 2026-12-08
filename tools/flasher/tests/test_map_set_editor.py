@@ -141,6 +141,83 @@ class MapSetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 editor_data.MapSetProject.load(path)
 
+    def test_georeference_validation_limits_and_duplicate_rejection(self):
+        valid = {"name": "Entrance", "x": 12, "y": 24, "lat": 52.52, "lon": 13.405}
+        self.assertEqual(editor_data.validate_anchors([valid], 480, 320), [valid])
+        invalid = (
+            {**valid, "x": 480},
+            {**valid, "lat": 91},
+            {**valid, "lon": float("nan")},
+            {**valid, "name": "bad|name"},
+        )
+        for anchor in invalid:
+            with self.subTest(anchor=anchor), self.assertRaises(ValueError):
+                editor_data.validate_anchors([anchor], 480, 320)
+        duplicate_pixel = {**valid, "name": "Second", "lat": 52.53, "lon": 13.406}
+        duplicate_geo = {**valid, "name": "Second", "x": 13, "y": 25}
+        with self.assertRaises(ValueError):
+            editor_data.validate_anchors([valid, duplicate_pixel], 480, 320)
+        with self.assertRaises(ValueError):
+            editor_data.validate_anchors([valid, duplicate_geo], 480, 320)
+        with self.assertRaises(ValueError):
+            editor_data.validate_anchors([valid] * 21, 480, 320)
+
+    def test_import_horizon_legacy_multimap_with_anchors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "horizon-legacy.hzmap"
+            anchor = {"name": "Вход", "x": 120, "y": 80, "lat": 52.52, "lon": 13.405}
+            manifest = {
+                "format": 2,
+                "next_id": 6,
+                "tabs": [
+                    {"id": 0, "name": "Карта", "points": [point("A")], "anchors": [anchor]},
+                    {"id": 4, "name": "Второй этаж", "points": [point("B", 200, 150)]},
+                ],
+            }
+            with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+                z.writestr("project.json", json.dumps(manifest, ensure_ascii=False))
+                z.writestr("map0.jpg", jpg())
+                z.writestr("map4.jpg", jpg((32, 66, 99)))
+            imported = editor_data.MapSetProject.load(path)
+            self.assertEqual([tab.id for tab in imported.tabs], [0, 4])
+            self.assertEqual(imported.used_tab_ids, set(range(6)))
+            self.assertEqual(imported.tab(0).point_ids, [1])
+            self.assertEqual(imported.tab(4).point_ids, [2])
+            self.assertEqual(imported.next_point_id, 3)
+            self.assertEqual(imported.tab(0).anchors, [anchor])
+            self.assertEqual(imported.tab(4).anchors, [])
+            canonical = Path(tmp) / "canonical.hzmap"
+            imported.save(canonical)
+            restored = editor_data.MapSetProject.load(canonical)
+            self.assertEqual(restored.tab(0).anchors, [anchor])
+            self.assertEqual(restored.tab(4).point_ids, [2])
+            # Desktop-only anchors must not leak into PDA deployment artifacts.
+            out = Path(tmp) / "package"
+            editor_data.prepare_package(restored, OFFSET, SIZE, "spiffs", out)
+            self.assertNotIn("anchors", (out / "pois.csv").read_text(encoding="utf-8"))
+
+    def test_import_hermes_v2_archive_without_losing_stable_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hermes-v2.hzmap"
+            source = sample_set()
+            with tempfile.TemporaryDirectory() as nested:
+                source.save(Path(nested) / "source.hzmap")
+                with zipfile.ZipFile(Path(nested) / "source.hzmap") as src:
+                    files = {name: src.read(name) for name in src.namelist()}
+            raw = json.loads(files["project.json"])
+            raw["format"] = 2
+            for tab in raw["tabs"]:
+                tab.pop("anchors", None)
+            files["project.json"] = json.dumps(raw, ensure_ascii=False).encode("utf-8")
+            with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+                for name, body in files.items():
+                    z.writestr(name, body)
+            restored = editor_data.MapSetProject.load(path)
+            self.assertEqual(restored.tab(0).point_ids, [1])
+            self.assertEqual(restored.tab(3).point_ids, [100, 101])
+            self.assertEqual(restored.panel, "35")
+            self.assertEqual(restored.tab(3).anchors, [])
+
     def test_zip_export_and_selective_littlefs_update(self):
         project = sample_set()
         with tempfile.TemporaryDirectory() as tmp:

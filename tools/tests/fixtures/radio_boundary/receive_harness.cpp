@@ -2,6 +2,8 @@
 // Нет реального контроллера, файловой системы, шифрования или радио.
 #include "germes/GermesMeshtasticRx.h"
 #include "germes/GermesTimeSync.h"
+#include "germes/HzDossierIdentity.h"
+#include "germes/HzPendingTextAuth.h"
 #include "germes/IHzNodeWriter.h"
 #include <cassert>
 #include <cstdint>
@@ -20,6 +22,8 @@ constexpr uint8_t kHzSendOk = 0;
 constexpr uint32_t kTimeSyncMinEpoch = 1704067200u, kTimeSyncMaxEpoch = 2082758400u;
 constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
 constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
+constexpr const char *kDossier2BeaconPrefix = "GM:DOSSIER2:";
+constexpr size_t kDossier2BeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
 constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
 constexpr const char *kPoi2Prefix = "GM:POI2:";
@@ -66,6 +70,8 @@ struct GermesDossierInfo {
     std::string callsign;
     uint8_t rank = 0, group = 0;
     uint32_t timestamp = 0;
+    std::string rankId, groupId;
+    bool hasStableKeys = false;
 };
 struct FakeStore {
     std::vector<SavedMessage> messages;
@@ -76,12 +82,27 @@ struct FakeStore {
         assert(request == 0);
         messages.push_back({from, to, ts, ch, status, text, unread, persist});
     }
+    void upsertDossierStable(uint32_t id, const char *callsign, const char *rankId, const char *groupId, uint32_t timestamp) {
+        auto &d = dossiers[id];
+        d.callsign = callsign;
+        d.rankId = rankId;
+        d.groupId = groupId;
+        d.timestamp = timestamp;
+        d.hasStableKeys = true;
+    }
     const GermesDossierInfo *findDossier(uint32_t id) const {
         auto it = dossiers.find(id);
         return it == dossiers.end() ? nullptr : &it->second;
     }
     void upsertDossier(uint32_t id, const char *callsign, uint8_t rank, uint8_t group, uint32_t timestamp) {
-        dossiers[id] = {callsign, rank, group, timestamp};
+        auto &d = dossiers[id];
+        d.callsign = callsign;
+        d.rank = rank;
+        d.group = group;
+        d.timestamp = timestamp;
+        d.rankId.clear();
+        d.groupId.clear();
+        d.hasStableKeys = false;
     }
 };
 struct NodePosition {
@@ -122,8 +143,18 @@ struct FakeGroups {
     int calls = 0;
     bool observe(uint32_t, uint8_t, bool decoded) { ++calls; return decoded; }
 };
+struct FakeNodeDB {
+    bool copyPublicKeyAuthoritative(uint32_t, meshtastic_NodeInfoLite_public_key_t &out) const {
+        out.size = 32;
+        for (size_t i = 0; i < 32; ++i) out.bytes[i] = static_cast<uint8_t>(i + 1);
+        return true;
+    }
+    bool isVerifiedSignerForKey(uint32_t, const uint8_t *) const { return true; }
+};
 struct MeshtasticView {
     int basePackets = 0;
+    FakeNodeDB fakeNodeDB;
+    FakeNodeDB *nodeDB = &fakeNodeDB;
     void packetReceived(const meshtastic_MeshPacket &) { ++basePackets; }
 };
 class GermesView : public MeshtasticView, public IHzRadioRx {
@@ -133,6 +164,7 @@ public:
     FakeNodes nodeStore;
     IHzNodeWriter *nodeWriter = &nodeStore;
     FakeGroups groupContacts;
+    HzPendingTextAuth pendingTextAuth;
     uint32_t ownNode = 7, now = kTimeSyncMinEpoch, curtime = 321;
     int battery = -1;
     bool nodesDirty = false, msgsDirty = false, timeStale = false;
@@ -205,7 +237,7 @@ int main()
     // Нейтральное событие можно передать независимо от protobuf; его метка
     // тоже должна быть скорректирована и возвращена источнику.
     IHzRadioRx &rx = view;
-    HzRxText dm{43, view.ownNode, 2, "personal", 1, false};
+    HzRxText dm{43, view.ownNode, 2, "personal", 1, false, {}};
     rx.onRadioText(dm);
     assert(dm.timestamp == view.now && view.store.messages.size() == 2);
     assert(sound.played.size() == 2 && sound.played.back() == GermesSound::DIRECT);

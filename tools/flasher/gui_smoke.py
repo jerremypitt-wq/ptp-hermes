@@ -3,18 +3,23 @@
 Used by the Windows CI test and by the frozen GUI's --self-test. This is a
 smoke test, not a visual inspection or a hardware/flash-write test.
 """
+import copy
+import hashlib
 import io
 from pathlib import Path
 import struct
 import tempfile
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
+from unittest.mock import patch
 
 from PIL import Image
 from esptool.loader import StubFlasher
 from esptool.targets.esp32s3 import ESP32S3ROM
 
 import editor_data
+from service_center.horizon_profiles import export_profile, import_profile
 import package
+from firmware_catalog import load_catalog
 
 
 def _require(condition, reason):
@@ -32,7 +37,98 @@ def run(app):
     messagebox.showerror = _dialog_error
     try:
         app.withdraw()
-        editor = app.editor
+        bundled = load_catalog()  # hash-check firmware resources in the frozen EXE
+        panels = {entry["panel"] for entry in bundled}
+        _require(not bundled or panels <= {"35", "50"},
+                 "embedded catalog contains an unsupported panel target")
+        _require(hasattr(app, "embedded_btn"), "embedded firmware picker was not constructed")
+        _require(set(("overview", "firmware", "profiles")) <= set(app.pages),
+                 "overview, firmware and profile designer pages were not constructed")
+        app.show_page("firmware")
+        _require(app.pages["firmware"].winfo_manager() == "grid",
+                 "firmware navigation did not activate its page")
+        app.show_page("overview")
+        _require(app.pages["overview"].winfo_manager() == "grid",
+                 "overview navigation did not activate its page")
+        app.show_page("profiles")
+        _require(app.pages["profiles"].winfo_manager() == "grid",
+                 "profile designer navigation did not activate its page")
+        _require(app.profile_model is not None and app.profile_sections_list.size() > 0,
+                 "built-in profile did not load in Profile Designer")
+        app._profile_open_dossier_editor()
+        dossier_window = app._profile_dossier_editor_window
+        _require(dossier_window.winfo_exists() and
+                 len(dossier_window._profile_dossier_notebook.tabs()) == 2,
+                 "rank/group dossier editor did not construct both tabs")
+        dossier_window.destroy()
+        defaults = app.profile_model["dossier"]["defaults"]
+        _require(app.profile_callsign_var.get() == defaults["callsign"],
+                 "dossier callsign default did not load")
+        _require(app.profile_character_var.get() == defaults["characterName"],
+                 "dossier character name default did not load")
+        app.profile_callsign_var.set("Smoke Ranger")
+        app.profile_character_var.set("Test Character")
+        app.profile_rank_var.set(list(app.profile_rank_ids)[1])
+        app.profile_group_var.set(list(app.profile_group_ids)[1])
+        edited = app._profile_prepare_for_save()
+        _require(edited["dossier"]["defaults"]["callsign"] == "Smoke Ranger",
+                 "dossier callsign was not included in the saved profile")
+        _require(edited["dossier"]["defaults"]["characterName"] == "Test Character",
+                 "dossier character name was not included in the saved profile")
+        _require(edited["dossier"]["defaults"]["rankId"] == app.profile_rank_ids[app.profile_rank_var.get()],
+                 "dossier rank selection was not included in the saved profile")
+        _require(edited["dossier"]["defaults"]["groupId"] == app.profile_group_ids[app.profile_group_var.get()],
+                 "dossier group selection was not included in the saved profile")
+        fixed_section = dict(app.profile_model["ui"]["fixedOsSection"])
+        initial_count = len(app.profile_model["ui"]["homeSections"])
+        app._profile_add_section()
+        _require(len(app.profile_model["ui"]["homeSections"]) == initial_count + 1,
+                 "Profile Designer could not add a menu section")
+        app._profile_remove_section()
+        _require(len(app.profile_model["ui"]["homeSections"]) == initial_count,
+                 "Profile Designer could not remove a custom menu section")
+        _require(app.profile_model["ui"]["fixedOsSection"] == fixed_section,
+                 "fixed OS Settings section was modified")
+
+        # Import and export a profile with an actual binary asset. This verifies
+        # the GUI's on-disk layout matches the package backend's relative paths.
+        with tempfile.TemporaryDirectory(prefix="hz-profile-ui-") as directory:
+            root = Path(directory)
+            original_custom_dir = app.profile_custom_dir
+            app.profile_custom_dir = str(root / "custom-profiles")
+            asset_source = root / "asset-source"
+            asset_source.mkdir()
+            logo = b"service-center-profile-logo-test"
+            (asset_source / "logo.bin").write_bytes(logo)
+            imported = copy.deepcopy(app.profile_model)
+            imported["profileId"] = "custom.import-check"
+            imported["assets"] = [{
+                "id": "logo.main", "path": "logo.bin",
+                "mediaType": "application/octet-stream",
+                "sha256": hashlib.sha256(logo).hexdigest(),
+            }]
+            package_path = export_profile(imported, root / "fixture.hprofile", asset_source)
+            with patch.object(filedialog, "askopenfilename", return_value=str(package_path)), \
+                 patch.object(messagebox, "showinfo", return_value=""):
+                app._profile_import()
+            imported_id = "custom.import-check"
+            _require(app.profile_model["profileId"] == imported_id,
+                     "GUI did not select the imported profile")
+            installed_asset = (Path(app.profile_custom_dir) / imported_id / "assets" / "logo.bin")
+            _require(installed_asset.read_bytes() == logo,
+                     "GUI import did not preserve the profile asset bytes")
+            exported_path = root / "roundtrip.hprofile"
+            with patch.object(filedialog, "asksaveasfilename", return_value=str(exported_path)), \
+                 patch.object(messagebox, "showinfo", return_value=""):
+                app._profile_export()
+            with tempfile.TemporaryDirectory(prefix="hz-profile-roundtrip-") as verify_dir:
+                restored = import_profile(exported_path, Path(verify_dir) / "restored")
+                restored_asset = Path(verify_dir) / "restored" / "assets" / "logo.bin"
+                _require(restored["profileId"] == imported_id and restored_asset.read_bytes() == logo,
+                         "GUI export did not preserve imported profile assets")
+            app.profile_custom_dir = original_custom_dir
+        app.show_page("overview")
+        editor = app.open_map_editor()
         _require(editor is not None and editor.winfo_exists(), "editor did not open")
         editor.withdraw()
         image = io.BytesIO()
@@ -55,6 +151,17 @@ def run(app):
             editor.apply_btn.invoke()
             _require(project.tab(3).point_ids == [1] and "B001" in editor.listbox.get(0),
                      "point not added to selected map")
+            editor.toggle_geo_mode()
+            editor.geo_name.set("Main entrance")
+            editor.geo_x.set("120")
+            editor.geo_y.set("80")
+            editor.geo_lat.set("52.52")
+            editor.geo_lon.set("13.405")
+            editor.geo_apply()
+            _require(project.tab(3).anchors == [{
+                "name": "Main entrance", "x": 120, "y": 80, "lat": 52.52, "lon": 13.405
+            }], "georeference anchor not added")
+            editor.toggle_geo_mode()
             editor.preview_var.set(True)
             editor.change_preview()
             editor.tabs_combo.current(0)
@@ -64,6 +171,8 @@ def run(app):
             tab = restored.tab(3)
             _require(tab.point_ids == [1] and tab.preview and tab.project.points[0]["name"] == "Door",
                      "saved project did not retain its map and point")
+            _require(tab.anchors[0]["name"] == "Main entrance",
+                     "saved project did not retain georeference anchor")
             offset, size = 0xC90000, 0x360000
             partition = struct.pack("<HBBII16sI", 0x50AA, 1, 0x82, offset, size, b"spiffs", 0)
             partition += b"\xff" * (4096 - len(partition))
@@ -74,7 +183,20 @@ def run(app):
                 _require(archive.ok, f"exported ZIP invalid: {archive.error}")
                 _require({"tabs.csv", "map3.rgb565", "map3_preview.rgb565", "pois.csv"} <=
                          set(archive.manifest["files"]), "exported ZIP missing files")
+                _require(not any(b"Main entrance" in path.read_bytes()
+                                 for path in Path(archive.pkgdir).iterdir() if path.is_file()),
+                         "desktop-only georeference leaked into PDA package")
         # Verify the ESP32-S3 stub is actually bundled, without opening a port.
         _require(bool(StubFlasher(ESP32S3ROM).text), "esptool ESP32-S3 stub missing")
+        original_ask = messagebox.askyesno
+        try:
+            messagebox.askyesno = lambda *_args, **_kwargs: False
+            editor.dirty = True
+            app.on_close()
+            _require(app.winfo_exists() and editor.winfo_exists(),
+                     "Service Center closed while Map Studio had unsaved changes")
+        finally:
+            editor.dirty = False
+            messagebox.askyesno = original_ask
     finally:
         messagebox.showerror = original_dialog

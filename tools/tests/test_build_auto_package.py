@@ -105,8 +105,10 @@ class AutoPackageTests(unittest.TestCase):
                 self.assertEqual(zf.read(f"{folder}/littlefs.bin"), panel.encode() * (0x4000 // 2))
 
     def test_selected_panel_is_packaged_and_unselected_stale_build_is_ignored(self):
-        self.fake_compile(str(self.root), "fw", sys.executable, "70", True)
-        self.trace.clear()
+        # A stale 7-inch build from an older checkout must never be selected.
+        stale = self.root / "firmware-hz/.pio/build/elecrow-adv-70-germes"
+        stale.mkdir(parents=True)
+        (stale / "firmware.bin").write_bytes(b"stale 7-inch image")
         code, output, calls, prompts = self.run_build(["--choose", "--package"], ["2"])
         self.assertEqual((code, prompts), (0, 1), output)
         self.assertEqual(self.trace, [("maps", "50", None), ("build", "50", True)])
@@ -117,13 +119,13 @@ class AutoPackageTests(unittest.TestCase):
         self.assertIn("СБОРКА И УПАКОВКА ГОТОВЫ", output)
 
     def test_all_panels_get_separate_packages_after_every_build_succeeds(self):
-        code, output, calls, _ = self.run_build(["--choose", "--package", "--game", "map set"], ["4"])
+        code, output, calls, _ = self.run_build(["--choose", "--package", "--game", "map set"], ["3"])
         self.assertEqual(code, 0, output)
-        self.assertEqual(self.trace, [entry for p in ("35", "50", "70") for entry in (
+        self.assertEqual(self.trace, [entry for p in ("35", "50") for entry in (
             ("maps", p, "map set"), ("build", p, True))])
         self.assertEqual([call.args[0][2:] for call in calls],
-                         [["--panel", p, "--unique"] for p in ("35", "50", "70")])
-        for panel in ("35", "50", "70"):
+                         [["--panel", p, "--unique"] for p in ("35", "50")])
+        for panel in ("35", "50"):
             self.inspect_zip(f"germes-{VERSION}-{panel}in.zip", panel, True)
 
     def test_no_fs_creates_marked_package_without_stale_filesystem(self):
@@ -145,11 +147,20 @@ class AutoPackageTests(unittest.TestCase):
     def test_all_no_fs_packages_exclude_every_stale_filesystem(self):
         code, output, calls, _ = self.run_build(["--all", "--package", "--no-fs"])
         self.assertEqual(code, 0, output)
-        self.assertEqual(self.trace, [("build", p, False) for p in ("35", "50", "70")])
+        self.assertEqual(self.trace, [("build", p, False) for p in ("35", "50")])
         self.assertEqual([call.args[0][2:] for call in calls],
-                         [["--panel", p, "--unique", "--no-fs"] for p in ("35", "50", "70")])
-        for panel in ("35", "50", "70"):
+                         [["--panel", p, "--unique", "--no-fs"] for p in ("35", "50")])
+        for panel in ("35", "50"):
             self.inspect_zip(f"germes-{VERSION}-{panel}in-no-fs.zip", panel, False)
+
+    def test_manual_packager_rejects_dormant_7_inch_target_and_env(self):
+        for selector in (["--panel", "70"], ["70"], ["--env", "elecrow-adv-70-germes"]):
+            result = subprocess.run(
+                [sys.executable, str(self.root / "tools/build/package.py"), *selector],
+                cwd=self.root, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=10)
+            self.assertNotEqual(result.returncode, 0, selector)
+            self.assertFalse(list(self.root.glob("germes-*.zip")))
 
     def test_previous_archive_and_directory_are_not_overwritten_on_rebuild(self):
         base = self.root / f"germes-{VERSION}-35in"
@@ -199,7 +210,7 @@ class AutoPackageTests(unittest.TestCase):
     def test_all_does_not_silently_skip_a_missing_built_panel(self):
         def remove_second(root, fw, py, panel, with_fs):
             env = self.fake_compile(root, fw, py, panel, with_fs)
-            if panel == "70":
+            if panel == "50":
                 shutil.rmtree(self.root / "firmware-hz/.pio/build" / self.build.ENVS["50"])
             return env
         code, output, calls, _ = self.run_build(["--all", "--package"], compile_fn=remove_second)

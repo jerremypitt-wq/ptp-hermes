@@ -23,12 +23,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FLASHER_DIR = os.path.abspath(os.path.join(HERE, "..", "flasher"))
 
 FW_DIR_NAME = "firmware-hz"
-# env по умолчанию: командирский комплект 7.0". Другие платы - через
-# переменную окружения GERMES_ENV или аргумент --env (см. ENVS).
+# В работе сейчас только 3.5" и 5.0". 7.0" временно исключена из
+# сборщика, меню и CI до появления тестового устройства.
 ENVS = {
     "35": "elecrow-adv-35-germes",
     "50": "elecrow-adv-50-germes",
-    "70": "elecrow-adv-70-germes",
 }
 # Образ под каждую диагональ собирается ОТДЕЛЬНО: внутри env разница в
 # -D GERMES_PANEL_* и -I variants/..., плюс свой config.h в оверлее.
@@ -36,11 +35,10 @@ ENVS = {
 PANEL_NAMES = {
     "35": '3.5" (480x320, SPI ILI9488)',
     "50": '5.0" (800x480, RGB)',
-    "70": '7.0" (800x480, RGB)',
 }
 # Порядок сборки в режиме --all: от младшей панели к старшей.
-PANEL_ORDER = ("35", "50", "70")
-ENV = os.environ.get("GERMES_ENV") or ENVS["70"]
+PANEL_ORDER = ("35", "50")
+ENV = os.environ.get("GERMES_ENV") or ENVS["35"]
 
 
 def panel_of_env(env):
@@ -156,7 +154,6 @@ def overlay_ok(fw):
 MESH_ENV = {
     "35": "elecrow-adv-35-tft",
     "50": "elecrow-adv1-43-50-70-tft",
-    "70": "elecrow-adv1-43-50-70-tft",
 }
 # Отпечатки class-имени панели из variants/*/config.h: страховка от того, что
 # в дерево прошивки легла не та плата (дороже всего это стоит на 3.5", где
@@ -164,7 +161,6 @@ MESH_ENV = {
 PANEL_MARK = {
     "35": "LGFX_ELECROW_ADV_35",
     "50": "LGFX_ELECROW_ADV_50",
-    "70": "LGFX_ELECROW_ADV_70",
 }
 
 
@@ -424,7 +420,7 @@ def choose_panel():
     for number, panel in choices.items():
         print(f"  {number} - {PANEL_NAMES[panel]}")
     all_number = str(len(choices) + 1)
-    print(f'  {all_number} - все три панели (3.5", 5.0", 7.0")')
+    print(f'  {all_number} - обе панели (3.5", 5.0")')
     choices[all_number] = "all"
     print("  0 - отмена")
     allowed = ", ".join(choices)
@@ -439,7 +435,7 @@ def choose_panel():
             return None
         if choice in choices:
             selected = choices[choice]
-            description = "все три панели" if selected == "all" else PANEL_NAMES[selected]
+            description = "обе активные панели" if selected == "all" else PANEL_NAMES[selected]
             print(f"Выбрано: {description}.")
             return selected
         print(f"Неверный выбор. Введите {allowed} или 0.")
@@ -452,14 +448,13 @@ def main(argv=None, root=None):
         epilog="Примеры: build.py --choose | build.py --panel 35 | "
                "build.py --all | build.py 50 --no-fs")
     ap.add_argument("panel_short", nargs="?", choices=list(PANEL_ORDER),
-                    help="краткая форма выбора панели: 35, 50 или 70")
+                    help="краткая форма выбора панели: 35 или 50")
     ap.add_argument("--env", choices=sorted(ENVS.values()),
                     help="env PlatformIO напрямую (альтернатива --panel)")
     ap.add_argument("--panel", choices=list(PANEL_ORDER),
-                    help='какая плата: 35 (3.5" SPI), 50 (5.0" RGB), '
-                         '70 (7.0" RGB, по умолчанию без --choose)')
+                    help='какая плата: 35 (3.5" SPI) или 50 (5.0" RGB)')
     ap.add_argument("--all", action="store_true",
-                    help="собрать ВСЕ ТРИ прошивки подряд (3.5\", 5.0\", 7.0\")")
+                    help="собрать обе поддерживаемые прошивки подряд (3.5\", 5.0\")")
     ap.add_argument("--choose", action="store_true",
                     help="спросить панель, если она не задана (как build.bat)")
     ap.add_argument("--package", action="store_true",
@@ -491,9 +486,13 @@ def main(argv=None, root=None):
     elif args.panel:
         panels = [args.panel]
     elif args.env:
-        panels = [panel_of_env(args.env) or "70"]
+        panels = [panel_of_env(args.env)]
     else:
-        panels = [panel_of_env(ENV) or "70"]
+        default_panel = panel_of_env(ENV)
+        if default_panel is None:
+            print("ОШИБКА: GERMES_ENV должен указывать на поддерживаемую панель 3.5 или 5.0. 7.0 временно отключена.")
+            return 1
+        panels = [default_panel]
 
     root = root or root_of_repo()
     print(f"Корень репозитория: {root}")
@@ -520,23 +519,25 @@ def main(argv=None, root=None):
     print(f"\nШАГ 1 ГОТОВ. Версия Гермеса в исходниках: {ver}.")
     for env in done:
         print(f"  собран образ: {FW_DIR_NAME}/.pio/build/{env}")
-    package_args = ["--panel", panels[0]] if len(panels) == 1 else ["--all"]
+    package_args = [["--panel", panel] for panel in panels]
     if args.no_fs:
         # Старый littlefs.bin может остаться в build-каталоге: не упаковывать
         # его в новый ZIP, если при этой сборке ФС не создавалась.
-        package_args.append("--no-fs")
+        for item in package_args:
+            item.append("--no-fs")
         print("ВНИМАНИЕ: --no-fs не обновляет образ ФС. Пакет будет без ФС "
               "и не подходит для полного стирания или первой записи.")
     if not args.package:
-        manual_args = " ".join(package_args)
-        print(f"Шаг 2 (ZIP-пакет): package.bat {manual_args}")
-        print("  Либо запусти tools\\build\\package.py тем же Python с "
-              f"{manual_args}.")
+        print("Шаг 2 (ZIP-пакет):")
+        for manual_args in package_args:
+            args_text = " ".join(manual_args)
+            print(f"  package.bat {args_text}")
+            print("  Либо tools\\build\\package.py " + args_text)
         return 0
 
     print("\nШАГ 2: автоматическая упаковка выбранных панелей в ZIP...", flush=True)
-    # Упаковываем каждую явно: package.py --all допускает пропущенные панели,
-    # а здесь отсутствие любого из только что собранных образов - ошибка.
+    # Упаковываем каждую явно: --all в package.py также видит старые
+    # 7-дюймовые артефакты и не должен случайно включать их в новый комплект.
     for panel in panels:
         command = [sys.executable, os.path.join(HERE, "package.py"),
                    "--panel", panel, "--unique"]

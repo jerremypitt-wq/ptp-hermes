@@ -3,6 +3,10 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesView.h"
+#ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
+#include "germes/HzPendingTextAuth.h"
+#include "mesh/NodeDB.h" // авторитетный ключ и signer-state после проверки Router
+#endif
 #include "germes/GermesMeshtasticRadio.h"
 #include "germes/GermesMeshtasticRx.h"
 #include "germes/GermesTimeSync.h"
@@ -53,6 +57,8 @@ namespace {
 // позывной - остаток строки (может содержать ':').
 constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
 constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
+constexpr const char *kDossier2BeaconPrefix = "GM:DOSSIER2:";
+constexpr size_t kDossier2BeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
 constexpr uint32_t kBeaconMinIntervalMs = 5000; // rate-limit маяков
 constexpr uint32_t kBeaconPeriodicMs = 15 * 60 * 1000; // переозвучка досье
 // Синхронизация времени от мастера: PRIVATE_APP с GMT1 (см. GermesTimeSync.h).
@@ -180,11 +186,11 @@ void GermesView::init(IClientBase *client)
         displaydriver->setScreenTimeout(GermesConfig::instance().timeoutSec);
     }
 
-    // --- периферия платы (5"/7": STC8H1K28, BM8563, MAX17048) ---
+    // --- I2C board peripherals and RTC (Advance 3.5"/5"/7") ---
     // Шину поднимаем до первого обращения к подсветке: после сброса STC
     // держит её выключенной, и без этой строки экран останется чёрным.
     const bool boardI2cReady = GermesBoard::beginI2C();
-    if (boardI2cReady) {
+    if (boardI2cReady && GERMES_PANEL_RGB) {
         // The display startup already discovered STC. Do not send another
         // maximum-brightness/touch-enable cycle during view initialization.
         if (!GermesStc::instance().present())
@@ -199,8 +205,8 @@ void GermesView::init(IClientBase *client)
 #endif
     GermesSound::instance().init();
     if (boardI2cReady) {
-        GermesRtc::instance().begin();
-        GermesFuel::instance().begin();
+        GermesRtc::instance().begin(); // BM8563 on 3.5"/5"/7"
+        GermesFuel::instance().begin(); // MAX17048: J13 на 3.5", опционально на RGB
     }
     // Время: восстановить сохранённое (перезагрузка без сети не должна
     // ронять часы в нули). Mesh-синхронизация позже уточнит через updateTime.
@@ -276,13 +282,12 @@ void GermesView::pollBattery(uint32_t nowMs)
         return; // чаще раза в 30 с батарею не дёргаем
     batteryProbed = true;
     lastBatteryMs = nowMs;
-    // Планшет (5"/7"): делителя на плате нет, зато есть топливомер на J13.
-    // Порядок приоритета: MAX17048 -> делитель (если распаян) -> телеметрия
-    // радио. Каждый следующий источник используется только если предыдущий
-    // молчит, поэтому «-1» в статусбаре означает «не знаем», а не «ноль».
+    // MAX17048 (J13 на 3.5", опционально на RGB) имеет приоритет над делителем.
+    // Если датчик не отвечает, используем резервный замер делителя, когда он
+    // предусмотрен конкретной сборкой. Неизвестный заряд не превращаем в 0%.
     int exactPct = -1;
-    if (GermesFuel::instance().present()) {
-        GermesFuel::instance().poll();
+    // poll() повторяет обнаружение после NACK/отключения модуля; отдельный Wire.begin() не нужен.
+    if (GermesFuel::instance().poll()) {
         if (GermesFuel::instance().percent() >= 0) {
             battery = GermesFuel::instance().percent();
             exactPct = battery;
@@ -303,6 +308,26 @@ void GermesView::pollBattery(uint32_t nowMs)
     gmBatteryPoll(vbat, GermesConfig::instance().vbatScale);
     if (vbat.percent >= 0)
         battery = vbat.percent; // делитель главнее телеметрии радио
+}
+
+int GermesView::batteryMv(void) const
+{
+    return GermesFuel::instance().present() ? GermesFuel::instance().milliVolts() : vbat.battMv;
+}
+
+float GermesView::batteryRate(void) const
+{
+    return GermesFuel::instance().percentPerHour();
+}
+
+bool GermesView::batteryRateKnown(void) const
+{
+    return GermesFuel::instance().present() && GermesFuel::instance().rateKnown();
+}
+
+bool GermesView::fuelPresent(void) const
+{
+    return GermesFuel::instance().present();
 }
 
 const char *GermesView::resetReasonName(void) const
@@ -543,6 +568,22 @@ void GermesView::refreshGroupContacts(void)
 
 void GermesView::packetReceived(const meshtastic_MeshPacket &p)
 {
+#ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
+    // ViewController вызывает текстовый callback синхронно после этого метода.
+    // Связываем доверие только с тем же payload-буфером и тем же пакетом.
+    pendingTextAuth.clear();
+    if (p.which_payload_variant == meshtastic_MeshPacket_decoded_tag &&
+        p.decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP && p.to == 0xFFFFFFFFu &&
+        !p.pki_encrypted && p.xeddsa_signed && nodeDB) {
+        meshtastic_NodeInfoLite_public_key_t senderKey{};
+        if (nodeDB->copyPublicKeyAuthoritative(p.from, senderKey) &&
+            senderKey.size == HzPendingTextAuth::kPublicKeySize &&
+            nodeDB->isVerifiedSignerForKey(p.from, senderKey.bytes)) {
+            pendingTextAuth.capture(p.from, p.to, p.channel, static_cast<uint8_t>(p.decoded.portnum), p.id,
+                                    p.decoded.payload.bytes, true, senderKey.bytes, senderKey.size);
+        }
+    }
+#endif
     syncGroupContacts();
     // Проверяем discriminator ДО чтения union. PKI-личка расшифрована не
     // ключом общего канала, поэтому не подтверждает его участника.
@@ -598,7 +639,12 @@ void GermesView::newMessage(uint32_t from, uint32_t to, uint8_t ch, const char *
 {
     // ViewController вызывает этот callback отдельно от packetReceived. Не
     // разбирать текст ещё и в packetReceived: были бы дубли истории и звука.
+#ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
+    const HzRxPacketAuth transportAuth = pendingTextAuth.consume(from, to, ch, msg, restore);
+    GmMeshtasticRx::text(*this, from, to, ch, msg, msgtime, restore, transportAuth);
+#else
     GmMeshtasticRx::text(*this, from, to, ch, msg, msgtime, restore);
+#endif
 }
 
 void GermesView::onRadioText(HzRxText &message)
@@ -610,7 +656,9 @@ void GermesView::onRadioText(HzRxText &message)
     const bool restore = message.restored;
     if (!msg)
         return;
-    if (to == 0xFFFFFFFFu && !strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen)) {
+    if (to == 0xFFFFFFFFu &&
+        (!strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen) ||
+         !strncmp(msg, kDossier2BeaconPrefix, kDossier2BeaconPrefixLen))) {
         // Маяк досье: обновить справочник, в историю/тосты/звук не идёт.
         // Восстановленные маяки из /messages тоже разбираем (перестроить
         // справочник после перезагрузки), но не отвечаем на них.
@@ -1065,6 +1113,32 @@ void GermesView::handleDossierBeacon(uint32_t from, const char *msg, bool canRep
 {
     if (from == 0 || from == ownNode || !msg)
         return;
+
+    if (!strncmp(msg, kDossier2BeaconPrefix, kDossier2BeaconPrefixLen)) {
+        HzDossierIdentity::Beacon beacon;
+        if (!HzDossierIdentity::decode(msg, beacon))
+            return; // unknown/invalid schema is ignored, never breaks legacy traffic
+        const bool known = store.findDossier(from) != nullptr;
+        store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime());
+        if (beacon.epoch > 1000000 && beacon.epoch > getActTime() &&
+            (getActTime() < 1000000 || timeStale)) {
+            setActTime(beacon.epoch);
+            timeStale = false;
+            persistTime();
+        }
+        ILOG_DEBUG("Germes: stable dossier %08x rankKey=%s groupKey=%s restored=%u",
+                   (unsigned)from, beacon.rankId, beacon.groupId, (unsigned)!canReply);
+        if (canReply) {
+            const uint32_t mine = getActTime();
+            const bool iHaveTime = mine > 1000000 && !timeStale;
+            bool peerNeedsTime = beacon.epoch <= 1000000;
+            if (!peerNeedsTime && iHaveTime && beacon.epoch < mine && (mine - beacon.epoch) > 300)
+                peerNeedsTime = true;
+            if (!known || (iHaveTime && peerNeedsTime))
+                announceDossier();
+        }
+        return;
+    }
     // Формат: GM:DOSSIER:<rank>:<group>[:<epoch>]:<callsign>. Третье числовое
     // поле - всегда epoch нового формата: валидное время либо 0 (часы гостя
     // не выставлены). Ноль тоже пропускаем, иначе позывной получит префикс

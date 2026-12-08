@@ -1,7 +1,7 @@
-"""Real Tk/editor smoke test when a display is available (no serial device).
+"""Real Tk/Service Center smoke test when a display is available (no serial device).
 
 Set GERMES_REQUIRE_TK=1 in graphical CI to treat missing Tk/display as failure.
-The same checks run inside the frozen GUI with --self-test.
+The same checks run inside the frozen Service Center with --self-test.
 """
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tools/flasher"))
 
 
 class TkSmoke(unittest.TestCase):
-    def test_flasher_and_multi_map_editor_widgets(self):
+    def test_service_center_and_embedded_map_studio_widgets(self):
         try:
             import tkinter as tk
         except ImportError as exc:
@@ -23,7 +23,6 @@ class TkSmoke(unittest.TestCase):
             self.skipTest(f"Tk unavailable: {exc}")
         import flasher_gui
         import gui_smoke
-        import map_editor_app
         try:
             with patch.object(flasher_gui.flasher, "list_serial_ports", return_value=([], None)):
                 app = flasher_gui.App()
@@ -34,13 +33,18 @@ class TkSmoke(unittest.TestCase):
         try:
             app.withdraw()
             app.update_idletasks()
-            self.assertFalse(hasattr(app, "open_editor"))
-            self.assertEqual(app.log.cget("background"), "#080c09")
-        finally:
-            app.destroy()
-        app = map_editor_app.EditorApp(scan_ports=False)
-        try:
-            self.assertEqual(app.editor.listbox.cget("background"), "#080c09")
+            self.assertTrue(hasattr(app, "open_map_editor"))
+            self.assertEqual(set(("overview", "firmware", "profiles")), set(app.pages))
+            self.assertEqual(app.log.cget("background"), "#10171d")
+            app.show_page("firmware")
+            self.assertEqual(app.pages["firmware"].winfo_manager(), "grid")
+            app.show_page("overview")
+            self.assertEqual(app.pages["overview"].winfo_manager(), "grid")
+            app.show_page("profiles")
+            self.assertEqual(app.pages["profiles"].winfo_manager(), "grid")
+            self.assertIsNotNone(app.profile_model)
+            editor = app.open_map_editor()
+            self.assertEqual(editor.listbox.cget("background"), "#10171d")
             gui_smoke.run(app)
         finally:
             app.destroy()

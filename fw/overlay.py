@@ -8,7 +8,7 @@ TextMessageModule.cpp - БЕЗ правок platformio.ini и БЕЗ форка 
 неизвестный исходник или повреждённая копия останавливают наложение.
 Сборка после наложения - стоковым env Meshtastic для нужной панели Elecrow.
 Раньше это был 3.5", теперь проект живёт на планшетах: env и класс панели
-выбираются флагом --panel (35/50/70), по умолчанию 70 (7.0" Advance).
+активные панели выбираются флагом --panel (35/50); 7.0" временно отключена.
 
 Что копируется (подробности в fw/README.md):
  1. src/germes/*.h|*.cpp|*.c       -> <fw>/src/germes/
@@ -24,9 +24,9 @@ TextMessageModule.cpp - БЕЗ правок platformio.ini и БЕЗ форка 
  9. Boot-заливка в установленном device-ui: зелёный -> чёрный (идемпотентно).
 
 Использование (Windows, PowerShell, из клона прошивки на теге v2.8.1):
-  pio pkg install -e elecrow-adv1-43-50-70-tft
-  python C:\\path\\to\\ptp-germes\\fw\\overlay.py --fw . --panel 70
-  pio run -e elecrow-adv1-43-50-70-tft
+  pio pkg install -e elecrow-adv-35-tft
+  python C:\\path\\to\\ptp-germes\\fw\\overlay.py --fw . --panel 35 --env elecrow-adv-35-tft
+  pio run -e elecrow-adv-35-tft
 
 Откат: overlay.py --fw . --revert
 """
@@ -62,7 +62,7 @@ VARIANTS = {
     "50": "elecrow-adv-50",
     "70": "elecrow-adv-70",
 }
-PANEL = "70"
+PANEL = "35"
 ENV = ENVS[PANEL]
 
 
@@ -1261,31 +1261,40 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="только показать действия")
     ap.add_argument("--force", action="store_true", help="игнорировать несовпадение пина device-ui")
     ap.add_argument("--no-bootpatch", action="store_true", help="не трогать libdeps (boot-заливка)")
-    ap.add_argument("--panel", choices=sorted(ENVS), default=None,
-                    help="какая панель: 35 (3.5\"), 50 (5.0\"), 70 (7.0\"). "
-                         "По умолчанию угадывается по env дерева сборки, иначе 70")
+    ap.add_argument("--panel", choices=("35", "50"), default=None,
+                    help="активная панель: 35 (3.5\") или 50 (5.0\"); 7.0\" временно отключена")
     ap.add_argument("--env", default="",
                     help="env Meshtastic, под которым собран/будет собран образ "
                          "(нужен для boot-патча; по умолчанию - из таблицы панели)")
     args = ap.parse_args()
     global ENV
     panel = args.panel
-    if not panel:
-        # Автоопределение: build.py собирает в .pio/build/<env>, и name env уже
-        # содержит диагональ. Это защита от «собрал 3.5", а config.h легла от
-        # 7.0"» - раньше оверлей по умолчанию всегда брал 70.
+    if not panel and args.env:
+        detected = detect_panel(args.env)
+        if detected in ("35", "50"):
+            panel = detected
+        else:
+            sys.exit("ОШИБКА: общий env 5.0\"/7.0\" не определяет диагональ. Укажи --panel 50; 7.0\" временно отключена.")
+    if not panel and not args.env:
+        # Автоопределяем только активные варианты. Старый .pio/build от 7.0"
+        # не должен незаметно переключить текущую сборку на неподдерживаемую панель.
         build_dir = os.path.join(os.path.abspath(args.fw), ".pio", "build")
         if os.path.isdir(build_dir):
             for name in sorted(os.listdir(build_dir)):
                 hit = detect_panel(name)
-                if hit:
+                if hit in ("35", "50"):
                     panel = hit
                     print(f"Панель определена по каталогу сборки: {name} -> {hit}")
                     break
         if not panel:
             panel = PANEL
-            print(f"Панель не определена (нет .pio/build) - беру {PANEL} "
-                  "(укажи --panel, если собираешь не 7.0\")")
+            print(f"Панель не определена - безопасный профиль по умолчанию: {PANEL} (3.5\").")
+    if args.env:
+        env_panel = detect_panel(args.env)
+        if env_panel and env_panel != panel:
+            sys.exit(f"ОШИБКА: env {args.env} относится к панели {env_panel}, а выбран профиль {panel}.")
+        if not env_panel and panel != "50":
+            sys.exit("ОШИБКА: общий RGB env Meshtastic допустим только для панели 5.0\"; для 3.5\" нужен elecrow-adv-35-tft.")
     variant = VARIANTS[panel]
     ENV = args.env or ENVS[panel]
     ENVS[panel] = ENV

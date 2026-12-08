@@ -40,7 +40,7 @@ class ReceiveRuntime(unittest.TestCase):
             tmp = Path(directory)
             source = tmp / "test.cpp"
             source.write_text(template.replace("// @ACTUAL_METHODS@", methods), encoding="utf-8")
-            for panel in ("35", "50", "70"):
+            for panel in ("35", "50"):
                 for firmware in (False, True):
                     with self.subTest(panel=panel, firmware=firmware):
                         binary = tmp / f"rx-{panel}-{int(firmware)}"
@@ -59,7 +59,7 @@ class ReceiveRuntime(unittest.TestCase):
         if not cxx:
             self.skipTest("g++ unavailable")
         with tempfile.TemporaryDirectory(prefix="gm-rx-adapter-") as directory:
-            for panel in ("35", "50", "70"):
+            for panel in ("35", "50"):
                 for firmware in (False, True):
                     with self.subTest(panel=panel, firmware=firmware):
                         binary = Path(directory) / f"adapter-{panel}-{int(firmware)}"

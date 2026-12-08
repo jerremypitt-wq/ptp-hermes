@@ -15,6 +15,9 @@
 #include "germes/GermesConfig.h"
 #include "germes/GermesGroupContacts.h"
 #include "germes/HzDossierBeaconGate.h"
+#ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
+#include "germes/HzPendingTextAuth.h"
+#endif
 #include "germes/GermesMap.h"
 #include "germes/GermesStore.h"
 #ifdef GERMES_PACKET_LINK
@@ -207,7 +210,10 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     bool radioConnected(void) const { return connected && ownNode != 0; }
     int myBattery(void) const { return battery; } // -1 - неизвестно
     void pollBattery(uint32_t nowMs);             // опрос делителя (из task_handler)
-    int batteryMv(void) const { return vbat.battMv; }
+    int batteryMv(void) const;
+    float batteryRate(void) const;
+    bool batteryRateKnown(void) const;
+    bool fuelPresent(void) const;
     // Наблюдения за батареей (см. GermesBatteryStats.h) и причина загрузки -
     // для экрана «О приборе». Показываем код рядом с названием: по одному
     // слову не отличить «сторож задачи» от «сторож прерываний».
@@ -318,6 +324,9 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     IHzNodeWriter *nodeWriter = nullptr;
     GermesStore store;
     GermesGroupContacts groupContacts;
+#ifdef GERMES_ENABLE_MESHTASTIC_AUTH_CONTEXT
+    HzPendingTextAuth pendingTextAuth;
+#endif
     void syncGroupContacts(void);
 
     meshtastic_Channel radioCh[c_max_channels];

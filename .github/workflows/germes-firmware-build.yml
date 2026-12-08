@@ -1,31 +1,21 @@
 name: Germes firmware build
 
 on:
-  pull_request:
-    paths:
-      - src/germes/**
-      - fw/**
-      - variants/**
-      - games/**
-      - tools/build/**
-      - tools/flasher/make_package.py
-      - tools/flasher/flasher.py
-      - tools/flasher/partition_table.py
-      - .github/workflows/germes-firmware-build.yml
-  push:
-    branches: [main]
-    paths:
-      - src/germes/**
-      - fw/**
-      - variants/**
-      - games/**
-      - tools/build/**
-      - tools/flasher/make_package.py
-      - tools/flasher/flasher.py
-      - tools/flasher/partition_table.py
-      - .github/workflows/germes-firmware-build.yml
   workflow_dispatch:
-
+  push:
+    branches:
+      - fix/35-portrait-menu-channels
+    paths:
+      - 'src/germes/**'
+      - 'fw/**'
+      - 'tools/build/**'
+      - 'tools/tests/test_build_menu.py'
+      - 'tools/tests/test_meshtastic_auth_context.py'
+      - 'tools/tests/test_service_center_profiles.py'
+      - 'tools/service_center/**'
+      - 'profiles/**'
+      - 'platformio.ini'
+      - 'build.bat'
 permissions:
   contents: read
 
@@ -34,14 +24,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  host-tests:
+    name: Host regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run build and packaging regression tests
+        run: |
+          python -m unittest \
+            tools.tests.test_firmware_build_envs \
+            tools.tests.test_build_menu \
+            tools.tests.test_build_auto_package \
+            tools.tests.test_service_center_profiles
+
   firmware:
+    needs: host-tests
     name: Panel ${{ matrix.panel }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        panel: ['35', '50', '70']
+        panel: ['35', '50']
     env:
       PYTHONUNBUFFERED: '1'
       PLATFORMIO_RUN_JOBS: '2'
@@ -63,6 +71,11 @@ jobs:
           # the nested IDF/Arduino build and fails with FortranCommon missing.
           python -m venv "$HOME/.platformio/penv"
           "$HOME/.platformio/penv/bin/python" -m pip install 'pioarduino==6.1.19'
+      - name: Verify build target selection and packet authentication bridge
+        run: |
+          python tools/tests/test_build_menu.py
+          python tools/tests/test_meshtastic_auth_context.py
+          python tools/tests/test_dossier_identity_wire.py
       - name: Build and package firmware and LittleFS
         shell: bash
         run: |

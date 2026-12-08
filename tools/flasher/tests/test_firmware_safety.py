@@ -42,13 +42,14 @@ def entry(name, kind, subtype, offset, size):
     return struct.pack("<HBBII16sI", 0x50AA, kind, subtype, offset, size, name.encode(), 0)
 
 
-def table(fs_offset=FS_OFFSET, fs_size=FS_SIZE, nvs_size=0x5000):
+def table(fs_offset=FS_OFFSET, fs_size=FS_SIZE, nvs_size=0x5000,
+          coredump_label="coredump", fs_subtype=0x82):
     entries = [entry("nvs", 1, 2, 0x9000, nvs_size),
                entry("otadata", 1, 0, 0xE000, 0x2000),
                entry("app0", 0, 0x10, 0x10000, 0x640000),
                entry("app1", 0, 0x11, 0x650000, 0x640000),
-               entry("spiffs", 1, 0x82, fs_offset, fs_size),
-               entry("coredump", 1, 3, 0xFF0000, 0x10000)]
+               entry("spiffs", 1, fs_subtype, fs_offset, fs_size),
+               entry(coredump_label, 1, 3, 0xFF0000, 0x10000)]
     records = b"".join(entries)
     checksum = hashlib.md5(records, usedforsecurity=False).digest()  # ESP table format, not authenticity
     return (records + b"\xeb\xeb" + b"\xff" * 14 + checksum).ljust(0x1000, b"\xff")
@@ -96,6 +97,77 @@ class FirmwareSafety(unittest.TestCase):
             result = flasher.main(["--package", str(self.root), "--port", "COM8", "--no-pause", *extra])
         return result, out.getvalue()
 
+    def test_usb_aware_reset_modes_for_native_usb_and_usb_uart(self):
+        native = [types.SimpleNamespace(device="COM8", vid=0x303A)]
+        with patch.object(flasher, "list_serial_ports", return_value=(native, None)):
+            argv = flasher.global_argv(self.spec, "com8", 115200)
+        self.assertEqual(argv[argv.index("--before") + 1], "usb-reset")
+        self.assertEqual(argv[argv.index("--after") + 1], "watchdog-reset")
+
+        uart = [types.SimpleNamespace(device="COM9", vid=0x1A86)]
+        with patch.object(flasher, "list_serial_ports", return_value=(uart, None)):
+            argv = flasher.global_argv(self.spec, "COM9", 115200)
+        self.assertEqual(argv[argv.index("--before") + 1], "default-reset")
+        self.assertEqual(argv[argv.index("--after") + 1], "hard-reset")
+
+        # Unknown/manual port keeps the conservative USB-UART fallback.
+        with patch.object(flasher, "list_serial_ports", return_value=([], None)):
+            argv = flasher.global_argv(self.spec, "COM77", 115200)
+        self.assertEqual(argv[argv.index("--before") + 1], "default-reset")
+        self.assertEqual(argv[argv.index("--after") + 1], "hard-reset")
+
+    def test_native_usb_preflight_and_flash_use_the_correct_reset_sequence(self):
+        native = [types.SimpleNamespace(device="COM8", vid=0x303A)]
+        with patch.object(flasher, "list_serial_ports", return_value=(native, None)):
+            result, output = self.cli()
+        self.assertEqual(result, 0, output)
+        self.assertEqual(len(self.calls), 2)
+        read, write = self.calls
+
+        self.assertIn("read-flash", read)
+        self.assertEqual(read[read.index("--before") + 1], "usb-reset")
+        self.assertEqual(read[read.index("--after") + 1], "no-reset")
+        self.assertIn("VID=303A", output)
+        self.assertIn("--before usb-reset", output)
+
+        self.assertIn("write-flash", write)
+        # Preflight already left the chip in ROM download mode.
+        self.assertEqual(write[write.index("--before") + 1], "no-reset")
+        self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
+
+    def test_gui_manual_port_label_preserves_native_usb_vid(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        self.assertEqual(
+            flasher_gui.selected_port_vid("COM8 [303A:1001] USB Serial/JTAG"),
+            0x303A,
+        )
+        self.assertIsNone(flasher_gui.selected_port_vid("COM8"))
+
+        q = queue.Queue()
+        worker = flasher_gui.FlashWorker(
+            q, manifest, "COM8 [303A:1001] USB Serial/JTAG",
+            "921600", False, True,
+        )
+        with patch.object(flasher, "list_serial_ports", return_value=([], None)):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
+        self.assertEqual(len(self.calls), 2)
+        read, write = self.calls
+        self.assertEqual(read[read.index("--before") + 1], "usb-reset")
+        self.assertEqual(read[read.index("--after") + 1], "no-reset")
+        self.assertEqual(write[write.index("--before") + 1], "no-reset")
+        self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
+        logs = "".join(item[1] for item in events if item[0] == "log")
+        self.assertIn("VID=303A", logs)
+        self.assertIn("--before usb-reset", logs)
+
     def test_normal_update_reads_layout_before_writing_and_skips_fs(self):
         # Same 0xC00-byte table produced from the pinned CrowPanel 16 MB CSV.
         self.assertEqual(hashlib.sha256(self.device_table[:0xC00]).hexdigest(),
@@ -109,8 +181,72 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("write-flash", write)
         self.assertEqual(write[write.index("--before") + 1], "no-reset")
         self.assertEqual(write[write.index("--after") + 1], "hard-reset")
-        self.assertFalse(any(arg.endswith("littlefs.bin") for arg in write))
-        self.assertTrue(any(arg.endswith("firmware.bin") for arg in write))
+        names = [Path(arg).name for arg in write if arg.lower().endswith(".bin")]
+        self.assertIn("firmware.bin", names)
+        self.assertIn("boot_app0.bin", names)  # reset OTA selector to the factory app
+        self.assertNotIn("bootloader.bin", names)
+        self.assertNotIn("partitions.bin", names)
+        self.assertNotIn("littlefs.bin", names)
+
+    def test_application_switch_accepts_different_noncritical_partition_metadata(self):
+        # Horizon and Hermes only need the shared app0/otadata/NVS/LittleFS contract.
+        # A non-written diagnostics partition may have another label/table entry.
+        self.device_table = table(coredump_label="crashdump")
+        result, output = self.cli()
+        self.assertEqual(result, 0, output)
+        self.assertIn("Совместимый переход прошивок", output)
+        write = self.calls[-1]
+        self.assertIn("firmware.bin", " ".join(write))
+        self.assertIn("boot_app0.bin", " ".join(write))
+        self.assertNotIn("bootloader.bin", " ".join(write))
+        self.assertNotIn("partitions.bin", " ".join(write))
+        self.assertNotIn("littlefs.bin", " ".join(write))
+
+        # Replacing the whole partition table remains an explicit, stricter operation.
+        self.calls.clear()
+        result, output = self.cli("--write-layout")
+        self.assertEqual(result, 1, output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("read-flash", self.calls[0])
+        self.assertNotIn("write-flash", str(self.calls))
+
+    def test_application_switch_still_requires_shared_nvs_otadata_and_littlefs(self):
+        cases = [
+            table(fs_offset=FS_OFFSET + 0x10000, fs_size=FS_SIZE - 0x10000),
+            table(nvs_size=0x4000),
+            table(fs_subtype=0x83),
+        ]
+        for value in cases:
+            with self.subTest(prefix=value[:32]):
+                self.device_table = value
+                self.calls.clear()
+                result, output = self.cli()
+                self.assertEqual(result, 1, output)
+                self.assertEqual(len(self.calls), 1)
+                self.assertIn("read-flash", self.calls[0])
+                self.assertNotIn("write-flash", str(self.calls))
+
+        self.device_table = table()
+        self.calls.clear()
+        result, output = self.cli()
+        self.assertEqual(result, 0, output)
+
+    def test_layout_images_are_written_only_with_explicit_flag(self):
+        result, output = self.cli()
+        self.assertEqual(result, 0, output)
+        write = self.calls[-1]
+        self.assertIn("boot_app0.bin", " ".join(write))
+        self.assertNotIn("bootloader.bin", " ".join(write))
+        self.assertNotIn("partitions.bin", " ".join(write))
+
+        self.calls.clear()
+        result, output = self.cli("--write-layout")
+        self.assertEqual(result, 0, output)
+        write = self.calls[-1]
+        self.assertIn("bootloader.bin", " ".join(write))
+        self.assertIn("partitions.bin", " ".join(write))
+        self.assertIn("boot_app0.bin", " ".join(write))
+        self.assertNotIn("littlefs.bin", " ".join(write))
 
     def test_simulated_write_does_not_modify_fs_or_nvs(self):
         flash = bytearray(b"\xff" * 0x1000000)
@@ -122,12 +258,30 @@ class FirmwareSafety(unittest.TestCase):
         fs.format()
         fs.mount()
         fs.makedirs("/chats", exist_ok=True)
-        with fs.open("/chats/saved.txt", "wb") as f:
-            f.write(b"saved conversation")
+        fs.makedirs("/hzmap", exist_ok=True)
+        fs.makedirs("/gmmap", exist_ok=True)
+        markers = {
+            "/chats/saved.txt": b"saved conversation",
+            "/horizon.cfg": b"marker-horizon-config",
+            "/horizon.msg": b"marker-horizon-messages",
+            "/horizon.dos": b"marker-horizon-dossier",
+            "/horizon.battery": b"marker-horizon-battery",
+            "/hzmap/my.csv": b"marker-horizon-map",
+            "/germes.cfg": b"marker-germes-config",
+            "/germes.msg": b"marker-germes-messages",
+            "/germes.dos": b"marker-germes-dossier",
+            "/germes.battery": b"marker-germes-battery",
+            "/gmmap/my.csv": b"marker-germes-map",
+        }
+        for path, marker in markers.items():
+            with fs.open(path, "wb") as f:
+                f.write(marker)
         fs.unmount()
         flash[FS_OFFSET:FS_OFFSET + FS_SIZE] = bytes(ctx.buffer)
         expected_fs = bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE])
         expected_nvs = bytes(flash[0x9000:0xE000])
+        expected_table = bytes(flash[0x8000:0x9000])
+        expected_bootloader = bytes(flash[:0x8000])
 
         def bus(argv):
             self.calls.append(list(argv))
@@ -151,13 +305,30 @@ class FirmwareSafety(unittest.TestCase):
         actual_fs = bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE])
         self.assertEqual(actual_fs, expected_fs)
         self.assertEqual(bytes(flash[0x9000:0xE000]), expected_nvs)
+        self.assertEqual(bytes(flash[0x8000:0x9000]), expected_table)
+        self.assertEqual(bytes(flash[:0x8000]), expected_bootloader)
+        self.assertEqual(flash[0xE000:0x10000], b"O" * 0x2000)  # boot_app0 image
         self.assertEqual(flash[0x10000:0x13000], b"F" * 0x3000)
         check, _ = package.data_update.mount_existing(actual_fs, FS_SIZE)
         try:
-            with check.open("/chats/saved.txt", "rb") as f:
-                self.assertEqual(f.read(), b"saved conversation")
+            for path, marker in markers.items():
+                with check.open(path, "rb") as f:
+                    self.assertEqual(f.read(), marker, path)
         finally:
             check.unmount()
+
+        # Switch the application a second time (Horizon -> Hermes or reverse):
+        # the same data partition and NVS must remain byte-identical.
+        (self.root / "firmware.bin").write_bytes(b"H" * 0x3000)
+        self.calls.clear()
+        with patch.object(flasher, "run_esptool", side_effect=bus), redirect_stdout(io.StringIO()) as out:
+            result = flasher.main(["--package", str(self.root), "--port", "COM8", "--no-pause"])
+        self.assertEqual(result, 0, out.getvalue())
+        self.assertEqual(flash[0x10000:0x13000], b"H" * 0x3000)
+        self.assertEqual(bytes(flash[FS_OFFSET:FS_OFFSET + FS_SIZE]), expected_fs)
+        self.assertEqual(bytes(flash[0x9000:0xE000]), expected_nvs)
+        self.assertEqual(bytes(flash[0x8000:0x9000]), expected_table)
+        self.assertEqual(bytes(flash[:0x8000]), expected_bootloader)
 
     def test_firmware_only_package_still_checks_device(self):
         self.spec["parts"] = self.spec["parts"][:-1]
@@ -189,6 +360,20 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(result, 1, output)
         self.assertEqual(len(self.calls), 1)
         self.assertNotIn("write-flash", str(self.calls))
+
+    def test_unknown_or_secondary_app_images_rejected_before_serial(self):
+        for name, offset in (("app1.bin", 0x650000), ("unexpected.bin", 0x200000)):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.write_bytes(b"X" * 4096)
+                self.spec["parts"].append({"offset": offset, "file": name, "tag": ""})
+                self.save()
+                self.calls.clear()
+                result, output = self.cli()
+                self.assertEqual(result, 1, output)
+                self.assertFalse(self.calls, "unknown image must be rejected before serial access")
+                self.spec["parts"].pop()
+        self.save()
 
     def test_untagged_or_wrongly_tagged_fs_rejected_before_serial(self):
         for change in ("untagged", "wrong-offset", "bad-tag"):
@@ -251,13 +436,13 @@ class FirmwareSafety(unittest.TestCase):
                 self.spec["parts"] = parts
                 self.save()
                 self.calls.clear()
-                result, output = self.cli("--erase-all", "--write-fs")
+                result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
                 self.assertEqual(result, 1, output)
                 self.assertFalse(self.calls)
         self.spec = original
         self.save()
         (self.root / "partitions.bin").write_bytes(b"bad")
-        result, output = self.cli("--erase-all", "--write-fs")
+        result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 1, output)
         self.assertFalse(self.calls)
 
@@ -271,7 +456,7 @@ class FirmwareSafety(unittest.TestCase):
             self.skipTest(f"cannot create symlink: {e}")
         self.spec["parts"].append({"offset": "0x20000", "file": "link.bin"})
         self.save()
-        result, output = self.cli("--erase-all", "--write-fs")
+        result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 1, output)
         self.assertFalse(self.calls)
 
@@ -355,17 +540,19 @@ class FirmwareSafety(unittest.TestCase):
 
     def test_partial_fs_image_never_used_for_explicit_erase(self):
         (self.root / "littlefs.bin").write_bytes(b"partial")
-        result, output = self.cli("--erase-all", "--write-fs")
+        result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 1, output)
         self.assertFalse(self.calls)
 
     def test_explicit_full_erase_does_not_require_existing_device_table(self):
         self.device_table = b"\xff" * 0x1000  # new, unformatted device
-        result, output = self.cli("--erase-all", "--write-fs")
+        result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 0, output)
         self.assertEqual(len(self.calls), 2)
         self.assertIn("erase-flash", self.calls[0])
+        self.assertEqual(self.calls[0][self.calls[0].index("--after") + 1], "no-reset")
         self.assertIn("write-flash", self.calls[1])
+        self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
         self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
 
     def test_gui_worker_preflights_then_writes_without_fs(self):
@@ -392,7 +579,8 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIsNone(error)
         self.device_table = b"\xff" * 0x1000
         q = queue.Queue()
-        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", True, False)
+        worker = flasher_gui.FlashWorker(q, manifest, "COM8", "921600", True, False,
+                                         write_layout=True)
         with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
             worker.start()
             worker.join(timeout=10)

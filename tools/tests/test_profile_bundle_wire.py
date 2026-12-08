@@ -46,7 +46,7 @@ int main() {{
     size_t menuOffset = 11 + data[7] + data[8] + data[9];
     for (uint8_t i = 0; i < data[10]; ++i)
         menuOffset += 4 + data[menuOffset + 1] + data[menuOffset + 2] + data[menuOffset + 3];
-    size_t rankOffset = menuOffset + 2;
+    size_t rankOffset = menuOffset + 2 + data[menuOffset] + data[menuOffset + 1] + 48 + 2;
     assert(parsed.menuCount == data[10]);
     assert(parsed.menuCount > 0 && parsed.menu[0].idLength > 0);
         assert(parsed.hasPalette && parsed.paletteThemeId[0] && parsed.paletteVariant[0]);
@@ -74,7 +74,7 @@ int main() {{
     assert(!HzDossierProfileBundle::parse(bad, sizeof(bad), parsed));
 }}
 '''
-        with tempfile.TemporaryDirectory(prefix="hzdp-v3-") as directory:
+        with tempfile.TemporaryDirectory(prefix="hzdp-v4-") as directory:
             tmp = Path(directory)
             cpp = tmp / "bundle.cpp"
             binary = tmp / "bundle-test"

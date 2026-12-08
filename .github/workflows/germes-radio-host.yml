@@ -71,7 +71,7 @@ on:
       - tools/build/gen_lang.py
       - .github/workflows/germes-radio-host.yml
   push:
-    branches: [main]
+    branches: [main, horizon-os]
     paths:
       - tools/tests/check_sx1262_radiolib.sh
       - tools/tests/test_native_sx1262_rx_runtime.py

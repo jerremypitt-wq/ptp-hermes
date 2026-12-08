@@ -53,6 +53,8 @@ def encode_dossier_bundle(profile: object) -> bytes:
         raise ProfileError(f"Для устройства требуется от 1 до {MAX_GROUPS} подразделений")
 
     profile_id = _option_id(data["profileId"], "profileId")
+    if len(profile_id) < 3:
+        raise ProfileError("profileId должен содержать не менее 3 символов")
 
     rank_by_id = {item["id"]: item for item in ranks}
     group_by_id = {item["id"]: item for item in groups}

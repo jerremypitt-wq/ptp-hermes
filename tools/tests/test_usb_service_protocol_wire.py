@@ -158,11 +158,14 @@ int main()
     assert(strstr(json, "\"panel\":\"35\"") != 0);
     assert(strstr(json, "\"version\":\"2.9.7\"") != 0);
 
-    // HZDP v2 dossier/branding transfer: ordered chunks, safe exact retransmit,
-    // CRC and semantic validation before the caller can persist the bundle.
+    // HZDP v3 dossier, branding and home-menu transfer: ordered chunks,
+    // safe exact retransmit, CRC and semantic validation before persistence.
     const uint8_t bundle[] = {
-        'H','Z','D','P',2,1,1,3,5,3,'a','b','c',
-        'T','i','t','l','e','S','u','b',7,9,
+        'H','Z','D','P',3,1,1,3,5,3,1,'a','b','c',
+        'T','i','t','l','e','S','u','b',
+        0,12,7,4,'c','h','a','t','.','g','e','n','e','r','a','l',
+        'G','e','n','e','r','a','l','c','h','a','t',
+        7,9,
         7,5,6,1,'r','a','n','k','.','x','R',
         9,7,1,1,'g','r','o','u','p','.','x','G','T'
     };

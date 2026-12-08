@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.10+, Tkinter/ttk, existing profile library, Map Studio/editor_data, pyserial, HZSC/2 transport, PyInstaller.
 
-**Spec:** `docs/superpowers/specs/2026-12-08-horizon-parallel-program-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-08-service-center-workflow-design.md`
 
 ## Global Constraints
 
@@ -35,14 +35,14 @@
 **Files:**
 - Modify: `tools/flasher/flasher_gui.py`
 - Modify: `tools/service_center/device_service.py`
-- Test: new `tools/tests/test_service_center_navigation.py` and existing GUI smoke.
+- Test: create `tools/tests/test_service_center_navigation.py` and extend `tools/flasher/gui_smoke.py`.
 
 **Interfaces:**
 - Application states: `DISCONNECTED`, `CONNECTING`, `READY`, `BUSY`, `ERROR`.
 - Pages/workspaces: `DEVICE`, `PROFILE`, `MAPS`, `INSTALL`; navigation state must not create a second top-level window.
 - Existing `DeviceWorker` event contract remains `log/stage/progress/done`.
 
-- [ ] Step 1: Add tests for navigation transitions, operation lockout, disconnect and reconnect.
+- [ ] Step 1: Add `test_navigation_changes_embedded_page`, `test_busy_operation_blocks_conflicting_navigation`, `test_disconnect_returns_to_device_page`, `test_reconnect_refreshes_identity` and `test_only_one_tk_root_is_created` to `tools/tests/test_service_center_navigation.py`.
 - [ ] Step 2: Run the new navigation tests.
   Expected: FAIL until state is centralized.
 - [ ] Step 3: Implement one application state controller and bind page enablement/availability to that state.
@@ -57,14 +57,14 @@
 - Modify: `tools/flasher/map_editor_app.py`
 - Modify: `tools/flasher/map_editor.py`
 - Modify: `tools/flasher/editor_data.py`
-- Test: `tools/tests/test_map_editor_handlers.py`, `tools/tests/test_service_center_profiles.py`, new GUI navigation tests.
+- Test: `tools/tests/test_map_editor_handlers.py`, `tools/tests/test_service_center_profiles.py`, `tools/tests/test_service_center_navigation.py`.
 
 **Interfaces:**
 - Profile editor receives and returns a validated profile object; no hidden second window owns mutable profile state.
 - Map Studio opens/saves through the existing project APIs and shared worker/event lifecycle.
 - All editor callbacks return to the same application shell and shared status/log area.
 
-- [ ] Step 1: Add smoke tests asserting profile/map editor actions do not create independent top-level windows and preserve the active profile/map project.
+- [ ] Step 1: Add `test_profile_designer_stays_embedded`, `test_map_studio_stays_embedded`, `test_editor_switch_preserves_profile_state` and `test_editor_switch_preserves_map_project` to `tools/tests/test_service_center_navigation.py`.
 - [ ] Step 2: Run focused GUI tests.
   Expected: FAIL for any existing detached editor route.
 - [ ] Step 3: Embed both workspaces in the existing page host; remove the firmware-page map-editor launch button and any detached editor entry points.
@@ -79,14 +79,14 @@
 - Modify: `tools/flasher/flasher_gui.py`
 - Modify/create: shared profile component descriptors and semantic style tokens under `tools/service_center/`.
 - Modify: firmware UI/profile descriptor source only where needed to expose the same identifiers.
-- Test: new preview contract tests plus `tools/tests/test_service_center_profiles.py` and existing display-dimension tests.
+- Test: create `tools/tests/test_profile_preview_contract.py`; also run `tools/tests/test_service_center_profiles.py` and `tools/tests/test_display_dimensions_runtime.py`.
 
 **Interfaces:**
 - Preview input is a validated profile plus independent preview target/orientation.
 - Renderer resolves section IDs, theme tokens, rank/group labels and supported widget descriptors from one shared contract.
 - Hardware-only widgets are explicitly marked; preview does not claim to emulate radio/hardware behavior.
 
-- [ ] Step 1: Add contract fixtures for built-in Hermes/Horizon profiles at 3.5 portrait, 3.5 landscape and 5-inch layouts; retain a 7-inch preview fixture only.
+- [ ] Step 1: Add `test_hermes_preview_35_portrait`, `test_hermes_preview_35_landscape`, `test_hermes_preview_50`, `test_horizon_preview_35_portrait`, `test_horizon_preview_35_landscape`, `test_horizon_preview_50` and `test_7_inch_preview_does_not_enable_build_target` to `tools/tests/test_profile_preview_contract.py`.
 - [ ] Step 2: Run the preview contract tests.
   Expected: FAIL for mismatched/undefined firmware descriptors and unsupported profile tokens.
 - [ ] Step 3: Implement a shared descriptor/token layer and use it in the preview; do not hardcode a second set of menu labels, capability IDs or theme keys.
@@ -101,14 +101,14 @@
 - Modify: `tools/service_center/device_service.py`
 - Modify: `tools/flasher/firmware_catalog.py`
 - Modify: `tools/flasher/flasher.py`
-- Test: `tools/tests/test_device_service_usb.py`, `tools/tests/test_build_auto_package.py`, new guided-install GUI tests.
+- Test: `tools/tests/test_device_service_usb.py`, `tools/tests/test_build_auto_package.py`, and create `tools/tests/test_guided_install.py`.
 
 **Interfaces:**
 - `identify_device()` returns board/panel/build/protocol capabilities.
 - `build_install_summary(device, selected_profile, catalog) -> InstallSummary`.
 - `install_selected(device, summary, progress_callback) -> InstallResult`; package selection stays internal to catalog/compatibility logic.
 
-- [ ] Step 1: Add tests for auto-selecting 3.5 vs 5 package, no compatible package, ambiguous device, profile-only apply and firmware-plus-profile install.
+- [ ] Step 1: Add `test_detected_35_selects_35_package`, `test_detected_50_selects_50_package`, `test_missing_compatible_package_blocks_install`, `test_ambiguous_device_requires_selection`, `test_profile_only_apply_does_not_flash` and `test_firmware_install_includes_selected_profile` to `tools/tests/test_guided_install.py`.
 - [ ] Step 2: Run focused tests.
   Expected: FAIL until the guided install controller exists.
 - [ ] Step 3: Implement the install summary with device identity, current/new OS version, board, selected game profile and data-preservation note.
@@ -122,13 +122,13 @@
 **Files:**
 - Modify: `tools/flasher/flasher_gui.py`
 - Modify: `tools/service_center/device_service.py`
-- Test: `tools/tests/test_device_service_usb.py` and new GUI diagnostics tests.
+- Test: `tools/tests/test_device_service_usb.py` and create `tools/tests/test_service_center_diagnostics.py`.
 
 **Interfaces:**
 - Device page displays identity, firmware/protocol, storage/partition summary, battery/radio diagnostics when available, and last operation result.
 - A completion dialog is shown only after a positive device response and post-operation verification.
 
-- [ ] Step 1: Add tests for read-only diagnostics, unsupported capability, incomplete result and reconnect after reboot.
+- [ ] Step 1: Add `test_diagnostics_are_read_only`, `test_unsupported_diagnostics_capability_is_visible`, `test_incomplete_result_is_not_success` and `test_reconnect_after_reboot_refreshes_status` to `tools/tests/test_service_center_diagnostics.py`.
 - [ ] Step 2: Run focused tests.
   Expected: FAIL until diagnostics and post-operation verification are wired.
 - [ ] Step 3: Connect diagnostics to HZSC/2 read-only commands; do not block UI while waiting for device responses.

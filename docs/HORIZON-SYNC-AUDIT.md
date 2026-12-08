@@ -224,3 +224,14 @@ PlatformIO и железа**:
 | — | Проверка I2C/MAX на приборе (п. 2.7) | по возможности |
 
 Итого ~2 недели на всё, либо ~5 дней на пункты 1–7 (самое дешёвое и полезное).
+
+
+## Unified radio baseline
+
+The Horizon firmware build in `pda-horizon` pins Meshtastic firmware to
+`v2.8.1.8e6a88d`. The unified Service Center release workflow verifies the
+same upstream commit (`8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c`) before
+building. This is the proven radio baseline to preserve in Horizon OS; the
+Hermes/Horizon distinction must not select different radio stacks. Keep the
+native HzMesh experiments out of the production send/receive path until they
+have independent on-device interoperability and long-run stability results.

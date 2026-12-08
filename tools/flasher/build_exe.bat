@@ -3,7 +3,9 @@ rem Сборка единого «Сервисного Центра Горизо
 chcp 65001 >nul
 cd /d "%~dp0"
 set "NOPAUSE="
+set "RELEASE="
 if /i "%~1"=="--ci" set "NOPAUSE=1"
+if /i "%~1"=="--release" set "RELEASE=1"
 rem Выбор Питона: предпочитаем 3.13 (колёса под все зависимости есть),
 rem иначе первый доступный через py, иначе bare python.
 set "PYCMD="
@@ -13,6 +15,10 @@ if not defined PYCMD set "PYCMD=python"
 echo Python: %PYCMD%
 echo [1/4] Установка зависимостей...
 %PYCMD% -m pip install --upgrade -r requirements.txt || (echo PIP FAILED & if not defined NOPAUSE pause & exit /b 1)
+if defined RELEASE (
+  echo [RELEASE] Проверка и встраивание ZIP-пакетов прошивок...
+  %PYCMD% build_service_center_release.py --packages-dir ..\\.. --catalog-dir firmware_catalog || (echo RELEASE CATALOG FAILED & if not defined NOPAUSE pause & exit /b 1)
+)
 echo [2/4] PyInstaller: единый «Сервисный Центр Горизонт»...
 rem В приложение встроены прошивальщик, Map Studio и криптография P-256. PIL и poi_pack нужны
 rem редактору карт; esptool stubs обязательны для записи ESP32-S3.

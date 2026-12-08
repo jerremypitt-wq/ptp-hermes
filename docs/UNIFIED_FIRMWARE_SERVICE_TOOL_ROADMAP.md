@@ -317,3 +317,5 @@ Still in progress:
 
 - The first real-Tk rerun reached the new 7-inch assertion but exposed an incorrect test assumption: the test was still on the Rights notebook tab, so it must not assert the Themes preview mode. The test now independently checks the selected chat screen and its rendered chat/input content without assuming a different editor tab.
 - The 7-inch geometry and chat selection are implemented; validation remains pending on the latest Windows workflow.
+
+- Follow-up hardening: the embedded rank/group lists now refresh when the selected profile changes, so the persistent editor cannot retain stale entries from the previously selected profile.

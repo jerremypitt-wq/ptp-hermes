@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Compile and exercise the firmware HZSC/2 frame codec and bounded parser."""
+import os
+import shutil
+import subprocess
+import tempfile
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+COMPILER = shutil.which("g++") or shutil.which("clang++")
+if not COMPILER:
+    print("SKIP: no C++ compiler available")
+    raise SystemExit(0)
+
+SOURCE = r"""
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include "src/germes/HzUsbServiceProtocol.h"
+
+using namespace HzUsbServiceProtocol;
+
+static void makeFrame(Frame &frame, uint8_t kind, uint16_t command,
+                      uint16_t sequence, const uint8_t *payload, size_t length)
+{
+    frame = Frame{};
+    frame.kind = kind;
+    frame.command = command;
+    frame.sequence = sequence;
+    frame.payloadLength = static_cast<uint16_t>(length);
+    if (length)
+        memcpy(frame.payload, payload, length);
+}
+
+int main()
+{
+    // Independent golden vector: CRC32 over header[4..11] + "hi".
+    const uint8_t expected[] = {
+        0x48,0x5a,0x53,0x43,0x02,0x01,0x01,0x00,0x01,0x00,0x02,0x00,
+        0x68,0x69,0xeb,0x8f,0xb1,0xc4
+    };
+    Frame source;
+    const uint8_t hi[] = {'h','i'};
+    makeFrame(source, REQUEST, 0x0001, 0x0001, hi, sizeof(hi));
+    uint8_t wire[MAX_FRAME_SIZE] = {};
+    const size_t wireSize = encode(source, wire, sizeof(wire));
+    assert(wireSize == sizeof(expected));
+    assert(memcmp(wire, expected, sizeof(expected)) == 0);
+
+    Frame decoded;
+    assert(decode(wire, wireSize, decoded));
+    assert(decoded.kind == REQUEST && decoded.command == 1 && decoded.sequence == 1);
+    assert(decoded.payloadLength == 2 && memcmp(decoded.payload, "hi", 2) == 0);
+
+    // Every malformed field and CRC must be rejected.
+    uint8_t broken[MAX_FRAME_SIZE];
+    memcpy(broken, wire, wireSize);
+    broken[0] ^= 1;
+    assert(!decode(broken, wireSize, decoded));
+    memcpy(broken, wire, wireSize); broken[4] = 9;
+    assert(!decode(broken, wireSize, decoded));
+    memcpy(broken, wire, wireSize); broken[5] = 9;
+    assert(!decode(broken, wireSize, decoded));
+    memcpy(broken, wire, wireSize); broken[8] = 0; broken[9] = 0;
+    assert(!decode(broken, wireSize, decoded));
+    memcpy(broken, wire, wireSize); broken[wireSize - 1] ^= 0x80;
+    assert(!decode(broken, wireSize, decoded));
+    assert(!decode(wire, wireSize - 1, decoded));
+
+    Frame invalid;
+    makeFrame(invalid, REQUEST, 1, 0, hi, sizeof(hi));
+    assert(encode(invalid, broken, sizeof(broken)) == 0);
+    makeFrame(invalid, EVENT, 1, 1, hi, sizeof(hi));
+    assert(encode(invalid, broken, sizeof(broken)) == 0);
+    makeFrame(invalid, REQUEST, 1, 1, hi, MAX_PAYLOAD + 1);
+    assert(encode(invalid, broken, sizeof(broken)) == 0);
+
+    // Stream parser handles every split point and preserves frame order.
+    Frame response;
+    const uint8_t status[] = {'o','k'};
+    makeFrame(response, RESPONSE, 0x0002, 7, status, sizeof(status));
+    uint8_t second[MAX_FRAME_SIZE] = {};
+    const size_t secondSize = encode(response, second, sizeof(second));
+    assert(secondSize > 0);
+    for (size_t split = 0; split <= wireSize; ++split) {
+        Parser parser;
+        Frame out[2];
+        size_t count = parser.feed(wire, split, out, 2);
+        count += parser.feed(wire + split, wireSize - split, out + count, 2 - count);
+        assert(count == 1);
+        assert(out[0].command == 1 && out[0].payloadLength == 2);
+        assert(parser.bufferedBytes() == 0);
+    }
+
+    Parser parser;
+    Frame out[4];
+    uint8_t stream[2 * MAX_FRAME_SIZE + 8];
+    size_t pos = 0;
+    stream[pos++] = 'n'; stream[pos++] = 'o'; stream[pos++] = 'i'; stream[pos++] = 's'; stream[pos++] = 'e';
+    memcpy(stream + pos, wire, wireSize); pos += wireSize;
+    stream[pos++] = 0xff; stream[pos++] = 0x00;
+    memcpy(stream + pos, second, secondSize); pos += secondSize;
+    const size_t count = parser.feed(stream, pos, out, 4);
+    assert(count == 2);
+    assert(out[0].command == 1 && out[1].command == 2);
+    assert(parser.bufferedBytes() == 0);
+
+    // A corrupted frame must not prevent recovery at the next valid magic.
+    memcpy(broken, wire, wireSize); broken[wireSize - 1] ^= 0x40;
+    memcpy(stream, broken, wireSize);
+    memcpy(stream + wireSize, second, secondSize);
+    Parser recovery;
+    const size_t recovered = recovery.feed(stream, wireSize + secondSize, out, 4);
+    assert(recovered == 1 && out[0].command == 2);
+
+    // Arbitrary noise cannot accumulate in the parser.
+    uint8_t noise[4096] = {};
+    Parser bounded;
+    assert(bounded.feed(noise, sizeof(noise), out, 4) == 0);
+    assert(bounded.bufferedBytes() <= 3);
+}
+"""
+
+with tempfile.TemporaryDirectory(prefix="hzsc2-wire-") as directory:
+    source = os.path.join(directory, "protocol.cpp")
+    executable = os.path.join(directory, "protocol")
+    with open(source, "w", encoding="utf-8") as handle:
+        handle.write(SOURCE)
+    subprocess.run(
+        [COMPILER, "-std=c++11", "-Wall", "-Wextra", "-Werror",
+         "-I", ROOT, source, "-o", executable],
+        check=True,
+    )
+    subprocess.run([executable], check=True)
+
+print("Firmware HZSC/2 frame protocol tests passed")

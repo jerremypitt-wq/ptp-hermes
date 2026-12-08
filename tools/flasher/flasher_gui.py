@@ -30,7 +30,7 @@ if _TOOLS not in sys.path:
 from service_center.device_service import DeviceWorker, resolve_serial_port  # noqa: E402
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
-    ProfileError, add_dossier_option, builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option, remove_dossier_option, save_profile,
+    ProfileError, ACCESS_PERMISSION_LABELS, add_dossier_option, builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option, remove_dossier_option, save_profile, update_access_profile,
 )
 import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
@@ -620,6 +620,9 @@ class App(tk.Tk):
         ttk.Button(dossier_card, text="Редактировать звания и подразделения…",
                    command=self._profile_open_dossier_editor).grid(
                        row=3, column=0, columnspan=4, sticky="ew", pady=(10, 0))
+        ttk.Button(dossier_card, text="Настроить права доступа…",
+                   command=self._profile_open_access_editor).grid(
+                       row=4, column=0, columnspan=4, sticky="ew", pady=(6, 0))
 
         self.profile_model = None
         self.profile_sources = {}
@@ -808,6 +811,129 @@ class App(tk.Tk):
             refresh(kind)
         ttk.Label(window, text="Удаление заблокировано, если запись используется в стартовом досье или профиле доступа.",
                   style="Muted.TLabel").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 12))
+
+    def _profile_open_access_editor(self):
+        if not self.profile_model:
+            return None
+        window = tk.Toplevel(self)
+        window.title("Права доступа профиля — Horizon OS")
+        window.geometry("760x560")
+        window.minsize(680, 500)
+        window.transient(self)
+        window.columnconfigure(0, weight=1)
+        window.rowconfigure(2, weight=1)
+        self._profile_access_editor_window = window
+
+        rank_options = sorted(
+            self.profile_model["dossier"]["rankOptions"],
+            key=lambda item: item["legacyIndex"])
+        rank_labels = {
+            f'{item["label"]}  ·  #{item["legacyIndex']}': item
+            for item in rank_options
+        }
+        rank_var = tk.StringVar(value=next(iter(rank_labels), ""))
+        name_var = tk.StringVar()
+        header = ttk.Frame(window, padding=(14, 14, 14, 8))
+        header.grid(row=0, column=0, sticky="ew")
+        header.columnconfigure(1, weight=1)
+        ttk.Label(header, text="Звание").grid(row=0, column=0, sticky="w", padx=(0, 10))
+        rank_combo = ttk.Combobox(
+            header, textvariable=rank_var, values=list(rank_labels), state="readonly")
+        rank_combo.grid(row=0, column=1, sticky="ew")
+        ttk.Label(header, text="Название набора прав").grid(
+            row=1, column=0, sticky="w", padx=(0, 10), pady=(10, 0))
+        ttk.Entry(header, textvariable=name_var).grid(
+            row=1, column=1, sticky="ew", pady=(10, 0))
+
+        permissions_frame = ttk.LabelFrame(
+            window, text="Разрешения профиля", padding=14)
+        permissions_frame.grid(row=1, column=0, sticky="ew", padx=14, pady=8)
+        permission_vars = {}
+        for row, (permission_id, label) in enumerate(ACCESS_PERMISSION_LABELS.items()):
+            value = tk.BooleanVar(value=False)
+            permission_vars[permission_id] = value
+            ttk.Checkbutton(
+                permissions_frame, text=label, variable=value
+            ).grid(row=row, column=0, sticky="w", pady=5)
+
+        unknown_label = ttk.Label(
+            window, text="", style="Muted.TLabel", wraplength=700, justify="left")
+        unknown_label.grid(row=2, column=0, sticky="nw", padx=16, pady=(4, 8))
+        warning = ttk.Label(
+            window,
+            text=("Важно: это настройки локального профиля, а не подтверждение полномочий "
+                  "организатором. Они пока не применяются прошивкой как защищённая сетевая "
+                  "авторизация. Право редактировать/удалять собственные точки определяется "
+                  "владением точкой и здесь отдельно не переключается."),
+            style="Muted.TLabel", wraplength=700, justify="left")
+        warning.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 10))
+        footer = ttk.Frame(window, padding=(14, 0, 14, 14))
+        footer.grid(row=4, column=0, sticky="ew")
+        status = ttk.Label(footer, text="Выбери звание и настрой разрешения.",
+                           style="Muted.TLabel")
+        status.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        def selected_rank():
+            return rank_labels.get(rank_var.get())
+
+        def load_rank(_event=None):
+            rank = selected_rank()
+            if rank is None:
+                return
+            access = next((
+                item for item in self.profile_model["dossier"]["accessProfiles"]
+                if item["legacyRankIndex"] == rank["legacyIndex"]
+            ), None)
+            current = set(access.get("permissions", [])) if access else set()
+            name_var.set(access.get("name", rank["label"]) if access else rank["label"])
+            for permission_id, variable in permission_vars.items():
+                variable.set(permission_id in current)
+            unknown = sorted(current.difference(ACCESS_PERMISSION_LABELS))
+            if unknown:
+                unknown_label.configure(
+                    text=("Дополнительные разрешения не редактируются этим окном и будут "
+                          "сохранены без изменений: " + ", ".join(unknown)))
+            else:
+                unknown_label.configure(
+                    text="Неизвестные/дополнительные разрешения, если они есть, сохраняются.")
+            status.configure(
+                text=("Набор уже существует." if access else
+                      "Для этого звания набор будет создан при сохранении."))
+
+        def save_access():
+            rank = selected_rank()
+            if rank is None:
+                messagebox.showerror("Права доступа", "Сначала выбери звание.", parent=window)
+                return
+            current = next((
+                item for item in self.profile_model["dossier"]["accessProfiles"]
+                if item["legacyRankIndex"] == rank["legacyIndex"]
+            ), None)
+            permissions = [
+                item for item in (current.get("permissions", []) if current else [])
+                if item not in ACCESS_PERMISSION_LABELS
+            ]
+            permissions.extend(
+                permission_id for permission_id, variable in permission_vars.items()
+                if variable.get()
+            )
+            try:
+                self.profile_model = update_access_profile(
+                    self.profile_model, rank["legacyIndex"], name_var.get(), permissions)
+            except ProfileError as error:
+                messagebox.showerror("Права доступа", str(error), parent=window)
+                return
+            self.status_var.set(
+                "Права доступа изменены; сохрани профиль для записи изменений.")
+            status.configure(text="Изменения внесены в профиль. Не забудь сохранить .hprofile.")
+            self._refresh_profile_preview()
+
+        rank_combo.bind("<<ComboboxSelected>>", load_rank)
+        ttk.Button(footer, text="Сохранить в профиль", command=save_access).pack(
+            side=tk.RIGHT, padx=(8, 0))
+        ttk.Button(footer, text="Закрыть", command=window.destroy).pack(side=tk.RIGHT)
+        load_rank()
+        return window
 
     def _profile_current_theme(self):
         if not self.profile_model:

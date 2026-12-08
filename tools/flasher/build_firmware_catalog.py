@@ -25,7 +25,7 @@ def digest(path):
 def build_catalog(packages, out):
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    records, used = [], set()
+    records, used, used_versions = [], set(), set()
     for source_arg in packages:
         source = Path(source_arg).resolve()
         if source.suffix.lower() != ".zip" or not source.is_file():
@@ -40,9 +40,19 @@ def build_catalog(packages, out):
             if panel not in {"35", "50"}:
                 raise ValueError(f"unsupported or missing panel target in {source.name}: {panel!r}")
             filename = source.name
+            version = str(manifest.get("fw_version") or "").strip()
+            if not version:
+                raise ValueError(f"firmware version is missing in {filename}")
+            version_key = (panel, version.casefold())
+            if version_key in used_versions:
+                raise ValueError(
+                    f"duplicate firmware version {version!r} for panel {panel}; "
+                    "bump the firmware version before packaging a distinct build"
+                )
             if filename.casefold() in used:
                 raise ValueError(f"duplicate package filename: {filename}")
             used.add(filename.casefold())
+            used_versions.add(version_key)
             destination = out / filename
             if source != destination:
                 shutil.copyfile(source, destination)
@@ -50,7 +60,7 @@ def build_catalog(packages, out):
                 "file": filename,
                 "label": f"Horizon OS {manifest.get('fw_version', 'unknown')} · {panel}″",
                 "panel": panel,
-                "version": str(manifest.get("fw_version", "")),
+                "version": version,
                 "sha256": digest(destination),
             })
     if not records:

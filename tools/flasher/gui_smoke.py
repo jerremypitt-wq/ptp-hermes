@@ -85,11 +85,26 @@ def run(app):
         _require(set(app.profile_device_combo.cget("values")) ==
                  {"3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная"},
                  "device-specific preview choices are incomplete")
+        # Exercise every physical aspect ratio through the real Tk canvas.
+        for form_factor in ("3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная"):
+            app.profile_device_var.set(form_factor)
+            app._refresh_profile_preview()
+            app.update_idletasks()
+            _require(bool(app.profile_preview_canvas.find_withtag("device-frame")) and
+                     bool(app.profile_preview_canvas.find_withtag("device-screen")),
+                     f"device-shaped screen preview failed for {form_factor}")
         app.profile_device_var.set("5″ · альбомная")
         app.profile_editor_notebook.select(1)
+        app._refresh_profile_preview()
         app.update_idletasks()
         _require(app._profile_preview_mode() == "themes",
                  "theme editor did not select the chat/menu preview")
+        preview_text = "\\n".join(
+            app.profile_preview_canvas.itemcget(item, "text")
+            for item in app.profile_preview_canvas.find_all()
+            if app.profile_preview_canvas.type(item) == "text")
+        _require("Общий чат" in preview_text and "Сообщение…" in preview_text,
+                 "5-inch preview is missing the actual split chat/input layout")
         app.profile_editor_notebook.select(3)
         app.update_idletasks()
         _require(app._profile_preview_mode() == "rights",

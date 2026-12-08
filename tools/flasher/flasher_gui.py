@@ -430,13 +430,6 @@ class App(tk.Tk):
             variable=self.first_install_var, command=self._update_firmware_summary)
         self.first_install_check.grid(
             row=2, column=0, columnspan=3, sticky="w", pady=(12, 0))
-        self.manual_boot_var = tk.BooleanVar(value=False)
-        self.manual_boot_check = ttk.Checkbutton(
-            connection_card,
-            text="Плата уже в ROM Download Mode (ручной вход BOOT/RESET, без стирания данных)",
-            variable=self.manual_boot_var, command=self._update_firmware_summary)
-        self.manual_boot_check.grid(
-            row=3, column=0, columnspan=3, sticky="w", pady=(6, 0))
         options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         options_card.columnconfigure(0, weight=1)
@@ -1222,204 +1215,268 @@ class App(tk.Tk):
         }.get(label, "profile")
 
     def _refresh_profile_preview(self):
+        """Draw a device-shaped preview using the panel's native logical resolution."""
         canvas = getattr(self, "profile_preview_canvas", None)
         if canvas is None or not getattr(self, "profile_model", None):
             return
-        width, height = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
-        if width < 100 or height < 100:
+        cw, ch = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
+        if cw < 100 or ch < 100:
             return
+
         device = self.profile_device_var.get()
         if device == "3.5″ · альбомная":
-            logical_w, logical_h = 480, 320
+            sw, sh = 480, 320
         elif device == "5″ · альбомная":
-            logical_w, logical_h = 800, 480
+            sw, sh = 800, 480
         else:
-            logical_w, logical_h = 320, 480
-        scale = min((width - 34) / logical_w, (height - 34) / logical_h)
+            sw, sh = 320, 480
+
+        # A small rugged bezel is drawn around the actual screen aspect ratio.
+        bezel_x, bezel_y = (24 if sw < 500 else 30), (34 if sh > sw else 28)
+        fw, fh = sw + bezel_x * 2, sh + bezel_y * 2
+        scale = min((cw - 24) / fw, (ch - 24) / fh)
         if scale <= 0:
             return
-        ox = (width - logical_w * scale) / 2
-        oy = (height - logical_h * scale) / 2
-        def px(value):
-            return value * scale
-        def rect(x, y, w, h, fill, outline=None, radius=0):
-            x1, y1 = ox + px(x), oy + px(y)
-            x2, y2 = ox + px(x + w), oy + px(y + h)
+        ox, oy = (cw - fw * scale) / 2, (ch - fh * scale) / 2
+        sx, sy = ox + bezel_x * scale, oy + bezel_y * scale
+
+        def p(v):
+            return v * scale
+
+        def rect(x, y, w, h, color, outline=None, width=1):
             canvas.create_rectangle(
-                x1, y1, x2, y2, fill=fill,
-                outline=outline or fill, width=max(1, px(1)))
+                sx + p(x), sy + p(y), sx + p(x + w), sy + p(y + h),
+                fill=color, outline=outline or color, width=max(1, p(width)))
+
+        def line(x1, y1, x2, y2, color, width=1):
+            canvas.create_line(sx + p(x1), sy + p(y1), sx + p(x2), sy + p(y2),
+                              fill=color, width=max(1, p(width)))
+
+        def text(x, y, value, color, size=10, bold=False, anchor="nw", width=None):
+            canvas.create_text(
+                sx + p(x), sy + p(y), text=str(value), fill=color, anchor=anchor,
+                font=(font_family, max(5, int(p(size))), "bold" if bold else "normal"),
+                width=p(width) if width else 0)
+
         font_id = self.profile_model.get("ui", {}).get("typography", {}).get(
             "fontFamily", "dejavu-sans-mono")
         font_family = PROFILE_FONT_FAMILIES.get(font_id, "DejaVu Sans Mono")
-        def label(x, y, value, color, size=12, bold=False, anchor="nw", width_chars=None):
-            canvas.create_text(
-                ox + px(x), oy + px(y), text=str(value), fill=color, anchor=anchor,
-                font=(font_family, max(5, int(px(size))), "bold" if bold else "normal"),
-                width=px(width_chars) if width_chars else 0)
-        theme, palette = self._profile_current_theme()
+        _theme, palette = self._profile_current_theme()
         palette = palette or {}
-        bg = palette.get("bg", "#10151B")
-        panel = palette.get("panel", "#1B242E")
-        panel2 = palette.get("panel2", "#111A23")
-        border = palette.get("border", "#455463")
-        accent = palette.get("accent", "#2b8c83")
-        text_color = palette.get("text", "#E7EDF3")
-        dim = palette.get("textDim", "#AAB7C4")
+        bg = palette.get("bg", "#101113")
+        panel = palette.get("panel", "#202226")
+        panel2 = palette.get("panel2", "#191B1F")
+        border = palette.get("border", "#62666C")
+        accent = palette.get("accent", "#AAB0B5")
+        text_color = palette.get("text", "#E7E9EA")
+        dim = palette.get("textDim", "#B4B8BD")
         canvas.delete("all")
-        canvas.create_rectangle(
-            ox - px(8), oy - px(8), ox + px(logical_w + 8), oy + px(logical_h + 8),
-            fill="#202a33", outline="#647481", width=2)
+
+        # Hardware silhouette: matte case, raised bezel, four restrained fasteners.
+        canvas.create_rectangle(ox, oy, ox + p(fw), oy + p(fh),
+                                fill="#090B0D", outline="#34383C", width=max(1, p(2)),
+                                tags=("device-frame",))
+        canvas.create_rectangle(ox + p(5), oy + p(5), ox + p(fw - 5), oy + p(fh - 5),
+                                fill="#151719", outline="#292D30", width=max(1, p(2)))
+        screw_r = p(5 if sw < 500 else 7)
+        for cx, cy in ((ox + p(13), oy + p(14)),
+                        (ox + p(fw - 13), oy + p(14)),
+                        (ox + p(13), oy + p(fh - 14)),
+                        (ox + p(fw - 13), oy + p(fh - 14))):
+            canvas.create_oval(cx-screw_r, cy-screw_r, cx+screw_r, cy+screw_r,
+                               fill="#55595D", outline="#9A9DA0", width=max(1, p(1)))
+            canvas.create_line(cx-screw_r*.45, cy, cx+screw_r*.45, cy,
+                               fill="#25282A", width=max(1, p(1)))
+        canvas.create_rectangle(sx, sy, sx + p(sw), sy + p(sh),
+                                fill=bg, outline="#050607", width=max(1, p(3)),
+                                tags=("device-screen",))
+
         mode = self._profile_preview_mode()
         if mode == "profile":
             boot_bg = self.profile_model.get("boot", {}).get("backgroundColor", bg)
-            rect(0, 0, logical_w, logical_h, boot_bg)
-            label(logical_w / 2, logical_h * 0.34,
-                  self.profile_brand_var.get() or self.profile_name_var.get(),
-                  text_color, 21 if logical_w > 400 else 17, True, "center")
-            label(logical_w / 2, logical_h * 0.34 + 34,
-                  self.profile_subtitle_var.get() or "ПОЛЕВОЙ ТАКТИЧЕСКИЙ КОМПЛЕКС",
-                  dim, 10, False, "center")
-            rect(logical_w * 0.2, logical_h * 0.66, logical_w * 0.6, 7, panel)
-            rect(logical_w * 0.2, logical_h * 0.66, logical_w * 0.38, 7, accent)
-            label(logical_w / 2, logical_h * 0.66 + 20, "ЗАПУСК СИСТЕМЫ",
-                  dim, 8, True, "center")
-            label(logical_w / 2, logical_h - 24, "HORIZON OS  ·  INITIALIZING",
-                  dim, 7, False, "center")
+            rect(0, 0, sw, sh, boot_bg)
+            brand = self.profile_brand_var.get() or self.profile_name_var.get() or "ГОРИЗОНТ"
+            subtitle = self.profile_subtitle_var.get() or "MESH-СВЯЗЬ // ПОЛЕВАЯ СЕТЬ"
+            text(sw / 2, sh * .36, brand, accent, 24 if sw >= 480 else 18, True, "center")
+            text(sw / 2, sh * .36 + (34 if sw >= 480 else 26), subtitle,
+                 text_color, 10 if sw >= 480 else 8, False, "center", sw - 30)
+            bar_w, bar_y = sw * .56, sh * .68
+            rect((sw-bar_w)/2, bar_y, bar_w, 5 if sh < 400 else 7, panel2, border)
+            rect((sw-bar_w)/2, bar_y, bar_w*.43, 5 if sh < 400 else 7, accent)
+            text(sw/2, bar_y+14, "ЗАГРУЗКА СИСТЕМЫ", dim, 8, True, "center")
+            text(sw/2, sh-16, "HORIZON OS", dim, 7, False, "center")
             return
 
-        rect(0, 0, logical_w, logical_h, bg)
-        status_h = 22 if logical_w < 500 else 26
-        rect(0, 0, logical_w, status_h, panel2)
-        label(10, status_h / 2, "HORIZON  •  MESH", accent, 8, True, "w")
-        label(logical_w - 10, status_h / 2, "●  84%   12:45", dim, 8, False, "e")
-        header_h = 38 if logical_w < 500 else 48
-        rect(0, status_h, logical_w, header_h, panel)
-        label(12, status_h + header_h / 2,
-              self.profile_brand_var.get() or self.profile_name_var.get(),
-              text_color, 12 if logical_w < 500 else 16, True, "w")
-        label(logical_w - 12, status_h + header_h / 2, "СВЯЗЬ  •  ONLINE",
-              accent, 7, True, "e")
-        content_y = status_h + header_h
-        content_h = logical_h - content_y - 20
-        sections = sorted(
-            self.profile_model.get("ui", {}).get("homeSections", []),
-            key=lambda item: item.get("position", 0))
-        sections = sections + [copy.deepcopy(self.profile_model["ui"]["fixedOsSection"])]
+        # The real status row: clock, mesh/network state and battery.
+        status_h = 31 if sw < 500 and sh > sw else (27 if sw < 500 else 34)
+        rect(0, 0, sw, status_h, panel2)
+        text(8, status_h/2, "◉  19:34", text_color, 9 if sw < 500 else 12, False, "w")
+        text(sw*.50, status_h/2, "Сеть: 1", text_color, 9 if sw < 500 else 12, False, "center")
+        text(sw-8, status_h/2, "65%   MESH", text_color, 8 if sw < 500 else 11, False, "e")
+        line(0, status_h, sw, status_h, border)
 
-        if mode == "themes" and logical_w >= 700:
-            left_w = int(logical_w * 0.30)
-            rect(0, content_y, left_w, content_h, panel2, border)
-            label(12, content_y + 12, "МЕНЮ / ЧАТЫ", accent, 9, True)
-            menu_items = ["Главное меню", "Общий чат", "Подразделение",
-                          "Объявления", "Контакты", "Досье"]
-            item_y = content_y + 42
-            for index, item in enumerate(menu_items):
-                active = index == 1
-                rect(7, item_y - 4, left_w - 14, 42,
-                     panel if active else panel2, accent if active else border)
-                label(16, item_y + 16, item, accent if active else text_color,
-                      10, active, "w")
-                item_y += 48
-            right_x = left_w
-            right_w = logical_w - left_w
-            rect(right_x, content_y, right_w, content_h, bg, border)
-            rect(right_x, content_y, right_w, 40, panel)
-            label(right_x + 14, content_y + 20, "ОБЩИЙ ЧАТ", text_color, 12, True, "w")
-            label(logical_w - 14, content_y + 20, "КАНАЛ 0", dim, 8, False, "e")
-            bubble_w = int(right_w * 0.66)
-            rect(right_x + 12, content_y + 62, bubble_w, 58, panel, border)
-            label(right_x + 22, content_y + 72, "РАДИОУЗЕЛ 04", accent, 8, True)
-            label(right_x + 22, content_y + 94, "Группа вышла к точке сбора", text_color, 9)
-            rect(logical_w - bubble_w - 12, content_y + 138, bubble_w, 58,
-                 panel2, accent)
-            label(logical_w - bubble_w - 2, content_y + 148, "ВЫ", accent, 8, True)
-            label(logical_w - bubble_w - 2, content_y + 170, "Принял. На связи.", text_color, 9)
-            rect(right_x + 10, logical_h - 52, right_w - 20, 34, panel, border)
-            label(right_x + 22, logical_h - 35, "Сообщение…", dim, 9, False, "w")
-            return
+        sections = sorted(self.profile_model.get("ui", {}).get("homeSections", []),
+                          key=lambda item: item.get("position", 0))
+        sections.append(copy.deepcopy(self.profile_model["ui"]["fixedOsSection"]))
+        sections.sort(key=lambda item: item.get("position", 0))
+        dossier = self.profile_model.get("dossier", {})
+        defaults = dossier.get("defaults", {})
+        rank = self.profile_rank_var.get() or "Опытный"
+        group = self.profile_group_var.get() or "Подразделение"
+        callsign = self.profile_callsign_var.get() or defaults.get("callsign", "ПДА")
+        identity = f'"{callsign}"  //  {group}  //  {rank}'
 
         if mode == "rights":
-            rect(0, content_y, logical_w, content_h, bg)
-            card_x, card_y = 12, content_y + 14
-            card_w = logical_w - 24
-            rect(card_x, card_y, card_w, min(content_h - 28, 240), panel, border)
-            label(card_x + 14, card_y + 16, "ЛИЧНОЕ ДОСЬЕ", accent, 9, True)
-            defaults = self.profile_model.get("dossier", {}).get("defaults", {})
-            rank = self.profile_rank_var.get() or "Не назначено"
-            group = self.profile_group_var.get() or "Не назначено"
-            rows = (
-                ("ПОЗЫВНОЙ", self.profile_callsign_var.get() or defaults.get("callsign", "—")),
+            # Dossier page, using the same top bars and compact field rows.
+            head_h = 46 if sh > sw else 52
+            rect(0, status_h, sw, head_h, panel)
+            text(10, status_h+head_h/2, "‹   Личное досье", text_color, 12, True, "w")
+            y = status_h + head_h
+            labels = [
+                ("ПОЗЫВНОЙ", callsign),
                 ("ПЕРСОНАЖ", self.profile_character_var.get() or defaults.get("characterName", "—")),
                 ("ЗВАНИЕ", rank),
                 ("ПОДРАЗДЕЛЕНИЕ", group),
-            )
-            row_y = card_y + 52
-            for key, value in rows:
-                label(card_x + 14, row_y, key, dim, 7, True)
-                label(card_x + 14, row_y + 17, value, text_color, 11, True)
-                row_y += 44
-            access = self.profile_model.get("dossier", {}).get("accessProfiles", [])
-            permissions = sorted({p for item in access for p in item.get("permissions", [])})
-            rect(card_x, card_y + 252, card_w, max(54, content_h - 270), panel2, border)
-            label(card_x + 12, card_y + 264, "НАЗНАЧЕННЫЕ ВОЗМОЖНОСТИ", accent, 8, True)
-            for index, permission in enumerate(permissions[:4]):
-                label(card_x + 12, card_y + 284 + index * 20,
-                      "✓  " + permission, text_color, 7)
+            ]
+            row_h = 54 if sw < 500 else 66
+            for key, value in labels:
+                rect(8, y+5, sw-16, row_h-4, panel2, border)
+                text(18, y+13, key, dim, 7 if sw < 500 else 9, True)
+                text(18, y+row_h/2+4, value, text_color, 10 if sw < 500 else 13, True)
+                y += row_h
+            access = dossier.get("accessProfiles", [])
+            permissions = sorted({perm for item in access for perm in item.get("permissions", [])})
+            y += 6
+            rect(8, y, sw-16, max(45, sh-y-8), panel2, border)
+            text(18, y+10, "ПРАВА ЗВАНИЯ", accent, 8, True)
+            for n, perm in enumerate(permissions[:4]):
+                friendly = ACCESS_PERMISSION_LABELS.get(perm, perm)
+                text(18, y+28+n*18, "✓  "+friendly, text_color, 7 if sw < 500 else 9)
             return
 
-        if mode == "themes" and logical_w < 700:
-            # Small displays use the real single-pane layout: the menu remains
-            # full-screen and a compact current-chat strip illustrates the theme.
-            self._draw_profile_home_preview(
-                logical_w, logical_h, content_y, content_h, sections,
-                bg, panel, panel2, border, accent, text_color, dim,
-                font_family, scale, ox, oy, show_chat=True)
+        if sw >= 700 and mode in ("themes", "sections"):
+            # 5-inch layout: left navigation/menu and active chat pane side by side.
+            identity_h = 38
+            rect(0, status_h, sw, identity_h, panel)
+            text(12, status_h+identity_h/2, identity, text_color, 11, True, "w", sw-24)
+            y0 = status_h + identity_h
+            left_w = int(sw * .34)
+            rect(0, y0, left_w, sh-y0, panel2, border)
+            menu_names = [item.get("label", "Раздел") for item in sections]
+            row_h = min(54, max(34, (sh-y0-8)//max(1, len(menu_names))))
+            for n, name in enumerate(menu_names):
+                y = y0+5+n*row_h
+                selected = n == 0
+                rect(5, y, left_w-10, row_h-4, panel if selected else panel2,
+                     accent if selected else border)
+                text(left_w/2, y+(row_h-4)/2, name, text_color, 10, selected,
+                     "center", left_w-20)
+            rx = left_w
+            rw = sw-left_w
+            rect(rx, y0, rw, sh-y0, bg, border)
+            chat_head = 43
+            rect(rx, y0, rw, chat_head, panel)
+            text(rx+12, y0+chat_head/2, "Общий чат", text_color, 13, True, "w")
+            text(sw-12, y0+chat_head/2, "GENERAL  ·  0", dim, 8, False, "e")
+            line(rx, y0+chat_head, sw, y0+chat_head, border)
+            text(rx+rw/2, y0+chat_head+30, "Пока тихо в эфире…", dim, 11, False, "center")
+            text(rx+rw/2, y0+chat_head+52, "Напиши первым.", text_color, 11, False, "center")
+            input_h = 48
+            rect(rx+8, sh-input_h-8, rw-112, input_h, panel2, border)
+            text(rx+18, sh-input_h/2-8, "Сообщение…", dim, 10, False, "w")
+            rect(sw-96, sh-input_h-8, 88, input_h, panel, border)
+            text(sw-52, sh-input_h/2-8, "››", text_color, 12, True, "center")
             return
-        self._draw_profile_home_preview(
-            logical_w, logical_h, content_y, content_h, sections,
-            bg, panel, panel2, border, accent, text_color, dim,
-            font_family, scale, ox, oy, show_chat=False)
 
-    def _draw_profile_home_preview(self, logical_w, logical_h, content_y, content_h,
-                                   sections, bg, panel, panel2, border, accent,
-                                   text_color, dim, font_family, scale, ox, oy,
-                                   show_chat=False):
-        canvas = self.profile_preview_canvas
-        def p(value):
-            return value * scale
-        cols = 2 if logical_w < 400 else 4
-        gap = 7 if logical_w < 500 else 10
-        x_margin = 9 if logical_w < 500 else 14
-        rows = (len(sections) + cols - 1) // cols
-        footer_h = 42 if show_chat else 18
-        available_h = max(50, content_h - footer_h - 10)
-        tile_h = max(34, min(76, (available_h - gap * (rows - 1)) / max(1, rows)))
-        tile_w = (logical_w - 2 * x_margin - gap * (cols - 1)) / cols
-        for index, section in enumerate(sections):
-            row, col = divmod(index, cols)
-            x = x_margin + col * (tile_w + gap)
-            y = content_y + 10 + row * (tile_h + gap)
-            fixed = section.get("id") == "os.settings"
-            canvas.create_rectangle(
-                ox + p(x), oy + p(y), ox + p(x + tile_w), oy + p(y + tile_h),
-                fill=panel, outline=accent if fixed else border, width=max(1, p(1)))
-            title = section.get("label", "Раздел")
-            canvas.create_text(
-                ox + p(x + tile_w / 2), oy + p(y + tile_h / 2),
-                text=title, fill=accent if fixed else text_color,
-                font=(font_family, max(6, int(p(9 if logical_w < 500 else 12))),
-                      "bold" if fixed else "normal"),
-                width=p(tile_w - 12), justify="center")
-        if show_chat:
-            y = logical_h - 54
-            canvas.create_rectangle(
-                ox + p(9), oy + p(y), ox + p(logical_w - 9), oy + p(y + 42),
-                fill=panel2, outline=border, width=max(1, p(1)))
-            canvas.create_text(
-                ox + p(18), oy + p(y + 21), text="ОБЩИЙ ЧАТ  ·  Последнее сообщение: На связи",
-                fill=accent, anchor="w",
-                font=(font_family, max(6, int(p(8))), "bold"))
+        # Portrait / 3.5-inch home screen. Geometry follows the photographed
+        # 2-column, 4-row menu, not a generic desktop card grid.
+        identity_h = 38 if sh > sw else 34
+        rect(0, status_h, sw, identity_h, panel)
+        text(10, status_h+identity_h/2, identity, text_color, 10 if sw < 500 else 12,
+             True, "w", sw-20)
+        top = status_h + identity_h + (26 if sh > sw else 10)
+        footer_h = 18
+        bottom = sh-footer_h-5
+        cols = 2 if sw < 500 else 4
+        gap_x, gap_y = (16, 10) if sw < 500 and sh > sw else ((8, 8) if sw < 500 else (9, 8))
+        margin = 10 if sw < 500 and sh > sw else (8 if sw < 500 else 12)
+        rows = (len(sections)+cols-1)//cols
+        tile_w = (sw-2*margin-gap_x*(cols-1))/cols
+        tile_h = (bottom-top-gap_y*(rows-1))/rows
+        def draw_icon(kind, cx, cy, size, color):
+            x, y, z = sx + p(cx), sy + p(cy), p(size)
+            lw = max(1, p(1))
+            def ln(a, b, c, d):
+                canvas.create_line(x+p(a), y+p(b), x+p(c), y+p(d), fill=color, width=lw)
+            def oval(a, b, c, d):
+                canvas.create_oval(x+p(a), y+p(b), x+p(c), y+p(d),
+                                  outline=color, fill="", width=lw)
+            def poly(points):
+                canvas.create_polygon(*[v for point in points for v in
+                                       (x+p(point[0]), y+p(point[1]))],
+                                      outline=color, fill="", width=lw)
+            if kind == "chat.general":
+                canvas.create_rectangle(x-z*.72, y-z*.48, x+z*.72, y+z*.38,
+                                       outline=color, fill="", width=lw)
+                ln(-z*.30, z*.38, -z*.52, z*.65)
+                for dx in (-.35, 0, .35):
+                    oval(dx*z-z*.06, -z*.08, dx*z+z*.06, z*.04)
+            elif kind == "chat.group":
+                oval(-z*.20, -z*.58, z*.20, -z*.18)
+                oval(-z*.66, -z*.34, -z*.34, -.02*z)
+                oval(z*.34, -z*.34, z*.66, -.02*z)
+                poly([(-z*.48,z*.55),(-z*.42,z*.22),(-z*.15,z*.08),
+                     (z*.15,z*.08),(z*.42,z*.22),(z*.48,z*.55)])
+            elif kind == "chat.announcements":
+                poly([(-z*.68,-z*.20),(z*.12,-z*.48),(z*.12,z*.40),(-z*.68,z*.15)])
+                ln(-z*.50,z*.18,-z*.34,z*.58)
+                ln(z*.24,-z*.32,z*.55,-z*.46)
+                ln(z*.24,z*.26,z*.55,z*.42)
+            elif kind == "contacts":
+                oval(-z*.22,-z*.58,z*.22,-z*.14)
+                poly([(-z*.58,z*.54),(-z*.50,z*.12),(-z*.22,-z*.02),
+                     (z*.22,-z*.02),(z*.50,z*.12),(z*.58,z*.54)])
+            elif kind == "chats.open":
+                canvas.create_rectangle(x-z*.65,y-z*.40,x+z*.55,y+z*.28,
+                                       outline=color,fill="",width=lw)
+                ln(-z*.35,z*.28,-z*.52,z*.52)
+                canvas.create_rectangle(x-z*.20,y-z*.62,x+z*.72,y+z*.08,
+                                       outline=color,fill="",width=lw)
+            elif kind == "dossier":
+                poly([(-z*.48,-z*.62),(z*.20,-z*.62),(z*.48,-z*.34),
+                     (z*.48,z*.62),(-z*.48,z*.62)])
+                ln(z*.18,-z*.60,z*.18,-z*.34)
+                ln(z*.18,-z*.34,z*.46,-z*.34)
+                for yy in (-.10,.14,.38):
+                    ln(-z*.28,z*yy,z*.28,z*yy)
+            elif kind == "os.settings":
+                ln(-z*.48,z*.48,z*.28,-z*.28)
+                oval(z*.12,-z*.60,z*.62,-z*.10)
+                ln(z*.30,-z*.38,z*.48,-z*.55)
+                ln(-z*.56,z*.40,-z*.32,z*.64)
+            elif kind == "maps":
+                poly([(-z*.65,-z*.48),(-z*.18,-z*.62),(z*.18,-z*.42),
+                     (z*.65,-z*.58),(z*.65,z*.48),(z*.18,z*.62),
+                     (-z*.18,z*.42),(-z*.65,z*.58)])
+                ln(-z*.18,-z*.62,-z*.18,z*.42)
+                ln(z*.18,-z*.42,z*.18,z*.62)
+                ln(-z*.48,z*.05,-z*.28,-z*.02)
+                ln(z*.28,z*.05,z*.48,-z*.02)
 
+        for n, item in enumerate(sections):
+            row, col = divmod(n, cols)
+            x = margin+col*(tile_w+gap_x)
+            y = top+row*(tile_h+gap_y)
+            rect(x, y, tile_w, tile_h, panel, border, 1)
+            # Fine bright upper edge is a characteristic of the real tile skin.
+            line(x+3, y+2, x+tile_w-3, y+2, text_color, 1)
+            draw_icon(item.get("id"), x+tile_w/2, y+tile_h*.39,
+                      9 if sw < 500 else 13, text_color)
+            text(x+tile_w/2, y+tile_h*.70, item.get("label", "Раздел"),
+                 text_color, 10 if sw < 500 else 13, False, "center", tile_w-12)
+        rect(0, sh-footer_h, sw, footer_h, panel2)
+        text(sw/2, sh-footer_h/2, "ПДА «Горизонт»  ·  v.1.15.8",
+             text_color, 8 if sw < 500 else 10, False, "center")
     def _profile_prepare_for_save(self):
         if not self.profile_model:
             raise ProfileError("Сначала выбери профиль")
@@ -1614,10 +1671,8 @@ class App(tk.Tk):
             self.flash_btn.config(state=tk.DISABLED)
         if self.first_install_var.get():
             mode_line = "Первичная установка: полное стирание и запись чипа; плата должна быть в ROM Download Mode."
-        elif self.manual_boot_var.get():
-            mode_line = "Ручной ROM Download Mode: обновляется приложение, NVS и LittleFS сохраняются."
         else:
-            mode_line = "Обычное обновление: автоматический переход через USB J2 без BOOT/RESET; NVS и LittleFS сохраняются."
+            mode_line = "Обновление Horizon OS через USB OTG J2 без BOOT/RESET; NVS и LittleFS сохраняются."
         self.pkg_info.config(text=(
             f"Профиль: {profile_name}\n"
             f"Целевая панель: {panel_label}\n"
@@ -1717,13 +1772,9 @@ class App(tk.Tk):
             first_install, not first_install, pkgdir=self.pkg.pkgdir,
             selected=(), write_layout=first_install,
             rank_permissions=self._profile_rank_permission_masks(),
-            manual_boot=(first_install or self.manual_boot_var.get()),
+            manual_boot=first_install,
         )
         self.worker.start()
-
-    def open_map_editor(self):
-        self.show_page("maps")
-        return self.map_editor
 
     def start_map_upload(self, project):
         if self.worker is not None and self.worker.is_alive():
@@ -1808,7 +1859,6 @@ class App(tk.Tk):
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)
         if hasattr(self, "first_install_check"):
             self.first_install_check.config(state=st)
-            self.manual_boot_check.config(state=st)
         if self.map_editor is not None:
             self.map_editor.set_busy(busy)
 

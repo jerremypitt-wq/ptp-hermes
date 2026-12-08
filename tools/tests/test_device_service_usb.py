@@ -1,4 +1,6 @@
 """Host tests for the Horizon USB service handshake."""
+import json
+import struct
 import sys
 import types
 import unittest
@@ -9,6 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "flasher"))
 from service_center import device_service
 from device_transport import EspToolTransport
+from service_center.protocol_v2 import (
+    CMD_HELLO, CMD_IDENTIFY, CMD_SET_RANK_PERMISSIONS, CMD_ENTER_ROM_BOOT,
+    RESPONSE, decode_frame, encode_frame,
+)
 
 
 class FakeFlasherApi:
@@ -27,14 +33,6 @@ class FakeFlasherApi:
         return self.result
 
 
-NL = bytes([10])
-CRLF = bytes([13, 10])
-
-
-NL = bytes([10])
-CRLF = bytes([13, 10])
-
-
 class FakeSerial:
     instances = []
 
@@ -46,33 +44,52 @@ class FakeSerial:
         self.rtscts = True
         self.dtr = True
         self.rts = True
-        self.lines = []
         self.writes = []
+        self.commands = []
+        self.incoming = bytearray()
         self.closed = False
         self.opened = False
+        self.silent = False
         FakeSerial.instances.append(self)
+
+    @property
+    def in_waiting(self):
+        return len(self.incoming)
 
     def open(self):
         self.opened = True
 
     def reset_input_buffer(self):
-        pass
+        self.incoming.clear()
 
     def write(self, data):
-        self.writes.append(data)
-        if data == b"HZSC/1 INFO" + NL:
-            self.lines.append(b"HZSC/1 INFO panel=50 version=2.9.1-germes" + CRLF)
-        elif data == b"HZSC/1 BOOT" + NL:
-            self.lines.append(b"HZSC/1 READY" + CRLF)
-        elif data.startswith(b"HZSC/1 RIGHTS "):
-            self.lines.append(b"HZSC/1 RIGHTS OK" + CRLF)
+        self.writes.append(bytes(data))
+        request = decode_frame(data)
+        self.commands.append(request)
+        if self.silent:
+            return len(data)
+        payload = struct.pack("<H", 0)
+        if request.command == CMD_HELLO:
+            payload += struct.pack("<BH", 2, 1024)
+        elif request.command == CMD_IDENTIFY:
+            payload += json.dumps({
+                "panel": "50",
+                "version": "2.9.1-germes",
+                "chip": "esp32s3",
+                "board": "elecrow-adv-50",
+            }).encode("utf-8")
+        response = encode_frame(RESPONSE, request.command, request.sequence, payload)
+        self.incoming.extend(response)
         return len(data)
 
     def flush(self):
         pass
 
-    def readline(self):
-        return self.lines.pop(0) if self.lines else b""
+    def read(self, size=1):
+        size = max(1, int(size))
+        data = bytes(self.incoming[:size])
+        del self.incoming[:size]
+        return data
 
     def close(self):
         self.closed = True
@@ -86,9 +103,11 @@ class UsbServiceHandshake(unittest.TestCase):
     def test_probe_device_info_uses_usb_service_without_reset_lines(self):
         with patch.dict(sys.modules, {"serial": self.module}):
             info = device_service.probe_device_info("COM8", timeout=0.5)
-        self.assertEqual(info, {"panel": "50", "version": "2.9.1-germes"})
+        self.assertEqual(info["panel"], "50")
+        self.assertEqual(info["version"], "2.9.1-germes")
         link = FakeSerial.instances[-1]
-        self.assertEqual(link.writes, [b"HZSC/1 INFO" + NL])
+        self.assertEqual([frame.command for frame in link.commands],
+                         [CMD_HELLO, CMD_IDENTIFY])
         self.assertFalse(link.dtr)
         self.assertFalse(link.rts)
         self.assertFalse(link.dsrdtr)
@@ -99,14 +118,17 @@ class UsbServiceHandshake(unittest.TestCase):
         with patch.dict(sys.modules, {"serial": self.module}):
             self.assertTrue(device_service.request_rom_download("COM8", timeout=0.5))
         link = FakeSerial.instances[-1]
-        self.assertEqual(link.writes, [b"HZSC/1 BOOT" + NL])
+        self.assertEqual([frame.command for frame in link.commands],
+                         [CMD_HELLO, CMD_ENTER_ROM_BOOT])
         self.assertTrue(link.closed)
 
     def test_apply_rank_permissions_sends_four_masks(self):
         with patch.dict(sys.modules, {"serial": self.module}):
             self.assertTrue(device_service.apply_rank_permissions("COM8", [0, 0, 3, 15], timeout=0.5))
         link = FakeSerial.instances[-1]
-        self.assertEqual(link.writes, [b"HZSC/1 RIGHTS 0,0,3,15" + NL])
+        self.assertEqual([frame.command for frame in link.commands],
+                         [CMD_HELLO, CMD_SET_RANK_PERMISSIONS])
+        self.assertEqual(link.commands[-1].payload, bytes((0, 0, 3, 15)))
         self.assertTrue(link.closed)
 
     def test_apply_rank_permissions_rejects_bad_matrix(self):
@@ -130,7 +152,9 @@ class UsbServiceHandshake(unittest.TestCase):
     def test_unknown_device_does_not_claim_bootloader_transition(self):
         class SilentSerial(FakeSerial):
             def write(self, data):
-                self.writes.append(data)
+                self.writes.append(bytes(data))
+                self.commands.append(decode_frame(data))
+                self.silent = True
                 return len(data)
         with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=SilentSerial)}):
             self.assertFalse(device_service.request_rom_download("COM9", timeout=0.5))

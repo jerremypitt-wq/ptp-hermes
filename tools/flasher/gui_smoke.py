@@ -79,7 +79,7 @@ def run(app):
         app._profile_apply_rank_permissions()
         _require(app._profile_rank_permission_masks()[3] == 15,
                  "commander rank permissions did not produce the expected firmware mask")
-        _require(len(app.profile_editor_notebook.tabs()) == 4 and
+        _require(len(app.profile_editor_notebook.tabs()) == 5 and
                  app.profile_preview_canvas.winfo_exists(),
                  "Profile Designer tabs or device preview were not constructed")
         _require(set(app.profile_device_combo.cget("values")) ==
@@ -137,11 +137,12 @@ def run(app):
         _require(app.profile_model["ui"]["typography"]["fontFamily"] == "consolas",
                  "font choice was not written to the profile")
         app._profile_open_dossier_editor()
-        dossier_window = app._profile_dossier_editor_window
+        dossier_window = app.profile_dossier_tab
         _require(dossier_window.winfo_exists() and
-                 len(dossier_window._profile_dossier_notebook.tabs()) == 2,
-                 "rank/group dossier editor did not construct both tabs")
-        dossier_window.destroy()
+                 app.profile_editor_notebook.select() == str(dossier_window) and
+                 len(dossier_window._profile_dossier_notebook.tabs()) == 2 and
+                 not hasattr(app, "_profile_dossier_editor_window"),
+                 "rank/group dossier editor is not embedded in Profile Designer")
         defaults = app.profile_model["dossier"]["defaults"]
         _require(app.profile_callsign_var.get() == defaults["callsign"],
                  "dossier callsign default did not load")

@@ -145,7 +145,7 @@ class UsbServiceHandshake(unittest.TestCase):
             self.assertTrue(device_service.apply_rank_permissions(
                 "COM8", [0, 0, 3, 15], timeout=2.0))
         self.assertEqual(FirstOpenFailsSerial.open_attempts, 2)
-        self.assertTrue(FirstOpenFailsSerial.instances[-1].closed)
+        self.assertTrue(all(item.closed for item in FirstOpenFailsSerial.instances))
 
     def test_apply_rank_permissions_rejects_bad_matrix(self):
         with self.assertRaises(ValueError):

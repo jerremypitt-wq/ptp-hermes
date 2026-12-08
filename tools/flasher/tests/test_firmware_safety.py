@@ -125,7 +125,7 @@ class FirmwareSafety(unittest.TestCase):
         read, write = self.calls
 
         self.assertIn("read-flash", read)
-        self.assertEqual(read[read.index("--before") + 1], "no-reset")
+        self.assertEqual(read[read.index("--before") + 1], "usb-reset")
         self.assertEqual(read[read.index("--after") + 1], "no-reset")
         self.assertIn("VID=303A", output)
         self.assertIn("--before usb-reset", output)
@@ -161,7 +161,7 @@ class FirmwareSafety(unittest.TestCase):
         self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
         self.assertEqual(len(self.calls), 2)
         read, write = self.calls
-        self.assertEqual(read[read.index("--before") + 1], "usb-reset")
+        self.assertEqual(read[read.index("--before") + 1], "no-reset")
         self.assertEqual(read[read.index("--after") + 1], "no-reset")
         self.assertEqual(write[write.index("--before") + 1], "no-reset")
         self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")

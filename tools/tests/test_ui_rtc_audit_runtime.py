@@ -80,7 +80,7 @@ struct GermesUI {
     static void cbChatNavDm(lv_event_t *);
 };
 '''
-        source += '\\n'.join(function(rtc, n) for n in ('bcd2bin', 'bin2bcd', 'validBcd', 'toEpoch', 'fromEpoch', 'GermesRtc::getEpoch', 'GermesRtc::setEpoch'))
+        source += '\n'.join(function(rtc, n) for n in ('bcd2bin', 'bin2bcd', 'validBcd', 'toEpoch', 'fromEpoch', 'GermesRtc::getEpoch', 'GermesRtc::setEpoch'))
         source += '\n'.join(function(chat, n) for n in ('GermesUI::cbChatNav', 'GermesUI::cbChatNavDm'))
         source += function(setup, 'GermesUI::cbSetApplyPin')
         source += r'''

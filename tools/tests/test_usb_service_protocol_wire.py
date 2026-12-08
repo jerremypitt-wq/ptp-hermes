@@ -132,18 +132,25 @@ int main()
     Result result;
     Frame request;
     Frame reply;
-    makeFrame(request, REQUEST, CMD_IDENTIFY, 1, 0, 0);
+    context.negotiated = true;
+    const uint8_t badHello[] = {1, 0x00, 0x04};
+    makeFrame(request, REQUEST, CMD_HELLO, 1, badHello, sizeof(badHello));
+    assert(dispatch(request, reply, context, result));
+    assert(responseStatus(reply) == STATUS_VERSION_MISMATCH);
+    assert(!context.negotiated);
+
+    makeFrame(request, REQUEST, CMD_IDENTIFY, 2, 0, 0);
     assert(dispatch(request, reply, context, result));
     assert(responseStatus(reply) == STATUS_INVALID_STATE);
 
     const uint8_t hello[] = {2, 0x00, 0x04};
-    makeFrame(request, REQUEST, CMD_HELLO, 2, hello, sizeof(hello));
+    makeFrame(request, REQUEST, CMD_HELLO, 3, hello, sizeof(hello));
     assert(dispatch(request, reply, context, result));
     assert(responseStatus(reply) == STATUS_OK);
     assert(context.negotiated && reply.payloadLength == 5);
     assert(reply.payload[2] == 2 && reply.payload[3] == 0 && reply.payload[4] == 4);
 
-    makeFrame(request, REQUEST, CMD_IDENTIFY, 3, 0, 0);
+    makeFrame(request, REQUEST, CMD_IDENTIFY, 4, 0, 0);
     assert(dispatch(request, reply, context, result));
     assert(responseStatus(reply) == STATUS_OK);
     char json[256] = {};
@@ -152,22 +159,22 @@ int main()
     assert(strstr(json, "\"version\":\"2.9.4\"") != 0);
 
     const uint8_t rights[] = {0, 1, 3, 15};
-    makeFrame(request, REQUEST, CMD_SET_RANK_PERMISSIONS, 4, rights, sizeof(rights));
+    makeFrame(request, REQUEST, CMD_SET_RANK_PERMISSIONS, 5, rights, sizeof(rights));
     assert(dispatch(request, reply, context, result));
     assert(responseStatus(reply) == STATUS_OK && result.writeRankPermissions);
     assert(result.rankPermissions[0] == 0 && result.rankPermissions[1] == 1);
     assert(result.rankPermissions[2] == 3 && result.rankPermissions[3] == 15);
 
     const uint8_t badRights[] = {0, 1, 16, 15};
-    makeFrame(request, REQUEST, CMD_SET_RANK_PERMISSIONS, 5, badRights, sizeof(badRights));
+    makeFrame(request, REQUEST, CMD_SET_RANK_PERMISSIONS, 6, badRights, sizeof(badRights));
     assert(dispatch(request, reply, context, result));
     assert(responseStatus(reply) == STATUS_BAD_REQUEST && !result.writeRankPermissions);
 
-    makeFrame(request, REQUEST, CMD_ENTER_ROM_BOOT, 6, 0, 0);
+    makeFrame(request, REQUEST, CMD_ENTER_ROM_BOOT, 7, 0, 0);
     assert(dispatch(request, reply, context, result));
     assert(responseStatus(reply) == STATUS_OK && result.enterRomBoot);
 
-    makeFrame(request, REQUEST, 0x7777, 7, 0, 0);
+    makeFrame(request, REQUEST, 0x7777, 8, 0, 0);
     assert(dispatch(request, reply, context, result));
     assert(responseStatus(reply) == STATUS_UNSUPPORTED);
 

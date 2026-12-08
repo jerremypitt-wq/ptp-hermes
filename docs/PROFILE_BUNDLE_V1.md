@@ -1,0 +1,23 @@
+# HZSC/2 dossier bundle v1
+
+The first deployable profile payload is a compact binary dossier bundle. It is intentionally narrower than the complete portable profile: it transfers the profile ID, the full rank catalog, the permission mask for every rank, the full group catalog, and default rank/group indices. Theme, navigation, boot branding, network configuration and map assets are not included yet and must not be reported as deployed.
+
+## Wire encoding
+
+All integers are unsigned little-endian. The HZSC/2 frame layer carries the bundle in bounded chunks.
+
+| Field | Encoding |
+|---|---|
+| Header | `HZDP`, version u8, rank count u8, group count u8, profile ID length u8 |
+| Profile ID | ASCII, 1–96 bytes |
+| Defaults | default rank legacy index u8, default group legacy index u8 |
+| Rank | legacy index u8, permission mask u8, UTF-8 label length u8, label bytes |
+| Group | legacy index u8, UTF-8 label length u8, tag length u8, label bytes, tag bytes |
+
+Limits: 64 ranks, 15 groups, 48 UTF-8 bytes per label, 12 UTF-8 bytes per group tag, 8192 bytes total. Rank and group legacy indices are stable profile-local identifiers in the range 0–255 and are not compacted or renumbered. The four currently implemented device capabilities map to bits 0–3. A profile containing any permission identifier not supported by this firmware revision is rejected, never silently downgraded.
+
+The host computes CRC-32/ISO-HDLC over the exact bundle bytes. HZSC/2 transfer commands carry total size and CRC, then offset-addressed chunks. The device stages the bytes separately and must validate the complete bundle before activating it. A failed transfer or validation must leave the active profile untouched.
+
+## Scope
+
+This format is the first runtime milestone, not the final complete profile serialization. The remaining profile sections will be added through explicit versioned fields once their firmware runtime consumers are implemented. The JSON profile remains the editable source of truth in Service Center.

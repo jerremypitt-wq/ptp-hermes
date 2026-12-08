@@ -246,7 +246,7 @@ int main(){
             ui.chatIsChannel=channel;ui.current=GermesUI::Screen::CHAT;
             ui.chatList=lv_obj_create(ui.scr);
             int x=ui.chatPaneX();
-            assert(x==(ui.width==800 && !channel ? 240:0));
+            assert(x==(ui.width==800 ? 240:0));
             for(int repeat=0;repeat<20;++repeat){
                 ui.kbdShow(nullptr);lv_obj_update_layout(ui.scr);
                 assert(lv_obj_get_x(ui.kbd)==x);

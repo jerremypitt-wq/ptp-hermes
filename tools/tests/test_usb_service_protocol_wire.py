@@ -158,6 +158,65 @@ int main()
     assert(strstr(json, "\"panel\":\"35\"") != 0);
     assert(strstr(json, "\"version\":\"2.9.4\"") != 0);
 
+    // HZDP v1 dossier transfer: ordered chunks, safe exact retransmit,
+    // CRC and semantic validation before the caller can persist the bundle.
+    const uint8_t bundle[] = {
+        'H','Z','D','P',1,1,1,3,'a','b','c',7,9,
+        7,5,1,'R',
+        9,1,1,'G','T'
+    };
+    Context transferContext;
+    transferContext.negotiated = true;
+    Result transferResult;
+    Frame transferRequest;
+    Frame transferReply;
+    uint8_t beginPayload[8];
+    write32(beginPayload, sizeof(bundle));
+    write32(beginPayload + 4, crc32(0, 0, bundle, sizeof(bundle)));
+    makeFrame(transferRequest, REQUEST, CMD_SET_PROFILE_BEGIN, 20,
+              beginPayload, sizeof(beginPayload));
+    assert(dispatch(transferRequest, transferReply, transferContext, transferResult));
+    assert(responseStatus(transferReply) == STATUS_OK);
+
+    uint8_t chunkPayload[16];
+    write32(chunkPayload, 0);
+    memcpy(chunkPayload + 4, bundle, 12);
+    makeFrame(transferRequest, REQUEST, CMD_SET_PROFILE_CHUNK, 21,
+              chunkPayload, 16);
+    assert(dispatch(transferRequest, transferReply, transferContext, transferResult));
+    assert(responseStatus(transferReply) == STATUS_OK);
+
+    // Replaying the exact same acknowledged chunk is idempotent.
+    makeFrame(transferRequest, REQUEST, CMD_SET_PROFILE_CHUNK, 22,
+              chunkPayload, 16);
+    assert(dispatch(transferRequest, transferReply, transferContext, transferResult));
+    assert(responseStatus(transferReply) == STATUS_OK);
+
+    // Partial overlap/out-of-order chunks are rejected without advancing state.
+    write32(chunkPayload, 11);
+    chunkPayload[4] = bundle[11];
+    makeFrame(transferRequest, REQUEST, CMD_SET_PROFILE_CHUNK, 23,
+              chunkPayload, 5);
+    assert(dispatch(transferRequest, transferReply, transferContext, transferResult));
+    assert(responseStatus(transferReply) == STATUS_BAD_REQUEST);
+    assert(transferContext.profileReceived == 12);
+
+    makeFrame(transferRequest, REQUEST, CMD_SET_PROFILE_COMMIT, 24, 0, 0);
+    assert(dispatch(transferRequest, transferReply, transferContext, transferResult));
+    assert(responseStatus(transferReply) == STATUS_BAD_REQUEST);
+
+    write32(chunkPayload, 12);
+    memcpy(chunkPayload + 4, bundle + 12, sizeof(bundle) - 12);
+    makeFrame(transferRequest, REQUEST, CMD_SET_PROFILE_CHUNK, 25,
+              chunkPayload, static_cast<uint16_t>(4 + sizeof(bundle) - 12));
+    assert(dispatch(transferRequest, transferReply, transferContext, transferResult));
+    assert(responseStatus(transferReply) == STATUS_OK);
+    makeFrame(transferRequest, REQUEST, CMD_SET_PROFILE_COMMIT, 26, 0, 0);
+    assert(dispatch(transferRequest, transferReply, transferContext, transferResult));
+    assert(responseStatus(transferReply) == STATUS_OK && transferResult.applyProfileBundle);
+    finishProfileCommit(transferContext, true);
+    assert(!transferContext.profileTransferActive);
+
     const uint8_t rights[] = {0, 1, 3, 15};
     makeFrame(request, REQUEST, CMD_SET_RANK_PERMISSIONS, 5, rights, sizeof(rights));
     assert(dispatch(request, reply, context, result));

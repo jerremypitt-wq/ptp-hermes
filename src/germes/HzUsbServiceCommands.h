@@ -3,6 +3,7 @@
 // Pure HZSC/2 command validation and response construction. Hardware effects
 // (LittleFS writes and ROM reboot) are deliberately performed by the caller.
 #include "HzUsbServiceProtocol.h"
+#include "HzDossierProfileBundle.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -32,20 +33,31 @@ struct Context {
     uint32_t uptimeMs;
     uint32_t freeHeap;
     bool negotiated;
+    uint32_t profileExpectedSize;
+    uint32_t profileExpectedCrc;
+    uint32_t profileReceived;
+    uint32_t profileLastChunkOffset;
+    uint32_t profileLastChunkLength;
+    bool profileTransferActive;
+    uint8_t profileBytes[HzDossierProfileBundle::MAX_BYTES];
 
     Context()
         : panel("unknown"), version("unknown"), uptimeMs(0), freeHeap(0),
-          negotiated(false)
+          negotiated(false), profileExpectedSize(0), profileExpectedCrc(0),
+          profileReceived(0), profileLastChunkOffset(0), profileLastChunkLength(0),
+          profileTransferActive(false)
     {
+        memset(profileBytes, 0, sizeof(profileBytes));
     }
 };
 
 struct Result {
     bool writeRankPermissions;
+    bool applyProfileBundle;
     bool enterRomBoot;
     uint8_t rankPermissions[4];
 
-    Result() : writeRankPermissions(false), enterRomBoot(false)
+    Result() : writeRankPermissions(false), applyProfileBundle(false), enterRomBoot(false)
     {
         memset(rankPermissions, 0, sizeof(rankPermissions));
     }
@@ -162,6 +174,84 @@ inline bool dispatch(const Frame &request, Frame &response,
         return true;
     }
 
+    if (request.command == CMD_SET_PROFILE_BEGIN) {
+        if (request.payloadLength != 8) {
+            setStatus(response, STATUS_BAD_REQUEST);
+            return true;
+        }
+        const uint32_t total = read32(request.payload);
+        if (total < 10 || total > HzDossierProfileBundle::MAX_BYTES) {
+            setStatus(response, STATUS_BAD_REQUEST);
+            return true;
+        }
+        context.profileExpectedSize = total;
+        context.profileExpectedCrc = read32(request.payload + 4);
+        context.profileReceived = 0;
+        context.profileLastChunkOffset = 0;
+        context.profileLastChunkLength = 0;
+        context.profileTransferActive = true;
+        setStatus(response, STATUS_OK);
+        return true;
+    }
+
+    if (request.command == CMD_SET_PROFILE_CHUNK) {
+        if (!context.profileTransferActive || request.payloadLength <= 4) {
+            setStatus(response, STATUS_INVALID_STATE);
+            return true;
+        }
+        const uint32_t offset = read32(request.payload);
+        const uint32_t count = request.payloadLength - 4;
+        if (offset > context.profileExpectedSize ||
+            count > context.profileExpectedSize - offset) {
+            setStatus(response, STATUS_BAD_REQUEST);
+            return true;
+        }
+        // A byte-identical retransmission of an already accepted whole chunk
+        // is safe; partial overlaps and out-of-order data are rejected.
+        if (offset < context.profileReceived) {
+            if (offset == context.profileLastChunkOffset &&
+                count == context.profileLastChunkLength &&
+                memcmp(context.profileBytes + offset, request.payload + 4, count) == 0) {
+                setStatus(response, STATUS_OK);
+            } else {
+                setStatus(response, STATUS_BAD_REQUEST);
+            }
+            return true;
+        }
+        if (offset != context.profileReceived) {
+            setStatus(response, STATUS_BAD_REQUEST);
+            return true;
+        }
+        memcpy(context.profileBytes + offset, request.payload + 4, count);
+        context.profileLastChunkOffset = offset;
+        context.profileLastChunkLength = count;
+        context.profileReceived += count;
+        setStatus(response, STATUS_OK);
+        return true;
+    }
+
+    if (request.command == CMD_SET_PROFILE_COMMIT) {
+        if (request.payloadLength != 0 || !context.profileTransferActive) {
+            setStatus(response, STATUS_INVALID_STATE);
+            return true;
+        }
+        if (context.profileReceived != context.profileExpectedSize ||
+            crc32(0, 0, context.profileBytes, context.profileExpectedSize) !=
+                context.profileExpectedCrc) {
+            setStatus(response, STATUS_BAD_REQUEST);
+            return true;
+        }
+        static HzDossierProfileBundle::Bundle parsed;
+        if (!HzDossierProfileBundle::parse(context.profileBytes,
+                                            context.profileExpectedSize, parsed)) {
+            setStatus(response, STATUS_BAD_REQUEST);
+            return true;
+        }
+        result.applyProfileBundle = true;
+        setStatus(response, STATUS_OK);
+        return true;
+    }
+
     if (request.command == CMD_SET_RANK_PERMISSIONS) {
         if (request.payloadLength != 4) {
             setStatus(response, STATUS_BAD_REQUEST);
@@ -191,6 +281,18 @@ inline bool dispatch(const Frame &request, Frame &response,
 
     setStatus(response, STATUS_UNSUPPORTED);
     return true;
+}
+
+inline void finishProfileCommit(Context &context, bool success)
+{
+    if (success) {
+        context.profileTransferActive = false;
+        context.profileExpectedSize = 0;
+        context.profileExpectedCrc = 0;
+        context.profileReceived = 0;
+        context.profileLastChunkOffset = 0;
+        context.profileLastChunkLength = 0;
+    }
 }
 
 } // namespace HzUsbServiceCommands

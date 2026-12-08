@@ -50,7 +50,7 @@ def run(app):
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",
                  "firmware navigation did not activate its page")
-        _require(hasattr(app, "flash_btn") and hasattr(app, "first_install_check"),
+        _require(hasattr(app, "flash_btn") and hasattr(app, "first_install_check") and hasattr(app, "manual_boot_check"),
                  "one-click firmware controls were not constructed")
         _require(app.flash_btn.cget("text") == "УСТАНОВИТЬ ПРОШИВКУ",
                  "firmware action is not the single install action")
@@ -61,7 +61,6 @@ def run(app):
         _require(app.pages["profiles"].winfo_manager() == "grid",
                  "profile designer navigation did not activate its page")
         _require(app.profile_model is not None and app.profile_sections_list.size() > 0,
-                 "built-in profile did not load in Profile Designer")
         _require(set(app.profile_permission_vars) == {
             "chat.announcements.send", "map.poi.publish.global",
             "map.poi.edit.any", "map.poi.delete.any"
@@ -75,6 +74,7 @@ def run(app):
         app._profile_apply_rank_permissions()
         _require(app._profile_rank_permission_masks()[3] == 15,
                  "commander rank permissions did not produce the expected firmware mask")
+                 "built-in profile did not load in Profile Designer")
         _require(len(app.profile_editor_notebook.tabs()) == 4 and
                  app.profile_preview_canvas.winfo_exists(),
                  "Profile Designer tabs or device preview were not constructed")

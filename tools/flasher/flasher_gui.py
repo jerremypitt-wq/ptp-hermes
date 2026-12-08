@@ -87,7 +87,7 @@ class FlashWorker(DeviceWorker):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
-                 pkgdir=None, selected=(), write_layout=False, rank_permissions=None):
+                 pkgdir=None, selected=(), write_layout=False, rank_permissions=None, manual_boot=False):
         super().__init__(q)
         self.manifest = manifest
         self.port_choice = port_choice
@@ -98,6 +98,7 @@ class FlashWorker(DeviceWorker):
         self.selected = selected
         self.write_layout = write_layout
         self.rank_permissions = tuple(rank_permissions) if rank_permissions is not None else None
+        self.manual_boot = bool(manual_boot)
 
     def error_text(self, error):
         return str(error) if self.manifest.get("kind") == "map-data" else \
@@ -153,7 +154,8 @@ class FlashWorker(DeviceWorker):
                 self.q.put(("stage", "Проверка таблицы разделов ПДА..."))
                 self.q.put(("progress", "marquee"))
             preentered_download = False
-            if not self.erase_all and port_vid == flasher.VID_ESP_JTAG:
+            preentered_download = self.manual_boot or self.erase_all
+            if not self.erase_all and not self.manual_boot and port_vid == flasher.VID_ESP_JTAG:
                 self.q.put(("stage", "Перевод ПДА в режим прошивки через USB J2..."))
                 try:
                     preentered_download = request_rom_download(port)
@@ -409,6 +411,13 @@ class App(tk.Tk):
             variable=self.first_install_var, command=self._update_firmware_summary)
         self.first_install_check.grid(
             row=2, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        self.manual_boot_var = tk.BooleanVar(value=False)
+        self.manual_boot_check = ttk.Checkbutton(
+            connection_card,
+            text="Плата уже находится в ROM Download Mode (ручной вход BOOT/RESET)",
+            variable=self.manual_boot_var, command=self._update_firmware_summary)
+        self.manual_boot_check.grid(
+            row=3, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
         options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
@@ -1585,9 +1594,12 @@ class App(tk.Tk):
         else:
             package_line = "Встроенная прошивка для выбранной панели не найдена."
             self.flash_btn.config(state=tk.DISABLED)
-        mode_line = ("Первичная установка: будет полностью записан чип и файловая система."
-                     if self.first_install_var.get() else
-                     "Обычное обновление: загрузчик, разметка, NVS и LittleFS сохраняются.")
+        if self.first_install_var.get():
+            mode_line = "Первичная установка: полное стирание и запись чипа; плата должна быть в ROM Download Mode."
+        elif self.manual_boot_var.get():
+            mode_line = "Ручной ROM Download Mode: обновляется приложение, NVS и LittleFS сохраняются."
+        else:
+            mode_line = "Обычное обновление: переход в загрузчик через USB J2; NVS и LittleFS сохраняются."
         self.pkg_info.config(text=(
             f"Профиль: {profile_name}\n"
             f"Целевая панель: {panel_label}\n"
@@ -1687,6 +1699,7 @@ class App(tk.Tk):
             first_install, not first_install, pkgdir=self.pkg.pkgdir,
             selected=(), write_layout=first_install,
             rank_permissions=self._profile_rank_permission_masks(),
+            manual_boot=(first_install or self.manual_boot_var.get()),
         )
         self.worker.start()
 
@@ -1777,6 +1790,7 @@ class App(tk.Tk):
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)
         if hasattr(self, "first_install_check"):
             self.first_install_check.config(state=st)
+            self.manual_boot_check.config(state=st)
         if self.map_editor is not None:
             self.map_editor.set_busy(busy)
 

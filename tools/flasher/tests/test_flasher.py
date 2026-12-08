@@ -154,7 +154,7 @@ check("worker-erase-calls", len(calls) == 2 and "erase-flash" in calls[0]
 check("worker-erase-baud", calls[0][calls[0].index("--baud") + 1] == "460800")
 
 calls.clear()
-out = run_worker(port_choice="COM9", baud_choice="", erase_all=False, skip_fs=True)
+out = run_worker(port_choice="COM8 [303A:1001] USB Serial/JTAG", baud_choice="", erase_all=False, skip_fs=True)
 check("worker-skipfs", calls and "/tmp/fake/littlefs.bin" not in calls[0]
       and "/tmp/fake/firmware.bin" in calls[0])
 
@@ -219,7 +219,7 @@ check("fatal-extract", flasher._fatal_line(
 
 
 def fake_ports():
-    return [P("COM3", 0x1A86, "USB-SERIAL CH340")], None
+    return [P("COM3", 0x303A, "USB Serial/JTAG")], None
 
 
 flasher.list_serial_ports = fake_ports

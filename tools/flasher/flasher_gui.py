@@ -2027,6 +2027,19 @@ def main():
             app = None
             trace_fd, trace_path = tempfile.mkstemp(prefix="hzflash-selftest-", suffix=".txt")
             try:
+                # A frozen build must resolve the catalog from PyInstaller's
+                # bundled extraction directory, never from a sibling folder.
+                if getattr(sys, "frozen", False):
+                    catalog_path = load_catalog()
+                    expected_root = os.path.realpath(os.path.join(
+                        getattr(sys, "_MEIPASS", ""), "firmware_catalog"))
+                    actual_root = os.path.realpath(str(__import__(
+                        "firmware_catalog").catalog_root()))
+                    if actual_root != expected_root:
+                        raise RuntimeError("firmware catalog is not resolved from the frozen bundle")
+                    if any(not os.path.realpath(item["file"]).startswith(expected_root + os.sep)
+                           for item in catalog_path):
+                        raise RuntimeError("a firmware package resolves outside the frozen bundle")
                 with os.fdopen(trace_fd, "w", encoding="utf-8") as trace:
                     faulthandler.dump_traceback_later(35, file=trace)
                     try:

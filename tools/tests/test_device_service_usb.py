@@ -9,6 +9,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from service_center import device_service
 
 
+class FakeFlasherApi:
+    def __init__(self):
+        self.argv_calls = []
+        self.run_calls = []
+        self.result = (0, None)
+
+    def global_argv(self, manifest, port, baud, vid_hint=None):
+        self.argv_calls.append((manifest, port, baud, vid_hint))
+        return ["--chip", manifest.get("chip", "esp32s3"), "--port", port,
+                "--baud", str(baud), "--before", "no-reset", "--after", "hard-reset"]
+
+    def run_esptool(self, argv):
+        self.run_calls.append(list(argv))
+        return self.result
+
+
 NL = bytes([10])
 CRLF = bytes([13, 10])
 
@@ -90,6 +106,19 @@ class UsbServiceHandshake(unittest.TestCase):
     def test_apply_rank_permissions_rejects_bad_matrix(self):
         with self.assertRaises(ValueError):
             device_service.apply_rank_permissions("COM8", [0, 16, 0, 0])
+
+    def test_shared_esptool_transport_owns_reset_policy_and_execution(self):
+        api = FakeFlasherApi()
+        transport = device_service.EspToolTransport(
+            api, {"chip": "esp32s3"}, "COM12", 460800, 0x303A)
+        self.assertEqual(api.argv_calls, [({"chip": "esp32s3"}, "COM12", 460800, 0x303A)])
+        self.assertEqual(transport.argv()[-2:], ["--after", "hard-reset"])
+        self.assertEqual(transport.argv(after="no-reset")[-2:], ["--after", "no-reset"])
+        self.assertTrue(transport.run_checked(transport.argv(after="no-reset") + ["read-flash"], "read"))
+        self.assertEqual(api.run_calls[-1][-3:], ["no-reset", "read-flash"][-3:])
+        api.result = (2, "port busy")
+        with self.assertRaisesRegex(RuntimeError, "write: port busy"):
+            transport.run_checked(["write-flash"], "write")
 
     def test_unknown_device_does_not_claim_bootloader_transition(self):
         class SilentSerial(FakeSerial):

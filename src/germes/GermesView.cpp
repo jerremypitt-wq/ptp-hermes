@@ -1177,10 +1177,21 @@ bool GermesView::mapSendPoint(const GmPoi &p, uint32_t to)
         return false;
     const GermesConfig &cfg = GermesConfig::instance();
     const uint8_t ch = p.ch > 7 ? cfg.generalCh : p.ch;
-    // Защита на уровне отправителя: запрещена даже при правке старой метки
-    // или если список назначения был открыт до смены ранга.
-    if (to == 0xFFFFFFFFu && cfg.rank < GermesStrings::kRankOfficer && ch == cfg.generalCh)
-        return false;
+    // Права игровых званий задаются в профиле. Это игровые ограничения интерфейса,
+    // не криптографическая аутентификация участника в радиосети.
+    if (to == 0xFFFFFFFFu && ch == cfg.generalCh) {
+        const GmPoi *existing = mapStore.find(p.id);
+        const uint32_t author = gmPoiAuthorNode(p.id);
+        const bool editingOwn = existing && existing->shared && author == ownNode;
+        const bool editingOther = existing && existing->shared && author != ownNode;
+        if (editingOther) {
+            if (!cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiEditAny))
+                return false;
+        } else if (!editingOwn &&
+                   !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiCreateGlobal)) {
+            return false;
+        }
+    }
     // Защитить формат даже при вызове не из формы или из старого файла.
     auto badField = [](const std::string &s) {
         return s.find_first_of("|\r\n") != std::string::npos || s.find('\0') != std::string::npos;
@@ -1254,6 +1265,9 @@ bool GermesView::mapSendDelete(const char *id, uint8_t ch)
     if (!radioConnected() || !id || !*id)
         return false;
     GermesConfig &cfg = GermesConfig::instance();
+    if (gmPoiAuthorNode(id) != ownNode &&
+        !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiDeleteAny))
+        return false;
     char buf[64];
     snprintf(buf, sizeof(buf), "%s%s|%u|%u", kPoiDelPrefix, id, (unsigned)ownNode, (unsigned)cfg.rank);
     if (sendChannelRaw(ch > 7 ? cfg.generalCh : ch, buf) == HzTxResult::Rejected)
@@ -1299,6 +1313,9 @@ bool GermesView::mapSendDeleteDm(const char *id, uint32_t peer)
     if (!radioConnected() || !id || !*id || !peer || peer == 0xFFFFFFFFu)
         return false;
     GermesConfig &cfg = GermesConfig::instance();
+    if (gmPoiAuthorNode(id) != ownNode &&
+        !cfg.hasRankPermission(cfg.rank, GermesConfig::kPermPoiDeleteAny))
+        return false;
     char buf[64];
     snprintf(buf, sizeof(buf), "%s%s|%u|%u", kPoiDelPrefix, id, (unsigned)ownNode, (unsigned)cfg.rank);
     return mapSendDmRaw(peer, nodeChannel(peer), buf);
@@ -1316,6 +1333,13 @@ void GermesView::mapDeletePoint(const char *id)
     bool shared = p->shared;
     bool imported = p->sourceId[0] != '\0';
     uint32_t peer = p->dmPeer;
+    if (shared && !imported && gmPoiAuthorNode(id) != ownNode &&
+        !GermesConfig::instance().hasRankPermission(
+            GermesConfig::instance().rank, GermesConfig::kPermPoiDeleteAny)) {
+        if (ui)
+            ui->toast("Недостаточно прав для удаления общей точки");
+        return;
+    }
     mapStore.removeEverywhere(id);
     // Личная копия чужой точки живёт только у меня: в эфир про её удаление
     // сообщать некому и незачем.
@@ -1490,15 +1514,65 @@ void GermesView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const c
 
 void GermesView::handlePoiDelete(uint32_t from, uint32_t to, const char *msg, bool canNotify)
 {
-    // Fail closed until organizer-signed grants and authenticated XEdDSA
-    // enforcement are implemented end-to-end. The retired GM:POID payload
-    // contains a self-asserted rank and is never authority, even when its
-    // claimed node ID matches MeshPacket.from.
-    (void)to;
-    (void)msg;
-    (void)canNotify;
-    if (from != 0 && from != ownNode)
-        ILOG_INFO("Germes: ignored unauthorised legacy POID from %08x", (unsigned)from);
+    if (from == 0 || from == ownNode || !msg ||
+        (to != 0xFFFFFFFFu && (!ownNode || to != ownNode)) ||
+        strncmp(msg, kPoiDelPrefix, kPoiDelPrefixLen))
+        return;
+
+    const char *idBegin = msg + kPoiDelPrefixLen;
+    const char *firstSep = strchr(idBegin, '|');
+    if (!firstSep || firstSep == idBegin || (size_t)(firstSep - idBegin) > 27)
+        return;
+    const char *secondSep = strchr(firstSep + 1, '|');
+    if (!secondSep || !secondSep[1] || strchr(secondSep + 1, '|'))
+        return;
+
+    char id[28];
+    const size_t idLength = (size_t)(firstSep - idBegin);
+    memcpy(id, idBegin, idLength);
+    id[idLength] = '\0';
+    if (!gmPoiIdOk(id))
+        return;
+
+    auto parseDecimal = [](const char *begin, const char *end, uint32_t &out) {
+        if (!begin || begin == end)
+            return false;
+        uint32_t value = 0;
+        for (const char *p = begin; p < end; ++p) {
+            if (*p < '0' || *p > '9')
+                return false;
+            const uint32_t digit = (uint32_t)(*p - '0');
+            if (value > (0xFFFFFFFFu - digit) / 10u)
+                return false;
+            value = value * 10u + digit;
+        }
+        out = value;
+        return true;
+    };
+
+    uint32_t claimedNode = 0, claimedRank = 0;
+    if (!parseDecimal(firstSep + 1, secondSep, claimedNode) ||
+        !parseDecimal(secondSep + 1, secondSep + 1 + strlen(secondSep + 1), claimedRank) ||
+        claimedNode != from || claimedRank >= GermesStrings::kRankCount)
+        return;
+
+    const GmPoi *existing = mapStore.find(id);
+    if (!existing)
+        return;
+    const bool owner = gmPoiAuthorNode(id) == from;
+    const bool authorized = owner || GermesConfig::instance().hasRankPermission(
+        (uint8_t)claimedRank, GermesConfig::kPermPoiDeleteAny);
+    if (!authorized) {
+        ILOG_INFO("Germes: rank %u cannot delete shared POI '%s' from %08x",
+                  (unsigned)claimedRank, id, (unsigned)from);
+        return;
+    }
+
+    mapStore.removeEverywhere(id);
+    ILOG_INFO("Germes: POI '%s' deleted by %08x (rank %u)",
+              id, (unsigned)from, (unsigned)claimedRank);
+    if (canNotify && ui)
+        ui->mapOnNetUpdate();
 }
 
 void GermesView::purgePoiRx(uint32_t now)

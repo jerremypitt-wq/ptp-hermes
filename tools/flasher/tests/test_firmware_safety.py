@@ -171,10 +171,11 @@ class FirmwareSafety(unittest.TestCase):
     def test_preentered_usb_download_mode_skips_any_reset(self):
         manifest, error = flasher.load_manifest(self.root)
         self.assertIsNone(error)
-        self.assertTrue(flasher.prepare_firmware(
-            manifest, "COM8", 921600, True, port_vid=0x303A,
-            preentered_download=True,
-        ))
+        with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+            self.assertTrue(flasher.prepare_firmware(
+                manifest, "COM8", 921600, True, port_vid=0x303A,
+                preentered_download=True,
+            ))
         self.assertEqual(len(self.calls), 1)
         read = self.calls[0]
         self.assertIn("read-flash", read)

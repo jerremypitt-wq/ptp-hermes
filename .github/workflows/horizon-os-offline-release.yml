@@ -100,7 +100,8 @@ jobs:
             'tools/flasher/tests/test_tk_smoke.py',
             'tools/flasher/tests/test_desktop_split.py',
             'tools/flasher/tests/test_firmware_catalog.py',
-            'tools/tests/test_service_center_profiles.py'
+            'tools/tests/test_service_center_profiles.py',
+            'tools/tests/test_device_service_usb.py'
           )
           foreach ($test in $tests) {
             python $test

@@ -2,6 +2,7 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesUsbService.h"
+#include "germes/GermesConfig.h"
 #include <Arduino.h>
 
 #if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
@@ -32,6 +33,25 @@ void handleCommand(void)
         snprintf(response, sizeof(response), "HZSC/1 INFO panel=%s version=%s\n",
                  servicePanel, serviceVersion);
         writeLine(response);
+        return;
+    }
+    if (!strncmp(commandLine, "HZSC/1 RIGHTS ", 14)) {
+        unsigned values[GermesStrings::kRankCount] = {};
+        char extra = 0;
+        const int parsed = sscanf(commandLine + 14, "%u,%u,%u,%u%c",
+                                  &values[0], &values[1], &values[2], &values[3], &extra);
+        if (GermesStrings::kRankCount != 4 || parsed != 4 ||
+            values[0] > GermesConfig::kKnownRankPermissions ||
+            values[1] > GermesConfig::kKnownRankPermissions ||
+            values[2] > GermesConfig::kKnownRankPermissions ||
+            values[3] > GermesConfig::kKnownRankPermissions) {
+            writeLine("HZSC/1 RIGHTS ERROR\n");
+            return;
+        }
+        GermesConfig &config = GermesConfig::instance();
+        for (uint8_t i = 0; i < GermesStrings::kRankCount; ++i)
+            config.rankPermissions[i] = (uint8_t)values[i];
+        writeLine(config.save() ? "HZSC/1 RIGHTS OK\n" : "HZSC/1 RIGHTS SAVE_ERROR\n");
         return;
     }
     if (!strcmp(commandLine, "HZSC/1 BOOT")) {

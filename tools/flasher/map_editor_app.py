@@ -23,7 +23,7 @@ class EditorApp(tk.Tk):
         self.editor = MapEditor(self, self.start_upload)
         self.editor.pack(fill=tk.BOTH, expand=True)
         self.editor.configure(background=BG)
-        self.editor.bind("<Destroy>", self._closed, add="+")
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
         connection = ttk.Frame(self.editor, padding=8)
         connection.pack(fill=tk.X, before=self.editor.winfo_children()[0])
         ttk.Label(connection, text="Порт ПДА:").pack(side=tk.LEFT)
@@ -45,8 +45,8 @@ class EditorApp(tk.Tk):
         self._destroying = True
         super().destroy()
 
-    def _closed(self, event):
-        if event.widget is self.editor:
+    def on_close(self):
+        if self.editor.confirm_close():
             self.destroy()
 
     def refresh_ports(self):

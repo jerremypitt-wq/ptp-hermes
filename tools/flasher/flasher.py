@@ -541,7 +541,7 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
         code, err = run_esptool(base + ["read-flash", "0x8000", "0x1000", path])
         if err or code != 0:
             raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err) +
-                               " Не включайте стирание для обхода этой проверки. После отказа нажмите RST.")
+                               " Не включайте стирание для обхода этой проверки. Если на плате установлена старая версия без USB-сервисного обработчика, для первого обновления потребуется один раз войти в ROM Download Mode через BOOT/RESET. После установки новой версии повторные обновления выполняются без кнопок через USB J2.")
         try:
             if os.path.getsize(path) != BLOCK:
                 raise ValueError("таблица разделов прочитана не полностью")

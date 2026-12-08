@@ -42,6 +42,8 @@ class FakeSerial:
             self.lines.append(b"HZSC/1 INFO panel=50 version=2.9.1-germes" + CRLF)
         elif data == b"HZSC/1 BOOT" + NL:
             self.lines.append(b"HZSC/1 READY" + CRLF)
+        elif data.startswith(b"HZSC/1 RIGHTS "):
+            self.lines.append(b"HZSC/1 RIGHTS OK" + CRLF)
         return len(data)
 
     def flush(self):
@@ -77,6 +79,17 @@ class UsbServiceHandshake(unittest.TestCase):
         link = FakeSerial.instances[-1]
         self.assertEqual(link.writes, [b"HZSC/1 BOOT" + NL])
         self.assertTrue(link.closed)
+
+    def test_apply_rank_permissions_sends_four_masks(self):
+        with patch.dict(sys.modules, {"serial": self.module}):
+            self.assertTrue(device_service.apply_rank_permissions("COM8", [0, 0, 3, 15], timeout=0.5))
+        link = FakeSerial.instances[-1]
+        self.assertEqual(link.writes, [b"HZSC/1 RIGHTS 0,0,3,15" + NL])
+        self.assertTrue(link.closed)
+
+    def test_apply_rank_permissions_rejects_bad_matrix(self):
+        with self.assertRaises(ValueError):
+            device_service.apply_rank_permissions("COM8", [0, 16, 0, 0])
 
     def test_unknown_device_does_not_claim_bootloader_transition(self):
         class SilentSerial(FakeSerial):

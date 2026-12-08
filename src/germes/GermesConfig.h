@@ -13,6 +13,12 @@
 class GermesConfig
 {
   public:
+    static constexpr uint8_t kPermAnnouncements = 1u << 0;
+    static constexpr uint8_t kPermPoiCreateGlobal = 1u << 1;
+    static constexpr uint8_t kPermPoiEditAny = 1u << 2;
+    static constexpr uint8_t kPermPoiDeleteAny = 1u << 3;
+    static constexpr uint8_t kKnownRankPermissions = 0x0F;
+
     // --- Каналы чатов (индексы 0..7) ---
     uint8_t generalCh = 0;  // общий чат (primary)
     uint8_t groupCh = 1;    // чат подразделения (закрытый)
@@ -71,6 +77,8 @@ class GermesConfig
     char charName[40] = ""; // позывной; пусто = kDefaultCallsign (см. GermesStrings.h)
     char callsign[40] = "Новичок";
     uint8_t rank = 0;  // 0..3
+    uint8_t rankPermissions[GermesStrings::kRankCount] = {};
+    bool hasRankPermission(uint8_t rankIndex, uint8_t permission) const;
     uint8_t group = 0; // 0..9
 
     // --- Свой номер узла (персист: история восстанавливается до линка с радио) ---

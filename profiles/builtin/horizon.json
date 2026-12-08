@@ -334,15 +334,13 @@
         "id": "access.rank.0",
         "name": "Новичок",
         "legacyRankIndex": 0,
-        "permissions": [],
-        "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
+        "permissions": []
       },
       {
         "id": "access.rank.1",
         "name": "Опытный",
         "legacyRankIndex": 1,
-        "permissions": [],
-        "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
+        "permissions": []
       },
       {
         "id": "access.rank.2",
@@ -351,8 +349,7 @@
         "permissions": [
           "chat.announcements.send",
           "map.poi.publish.global"
-        ],
-        "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
+        ]
       },
       {
         "id": "access.rank.3",
@@ -360,10 +357,10 @@
         "legacyRankIndex": 3,
         "permissions": [
           "chat.announcements.send",
-          "map.poi.publish.global",
-          "map.poi.delete.any"
-        ],
-        "migrationNote": "Mapped from source rank checks. Local UI capability only: mesh dossier ranks are self-asserted and are not authenticated by a game authority."
+          "map.poi.delete.any",
+          "map.poi.edit.any",
+          "map.poi.publish.global"
+        ]
       }
     ],
     "permissionMigration": "mapped"

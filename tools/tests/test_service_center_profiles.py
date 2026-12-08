@@ -3,8 +3,19 @@ from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
-from tools.service_center.horizon_profiles import (ProfileError,add_dossier_option,add_theme,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,rename_theme,remove_dossier_option,remove_theme,save_profile,update_access_profile,update_theme_palette,validate_profile)
+from tools.service_center.horizon_profiles import (ACCESS_PERMISSION_BITS,ACCESS_PERMISSION_LABELS,ProfileError,add_dossier_option,add_theme,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,rename_theme,remove_dossier_option,remove_theme,save_profile,update_access_profile,update_theme_palette,validate_profile)
 from tools.service_center.device_service import DeviceWorker,QueueWriter,resolve_serial_port
+class PermissionMatrixTests(unittest.TestCase):
+    def test_profile_permissions_have_firmware_bit_mapping(self):
+        self.assertEqual(ACCESS_PERMISSION_BITS, {
+            "chat.announcements.send": 1,
+            "map.poi.publish.global": 2,
+            "map.poi.edit.any": 4,
+            "map.poi.delete.any": 8,
+        })
+        self.assertEqual(set(ACCESS_PERMISSION_LABELS), set(ACCESS_PERMISSION_BITS))
+
+
 class ProfileStoreTests(unittest.TestCase):
  def setUp(self):
   self.profiles=builtin_profiles(); self.profile=self.profiles[0]

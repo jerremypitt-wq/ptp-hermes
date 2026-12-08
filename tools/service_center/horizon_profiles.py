@@ -181,6 +181,12 @@ def update_theme_palette(profile: object, theme_id: str, variant_name: str,
     return validate_profile(data)
 
 
+ACCESS_PERMISSION_BITS = {
+    "chat.announcements.send": 1 << 0,
+    "map.poi.publish.global": 1 << 1,
+    "map.poi.edit.any": 1 << 2,
+    "map.poi.delete.any": 1 << 3,
+}
 ACCESS_PERMISSION_LABELS = {
     "chat.announcements.send": "Отправлять сообщения в канал объявлений",
     "map.poi.publish.global": "Создавать общие точки на карте",

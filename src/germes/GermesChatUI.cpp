@@ -440,7 +440,7 @@ void GermesUI::sendChatInput(void)
         return;
     if (chatIsChannel && chatCh == GermesConfig::instance().announceCh &&
         GermesConfig::instance().rank < kRankOfficer) {
-        toast("Объявления - с ранга Офицер");
+        toast("Нет права отправлять сообщения в канал объявлений");
         return;
     }
     GermesStore &st = view->getStore();

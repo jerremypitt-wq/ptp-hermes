@@ -112,9 +112,21 @@ void GermesConfig::resetToDefaults(void)
     strcpy(callsign, "Новичок");
     rank = 0;
     group = 0;
+    for (uint8_t i = 0; i < GermesStrings::kRankCount; ++i)
+        rankPermissions[i] = 0;
+    if (GermesStrings::kRankCount > 2)
+        rankPermissions[2] = kPermAnnouncements | kPermPoiCreateGlobal;
+    if (GermesStrings::kRankCount > 3)
+        rankPermissions[3] = kKnownRankPermissions;
     meshNode = 0;
     poiSeq = 0;
     favorites.clear();
+}
+
+bool GermesConfig::hasRankPermission(uint8_t rankIndex, uint8_t permission) const
+{
+    return rankIndex < GermesStrings::kRankCount && permission != 0 &&
+           (rankPermissions[rankIndex] & permission) == permission;
 }
 
 bool GermesConfig::isFavorite(uint32_t node) const
@@ -229,6 +241,12 @@ void GermesConfig::load(void)
             copyField(callsign, sizeof(callsign), val);
         else if (!strcmp(key, "rank"))
             rank = (uint8_t)parseInt(val, 0, 0, (int)GermesStrings::kRankCount - 1);
+        else if (!strncmp(key, "rankPerm", 8) && key[8] >= '0' &&
+                 key[8] < ('0' + GermesStrings::kRankCount) && key[9] == '\0') {
+            const uint8_t index = (uint8_t)(key[8] - '0');
+            rankPermissions[index] = (uint8_t)parseInt(
+                val, rankPermissions[index], 0, kKnownRankPermissions);
+        }
         else if (!strcmp(key, "group"))
             group = (uint8_t)parseInt(val, 0, 0, (int)GermesStrings::kGroupCount - 1);
         else if (!strcmp(key, "meshNode")) {
@@ -291,6 +309,9 @@ bool GermesConfig::save(void) const
     f.printf("charName=%s\n", charName);
     f.printf("callsign=%s\n", callsign);
     f.printf("rank=%u\n", rank);
+    for (uint8_t i = 0; i < GermesStrings::kRankCount; ++i)
+        f.printf("rankPerm%u=%u\n", (unsigned)i,
+                 (unsigned)(rankPermissions[i] & kKnownRankPermissions));
     f.printf("group=%u\n", group);
     f.printf("meshNode=%08x\n", (unsigned)meshNode);
     f.printf("poiSeq=%u\n", poiSeq);

@@ -30,11 +30,11 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    DeviceWorker, probe_device_info, request_rom_download, resolve_serial_port,
+    DeviceWorker, apply_rank_permissions, probe_device_info, request_rom_download, resolve_serial_port,
 )
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
-    ProfileError, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
+    ProfileError, ACCESS_PERMISSION_BITS, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
     builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option,
     rename_theme, remove_dossier_option, remove_theme, save_profile, update_access_profile,
     update_theme_palette,
@@ -87,7 +87,7 @@ class FlashWorker(DeviceWorker):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
-                 pkgdir=None, selected=(), write_layout=False):
+                 pkgdir=None, selected=(), write_layout=False, rank_permissions=None):
         super().__init__(q)
         self.manifest = manifest
         self.port_choice = port_choice
@@ -97,6 +97,7 @@ class FlashWorker(DeviceWorker):
         self.pkgdir = pkgdir
         self.selected = selected
         self.write_layout = write_layout
+        self.rank_permissions = tuple(rank_permissions) if rank_permissions is not None else None
 
     def error_text(self, error):
         return str(error) if self.manifest.get("kind") == "map-data" else \
@@ -192,8 +193,15 @@ class FlashWorker(DeviceWorker):
         if err or code != 0:
             self.fail(flasher.fail_text("Запись не удалась", code, err))
             return
+        if self.rank_permissions is not None:
+            self.q.put(("stage", "Применение прав выбранного профиля..."))
+            if not apply_rank_permissions(port, self.rank_permissions, timeout=25.0):
+                return False, (
+                    "Прошивка установлена, но не удалось записать матрицу прав профиля. "
+                    "Проверь USB-подключение и повтори установку профиля."
+                )
         self.q.put(("progress", 100))
-        return True, "ГОТОВО: прошивка записана, устройство перезапущено."
+        return True, "ГОТОВО: прошивка и права игрового профиля установлены."
 
 
 class MapUploadWorker(DeviceWorker):
@@ -359,33 +367,26 @@ class App(tk.Tk):
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         ttk.Button(actions, text="Перейти к прошивке",
                    command=lambda: self.show_page("firmware")).pack(fill=tk.X, pady=4)
-        self.overview_package = tk.StringVar(value="Пакет не выбран")
+        self.overview_package = tk.StringVar(value="Ожидает установки")
         tk.Label(actions, textvariable=self.overview_package, bg="#18222b",
                  fg="#8d9baa", font=("Segoe UI", 9), wraplength=230,
                  justify="left").pack(anchor="w", pady=(18, 0))
 
-        # Firmware workspace
+        # Firmware workspace: the catalog is embedded in the EXE; no package picker.
         page = self.pages["firmware"]
         page.columnconfigure(0, weight=1)
         page.rowconfigure(3, weight=1)
         package_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         package_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
-        package_card.columnconfigure(1, weight=1)
-        ttk.Label(package_card, text="ПАКЕТ ОБНОВЛЕНИЯ", style="Section.TLabel").grid(
-            row=0, column=0, columnspan=3, sticky="w", pady=(0, 12))
-        self.zip_var = tk.StringVar(value="Пакет не выбран")
-        ttk.Entry(package_card, textvariable=self.zip_var, state="readonly").grid(
-            row=1, column=0, columnspan=2, sticky="ew", padx=(0, 8))
-        self.browse_btn = ttk.Button(package_card, text="Обзор…", command=self.browse_zip)
-        self.browse_btn.grid(row=1, column=2, sticky="e")
-        self.embedded_btn = ttk.Button(package_card, text="В приложении",
-                                       command=self.browse_embedded_firmware)
-        self.embedded_btn.grid(row=1, column=3, sticky="e", padx=(8, 0))
+        package_card.columnconfigure(0, weight=1)
+        ttk.Label(package_card, text="СВОДКА УСТАНОВКИ", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 8))
         self.pkg_info = tk.Label(
-            package_card, text="Выбери ZIP-пакет прошивки или данных карты.",
+            package_card,
+            text="Подключи ПДА. Сервисный Центр определит панель и подберёт встроенную прошивку.",
             justify=tk.LEFT, anchor=tk.W, bg="#18222b", fg="#a6b4bf",
-            padx=0, pady=10, font=("Segoe UI", 9), wraplength=850)
-        self.pkg_info.grid(row=2, column=0, columnspan=3, sticky="ew")
+            padx=0, pady=4, font=("Segoe UI", 10), wraplength=900)
+        self.pkg_info.grid(row=1, column=0, sticky="ew")
 
         connection_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         connection_card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
@@ -396,47 +397,28 @@ class App(tk.Tk):
         self.port_combo = ttk.Combobox(connection_card, state="readonly", values=[AUTO_PORT])
         self.port_combo.set(AUTO_PORT)
         self.port_combo.grid(row=1, column=1, sticky="ew", padx=10)
-        self.refresh_btn = ttk.Button(connection_card, text="Обновить", command=self.refresh_ports)
+        self.port_combo.bind("<<ComboboxSelected>>",
+                             lambda _event: self._probe_selected_device())
+        self.refresh_btn = ttk.Button(connection_card, text="Обновить",
+                                      command=self.refresh_ports)
         self.refresh_btn.grid(row=1, column=2)
-        ttk.Label(connection_card, text="Скорость").grid(row=2, column=0, sticky="w", pady=(10, 0))
-        self.baud_combo = ttk.Combobox(connection_card, state="readonly")
-        self.baud_combo.grid(row=2, column=1, sticky="w", padx=10, pady=(10, 0))
-        self._update_bauds()
+        self.first_install_var = tk.BooleanVar(value=False)
+        self.first_install_check = ttk.Checkbutton(
+            connection_card,
+            text="Первичная установка на новое устройство (потребуется BOOT/RESET)",
+            variable=self.first_install_var, command=self._update_firmware_summary)
+        self.first_install_check.grid(
+            row=2, column=0, columnspan=3, sticky="w", pady=(12, 0))
 
         options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         options_card.columnconfigure(0, weight=1)
-        ttk.Label(options_card, text="ПАРАМЕТРЫ ОПЕРАЦИИ", style="Section.TLabel").grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
-        self.erase_var = tk.BooleanVar(value=False)
-        self.writefs_var = tk.BooleanVar(value=False)
-        self.layout_var = tk.BooleanVar(value=False)
-        self.map_var = tk.BooleanVar(value=True)
-        self.points_var = tk.BooleanVar(value=True)
-        self.erase_chk = ttk.Checkbutton(
-            options_card, text="Стереть весь чип перед записью (только чистая установка)",
-            variable=self.erase_var)
-        self.erase_chk.grid(row=1, column=0, sticky=tk.W, pady=1)
-        self.writefs_chk = ttk.Checkbutton(
-            options_card, text="Записать чистую файловую систему — УДАЛИТЬ пользовательские данные",
-            variable=self.writefs_var)
-        self.writefs_chk.grid(row=2, column=0, sticky=tk.W, pady=1)
-        self.layout_chk = ttk.Checkbutton(
-            options_card, text="ОПАСНО: переписать загрузчик и таблицу разделов",
-            variable=self.layout_var)
-        self.layout_chk.grid(row=3, column=0, sticky=tk.W, pady=1)
-        self.map_chk = ttk.Checkbutton(options_card, text="Обновить карту", variable=self.map_var)
-        self.map_chk.grid(row=1, column=0, sticky=tk.W)
-        self.points_chk = ttk.Checkbutton(options_card, text="Обновить стартовые точки",
-                                          variable=self.points_var)
-        self.points_chk.grid(row=2, column=0, sticky=tk.W)
-        self.map_chk.grid_remove()
-        self.points_chk.grid_remove()
-
+        ttk.Label(options_card, text="УСТАНОВКА", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 8))
         self.flash_btn = ttk.Button(
-            options_card, text="НАЧАТЬ ПРОШИВКУ", style="Primary.TButton",
+            options_card, text="УСТАНОВИТЬ ПРОШИВКУ", style="Primary.TButton",
             command=self.start_flash, state=tk.DISABLED)
-        self.flash_btn.grid(row=4, column=0, sticky="ew", pady=(14, 0))
+        self.flash_btn.grid(row=1, column=0, sticky="ew", pady=(6, 0))
 
         activity_card = ttk.Frame(page, style="Card.TFrame", padding=16)
         activity_card.grid(row=3, column=0, sticky="nsew")
@@ -476,6 +458,8 @@ class App(tk.Tk):
         for frame in self.pages.values():
             frame.grid_remove()
         self.pages[page].grid()
+        if page == "firmware":
+            self._select_embedded_firmware()
         titles = {
             "overview": ("Обзор", "Управление устройствами и обслуживание Horizon OS"),
             "firmware": ("Прошивка", "Установка обновлений, обслуживание прошивки и данных устройства"),
@@ -539,6 +523,7 @@ class App(tk.Tk):
                   style="Section.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 14))
         self.profile_name_var = tk.StringVar()
+        self.profile_name_var.trace_add("write", lambda *_args: self._update_firmware_summary())
         self.profile_brand_var = tk.StringVar()
         self.profile_subtitle_var = tk.StringVar()
         for row, label, var in (
@@ -735,7 +720,7 @@ class App(tk.Tk):
             values=("3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная"), width=19)
         self.profile_device_combo.grid(row=0, column=1, sticky="e", padx=(8, 0))
         self.profile_device_combo.bind(
-            "<<ComboboxSelected>>", lambda _event: self._refresh_profile_preview())
+            "<<ComboboxSelected>>", lambda _event: self._profile_device_changed())
         self.profile_preview_canvas = tk.Canvas(
             preview, bg="#0b1116", highlightthickness=0, bd=0)
         self.profile_preview_canvas.grid(row=1, column=0, sticky="nsew")
@@ -1534,115 +1519,100 @@ class App(tk.Tk):
         except (OSError, ProfileError) as error:
             messagebox.showerror("Экспорт профиля", str(error), parent=self)
 
-    # --- пакет ---
+    # --- встроенная прошивка ---
 
-    def browse_zip(self):
-        path = filedialog.askopenfilename(
-            title="Выбери ZIP-пакет прошивки или данных",
-            filetypes=[("ZIP-пакеты", "*.zip"), ("Все файлы", "*.*")],
-        )
-        if path:
-            self.load_zip_path(path)
+    def _profile_target_panel(self):
+        return "50" if self.profile_device_var.get().startswith("5") else "35"
 
-    def browse_embedded_firmware(self):
+    def _profile_device_changed(self):
+        self._refresh_profile_preview()
+        if not self.device_info:
+            self._select_embedded_firmware()
+
+    def _select_embedded_firmware(self):
+        panel = (self.device_info or {}).get("panel") or self._profile_target_panel()
         try:
             entries = load_catalog()
         except CatalogError as error:
-            messagebox.showerror("Встроенный каталог прошивок", str(error), parent=self)
+            self._close_pkg()
+            self.flash_btn.config(state=tk.DISABLED)
+            self.pkg_info.config(text=f"Встроенный каталог прошивок недоступен: {error}")
             return
-        if not entries:
-            messagebox.showinfo(
-                "Каталог Horizon OS",
-                "В этот выпуск приложения пока не встроены пакеты прошивок. "
-                "Выбери ZIP вручную или скачай автономный release-пакет.",
-                parent=self)
+        matches = [item for item in entries if item.get("panel") == panel]
+        if len(matches) != 1:
+            self._close_pkg()
+            self.flash_btn.config(state=tk.DISABLED)
+            panel_label = "5″" if panel == "50" else "3.5″"
+            self.pkg_info.config(
+                text=f"Для панели {panel_label} в этот автономный выпуск не встроена прошивка. "
+                     "Нужен полный release Сервисного Центра с прошивками внутри.")
+            self._update_firmware_summary()
             return
-        window = tk.Toplevel(self)
-        window.title("Прошивки, встроенные в приложение")
-        window.transient(self)
-        window.grab_set()
-        window.geometry("640x330")
-        ttk.Label(window, text="Пакет прошивки · панель · версия",
-                  style="Section.TLabel").pack(anchor="w", padx=16, pady=(16, 8))
-        listing = tk.Listbox(window, exportselection=False, height=10,
-                             bg="#10171d", fg="#e7edf3",
-                             selectbackground="#285b56", activestyle="none")
-        listing.pack(fill=tk.BOTH, expand=True, padx=16, pady=4)
-        for entry in entries:
-            listing.insert(tk.END, f'{entry["label"]}  [{entry["panel"]}″]  ·  {entry["filename"]}')
-        listing.selection_set(0)
-        def select_package(_event=None):
-            selected = listing.curselection()
-            if not selected:
-                return
-            path = entries[selected[0]]["file"]
-            window.destroy()
-            self.load_zip_path(path)
-        listing.bind("<Double-Button-1>", select_package)
-        footer = ttk.Frame(window)
-        footer.pack(fill=tk.X, padx=16, pady=12)
-        ttk.Button(footer, text="Установить выбранный пакет",
-                   style="Primary.TButton", command=select_package).pack(side=tk.RIGHT)
-        ttk.Button(footer, text="Отмена", command=window.destroy).pack(side=tk.RIGHT, padx=8)
-
-    def load_zip_path(self, path):
+        path = matches[0]["file"]
+        if self.pkg is not None and os.path.abspath(self.pkg.zippath) == os.path.abspath(path):
+            self._update_firmware_summary()
+            return
         self._close_pkg()
         pkg = zpkg.ZipPackage(path)
-        if not pkg.ok:
-            self.zip_var.set("(не выбран)")
-            self.pkg_info.config(text=f"Пакет не подошёл: {pkg.error}")
-            self.status_var.set("Ошибка пакета.")
-            messagebox.showerror("Пакет", f"Пакет не подошёл:\n{pkg.error}")
+        if not pkg.ok or pkg.manifest.get("kind") == "map-data":
+            self.flash_btn.config(state=tk.DISABLED)
+            self.pkg_info.config(text=f"Встроенная прошивка повреждена или имеет неверный тип: {pkg.error}")
+            pkg.close()
             return
         self.pkg = pkg
-        # Каждый новый ZIP начинается с безопасных значений: старые галочки
-        # очистки не должны незаметно переехать на следующую прошивку.
-        self.erase_var.set(False)
-        self.writefs_var.set(False)
-        self.layout_var.set(False)
-        self.map_var.set(True)
-        self.points_var.set(True)
-        if pkg.manifest.get("kind") == "map-data":
-            self.erase_chk.grid_remove()
-            self.writefs_chk.grid_remove()
-            self.layout_chk.grid_remove()
-            self.map_chk.grid()
-            self.points_chk.grid()
-            self.flash_btn.config(text="ОБНОВИТЬ КАРТУ/ТОЧКИ")
-        else:
-            self.map_chk.grid_remove()
-            self.points_chk.grid_remove()
-            self.erase_chk.grid()
-            self.writefs_chk.grid()
-            self.layout_chk.grid()
-            self.flash_btn.config(text="ПРОШИТЬ")
-        self.zip_var.set(path)
-        self.overview_package.set(f"Выбран пакет: {os.path.basename(path)}")
-        self.pkg_info.config(text=pkg.summary())
         try:
             self.pkg_baud = int(pkg.manifest.get("baud", 921600))
-        except ValueError:
+        except (TypeError, ValueError):
             self.pkg_baud = 921600
-        self._update_bauds()
         self.flash_btn.config(state=tk.NORMAL)
-        self.status_var.set("2. Проверь порт и выбери действие.")
-        self.log_line(f"Выбран пакет: {path}\n{pkg.summary()}\n")
+        self.log_line(f"Автоматически выбрана встроенная прошивка: {matches[0]['filename']}\n")
+        self._update_firmware_summary()
+
+    def _update_firmware_summary(self):
+        profile_name = self.profile_name_var.get().strip() if hasattr(self, "profile_name_var") else "—"
+        panel = (self.device_info or {}).get("panel") or (
+            self._profile_target_panel() if hasattr(self, "profile_device_var") else "35")
+        panel_label = "5″ · альбомная" if panel == "50" else (
+            self.profile_device_var.get() if hasattr(self, "profile_device_var") else "3.5″")
+        device_line = "Устройство не опознано — будет использован выбранный форм-фактор профиля."
+        if self.device_info:
+            device_line = (f'Обнаружено устройство: {panel_label} · '
+                           f'установленная версия {self.device_info.get("version", "неизвестна")}')
+        if self.pkg is not None:
+            version = self.pkg.manifest.get("fw_version", "—")
+            package_line = f"Встроенная прошивка Horizon OS · версия {version}"
+            self.flash_btn.config(state=tk.NORMAL)
+        else:
+            package_line = "Встроенная прошивка для выбранной панели не найдена."
+            self.flash_btn.config(state=tk.DISABLED)
+        mode_line = ("Первичная установка: будет полностью записан чип и файловая система."
+                     if self.first_install_var.get() else
+                     "Обычное обновление: загрузчик, разметка, NVS и LittleFS сохраняются.")
+        self.pkg_info.config(text=(
+            f"Профиль: {profile_name}\n"
+            f"Целевая панель: {panel_label}\n"
+            f"{device_line}\n"
+            f"{package_line}\n"
+            f"{mode_line}"
+        ))
+        self.overview_package.set(f"Профиль: {profile_name} · панель {panel_label}")
+
+    def _probe_selected_device(self):
+        self.device_info = None
+        try:
+            port, vid, _note = resolve_serial_port(
+                self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
+                auto_pick, selected_port_vid)
+            if vid == flasher.VID_ESP_JTAG:
+                self.device_info = probe_device_info(port, timeout=1.2)
+        except Exception:
+            self.device_info = None
+        self._select_embedded_firmware()
 
     def _close_pkg(self):
         if self.pkg is not None:
             self.pkg.close()
             self.pkg = None
-
-    def _update_bauds(self):
-        auto = f"Из пакета ({self.pkg_baud})"
-        self.baud_combo.config(values=[auto, "921600", "460800", "230400", "115200"])
-        self.baud_combo.set(auto)
-
-    def baud_value(self):
-        v = self.baud_combo.get()
-        if v.startswith("Из пакета"):
-            return ""
-        return v
 
     # --- порты ---
 
@@ -1651,8 +1621,10 @@ class App(tk.Tk):
         if err:
             self.port_combo.config(values=[AUTO_PORT])
             self.port_combo.set(AUTO_PORT)
+            self.device_info = None
             self.overview_port.set(f"Порт недоступен: {err}")
             self.status_var.set(f"Порты: {err}")
+            self._select_embedded_firmware()
             return
         devs = [p for p in (ports or []) if p.device]
         values = [AUTO_PORT] + [flasher.describe(p) for p in devs]
@@ -1660,75 +1632,61 @@ class App(tk.Tk):
         self.port_combo.config(values=values)
         self.port_combo.set(cur if cur in values else AUTO_PORT)
         if not devs:
+            self.device_info = None
             self.overview_port.set("Порт: устройство не обнаружено")
-            self.status_var.set("Порты: ничего не найдено (подключи USB платы кабелем с данными и жми Обновить).")
+            self.status_var.set("Порты: ничего не найдено. Подключи ПДА кабелем USB J2.")
+            self._select_embedded_firmware()
         else:
             self.overview_port.set(f"Порт: найдено {len(devs)} · выбран {self.port_combo.get()}")
             self.status_var.set(f"Порты: найдено {len(devs)} шт.")
+            self._probe_selected_device()
 
-    # --- прошивка ---
+    def _profile_rank_permission_masks(self):
+        masks = [0, 0, 0, 0]
+        if not self.profile_model:
+            return masks
+        for access in self.profile_model.get("dossier", {}).get("accessProfiles", []):
+            index = access.get("legacyRankIndex", -1)
+            if not isinstance(index, int) or not 0 <= index < 4:
+                continue
+            for permission in access.get("permissions", []):
+                masks[index] |= ACCESS_PERMISSION_BITS.get(permission, 0)
+        return masks
 
     def start_flash(self):
         if self.worker is not None and self.worker.is_alive():
             return
         if self.pkg is None or not self.pkg.ok:
-            messagebox.showerror("Пакет", "Сначала выбери ZIP-пакет прошивки или данных.")
+            messagebox.showerror(
+                "Прошивка",
+                "Для выбранной панели нет встроенной прошивки. Используй полный автономный выпуск Сервисного Центра.",
+                parent=self)
             return
-        is_data = self.pkg.manifest.get("kind") == "map-data"
-        selected = tuple(k for k, var in (("map", self.map_var), ("points", self.points_var)) if var.get())
-        if is_data and not selected:
-            messagebox.showerror("Опции", "Выбери карту и/или стартовые точки.")
-            return
-        if not is_data and self.erase_var.get() and not self.writefs_var.get():
-            messagebox.showerror("Опции", "Полное стирание уничтожит данные. "
-                                 "Для нового устройства отметь также «СТЕРЕТЬ данные». ")
-            return
-        if not is_data and self.erase_var.get() and not self.layout_var.get():
-            messagebox.showerror("Опции", "Полное стирание требует также разрешить запись загрузчика и таблицы разделов.")
-            return
-        if not is_data and self.writefs_var.get() and not any(p["tag"] == "fs" for p in self.pkg.manifest["parts"]):
-            messagebox.showerror("Опции", "В пакете нет файловой системы: очистка невозможна.")
-            return
-        if not is_data and self.writefs_var.get() and not messagebox.askyesno(
-            "Удаление данных",
-            "Будут удалены ВСЕ чаты, пользовательские и принятые точки и настройки. "
-            "Отмена вернёт к выбору опций. Продолжить очистку?",
-        ):
-            return
-        if not is_data and self.layout_var.get() and not messagebox.askyesno(
-            "Запись загрузочной разметки",
-            "Будут переписаны загрузчик и таблица разделов. Это не нужно для обычного "
-            "перехода Горизонт ↔ Гермес и может сделать данные недоступными при другой разметке. "
-            "Продолжить только для чистой установки/восстановления?",
-        ):
-            return
-        if is_data and "map" in selected:
-            multi = "tabs.csv" in self.pkg.manifest["files"]
-            required = ("Для вкладок нужна прошивка 2.5.0 или новее. " if multi else
-                        "Для карт разных размеров нужна прошивка 1.8.6.ZI или новее. ")
-            if not messagebox.askyesno(
-                "Совместимость карты", required +
-                "На всех ПДА одному ID должна соответствовать одна и та же карта. "
-                "Если заменяются только карты, прежние точки остаются и могут оказаться в другом месте. "
-                "Продолжить?",
-            ):
+        first_install = self.first_install_var.get()
+        if first_install:
+            if not any(item.get("tag") == "fs" for item in self.pkg.manifest.get("parts", [])):
+                messagebox.showerror(
+                    "Первичная установка",
+                    "Встроенный пакет не содержит файловую систему и не подходит для первой установки.",
+                    parent=self)
                 return
-        if is_data and "points" in selected and not messagebox.askyesno(
-            "Замена стартовых точек",
-            "Все прежние стартовые точки будут заменены точками пакета. Свои и принятые точки, "
-            "чаты и отметки удаления сохранятся; старые ID могут оставаться скрытыми. Продолжить?",
-        ):
-            return
+            if not messagebox.askyesno(
+                "Первичная установка",
+                "Это полностью очистит новую плату и запишет загрузчик, таблицу разделов, "
+                "прошивку и файловую систему. На устройстве не должно быть нужных данных. "
+                "Перед нажатием «Установить» вручную введи плату в ROM Download Mode через BOOT/RESET. Продолжить?",
+                parent=self):
+                return
         self._set_busy(True)
         self.bar.config(mode="determinate")
         self.bar["value"] = 0
         self.write_stage = False
-        self.status_var.set("Обновление данных..." if is_data else "Прошивка...")
+        self.status_var.set("Подготовка установки...")
         self.worker = FlashWorker(
-            self.q, self.pkg.manifest, self.port_combo.get(), self.baud_value(),
-            self.erase_var.get() if not is_data else False, not self.writefs_var.get(),
-            pkgdir=self.pkg.pkgdir, selected=selected,
-            write_layout=self.layout_var.get() if not is_data else False,
+            self.q, self.pkg.manifest, self.port_combo.get(), str(self.pkg_baud),
+            first_install, not first_install, pkgdir=self.pkg.pkgdir,
+            selected=(), write_layout=first_install,
+            rank_permissions=self._profile_rank_permission_masks(),
         )
         self.worker.start()
 
@@ -1750,11 +1708,7 @@ class App(tk.Tk):
             return
         if note:
             self.log_line(note + "\n")
-        try:
-            baud = int(self.baud_value() or self.pkg_baud or 921600)
-        except (TypeError, ValueError):
-            messagebox.showerror("Скорость", "Выбрана неверная скорость USB.", parent=self.map_editor or self)
-            return
+        baud = 921600
         if self.map_editor is not None:
             self.map_editor.set_busy(True)
         self._set_busy(True)
@@ -1818,16 +1772,11 @@ class App(tk.Tk):
             text="●  ВЫПОЛНЯЕТСЯ ОПЕРАЦИЯ" if busy else "●  ГОТОВ К РАБОТЕ",
             foreground="#e6b86b" if busy else "#69c7a8")
         st = tk.DISABLED if busy else tk.NORMAL
-        self.browse_btn.config(state=st)
         self.refresh_btn.config(state=st)
         self.port_combo.config(state=tk.DISABLED if busy else "readonly")
-        self.baud_combo.config(state=tk.DISABLED if busy else "readonly")
-        self.erase_chk.config(state=st)
-        self.writefs_chk.config(state=st)
-        self.layout_chk.config(state=st)
-        self.map_chk.config(state=st)
-        self.points_chk.config(state=st)
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)
+        if hasattr(self, "first_install_check"):
+            self.first_install_check.config(state=st)
         if self.map_editor is not None:
             self.map_editor.set_busy(busy)
 

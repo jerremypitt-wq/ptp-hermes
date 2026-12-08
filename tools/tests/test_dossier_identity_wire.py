@@ -42,6 +42,6 @@ with tempfile.TemporaryDirectory() as d:
     cpp=os.path.join(d,"identity.cpp")
     exe=os.path.join(d,"identity")
     open(cpp,"w",encoding="utf-8").write(source)
-    subprocess.run([COMPILER,"-std=c++11","-Wall","-Wextra","-Werror","-I",ROOT,cpp,"-o",exe],check=True)
+    subprocess.run([COMPILER,"-std=c++11","-Wall","-Wextra","-Werror","-I",ROOT,"-I",os.path.join(ROOT,"src"),cpp,"-o",exe],check=True)
     subprocess.run([exe],check=True)
 print("Stable dossier key envelope tests passed")

@@ -2,13 +2,15 @@
 """Host tests for the HZSC/2 framing codec."""
 import os
 import sys
+import struct
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from service_center.protocol_v2 import (
     EVENT, REQUEST, RESPONSE, Frame, FrameError, FrameParser,
-    decode_frame, encode_frame,
+    decode_frame, encode_frame, ServiceClient, ServiceProtocolError,
+    CMD_HELLO, CMD_IDENTIFY, CMD_SET_RANK_PERMISSIONS,
 )
 
 
@@ -89,6 +91,106 @@ class ProtocolFrameTests(unittest.TestCase):
         self.assertLessEqual(parser.buffered_bytes, 3)
         parser.reset()
         self.assertEqual(parser.buffered_bytes, 0)
+
+
+
+class FakeSerial:
+    """In-memory serial peer exercising the real framed client."""
+    def __init__(self, panel="35", status=0, wrong_sequence_first=False):
+        self.panel = panel
+        self.status = status
+        self.wrong_sequence_first = wrong_sequence_first
+        self.incoming = bytearray()
+        self.requests = []
+
+    @property
+    def in_waiting(self):
+        return len(self.incoming)
+
+    def write(self, data):
+        request = decode_frame(data)
+        self.requests.append(request)
+        payload = struct.pack("<H", self.status)
+        if self.status == 0:
+            if request.command == CMD_HELLO:
+                payload += struct.pack("<BH", 2, 1024)
+            elif request.command == CMD_IDENTIFY:
+                import json
+                payload += json.dumps({
+                    "panel": self.panel,
+                    "version": "2.9.4",
+                    "chip": "esp32s3",
+                    "board": "elecrow-adv-" + self.panel,
+                }).encode("utf-8")
+            elif request.command == CMD_SET_RANK_PERMISSIONS:
+                pass
+        response = encode_frame(RESPONSE, request.command, request.sequence, payload)
+        if self.wrong_sequence_first:
+            self.wrong_sequence_first = False
+            stale = encode_frame(RESPONSE, request.command,
+                                 (request.sequence % 65535) + 1, payload)
+            self.incoming.extend(stale)
+        self.incoming.extend(response)
+        return len(data)
+
+    def read(self, size=1):
+        size = max(1, int(size))
+        data = bytes(self.incoming[:size])
+        del self.incoming[:size]
+        return data
+
+    def flush(self):
+        pass
+
+
+class ServiceClientTests(unittest.TestCase):
+    def test_negotiates_and_identifies_supported_panel(self):
+        link = FakeSerial(panel="35")
+        client = ServiceClient(link, timeout=0.1)
+        client.negotiate()
+        identity = client.identify()
+        self.assertEqual(identity["panel"], "35")
+        self.assertEqual(identity["version"], "2.9.4")
+        self.assertEqual([item.command for item in link.requests],
+                         [CMD_HELLO, CMD_IDENTIFY])
+
+    def test_ignores_stale_sequence_and_uses_matching_response(self):
+        link = FakeSerial(wrong_sequence_first=True)
+        client = ServiceClient(link, timeout=0.1)
+        client.negotiate()
+        self.assertEqual(link.requests[0].command, CMD_HELLO)
+
+    def test_rejects_nonzero_device_status(self):
+        client = ServiceClient(FakeSerial(status=3), timeout=0.1)
+        with self.assertRaises(ServiceProtocolError):
+            client.negotiate()
+
+    def test_identify_rejects_unsupported_panel(self):
+        client = ServiceClient(FakeSerial(panel="70"), timeout=0.1)
+        client.negotiate()
+        with self.assertRaises(ServiceProtocolError):
+            client.identify()
+
+    def test_rank_permission_payload_is_exact_and_validated(self):
+        link = FakeSerial()
+        client = ServiceClient(link, timeout=0.1)
+        client.negotiate()
+        client.set_rank_permissions((0, 1, 3, 15))
+        self.assertEqual(link.requests[-1].command, CMD_SET_RANK_PERMISSIONS)
+        self.assertEqual(link.requests[-1].payload, bytes((0, 1, 3, 15)))
+        with self.assertRaises(ValueError):
+            client.set_rank_permissions((0, 1, 16, 15))
+        with self.assertRaises(ValueError):
+            client.set_rank_permissions((0, 1, 2))
+
+    def test_request_times_out_without_a_response(self):
+        class SilentSerial(FakeSerial):
+            def write(self, data):
+                self.requests.append(decode_frame(data))
+                return len(data)
+        client = ServiceClient(SilentSerial(), timeout=0.01)
+        with self.assertRaises(TimeoutError):
+            client.negotiate()
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ import re
 import sys
 import tkinter as tk
 import traceback
-from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _TOOLS = os.path.dirname(_HERE)
@@ -554,6 +554,7 @@ class App(tk.Tk):
                        row=12, column=0, columnspan=4, sticky="ew")
 
     def _authority_create(self):
+        from tkinter import simpledialog
         password = simpledialog.askstring(
             "Новый ключ игры", "Задай пароль для шифрования закрытого ключа (не менее 12 символов):",
             show="*", parent=self)
@@ -585,6 +586,7 @@ class App(tk.Tk):
             messagebox.showerror("Ключ игры", str(error), parent=self)
 
     def _authority_open(self):
+        from tkinter import simpledialog
         path = filedialog.askopenfilename(
             parent=self, title="Открыть ключ игры",
             filetypes=[("Ключ игры Horizon", "*.hzkey"), ("Все файлы", "*.*")])

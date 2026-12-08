@@ -28,6 +28,9 @@ int main() {
   assert(HzDossierProfileMap::rankIndex("rank.0")==0);
   assert(HzDossierProfileMap::rankIndex("rank.3")==3);
   assert(HzDossierProfileMap::rankIndex("rank.unknown")==0);
+  uint8_t rankValue=77;
+  assert(!HzDossierProfileMap::rankKnown("rank.unknown",rankValue) && rankValue==77);
+  assert(HzDossierProfileMap::rankKnown("rank.1",rankValue) && rankValue==1);
   uint8_t localGroup=99;
   assert(HzDossierProfileMap::groupIndex("group.hermes.4",localGroup) && localGroup==4);
   localGroup=99;

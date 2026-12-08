@@ -1261,7 +1261,9 @@ class App(tk.Tk):
             logical_w, logical_h = 800, 480
             compact = False
         elif form == "7″ · альбомная":
-            logical_w, logical_h = 1024, 600
+            # Firmware board metrics use the same 800×480 RGB framebuffer
+            # for the 5-inch and 7-inch landscape panels.
+            logical_w, logical_h = 800, 480
             compact = False
         else:
             logical_w, logical_h = 320, 480

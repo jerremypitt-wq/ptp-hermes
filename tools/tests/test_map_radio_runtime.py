@@ -169,7 +169,7 @@ int main() {
 
     GermesView tx; tx.ownNode = 42;
     GmPoi p; strcpy(p.id, "42-7"); p.type = 1; p.tab = 77; p.name = "Roof";
-    p.sender = "Sender"; p.x = 200; p.y = 300; p.ch = 1; p.comment = std::string(150, 'x');
+    p.sender = "Sender"; p.x = 200; p.y = 300; p.ch = 0; p.comment = std::string(150, 'x');
     tx.rejectBroadcast = true;
     assert(!tx.mapSendPoint(p) && tx.sent.empty());
     tx.rejectBroadcast = false;
@@ -190,11 +190,11 @@ int main() {
     uint32_t time = 0;
     // The same source ID can arrive simultaneously over broadcast and DM.
     // Exercise the real callback -> neutral event -> real POI handler path.
-    rx.newMessage(42, 0xffffffffu, 1, tx.sent[0].c_str(), time);
+    rx.newMessage(42, 0xffffffffu, 0, tx.sent[0].c_str(), time);
     rx.newMessage(42, 99, 1, tx.sent[0].c_str(), time);
     assert(rx.poiRx_.size() == 2 && rx.poiRx_[0].got == 1 && rx.poiRx_[1].got == 1);
     rx.newMessage(42, 99, 1, tx.sent[1].c_str(), time);
-    rx.newMessage(42, 0xffffffffu, 1, tx.sent[1].c_str(), time);
+    rx.newMessage(42, 0xffffffffu, 0, tx.sent[1].c_str(), time);
     assert(rx.poiRx_.empty() && rxUi.points == 2 && rxUi.changes == 2);
     assert(rx.store.messages == 0 && rxUi.messages == 0 && GermesSound::instance().plays == 0);
     const GmPoi *shared = rx.mapStore.find("42-7");
@@ -204,9 +204,9 @@ int main() {
     std::string copyId = copy->id;
     rx.newMessage(42, 99, 1, "GM:POID:42-7|42|0", time); // DM cannot remove broadcast or copy
     assert(rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 2);
-    rx.newMessage(43, 0xffffffffu, 1, "GM:POID:42-7|43|0", time); // rank 0 cannot delete another node's shared point
+    rx.newMessage(43, 0xffffffffu, 0, "GM:POID:42-7|43|0", time); // rank 0 cannot delete another node's shared point
     assert(rx.mapStore.find("42-7") && rxUi.changes == 2);
-    rx.newMessage(43, 0xffffffffu, 1, "GM:POID:42-7|43|3", time); // rank 3 has delete-any permission
+    rx.newMessage(43, 0xffffffffu, 0, "GM:POID:42-7|43|3", time); // rank 3 has delete-any permission
     assert(!rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 3);
     assert(rx.store.messages == 0 && rxUi.messages == 0 && GermesSound::instance().plays == 0);
     assert(rx.mapStore.removeEverywhere(copyId.c_str()));
@@ -216,14 +216,14 @@ int main() {
 
     // Mixing chunks from different tabs/headers or a conflicting duplicate is rejected.
     GermesView mixed; mixed.ownNode = 123;
-    mixed.handlePoiBeacon(42, 0xffffffffu, 1, tx.sent[0].c_str(), false);
+    mixed.handlePoiBeacon(42, 0xffffffffu, 0, tx.sent[0].c_str(), false);
     std::string conflict = tx.sent[1];
     auto pos = conflict.find("|77|"); assert(pos != std::string::npos); conflict.replace(pos, 4, "|3|");
-    mixed.handlePoiBeacon(42, 0xffffffffu, 1, conflict.c_str(), false);
+    mixed.handlePoiBeacon(42, 0xffffffffu, 0, conflict.c_str(), false);
     assert(!mixed.mapStore.find("42-7") && mixed.poiRx_[0].got == 1);
-    mixed.handlePoiBeacon(42, 0xffffffffu, 1, tx.sent[1].c_str(), false);
+    mixed.handlePoiBeacon(42, 0xffffffffu, 0, tx.sent[1].c_str(), false);
     assert(mixed.mapStore.find("42-7")->tab == 77);
-    mixed.handlePoiBeacon(42, 0xffffffffu, 1, "GM:POI2:42-9|1|1|0|X|0|0|A|0|C", false);
+    mixed.handlePoiBeacon(42, 0xffffffffu, 0, "GM:POI2:42-9|1|1|0|X|0|0|A|0|C", false);
     mixed.handlePoiBeacon(42, 0xffffffffu, 1, "GM:POI2:42-9|1|1|0|X|4294967296|0|A|7|C", false);
     assert(!mixed.mapStore.find("42-9"));
     mixed.handlePoiBeacon(42, 0xffffffffu, 1, "GM:POI2:42-8|1|1|0|X|0|0|A|200|C", false);

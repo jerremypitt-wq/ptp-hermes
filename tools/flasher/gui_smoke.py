@@ -113,12 +113,11 @@ def run(app):
         app._profile_add_theme()
         _require(len(app.profile_model["themes"]) >= 2,
                  "Profile Designer could not add a theme")
-        app._profile_delete_theme = app._profile_delete_theme
         added_theme = app.profile_model["themes"][-1]
         app.profile_model = __import__("service_center.horizon_profiles", fromlist=["remove_theme"]).remove_theme(
             app.profile_model, added_theme["id"])
         app._profile_refresh_theme_controls()
-        app.profile_font_var.set("consolas")
+        app.profile_font_var.set("Consolas")
         app._profile_change_font()
         _require(app.profile_model["ui"]["typography"]["fontFamily"] == "consolas",
                  "font choice was not written to the profile")

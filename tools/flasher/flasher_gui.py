@@ -805,7 +805,7 @@ class App(tk.Tk):
         self.profile_font_var = tk.StringVar(value="dejavu-sans-mono")
         self.profile_font_combo = ttk.Combobox(
             themes_tab, textvariable=self.profile_font_var, state="readonly",
-            values=list(PROFILE_FONT_FAMILIES))
+            values=list(PROFILE_FONT_FAMILIES.values()))
         self.profile_font_combo.grid(row=12, column=0, sticky="ew")
         self.profile_font_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._profile_change_font())
@@ -977,7 +977,7 @@ class App(tk.Tk):
         self._profile_refresh_theme_controls(selected_id)
         typography = profile.get("ui", {}).get("typography", {})
         font_id = typography.get("fontFamily", "dejavu-sans-mono")
-        self.profile_font_var.set(font_id if font_id in PROFILE_FONT_FAMILIES else "dejavu-sans-mono")
+        self.profile_font_var.set(PROFILE_FONT_FAMILIES.get(font_id, PROFILE_FONT_FAMILIES["dejavu-sans-mono"]))
         self._profile_refresh_sections()
         self._refresh_profile_preview()
 
@@ -1340,8 +1340,10 @@ class App(tk.Tk):
         self._profile_set_palette_color("accent", self.profile_accent_var.get().strip())
 
     def _profile_change_font(self):
-        font_id = self.profile_font_var.get()
-        if font_id not in PROFILE_FONT_FAMILIES:
+        family = self.profile_font_var.get()
+        font_id = next((key for key, value in PROFILE_FONT_FAMILIES.items()
+                        if value == family), None)
+        if font_id is None:
             return
         self.profile_model.setdefault("ui", {}).setdefault("typography", {})["fontFamily"] = font_id
         self._refresh_profile_preview()
@@ -1670,8 +1672,10 @@ class App(tk.Tk):
         selected_theme_id = self.profile_theme_ids.get(self.profile_theme_var.get())
         profile["ui"]["defaultThemeId"] = selected_theme_id
         profile["ui"]["defaultThemeVariant"] = self.profile_variant_var.get()
-        font_id = self.profile_font_var.get()
-        if font_id not in PROFILE_FONT_FAMILIES:
+        font_family = self.profile_font_var.get()
+        font_id = next((key for key, value in PROFILE_FONT_FAMILIES.items()
+                        if value == font_family), None)
+        if font_id is None:
             raise ProfileError("Выбран неизвестный шрифт")
         profile["ui"].setdefault("typography", {})["fontFamily"] = font_id
         if self.profile_is_builtin:

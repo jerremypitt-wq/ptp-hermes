@@ -78,6 +78,21 @@ bool loaded()
 }
 uint8_t rankCount() { return loaded() ? activeBundle.rankCount : 0; }
 uint8_t groupCount() { return loaded() ? activeBundle.groupCount : 0; }
+uint8_t menuCount() { return loaded() ? activeBundle.menuCount : 0; }
+const HzDossierProfileBundle::MenuSection *menuAt(uint8_t position)
+{
+    if (!loaded()) return nullptr;
+    for (uint8_t i = 0; i < activeBundle.menuCount; ++i)
+        if (activeBundle.menu[i].position == position) return &activeBundle.menu[i];
+    return nullptr;
+}
+const HzDossierProfileBundle::MenuSection *menuById(const char *id)
+{
+    if (!id || !loaded()) return nullptr;
+    for (uint8_t i = 0; i < activeBundle.menuCount; ++i)
+        if (!strcmp(activeBundle.menu[i].id, id)) return &activeBundle.menu[i];
+    return nullptr;
+} }
 const HzDossierProfileBundle::Rank *rankAt(uint8_t position)
 {
     return loaded() && position < activeBundle.rankCount ? &activeBundle.ranks[position] : nullptr;

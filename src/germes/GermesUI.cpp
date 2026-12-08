@@ -10,6 +10,7 @@
 #include "germes/GermesDisplay.h"
 #include "germes/GermesBrand.h"
 #include "germes/GermesStrings.h"
+#include "germes/HzDossierProfileMap.h"
 #include "germes/GermesTheme.h"
 #include "germes/GermesView.h"
 #include "util/ILog.h"
@@ -1789,7 +1790,10 @@ void GermesUI::formatSender(uint32_t node, char *out, size_t cap)
 {
     const GermesDossierInfo *d = view->getStore().findDossier(node);
     if (d && d->callsign[0]) {
-        const char *r = kRanks[d->rank < kRankCount ? d->rank : 0];
+        uint8_t rank = 0;
+        const bool knownRank = !d->hasStableKeys || HzDossierProfileMap::rankKnown(d->rankId, rank);
+        const char *r = knownRank ? kRanks[d->hasStableKeys ? rank : (d->rank < kRankCount ? d->rank : 0)]
+                                  : "Звание другого профиля";
         gsnprintf(out, cap, "%s, %s", d->callsign, r);
     } else {
         gsnprintf(out, cap, "%s", view->displayName(node));

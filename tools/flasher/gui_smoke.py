@@ -53,6 +53,10 @@ def run(app):
         _require(set(app.firmware_target_combo.cget("values")) ==
                  {"3.5″ · SPI", "5.0″ · RGB"},
                  "firmware target selector must be independent from profile preview")
+        _require(app.firmware_version_combo.winfo_exists(),
+                 "embedded firmware version catalog control was not constructed")
+        _require(app.firmware_version_combo.cget("values") == (),
+                 "empty repository catalog should not invent firmware versions")
         app.firmware_target_var.set("5.0″ · RGB")
         app.profile_device_var.set("7″ · альбомная")
         app._profile_device_changed()

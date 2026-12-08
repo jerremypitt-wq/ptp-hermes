@@ -27,6 +27,7 @@ class SettingsTransactions(unittest.TestCase):
 #include "germes/GermesStrings.h"
 #include "germes/GermesBrand.h"
 #include "germes/GermesLang.h"
+#include "germes/HzDossierProfileRuntime.h"
 #include <cassert>
 #include <cstring>
 #include <functional>
@@ -49,6 +50,11 @@ const char *title(Id){return "brand";}
 namespace GermesLang {
 static Lang active=Lang::RU;
 void set(Lang l){active=l;}
+}
+namespace HzDossierProfileRuntime {
+bool loaded() { return false; }
+uint8_t rankIndexAt(uint8_t position) { return position; }
+uint8_t groupIndexAt(uint8_t position) { return position; }
 }
 struct Object {int value=0;void *data=nullptr;std::string text;bool checked=false;};
 using lv_obj_t=Object;

@@ -10,6 +10,8 @@ on:
       - 'tools/build/**'
       - 'tools/tests/test_build_auto_package.py'
       - 'tools/tests/test_build_bat_windows.py'
+      - 'tools/tests/test_device_service_usb.py'
+      - 'tools/flasher/**'
       - 'tools/tests/test_firmware_build_envs.py'
       - 'tools/tests/test_usb_service_protocol_wire.py'
       - 'tools/tests/test_profile_bundle.py'

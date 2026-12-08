@@ -68,11 +68,11 @@ class RadioBoundaryRuntime(unittest.TestCase):
     def test_real_header_checks_follow_project_pins(self):
         script = (ROOT / "tools/tests/check_radio_real_headers.sh").read_text(encoding="utf-8")
         overlay = (ROOT / "fw/overlay.py").read_text(encoding="utf-8")
-        firmware_ci = (ROOT / ".github/workflows/germes-firmware-build.yml").read_text(encoding="utf-8")
+        offline_release = (ROOT / ".github/workflows/horizon-os-offline-release.yml").read_text(encoding="utf-8")
         standalone = (ROOT / "platformio.ini").read_text(encoding="utf-8")
         patterns = (
             (overlay, r'DEVICEUI_PIN\s*=\s*"([0-9a-f]{40})"'),
-            (firmware_ci, r'if \[ "\$revision" != \'([0-9a-f]{40})\' \]'),
+            (offline_release, r'test "\$revision" = "([0-9a-f]{40})"'),
             (standalone, r'device-ui#([0-9a-f]{40})'),
         )
         for text, pattern in patterns:

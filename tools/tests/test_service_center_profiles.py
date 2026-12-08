@@ -91,6 +91,13 @@ class ProfileStoreTests(unittest.TestCase):
   self.assertEqual(created["id"],f"access.rank.{new_rank['legacyIndex']}")
   self.assertEqual(created["permissions"],["map.poi.publish.global"])
 
+ def test_access_profile_rank_mapping_must_be_unique(self):
+  bad=json.loads(json.dumps(self.profile))
+  duplicate=json.loads(json.dumps(bad["dossier"]["accessProfiles"][0]))
+  duplicate["id"]="access.duplicate"
+  bad["dossier"]["accessProfiles"].append(duplicate)
+  with self.assertRaises(ProfileError): validate_profile(bad)
+
  def test_access_profile_editor_rejects_unknown_rank_and_duplicate_permissions(self):
   with self.assertRaises(ProfileError):
    update_access_profile(self.profile,255,"Нет такого звания",[])

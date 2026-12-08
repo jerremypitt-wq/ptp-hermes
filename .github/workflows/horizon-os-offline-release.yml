@@ -17,6 +17,7 @@ on:
       - 'src/germes/**'
       - 'tools/flasher/**'
       - 'tools/tests/test_firmware_build_envs.py'
+      - 'tools/tests/test_usb_service_protocol_wire.py'
   push:
     branches: [horizon-os]
     paths:

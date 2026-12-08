@@ -1,6 +1,6 @@
 # Horizon OS + Horizon Service Center — roadmap
 
-**Status (2026-12-08):** profile-storage backend and basic Profile Designer are implemented; Map Studio compatibility audit completed. Stage 2 profile-runtime work is not complete; Service Center desktop work remains in progress. Firmware/service protocol deployment is not ready.  
+**Status (2026-12-08):** profile-storage backend and Profile Designer (including local access-preset editing) are implemented; Map Studio compatibility audit and integrated editor stages M1–M4 are complete. Stage 2 profile-runtime work is not complete; Service Center desktop work remains in progress. Firmware/service protocol deployment is not ready.  
 **Canonical development repository:** `jerremypitt-wq/ptp-hermes`  
 **Active integration branch:** `horizon-os`
 
@@ -276,3 +276,21 @@ Still in progress:
 - Added regression coverage for exactly 15 groups, refusal of group 16, profile key isolation and shared rank key equivalence.
 - New contract: `docs/PROFILE_ROLE_IDENTITIES.md`. Runtime packet migration is not yet activated: current firmware still emits legacy numeric dossier beacons. The key-based versioned beacon, canonical-key storage and unknown-key fallback must land together before mixed-profile operation can be claimed complete.
 - Offline one-file release requirements are captured in `docs/OFFLINE_SERVICE_CENTER_RELEASE.md`. Current CI artifacts are panel-specific flash ZIPs and the one-file EXE still uses an external ZIP picker; firmware packages are not yet embedded in the EXE. The "download one EXE and flash offline" release milestone remains open.
+
+
+### 2026-12-08 — Profile access editor checkpoint
+
+- Added a Service Center editor for the per-rank access presets already stored in
+  portable profiles. It edits stable rank-to-access mappings and the audited
+  local capabilities: announcement sending, global POI publishing, and
+  deleting another participant's POI.
+- Existing custom permission IDs are preserved when the three known toggles
+  are edited. New rank entries receive an access preset without renumbering
+  existing rank IDs or legacy indexes.
+- The UI explicitly distinguishes local profile configuration from organizer-
+  authenticated network authorization. Ownership checks for editing/deleting
+  one's own POIs remain separate from global capabilities.
+- Host regression tests cover existing and newly added ranks, stable access
+  IDs, permission updates, and invalid input. Windows Tk/EXE validation and
+  the 3.5″/5.0″ firmware CI matrix are pending for this checkpoint.
+- Profile application to a device and signed organizer grants remain unimplemented.

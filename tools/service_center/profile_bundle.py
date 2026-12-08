@@ -28,8 +28,9 @@ def _utf8(value: object, field: str, limit: int) -> bytes:
     if not isinstance(value, str):
         raise ProfileError(f"{field}: ожидается строка")
     encoded = value.encode("utf-8")
-    if not encoded or len(encoded) > limit or b"\x00" in encoded:
-        raise ProfileError(f"{field}: длина должна быть от 1 до {limit} байт UTF-8")
+    if (not encoded or len(encoded) > limit or
+            any(byte < 0x20 or byte == 0x7F for byte in encoded)):
+        raise ProfileError(f"{field}: длина должна быть от 1 до {limit} байт UTF-8 без управляющих символов")
     return encoded
 
 

@@ -542,8 +542,9 @@ void GermesStore::upsertDossierStable(uint32_t node, const char *callsign, const
     strncpy(d.groupId, groupId, sizeof(d.groupId) - 1);
     d.groupId[sizeof(d.groupId) - 1] = '\0';
     d.hasStableKeys = true;
-    d.rank = rankIndexForKey(d.rankId);
-    d.group = hermesGroupIndexForKey(d.groupId); // unknown group deliberately maps to neutral index
+    d.rank = HzDossierProfileMap::rankIndex(d.rankId);
+    uint8_t localGroup = 0;
+    d.group = HzDossierProfileMap::groupIndex(d.groupId, localGroup) ? localGroup : 0; // unknown profile group is neutral
     d.updated = now;
     while (dossierDir.size() > kMaxDossierDir) {
         auto victim = dossierDir.begin();

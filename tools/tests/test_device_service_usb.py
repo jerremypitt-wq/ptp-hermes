@@ -1,12 +1,16 @@
 """Host tests for the Horizon USB service handshake."""
 import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from service_center import device_service
+
+
+NL = bytes([10])
+CRLF = bytes([13, 10])
 
 
 class FakeSerial:
@@ -34,10 +38,10 @@ class FakeSerial:
 
     def write(self, data):
         self.writes.append(data)
-        if data == b"HZSC/1 INFO\n":
-            self.lines.append(b"HZSC/1 INFO panel=50 version=2.9.1-germes\r\n")
-        elif data == b"HZSC/1 BOOT\n":
-            self.lines.append(b"HZSC/1 READY\r\n")
+        if data == b"HZSC/1 INFO" + NL:
+            self.lines.append(b"HZSC/1 INFO panel=50 version=2.9.1-germes" + CRLF)
+        elif data == b"HZSC/1 BOOT" + NL:
+            self.lines.append(b"HZSC/1 READY" + CRLF)
         return len(data)
 
     def flush(self):
@@ -60,7 +64,7 @@ class UsbServiceHandshake(unittest.TestCase):
             info = device_service.probe_device_info("COM8", timeout=0.5)
         self.assertEqual(info, {"panel": "50", "version": "2.9.1-germes"})
         link = FakeSerial.instances[-1]
-        self.assertEqual(link.writes, [b"HZSC/1 INFO\\n"])
+        self.assertEqual(link.writes, [b"HZSC/1 INFO" + NL])
         self.assertFalse(link.dtr)
         self.assertFalse(link.rts)
         self.assertFalse(link.dsrdtr)
@@ -71,7 +75,7 @@ class UsbServiceHandshake(unittest.TestCase):
         with patch.dict(sys.modules, {"serial": self.module}):
             self.assertTrue(device_service.request_rom_download("COM8", timeout=0.5))
         link = FakeSerial.instances[-1]
-        self.assertEqual(link.writes, [b"HZSC/1 BOOT\\n"])
+        self.assertEqual(link.writes, [b"HZSC/1 BOOT" + NL])
         self.assertTrue(link.closed)
 
     def test_unknown_device_does_not_claim_bootloader_transition(self):

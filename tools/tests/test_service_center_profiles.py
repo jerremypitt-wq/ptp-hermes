@@ -29,7 +29,7 @@ class ProfileStoreTests(unittest.TestCase):
   with self.assertRaises(ProfileError):
    validate_profile(profile)
   profile=json.loads(json.dumps(self.profile))
-  profile["ui"]["branding"]["appTitle"]="\\ud800"
+  profile["ui"]["branding"]["appTitle"]="\ud800"
   with self.assertRaises(ProfileError):
    validate_profile(profile)
 

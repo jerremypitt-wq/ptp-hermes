@@ -43,7 +43,7 @@ def run(app):
                  "embedded catalog contains an unsupported panel target")
         _require(not hasattr(app, "embedded_btn") and not hasattr(app, "browse_btn"),
                  "manual firmware/package pickers must not be present")
-        _require(set(("overview", "firmware", "profiles", "maps")) == set(app.pages),
+        _require(set(("overview", "firmware", "profiles", "maps", "diagnostics")) == set(app.pages),
                  "the four main Service Center pages were not constructed")
         _require("authority" not in app.pages,
                  "obsolete organizer-key and device-grant workflow is still visible")

@@ -110,10 +110,3 @@ jobs:
           }
       # EXE packaging is intentionally owned by horizon-os-offline-release.yml.
       # That workflow waits for both firmware matrix artifacts before packaging.
-          name: Horizon-Service-Center-Windows
-          path: |
-            tools/flasher/dist/HorizonServiceCenter.exe
-            tools/flasher/dist/HorizonServiceCenter-CLI.exe
-            tools/flasher/README-BUYER.txt
-          if-no-files-found: error
-          retention-days: 14

@@ -39,7 +39,9 @@ class DesktopIntegration(unittest.TestCase):
         editor_source = (APPS / "editor_data.py").read_text(encoding="utf-8")
         data_source = (APPS / "data_update.py").read_text(encoding="utf-8")
         self.assertIn("vid_hint=vid_hint", editor_source)
-        self.assertIn("global_argv(m, port, baud, vid_hint=vid_hint)", data_source)
+        self.assertIn("EspToolTransport(flasher, m, port, baud, vid_hint)", data_source)
+        self.assertIn("transport=transport", editor_source)
+        self.assertIn("transport=transport", data_source)
 
         bat = (APPS / "build_exe.bat").read_text(encoding="utf-8")
         commands = [line for line in bat.splitlines() if "-m PyInstaller" in line]

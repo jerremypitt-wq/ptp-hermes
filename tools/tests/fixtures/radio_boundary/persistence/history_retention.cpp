@@ -19,6 +19,9 @@ constexpr const char *kMessages = "/germes.msg";
 constexpr size_t messagePayloadSize = 233;
 constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
 constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
+// The extracted production callback uses the explicit retired-format name.
+constexpr const char *kLegacyDossierPrefix = kDossierBeaconPrefix;
+constexpr size_t kLegacyDossierPrefixLen = kDossierBeaconPrefixLen;
 constexpr const char *kDossier2BeaconPrefix = "GM:DOSSIER2:";
 constexpr size_t kDossier2BeaconPrefixLen = sizeof("GM:DOSSIER2:") - 1;
 constexpr const char *kPoiPrefix = "GM:POI:";

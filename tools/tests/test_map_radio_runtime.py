@@ -50,11 +50,22 @@ constexpr size_t kPoiChunkMax = 96;
 constexpr uint8_t kPoiTotalMax = 8;
 constexpr size_t kPoiRxMax = 4;
 constexpr uint32_t kPoiRxTimeoutMs = 120000;
-namespace GermesStrings { constexpr uint8_t kRankOfficer = 2; }
+namespace GermesStrings {
+    constexpr uint8_t kRankOfficer = 2;
+    constexpr uint8_t kRankCount = 4;
+}
 struct GermesConfig {
+    static constexpr uint8_t kPermAnnouncements = 1u << 0;
+    static constexpr uint8_t kPermPoiCreateGlobal = 1u << 1;
+    static constexpr uint8_t kPermPoiEditAny = 1u << 2;
+    static constexpr uint8_t kPermPoiDeleteAny = 1u << 3;
     uint8_t rank = 3, generalCh = 0;
+    uint8_t rankPermissions[4] = {0, 0, 3, 15};
     uint32_t meshNode = 0;
     uint16_t poiSeq = 0;
+    bool hasRankPermission(uint8_t index, uint8_t permission) const {
+        return index < 4 && (rankPermissions[index] & permission) == permission;
+    }
     static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
     void save() {}
 };

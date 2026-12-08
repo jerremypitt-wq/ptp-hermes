@@ -131,6 +131,22 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertEqual(link.commands[-1].payload, bytes((0, 0, 3, 15)))
         self.assertTrue(link.closed)
 
+    def test_apply_rank_permissions_retries_after_usb_reenumeration(self):
+        class FirstOpenFailsSerial(FakeSerial):
+            open_attempts = 0
+
+            def open(self):
+                FirstOpenFailsSerial.open_attempts += 1
+                if FirstOpenFailsSerial.open_attempts == 1:
+                    raise OSError("USB CDC is still re-enumerating")
+                super().open()
+
+        with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=FirstOpenFailsSerial)}):
+            self.assertTrue(device_service.apply_rank_permissions(
+                "COM8", [0, 0, 3, 15], timeout=2.0))
+        self.assertEqual(FirstOpenFailsSerial.open_attempts, 2)
+        self.assertTrue(FirstOpenFailsSerial.instances[-1].closed)
+
     def test_apply_rank_permissions_rejects_bad_matrix(self):
         with self.assertRaises(ValueError):
             device_service.apply_rank_permissions("COM8", [0, 16, 0, 0])

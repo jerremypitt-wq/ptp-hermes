@@ -1551,10 +1551,15 @@ class App(tk.Tk):
                 txt(22,yy+18,value,text_color,10 if compact else 14,True)
                 if i<3:
                     line([(22,yy+row_h-3),(logical_w-22,yy+row_h-3)],border,1)
-            permissions=[]
-            for item in d.get("accessProfiles",[]):
-                if item.get("legacyRankIndex")==getattr(self,"profile_rights_rank_index",None):
-                    permissions=item.get("permissions",[])
+            rank_var = getattr(self, "profile_rights_rank_var", None)
+            rank_label = rank_var.get() if rank_var is not None else ""
+            selected_rank = next((item for item in d.get("rankOptions", [])
+                                  if item.get("label") == rank_label), None)
+            selected_rank_index = selected_rank.get("legacyIndex") if selected_rank else None
+            permissions = []
+            for item in d.get("accessProfiles", []):
+                if item.get("legacyRankIndex") == selected_rank_index:
+                    permissions = item.get("permissions", [])
             pnames={"chat.announcements.send":"Канал объявлений",
                     "map.poi.publish.global":"Создание общих точек",
                     "map.poi.edit.any":"Редактирование общих точек",

@@ -15,6 +15,11 @@ HARNESS = r'''
 #include "germes/GermesConfig.h"
 #include <cassert>
 #include <cstring>
+namespace HzDossierProfileRuntime {
+bool loaded() { return false; }
+uint8_t permissionMask(uint8_t) { return 0; }
+const char *groupTag(uint8_t) { return nullptr; }
+}
 fs::FS PortduinoFS;
 int main() {
     GermesConfig identity;

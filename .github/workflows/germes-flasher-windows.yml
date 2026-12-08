@@ -6,6 +6,8 @@ on:
       - build.bat
       - package.bat
       - tools/flasher/**
+      - tools/flasher/tests/test_firmware_catalog.py
+      - tools/flasher/build_firmware_catalog.py
       - fw/overlay.py
       - tools/tests/test_overlay_storage.py
       - tools/tests/fixtures/overlay/**
@@ -81,6 +83,7 @@ jobs:
             'tools/flasher/tests/test_tk_smoke.py',
             'tools/flasher/tests/test_desktop_split.py',
             'tools/flasher/tests/test_flasher.py',
+            'tools/flasher/tests/test_firmware_catalog.py',
             'tools/tests/test_overlay_storage.py',
             'tools/tests/test_map_editor_handlers.py',
             'tools/tests/test_service_center_profiles.py',

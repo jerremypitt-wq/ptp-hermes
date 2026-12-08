@@ -3,6 +3,7 @@
 #ifdef GERMES_UI
 
 #include "germes/GermesBrand.h"
+#include "germes/HzDossierProfileRuntime.h"
 #include <stdio.h>
 
 namespace GermesBrand {
@@ -17,6 +18,8 @@ const char *const kNames[(int)Id::COUNT] = {
 
 const char *title(Id id)
 {
+    const char *profileTitle = HzDossierProfileRuntime::appTitle();
+    if (profileTitle && profileTitle[0]) return profileTitle;
     return id == Id::CFT ? "CFT \"Hermes\"" : "ПТК «Гермес»";
 }
 
@@ -27,6 +30,8 @@ const char *abbr(Id id)
 
 const char *meaning(Id id)
 {
+    const char *profileSubtitle = HzDossierProfileRuntime::subtitle();
+    if (profileSubtitle && profileSubtitle[0]) return profileSubtitle;
     return id == Id::CFT ? "Combat Field Tablet" : "Полевой тактический комплекс";
 }
 

@@ -47,10 +47,18 @@ void handleRequest(const Frame &request)
             setStatus(responseFrame, STATUS_BAD_REQUEST);
         } else {
             GermesConfig &config = GermesConfig::instance();
-            for (uint8_t i = 0; i < 4; ++i)
+            uint8_t previous[4];
+            for (uint8_t i = 0; i < 4; ++i) {
+                previous[i] = config.rankPermissions[i];
                 config.rankPermissions[i] = commandResult.rankPermissions[i];
-            if (!config.save())
+            }
+            if (!config.save()) {
+                // save() preserves the old file atomically; keep RAM consistent
+                // with that file when storage reports failure.
+                for (uint8_t i = 0; i < 4; ++i)
+                    config.rankPermissions[i] = previous[i];
                 setStatus(responseFrame, STATUS_STORAGE_ERROR);
+            }
         }
     }
 

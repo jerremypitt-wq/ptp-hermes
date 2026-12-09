@@ -1,4 +1,4 @@
-name: Germes firmware build
+name: Horizon firmware build
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
     branches:
       - horizon-os
     paths:
-      - 'src/germes/**'
+      - 'src/horizon/**'
       - 'fw/**'
       - 'tools/build/**'
       - 'tools/tests/test_build_menu.py'
@@ -20,12 +20,12 @@ on:
       - 'profiles/**'
       - 'platformio.ini'
       - 'build.bat'
-      - '.github/workflows/germes-firmware-build.yml'
+      - '.github/workflows/horizon-firmware-build.yml'
 permissions:
   contents: read
 
 concurrency:
-  group: germes-firmware-build-${{ github.event.pull_request.number || github.ref }}
+  group: horizon-firmware-build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -133,18 +133,18 @@ jobs:
           fi
           exit "$result"
       - name: Audit linked firmware composition
-        run: python tools/build/audit_firmware.py --build-dir firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes
+        run: python tools/build/audit_firmware.py --build-dir firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon
       - name: Mark artifacts as not hardware tested
         shell: bash
         run: |
-          compgen -G 'germes-*-${{ matrix.panel }}in.zip' > /dev/null
+          compgen -G 'horizon-*-${{ matrix.panel }}in.zip' > /dev/null
           printf '%s\n' 'CI build only. NOT tested on hardware. Do not use for deployment without device verification and backups.' > CI-FIRMWARE-UNTESTED.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Germes-firmware-${{ matrix.panel }}-CI-UNTESTED
+          name: Horizon-firmware-${{ matrix.panel }}-CI-UNTESTED
           path: |
-            germes-*-${{ matrix.panel }}in.zip
+            horizon-*-${{ matrix.panel }}in.zip
             CI-FIRMWARE-UNTESTED.txt
-            firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes/germes-audit.json
+            firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/horizon-audit.json
           if-no-files-found: error
           retention-days: 14

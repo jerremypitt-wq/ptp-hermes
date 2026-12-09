@@ -1,4 +1,4 @@
-name: GermesFlasher Windows
+name: HorizonFlasher Windows
 
 on:
   pull_request:
@@ -24,7 +24,7 @@ on:
       - tools/tests/test_map_editor_handlers.py
       - tools/service_center/**
       - profiles/**
-      - .github/workflows/germes-flasher-windows.yml
+      - .github/workflows/horizon-flasher-windows.yml
   push:
     branches: [main, horizon-os]
     paths:
@@ -45,7 +45,7 @@ on:
       - tools/tests/test_service_center_profiles.py
       - tools/service_center/**
       - profiles/**
-      - .github/workflows/germes-flasher-windows.yml
+      - .github/workflows/horizon-flasher-windows.yml
   workflow_dispatch:
 
 permissions:
@@ -63,7 +63,7 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUTF8: '1'
-      GERMES_REQUIRE_TK: '1'
+      HORIZON_REQUIRE_TK: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

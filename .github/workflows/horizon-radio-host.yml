@@ -1,4 +1,4 @@
-name: Germes radio boundary (host)
+name: Horizon radio boundary (host)
 
 on:
   pull_request:
@@ -6,7 +6,7 @@ on:
       - tools/tests/check_sx1262_radiolib.sh
       - tools/tests/test_native_sx1262_rx_runtime.py
       - tools/tests/fixtures/native_sx1262_rx/**
-      - src/germes/**
+      - src/horizon/**
       - fw/**
       - variants/**
       - lib/mesh/**
@@ -69,14 +69,14 @@ on:
       - tools/build/tests/test_lang.py
       - tools/build/tests/test_lang_runtime.py
       - tools/build/gen_lang.py
-      - .github/workflows/germes-radio-host.yml
+      - .github/workflows/horizon-radio-host.yml
   push:
     branches: [main, horizon-os]
     paths:
       - tools/tests/check_sx1262_radiolib.sh
       - tools/tests/test_native_sx1262_rx_runtime.py
       - tools/tests/fixtures/native_sx1262_rx/**
-      - src/germes/**
+      - src/horizon/**
       - fw/**
       - variants/**
       - lib/mesh/**
@@ -137,14 +137,14 @@ on:
       - tools/build/tests/test_lang.py
       - tools/build/tests/test_lang_runtime.py
       - tools/build/gen_lang.py
-      - .github/workflows/germes-radio-host.yml
+      - .github/workflows/horizon-radio-host.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: germes-radio-host-${{ github.event.pull_request.number || github.ref }}
+  group: horizon-radio-host-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -207,29 +207,29 @@ jobs:
           python tools/tests/test_overlay_storage.py
       - name: Test experimental cache, journal, relay, airtime and chat with ASAN and UBSAN
         run: |
-          GERMES_CACHE_SANITIZE=1 python tools/tests/test_memory_node_cache_runtime.py
-          GERMES_PEER_SANITIZE=1 python tools/tests/test_peer_journal_runtime.py
-          GERMES_RELAY_SANITIZE=1 python tools/tests/test_native_relay_runtime.py
-          GERMES_REPLAY_SANITIZE=1 python tools/tests/test_replay_window_runtime.py
-          GERMES_SEQUENCE_SANITIZE=1 python tools/tests/test_sequence_lease_runtime.py
-          GERMES_AIRTIME_SANITIZE=1 python tools/tests/test_native_airtime_runtime.py
-          GERMES_SX1262_SANITIZE=1 python tools/tests/test_native_sx1262_rx_runtime.py
-          GERMES_CHAT_SANITIZE=1 python tools/tests/test_chat_retention_runtime.py
-          GERMES_CHAT_SANITIZE=1 python tools/tests/test_config_safe_write_runtime.py
-          GERMES_CHAT_SANITIZE=1 python tools/tests/test_ui_rtc_audit_runtime.py
-          GERMES_CHAT_SANITIZE=1 python tools/tests/test_settings_transactions_runtime.py
-          GERMES_CHAT_SANITIZE=1 python tools/tests/test_history_archive_runtime.py
-          GERMES_CHAT_SANITIZE=1 python tools/tests/test_history_safe_write_runtime.py
-          GERMES_CHAT_SANITIZE=1 python tools/tests/test_message_lengths_runtime.py
-          GERMES_CHAT_SANITIZE=1 python tools/tests/test_deviceui_text.py
-          GERMES_STORAGE_SANITIZE=1 python tools/tests/test_overlay_storage.py
-          GERMES_PKI_SANITIZE=1 python tools/tests/test_meshtastic_pki_path.py
+          HORIZON_CACHE_SANITIZE=1 python tools/tests/test_memory_node_cache_runtime.py
+          HORIZON_PEER_SANITIZE=1 python tools/tests/test_peer_journal_runtime.py
+          HORIZON_RELAY_SANITIZE=1 python tools/tests/test_native_relay_runtime.py
+          HORIZON_REPLAY_SANITIZE=1 python tools/tests/test_replay_window_runtime.py
+          HORIZON_SEQUENCE_SANITIZE=1 python tools/tests/test_sequence_lease_runtime.py
+          HORIZON_AIRTIME_SANITIZE=1 python tools/tests/test_native_airtime_runtime.py
+          HORIZON_SX1262_SANITIZE=1 python tools/tests/test_native_sx1262_rx_runtime.py
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_chat_retention_runtime.py
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_config_safe_write_runtime.py
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_ui_rtc_audit_runtime.py
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_settings_transactions_runtime.py
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_history_archive_runtime.py
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_history_safe_write_runtime.py
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_message_lengths_runtime.py
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_deviceui_text.py
+          HORIZON_STORAGE_SANITIZE=1 python tools/tests/test_overlay_storage.py
+          HORIZON_PKI_SANITIZE=1 python tools/tests/test_meshtastic_pki_path.py
       - name: Check pinned headers and NodeStores with ASAN and UBSAN
-        run: GERMES_RADIO_SANITIZE=1 bash tools/tests/check_radio_real_headers.sh
+        run: HORIZON_RADIO_SANITIZE=1 bash tools/tests/check_radio_real_headers.sh
       - name: Check independent app calls against actual pinned RadioLib headers
         run: bash tools/tests/check_native_app_headers.sh
       - name: Test RX adapter with pinned RadioLib and a simulated SPI chip
-        run: GERMES_SX1262_SANITIZE=1 bash tools/tests/check_sx1262_radiolib.sh
+        run: HORIZON_SX1262_SANITIZE=1 bash tools/tests/check_sx1262_radiolib.sh
       - name: Test real LVGL settings lifecycle and keyboard geometry with ASAN and UBSAN
         run: bash tools/tests/check_settings_lvgl.sh
       - name: State test scope

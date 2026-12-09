@@ -46,7 +46,7 @@ class ReceiveRuntime(unittest.TestCase):
                         binary = tmp / f"rx-{panel}-{int(firmware)}"
                         cmd = [cxx, "-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror",
                                "-DARDUINO_ARCH_ESP32", f"-DHORIZON_PANEL_{panel}",
-                               "-DHORIZON_PACKET_LINK" if firmware else "-DARCH_ESP32",
+                               "-DHORIZON_PACKET_LINK", "-DHORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT" if firmware else "-DARCH_ESP32",
                                "-I", str(FIXTURES), "-I", str(ROOT / "src"),
                                str(ROOT / "src/horizon/HorizonMeshtasticRx.cpp"), str(source), "-o", str(binary)]
                         built = subprocess.run(cmd, capture_output=True, text=True)

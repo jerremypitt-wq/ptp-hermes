@@ -29,7 +29,8 @@ inline bool validState(const State&s){
   if(e.phase<Phase::Prepared||e.phase>Phase::Rejected)return false;
   for(size_t j=0;j<i;j++)if(s.entries[j].phase!=Phase::Empty&&sameId(e.id,s.entries[j].id))return false;
   if(e.sender==s.owner&&(e.phase==Phase::Prepared||e.phase==Phase::Ready)){
-   if(e.amount>kMaxBalance-reserve)return false;reserve+=e.amount;
+   if(e.amount>kMaxBalance-reserve)return false;
+   reserve+=e.amount;
   }
  }
  return reserve<=s.balance;
@@ -54,7 +55,9 @@ inline bool decodeSnapshot(const uint8_t*in,size_t n,State&out){
   e.phase=Phase(in[pos++]);memcpy(e.id.bytes,in+pos,kIdBytes);pos+=kIdBytes;
   e.sender=get32(in+pos);pos+=4;e.receiver=get32(in+pos);pos+=4;e.amount=get64(in+pos);pos+=8;
  }
- if(!validState(s))return false;out=s;return true;
+ if(!validState(s))return false;
+ out=s;
+ return true;
 }
 class WalletSlots {
 public:

@@ -1088,12 +1088,51 @@ void HorizonView::broadcastTimeSync(void)
 
 bool HorizonView::handleTimeSync(const meshtastic_MeshPacket &p)
 {
-    return GmMeshtasticRx::privatePayload(*this, p);
+    bool authenticated = false;
+#ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
+    if (p.pki_encrypted && p.xeddsa_signed && nodeDB) {
+        meshtastic_NodeInfoLite_public_key_t senderKey{};
+        authenticated = nodeDB->copyPublicKeyAuthoritative(p.from, senderKey) &&
+                        senderKey.size == HzPendingTextAuth::kPublicKeySize &&
+                        nodeDB->isVerifiedSignerForKey(p.from, senderKey.bytes);
+    }
+#endif
+    return GmMeshtasticRx::privatePayload(*this, p, authenticated);
 }
 
 bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
 {
-    return handleTimeSyncPayload(payload.from, payload.bytes, payload.size);
+    if (handleTimeSyncPayload(payload.from, payload.bytes, payload.size)) return true;
+    if (!HorizonConfig::instance().walletEnabled || !payload.authenticated ||
+        payload.to != ownNode || payload.from == ownNode || !payload.from) return false;
+
+    HzWallet::WirePacket packet{};
+    if (!HzWallet::decodeWire(payload.bytes, payload.size, packet)) return false;
+    const HzWallet::BootResult boot = HzWallet::runtime().open(ownNode);
+    if (boot != HzWallet::BootResult::Ready) {
+        ILOG_WARN("Horizon wallet: reject packet; ledger boot state=%u", (unsigned)boot);
+        return true;
+    }
+
+    HzWallet::ProtocolReply reply{};
+    const HzWallet::ProtocolResult result =
+        HzWallet::runtime().protocol().receive(packet, payload.from, ownNode, reply);
+    if (reply.send) {
+        uint8_t bytes[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};
+        size_t used = 0;
+        if (HzWallet::encodeWire(reply.packet, bytes, sizeof(bytes), used)) {
+            const HorizonConfig &cfg = HorizonConfig::instance();
+            const uint8_t channel = payload.channel < c_max_channels
+                                        ? (uint8_t)payload.channel : cfg.generalCh;
+            const HzTxResult tx = radioTx
+                ? radioTx->sendPrivatePayload(payload.from, channel, nodeHopLimit(payload.from), bytes, used)
+                : HzTxResult::Rejected;
+            if (tx != HzTxResult::Queued)
+                ILOG_WARN("Horizon wallet: response not queued (protocol=%u tx=%u)",
+                          (unsigned)result, (unsigned)tx);
+        }
+    }
+    return true; // valid PKI wallet packet consumed even when a response cannot be queued
 }
 
 void HorizonView::walletRecoverTick(uint32_t nowMs)

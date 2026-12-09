@@ -14,6 +14,38 @@ sys.path.insert(0, str(ROOT / "tools/flasher"))
 
 
 class TkSmoke(unittest.TestCase):
+    def test_profile_preview_renderer_draws_menu_chat_and_dossier(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import flasher_gui
+
+        canvas = Mock()
+        canvas.winfo_width.return_value = 800
+        canvas.winfo_height.return_value = 480
+        app = SimpleNamespace(
+            profile_preview_canvas=canvas,
+            profile_model=flasher_gui.builtin_profiles()[0],
+            profile_device_var=Mock(),
+            profile_preview_screen_var=Mock(),
+            profile_callsign_var=Mock(),
+            profile_character_var=Mock(),
+            profile_rank_var=Mock(),
+            profile_group_var=Mock(),
+            _profile_current_theme=lambda: (None, {}),
+            _profile_preview_mode=Mock(),
+        )
+        for field in ("callsign", "character", "rank", "group"):
+            getattr(app, f"profile_{field}_var").get.return_value = ""
+        for device in ("3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная", "7″ · альбомная"):
+            app.profile_device_var.get.return_value = device
+            for mode, screen in (("themes", "Главное меню"), ("themes", "Общий чат"), ("rights", "")):
+                with self.subTest(device=device, mode=mode, screen=screen):
+                    app._profile_preview_mode.return_value = mode
+                    app.profile_preview_screen_var.get.return_value = screen
+                    canvas.reset_mock()
+                    flasher_gui.App._refresh_profile_preview(app)
+                    self.assertTrue(canvas.create_text.called)
+
     def test_service_center_and_embedded_map_studio_widgets(self):
         try:
             import tkinter as tk

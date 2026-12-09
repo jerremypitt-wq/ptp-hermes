@@ -1651,6 +1651,18 @@ class App(tk.Tk):
 
         mode = self._profile_preview_mode()
 
+        # Real status strip: time, mesh/network state and battery indicators.
+        status_h = 22 if compact else 26
+        box(0, 0, logical_w, status_h, palette.get("headerBg", panel2), border)
+        txt(8, status_h/2, "◉  ~19:34", text_color, 12 if compact else 16,
+            False, "w")
+        txt(logical_w*.50, status_h/2, "Сеть: 1", text_color,
+            12 if compact else 16, False, "center")
+        txt(logical_w-46, status_h/2, "65%", text_color,
+            12 if compact else 16, False, "e")
+        txt(logical_w-8, status_h/2, "MESH", dim,
+            12 if compact else 16, True, "e")
+
         def menu_screen(y0=status_h):
             pad = 6 if compact else 10
             title_h = 30 if compact else 44

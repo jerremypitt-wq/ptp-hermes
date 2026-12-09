@@ -752,6 +752,7 @@ void GermesUI::setNavSelect(SetSel sel, bool restyle)
         const SetItem *items = master ? kMasterItems : kSetItems;
         const unsigned count = master ? sizeof(kMasterItems)/sizeof(kMasterItems[0]) : kSetItemCount;
         for (unsigned i = 0; i < count; ++i) {
+            if (!master && items[i].sel == SetSel::DOSSIER && !GermesConfig::instance().walletEnabled) continue;
             lv_obj_t *button = lv_btn_create(setNav);
             GermesTheme::styleButton(button, false);
             lv_obj_set_width(button, lv_pct(100));

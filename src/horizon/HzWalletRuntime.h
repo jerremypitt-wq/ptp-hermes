@@ -22,11 +22,16 @@ public:
         char path[20];
         snprintf(path, sizeof(path), "/wallet.%c", slot ? 'b' : 'a');
 #if defined(ARCH_PORTDUINO)
+        if (!PortduinoFS.exists(path)) return Read::Missing;
         File file = PortduinoFS.open(path, "r");
 #else
+        if (!LittleFS.exists(path)) return Read::Missing;
         File file = LittleFS.open(path, "r");
 #endif
-        if (!file) return Read::Missing;
+        // An existing slot that cannot be opened is an I/O fault, not an
+        // absent wallet. Treating it as Missing could initialize a zero
+        // balance over a transiently unreadable ledger.
+        if (!file) return Read::Error;
         const size_t size = (size_t)file.size();
         if (size > cap) { file.close(); return Read::TooLarge; }
         const size_t readBytes = file.read(dst, size);

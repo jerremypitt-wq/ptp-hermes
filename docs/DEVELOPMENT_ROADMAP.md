@@ -56,15 +56,7 @@
 6. Продолжить унификацию Hermes/Horizon как профилей, сохраняя различия
    аппаратной сборки и не смешивая пользовательские данные двух профилей.
 
-7. Кошелёк Horizon OS: опциональный модуль профиля, durable ledger, двухфазный
-   идемпотентный перевод с подтверждением получателя, общий PIN с независимыми
-   переключателями блокировки экрана/подтверждения транзакций, история и
-   административное начисление Service Center. План и критерии приёмки:
-   docs/HORIZON_WALLET_SPEC.md. W1 профильный toggle; W2 host-testable ledger/snapshot policy; W3 versioned wire codec;
-   W4 send-gate/history policy; W5 signed-grant validation/replay/audit seam.
-   LittleFS backend, live radio dispatch, LVGL screens/PIN persistence, production
-   Ed25519/organizer key flow and physical two-device validation remain pending.
-   Текущий статус и критерии — docs/HORIZON_WALLET_SPEC.md.
+7. Кошелёк Horizon OS: требования согласованы; обязательный пользовательский или мастерский PIN, целые суммы, валюта профиля, начисления только через USB, доступность получателя, две политики смены экономики. Ledger, dual-slot LittleFS, radio dispatch и базовый экран существуют. Далее: безопасный REJECT/recovery, журнал с квотой LittleFS вместо лимита 32, миграция, проверка доступности, подписанные начисления, UI/PIN, Service Center, CI обеих панелей и аппаратная приёмка. Подробности: docs/HORIZON_WALLET_SPEC.md.
 
 ---
 

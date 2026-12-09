@@ -38,6 +38,7 @@ on:
       - tools/tests/test_replay_window_runtime.py
       - tools/tests/test_sequence_lease_runtime.py
       - tools/tests/test_native_integration_runtime.py
+      - tools/tests/fixtures/wallet/**
       - tools/tests/run_native.py
       - tools/tests/fixtures/native_integration/**
       - tools/tests/fixtures/sequence/**
@@ -106,6 +107,7 @@ on:
       - tools/tests/test_replay_window_runtime.py
       - tools/tests/test_sequence_lease_runtime.py
       - tools/tests/test_native_integration_runtime.py
+      - tools/tests/fixtures/wallet/**
       - tools/tests/run_native.py
       - tools/tests/fixtures/native_integration/**
       - tools/tests/fixtures/sequence/**

@@ -402,6 +402,7 @@ class GermesView : public MeshtasticView, public IHzRadioRx
     uint32_t lastMsgRewriteMs = 0; // троттлинг перезаписи лога после ACK
     HzDossierBeaconGate dossierBeaconGate;
     uint32_t lastPeriodicBeaconMs = 0; // переозвучка досье раз в 15 минут
+    uint32_t lastWalletRetryMs = 0;
     uint8_t nodeChannel(uint32_t nodeNum) const;
     uint8_t nodeHopLimit(uint32_t nodeNum) const;
 

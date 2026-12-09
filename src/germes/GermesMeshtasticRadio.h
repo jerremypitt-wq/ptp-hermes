@@ -28,6 +28,8 @@ class GmMeshtasticController : public ViewController, public IHzRadioTx, public 
 
     HzTxResult sendChannelText(const HzTextOptions &options, const char *text) override;
     HzTxResult sendDirectText(uint32_t peer, const HzTextOptions &options, const char *text) override;
+    HzTxResult sendPrivatePayload(uint32_t peer, uint8_t channel, uint8_t hopLimit,
+                                  const uint8_t *payload, size_t size) override;
     bool broadcastTime(uint8_t channel, uint8_t hopLimit, uint32_t epoch) override;
     void clearMessageHistory() override;
     bool configureOwnerNames(uint32_t node, const char *longName, const char *shortName) override;

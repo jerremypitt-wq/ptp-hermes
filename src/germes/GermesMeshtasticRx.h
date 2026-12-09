@@ -11,7 +11,7 @@
 namespace GmMeshtasticRx {
 void text(IHzRadioRx &sink, uint32_t from, uint32_t to, uint8_t channel, const char *message,
           uint32_t &timestamp, bool restored, const HzRxPacketAuth &transportAuth = HzRxPacketAuth{});
-bool privatePayload(IHzRadioRx &sink, const meshtastic_MeshPacket &packet);
+bool privatePayload(IHzRadioRx &sink, const meshtastic_MeshPacket &packet, bool authenticated = false);
 HzNodeWriteResult userSnapshot(IHzRadioRx &sink, uint32_t node, uint8_t channel, uint32_t lastHeard,
                                const meshtastic_User &user);
 HzNodeWriteResult noUserSnapshot(IHzRadioRx &sink, uint32_t node, uint8_t channel, uint32_t lastHeard,

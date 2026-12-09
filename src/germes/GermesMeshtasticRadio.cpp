@@ -54,6 +54,17 @@ HzTxResult GmMeshtasticController::sendDirectText(uint32_t peer, const HzTextOpt
     return sendTextTo(peer, options, true, text);
 }
 
+HzTxResult GmMeshtasticController::sendPrivatePayload(uint32_t peer, uint8_t channel, uint8_t hopLimit,
+                                                       const uint8_t *payload, size_t size)
+{
+    if (!peer || peer == kBroadcast || !payload || !size || size > meshtastic_Constants_DATA_PAYLOAD_LEN)
+        return HzTxResult::Rejected;
+    unsigned char buffer[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};
+    memcpy(buffer, payload, size);
+    return send(peer, channel, hopLimit, 0, meshtastic_PortNum_PRIVATE_APP, false, true, buffer, size)
+               ? HzTxResult::Queued : HzTxResult::Rejected;
+}
+
 bool GmMeshtasticController::broadcastTime(uint8_t channel, uint8_t hopLimit, uint32_t epoch)
 {
     static_assert(meshtastic_Constants_DATA_PAYLOAD_LEN >= HzTimeSync::kSize, "time sync must fit in a packet");

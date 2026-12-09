@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stddef.h>
 
 // Исходящая часть шва между приложением и радиостеком. Здесь нет protobuf,
 // драйверов или типов Meshtastic. Для входящих событий и чтения/записи узлов
@@ -37,6 +38,8 @@ class IHzRadioTx
     // шифрование и личность через этот интерфейс не подтверждаются. Бэкенд
     // закрытой сети обязан отдельно проверять доверие и не допускать downgrade.
     virtual HzTxResult sendDirectText(uint32_t peer, const HzTextOptions &options, const char *text) = 0;
+    virtual HzTxResult sendPrivatePayload(uint32_t peer, uint8_t channel, uint8_t hopLimit,
+                                          const uint8_t *payload, size_t size) = 0;
 
     // true означает только принятие нижним уровнем, не доставку получателям.
     virtual bool broadcastTime(uint8_t channel, uint8_t hopLimit, uint32_t epoch) = 0;

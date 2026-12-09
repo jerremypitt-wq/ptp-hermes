@@ -97,6 +97,14 @@ class Protocol {
    return reply.send?ProtocolResult::Handled:ProtocolResult::NoResponse;
   return ProtocolResult::LedgerRejected;
  }
+ bool makeRetryPacket(const Entry &entry,uint32_t localNode,WirePacket &out) const noexcept {
+  if(entry.sender!=localNode||!entry.receiver||!entry.amount) return false;
+  if(entry.phase==Phase::Prepared) out.type=Message::Prepare;
+  else if(entry.phase==Phase::Ready) out.type=Message::StatusQuery;
+  else return false;
+  out.id=entry.id;out.sender=localNode;out.receiver=entry.receiver;out.amount=entry.amount;
+  return true;
+ }
  private:
  Ledger &ledger_;
 };

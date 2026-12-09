@@ -271,6 +271,7 @@ void GermesView::task_handler(void)
         lastPeriodicBeaconMs = nowMs;
         announceDossier();
     }
+    walletRecoverTick(nowMs);
     pollBattery(nowMs);
 }
 
@@ -1093,6 +1094,27 @@ bool GermesView::handleTimeSync(const meshtastic_MeshPacket &p)
 bool GermesView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
 {
     return handleTimeSyncPayload(payload.from, payload.bytes, payload.size);
+}
+
+void GermesView::walletRecoverTick(uint32_t nowMs)
+{
+    if (!GermesConfig::instance().walletEnabled || !radioTx || !ownNode || !radioConnected() ||
+        (lastWalletRetryMs && nowMs - lastWalletRetryMs < 5000)) return;
+    lastWalletRetryMs = nowMs;
+    if (HzWallet::runtime().open(ownNode) != HzWallet::BootResult::Ready) return;
+    const HzWallet::State &state = HzWallet::runtime().ledger().state();
+    const GermesConfig &cfg = GermesConfig::instance();
+    for (const HzWallet::Entry &entry : state.entries) {
+        HzWallet::WirePacket packet{};
+        if (!HzWallet::runtime().protocol().makeRetryPacket(entry, ownNode, packet)) continue;
+        uint8_t bytes[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};
+        size_t used = 0;
+        if (!HzWallet::encodeWire(packet, bytes, sizeof(bytes), used)) continue;
+        const HzTxResult tx = radioTx->sendPrivatePayload(entry.receiver, cfg.generalCh,
+                                                           nodeHopLimit(entry.receiver), bytes, used);
+        if (tx != HzTxResult::Queued)
+            ILOG_WARN("Horizon wallet: retry not queued for %08x", (unsigned)entry.receiver);
+    }
 }
 
 bool GermesView::handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len)

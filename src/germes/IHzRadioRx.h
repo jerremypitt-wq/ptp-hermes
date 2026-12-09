@@ -32,6 +32,7 @@ struct HzRxPrivatePayload {
     uint32_t channel;
     const uint8_t *bytes; // принадлежит вызывающему до возврата
     size_t size;
+    bool authenticated = false;
 };
 
 struct HzRxPosition {

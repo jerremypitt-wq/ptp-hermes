@@ -2,6 +2,7 @@
 #include "germes_target.h"
 #ifdef GERMES_UI
 #include "germes/HzWalletStore.h"
+#include "germes/HzWalletProtocol.h"
 #if defined(ARCH_PORTDUINO)
 #include "PortduinoFS.h"
 #else
@@ -71,12 +72,14 @@ public:
     }
     BootResult result() const noexcept { return result_; }
     const Ledger &ledger() const noexcept { return ledger_; }
+    Protocol &protocol() noexcept { return protocol_; }
 
 private:
     HorizonWalletSlots slots_;
     WalletJournal journal_{slots_};
     JournalStateAdapter durable_{journal_};
     Ledger ledger_{durable_};
+    Protocol protocol_{ledger_};
     uint32_t owner_ = 0;
     BootResult result_ = BootResult::NoOwner;
 };

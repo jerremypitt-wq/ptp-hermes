@@ -97,7 +97,7 @@ void GmMeshtasticRx::text(IHzRadioRx &sink, uint32_t from, uint32_t to, uint8_t 
     timestamp = event.timestamp;
 }
 
-bool GmMeshtasticRx::privatePayload(IHzRadioRx &sink, const meshtastic_MeshPacket &packet)
+bool GmMeshtasticRx::privatePayload(IHzRadioRx &sink, const meshtastic_MeshPacket &packet, bool authenticated)
 {
     // Не читать union до проверки discriminator и не разбирать другой порт.
     if (packet.which_payload_variant != meshtastic_MeshPacket_decoded_tag ||
@@ -105,7 +105,7 @@ bool GmMeshtasticRx::privatePayload(IHzRadioRx &sink, const meshtastic_MeshPacke
         packet.decoded.payload.size > sizeof(packet.decoded.payload.bytes))
         return false;
     const HzRxPrivatePayload event{packet.from, packet.to, packet.channel, packet.decoded.payload.bytes,
-                                   packet.decoded.payload.size};
+                                   packet.decoded.payload.size, authenticated};
     return sink.onRadioPrivatePayload(event);
 }
 

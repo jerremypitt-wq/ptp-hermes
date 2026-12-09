@@ -80,23 +80,6 @@ struct HorizonConfig {
     bool walletEnabled = false;
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
-namespace HzWallet {
-struct WirePacket {};
-enum class BootResult : uint8_t { Ready, NoOwner, IoError, Corrupt, Uncertain, OwnerMismatch };
-struct ProtocolReply { bool send = false; WirePacket packet{}; };
-enum class ProtocolResult : uint8_t { Handled, Malformed, WrongPeer, LedgerRejected, StorageUncertain, NoResponse };
-struct Protocol {
-    ProtocolResult receive(const WirePacket &, uint32_t, uint32_t, ProtocolReply &) { return ProtocolResult::NoResponse; }
-};
-struct Runtime {
-    BootResult open(uint32_t) { return BootResult::IoError; }
-    Protocol &protocol() { return protocol_; }
-    Protocol protocol_{};
-};
-inline Runtime &runtime() { static Runtime value; return value; }
-inline bool decodeWire(const uint8_t *, size_t, WirePacket &) { return true; }
-inline bool encodeWire(const WirePacket &, uint8_t *, size_t, size_t &) { return false; }
-}
 
 class HorizonView : public IHzRadioRx
 {
@@ -124,6 +107,7 @@ class HorizonView : public IHzRadioRx
     void broadcastTimeSync();
     bool handleTimeSync(const meshtastic_MeshPacket &);
     bool onRadioPrivatePayload(const HzRxPrivatePayload &) override;
+    bool handleWalletPayload(const HzRxPrivatePayload &) { return false; }
     void onRadioText(HzRxText &) override {}
     HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &) override { return HzNodeWriteResult::Unavailable; }
     void onRadioNodeRemoved(uint32_t) override {}

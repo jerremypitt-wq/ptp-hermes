@@ -20,7 +20,7 @@ import re
 import sys
 import tkinter as tk
 import traceback
-from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _TOOLS = os.path.dirname(_HERE)
@@ -247,6 +247,12 @@ class WalletUsbWorker(DeviceWorker):
         self.outbox = outbox
 
     def go(self):
+        if self.action == "status":
+            owner, economy, balance, reserved, *details = wallet_service.status(self.port)
+            summary = f"ПДА {owner:08X}, экономика {economy:016X}, баланс {balance}, в резерве {reserved}"
+            if len(details) == 2:
+                summary += f", незавершённых переводов: {details[1]}"
+            return True, summary
         if self.action == "export":
             (owner, economy, balance, reserved), count = wallet_service.export_history(self.port, self.value)
             return True, (f"ПДА {owner:08X}, экономика {economy:016X}, баланс {balance}, "
@@ -821,6 +827,8 @@ class App(tk.Tk):
                    command=lambda: self._wallet_usb("event")).grid(row=9, column=0, sticky="w", pady=8)
         ttk.Button(profile_tab, text="Экспортировать историю USB",
                    command=lambda: self._wallet_usb("export")).grid(row=9, column=1, sticky="w", pady=8)
+        ttk.Button(profile_tab, text="Состояние кошелька USB",
+                   command=lambda: self._wallet_usb("status")).grid(row=10, column=0, sticky="w", pady=8)
 
         themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         themes_tab.columnconfigure(0, weight=1)
@@ -2206,6 +2214,8 @@ class App(tk.Tk):
         self.worker.start()
 
     def _wallet_usb(self, action):
+        from tkinter import simpledialog
+
         if self.worker is not None and self.worker.is_alive():
             return
         try:
@@ -2214,7 +2224,7 @@ class App(tk.Tk):
             if vid != 0x303A:
                 raise ValueError("Выберите USB-порт ESP32 ПДА")
             key = None
-            if action != "export":
+            if action not in {"export", "status"}:
                 create = action == "key" and messagebox.askyesno(
                     "Ключ организатора", "Создать новый файл ключа?", parent=self)
                 if create:
@@ -2228,7 +2238,9 @@ class App(tk.Tk):
                     return
                 key = wallet_service.organizer_key(path, password, create)
 
-            if action == "key":
+            if action == "status":
+                value = True
+            elif action == "key":
                 value = simpledialog.askstring("Ключ организатора", "Мастерский PIN подключённого ПДА",
                                                show="*", parent=self)
             elif action == "event":

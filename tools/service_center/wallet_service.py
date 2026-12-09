@@ -65,9 +65,16 @@ def signed_grant(key, owner, economy, amount):
 
 def _wallet_info(link):
     fields = _exchange(link, "WALLET_INFO").split()
-    if len(fields) not in {4, 5}:
+    if len(fields) == 2 and fields[0] == b"STORAGE":
+        raise ValueError(f"Хранилище кошелька недоступно, код устройства {fields[1].decode('ascii', 'replace')}")
+    if len(fields) not in {4, 5, 6}:
         raise ValueError("Состояние кошелька ПДА недоступно")
     return (int(fields[0], 16), int(fields[1], 16), *(int(field) for field in fields[2:]))
+
+
+def status(port):
+    with _open_usb_service_port(port) as link:
+        return _wallet_info(link)
 
 
 def _send_durable(link, verb, key, packet, path):

@@ -1,3 +1,4 @@
+import sys
 import struct
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.service_center import wallet_service
 
 

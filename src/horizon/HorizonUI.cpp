@@ -3,6 +3,7 @@
 #ifdef HORIZON_UI
 
 #include "horizon/HorizonUI.h"
+#include "horizon/HzWalletRuntime.h"
 #include "horizon/HorizonSecurity.h"
 #include "horizon/HorizonBoard.h"
 #include "horizon/HorizonPanelCtrl.h"
@@ -902,6 +903,12 @@ void HorizonUI::kbdShow(lv_obj_t *ta)
         lv_obj_set_pos(chatList, chatPaneX(), top);
         lv_obj_set_size(chatList, W() - chatPaneX(), H() - top - gInputH() - kh - 4);
     }
+    if (current == Screen::WALLET && walletBody && lv_obj_is_valid(walletBody)) {
+        lv_obj_update_layout(kbd);
+        const int16_t top = gStatusH() + gHeaderH() + 2;
+        lv_obj_set_height(walletBody, H() - top - lv_obj_get_height(kbd) - 2);
+        if (ta) lv_obj_scroll_to_view(ta, LV_ANIM_OFF);
+    }
 }
 
 void HorizonUI::kbdHide(void)
@@ -915,6 +922,8 @@ void HorizonUI::kbdHide(void)
         lv_obj_set_pos(chatList, chatPaneX(), top);
         lv_obj_set_size(chatList, W() - chatPaneX(), H() - top - gInputH() - 4);
     }
+    if (current == Screen::WALLET && walletBody && lv_obj_is_valid(walletBody))
+        lv_obj_set_height(walletBody, H() - gStatusH() - gHeaderH() - 4);
 }
 
 bool HorizonUI::kbdVisible(void) const

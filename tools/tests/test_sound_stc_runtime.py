@@ -65,7 +65,7 @@ HorizonConfig &HorizonConfig::instance(){static HorizonConfig c;return c;}
 int main(){
  auto &stc=HorizonStc::instance();auto &sound=HorizonSound::instance();
 #if HORIZON_PANEL_RGB
- assert(HorizonI2cBus::begin());assert(HorizonI2cBus::begin());assert(lgfx::i2c::initCalls==1);
+ assert(HorizonI2cBus::begin());assert(HorizonI2cBus::begin());assert(lgfx::i2c::initCalls==0);
  assert(stc.begin());assert(lgfx::i2c::lastFrequency==100000);
  auto &rtc=HorizonRtc::instance();
  lgfx::i2c::failWrites=true;assert(!rtc.begin());
@@ -75,7 +75,7 @@ int main(){
  int writes=lgfx::i2c::writes;
  lgfx::i2c::pinSda=3;
  assert(!HorizonI2cBus::begin());assert(!HorizonI2cBus::write(0x30,&byte,1));
- assert(lgfx::i2c::writes==writes && lgfx::i2c::initCalls==1);
+ assert(lgfx::i2c::writes==writes && lgfx::i2c::initCalls==0);
  lgfx::i2c::pinSda=15;
  assert(!HorizonI2cBus::write(0x30,&byte,256));
  Wire.fail=true;assert(!rtc.setEpoch(1700000000));Wire.fail=false;

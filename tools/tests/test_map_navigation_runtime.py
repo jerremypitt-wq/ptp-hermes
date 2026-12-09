@@ -35,14 +35,16 @@ constexpr int LV_OBJ_FLAG_CLICKABLE = 1;
 void lv_obj_add_flag(lv_obj_t *o, int) { o->clickable = true; }
 const char *lv_textarea_get_text(lv_obj_t *o) { return o->text.c_str(); }
 unsigned lv_dropdown_get_selected(lv_obj_t *o) { return o->choice; }
-constexpr uint8_t kRankOfficer = 2;
 struct HorizonConfig {
     uint8_t rank = 3, generalCh = 0, groupCh = 1;
+    enum { kPermPoiCreateGlobal = 1, kPermPoiEditAny = 2 };
+    unsigned permissions = kPermPoiCreateGlobal | kPermPoiEditAny;
+    bool hasRankPermission(uint8_t, unsigned flag) const { return (permissions & flag) != 0; }
     char callsign[40] = "Author";
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
 struct GmMapUi {
-    uint8_t tab = 0;
+    uint8_t tab = 0, formDestFirst = 0;
     bool fType[5] = {true, true, true, true, true}, fShared = true, fPriv = true;
     int mapW = 480, mapH = 320, viewW = 480, viewH = 320;
     float ox = 0, oy = 0, scale = 1;
@@ -161,10 +163,10 @@ int main() {
     assert(!imported.shared && imported.tab == 3 && imported.sender == "Original");
     assert(view.broadcasts == 0 && view.direct == 1);
     // Low ranks cannot broadcast on a group channel equal to the general one.
-    ui.storage.formEditId[0] = 0; HorizonConfig::instance().rank = 0;
+    ui.storage.formEditId[0] = 0; HorizonConfig::instance().permissions = 0; ui.storage.formDestFirst = 1;
     HorizonConfig::instance().groupCh = HorizonConfig::instance().generalCh;
     before = ui.shows; ui.mapSaveForm();
-    assert(ui.shows == before && view.broadcasts == 0 && ui.message == "Для твоего ранга общий канал недоступен");
+    assert(ui.shows == before && view.broadcasts == 0 && ui.message == "Нет права создавать общие точки");
 }
 '''
 

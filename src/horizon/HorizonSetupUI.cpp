@@ -13,6 +13,7 @@
 #include "horizon/HorizonStrings.h"
 #include "horizon/HorizonTheme.h"
 #include "horizon/HorizonUI.h"
+#include "horizon/HzWalletRuntime.h"
 #include "horizon/HorizonView.h"
 #include "graphics/driver/DisplayDriver.h"
 #include "util/ILog.h"
@@ -319,6 +320,7 @@ void HorizonUI::buildWallet()
     addNavHeader(scr, "Кошелёк", "Личный игровой счёт");
 
     auto *body = lv_obj_create(scr);
+    walletBody = body;
     const int16_t top = gStatusH() + gHeaderH() + 2;
     lv_obj_set_pos(body, 0, top);
     lv_obj_set_size(body, lv_pct(100), H() - top - 2);
@@ -444,7 +446,7 @@ void HorizonUI::updateWalletBalance()
     char text[128];
     snprintf(text, sizeof(text), "%llu %s", (unsigned long long)ledger.available(), cfg.walletCurrency);
     lv_label_set_text(walletAvailableLabel, text);
-    snprintf(text, sizeof(text), "В резерве: %llu %s", (unsigned long long)ledger.reserved(), cfg.walletCurrency);
+    gsnprintf(text, sizeof(text), "В резерве: %llu %s", (unsigned long long)ledger.reserved(), cfg.walletCurrency);
     lv_label_set_text(walletReservedLabel, text);
     walletDisplaySequence = ledger.state().sequence;
 }
@@ -482,7 +484,7 @@ void HorizonUI::updateWalletHistory()
         default: break;
         }
         char line[160];
-        snprintf(line, sizeof(line), "%s · %llu %s · %08lX", phase, (unsigned long long)entry.amount,
+        snprintf(line, sizeof(line), "%s · %llu %s · %08lX", gmTr(phase), (unsigned long long)entry.amount,
                  entry.economy == state.economy ? HorizonConfig::instance().walletCurrency : "",
                  (unsigned long)(entry.sender == state.owner ? entry.receiver : entry.sender));
         auto *label = lv_label_create(walletHistoryRows);
@@ -572,7 +574,7 @@ void HorizonUI::buildWalletTransfer(lv_obj_t *body)
             self->walletPeers[selected - 1], amount, lv_textarea_get_text(self->walletPin));
         lv_textarea_set_text(self->walletPin, "");
         self->kbdHide();
-        self->toast("%s", status);
+        self->toast("%s", gmTr(status));
     }, LV_EVENT_CLICKED, this);
 }
 

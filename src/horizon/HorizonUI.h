@@ -9,7 +9,6 @@
 #endif
 
 #include "lvgl.h"
-#include "horizon/HzWalletRuntime.h"
 #include <functional>
 #include <stdint.h>
 #include <string>
@@ -225,6 +224,7 @@ class HorizonUI
     void updateWalletHistory();
     void updateWalletBalance();
     void saveWalletToggle(lv_event_t *event, bool notifications);
+    lv_obj_t *walletBody = nullptr;
     lv_obj_t *walletAvailableLabel = nullptr;
     lv_obj_t *walletReservedLabel = nullptr;
     uint64_t walletDisplaySequence = 0;

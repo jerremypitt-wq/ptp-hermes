@@ -25,7 +25,7 @@ class FirmwareOverlayProfiles(unittest.TestCase):
             )
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn("invalid choice", rejected.stderr)
-            self.assertIn("'35', '50'", rejected.stderr)
+            self.assertIn("--panel {35,50}", rejected.stderr)
 
             defaulted = subprocess.run(
                 [sys.executable, str(OVERLAY), "--fw", directory, "--no-bootpatch"],

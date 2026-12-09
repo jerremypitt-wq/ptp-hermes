@@ -3,7 +3,7 @@ esptool>=5.6,<6
 pyserial>=3.5
 pillow>=10,<13  # отдельный HorizonMapEditor: JPG и сглаженный обзор
 littlefs-python>=0.16,<0.17  # изменение файлов в прочитанной LittleFS без форматирования
-cryptography>=44,<47  # ключи организатора и ECDSA P-256/HZGA grants
+cryptography>=44,<47  # ключи и подписи Ed25519 организатора
 # Только для сборки .exe через build_exe.bat:
 pyinstaller
 # GUI (flasher_gui.py) использует также tkinter из стандартной

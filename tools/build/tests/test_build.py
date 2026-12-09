@@ -118,8 +118,8 @@ r = subprocess.run([sys.executable, os.path.join(BUILD_DIR, "package.py"), "--he
                    capture_output=True, text=True)
 check("package-help", r.returncode == 0 and "шаг 2 из 2" in r.stdout, r.stdout + r.stderr)
 
-print("== три отдельные сборки: 3.5\" / 5.0\" / 7.0\" ==")
-check("panels-three", sorted(build.ENVS) == ["35", "50", "70"], str(build.ENVS))
+print("== две активные сборки: 3.5\" / 5.0\" ==")
+check("active-panels", sorted(build.ENVS) == ["35", "50"], str(build.ENVS))
 check("panels-tables", set(build.PANEL_NAMES) == set(build.PANEL_ORDER) == set(build.ENVS))
 for key, env in build.ENVS.items():
     # Каждая диагональ - свой env: один общий env дал бы один образ на все экраны.
@@ -128,9 +128,9 @@ check("panel-of-env-unknown", build.panel_of_env("elecrow-adv-99-horizon") is No
 
 # env в дереве Meshtastic и метка панели: 5" и 7" делят один env (CROW_SELECT),
 # 3.5" - отдельный (SPI), поэтому проверяем именно метку, а не env.
-check("panel-marks-distinct", len(set(build.PANEL_MARK.values())) == 3, str(build.PANEL_MARK))
+check("panel-marks-distinct", set(build.PANEL_MARK) == set(build.ENVS) and len(set(build.PANEL_MARK.values())) == len(build.ENVS), str(build.PANEL_MARK))
 check("mesh-env-35", build.MESH_ENV["35"] == "elecrow-adv-35-tft", build.MESH_ENV["35"])
-check("mesh-env-big", build.MESH_ENV["50"] == build.MESH_ENV["70"])
+check("mesh-env-big", build.MESH_ENV["50"] == "elecrow-adv1-43-50-70-tft")
 
 # Оверлей обязан получить панель: раньше fw/overlay.py звался без --panel и
 # по умолчанию клал config.h от 7.0" даже при сборке 3.5"/5".
@@ -155,10 +155,10 @@ with open(os.path.join(ovw, "src", "horizon", "config.h"), "w") as f:
     f.write("class LGFX_ELECROW_ADV_35 {};\n")
 build.check_overlay_panel(ovw, "35")
 try:
-    build.check_overlay_panel(ovw, "70")
+    build.check_overlay_panel(ovw, "50")
     check("overlay-wrong-panel", False, "no Fail raised")
 except build.Fail as e:
-    check("overlay-wrong-panel", "LGFX_ELECROW_ADV_70" in str(e)
+    check("overlay-wrong-panel", "LGFX_ELECROW_ADV_50" in str(e)
           and "LGFX_ELECROW_ADV_35" in str(e), str(e))
 
 print("== package.py: сквозная упаковка на синтетике ==")
@@ -175,11 +175,11 @@ finally:
 check("pkg-exit", code == 0)
 # Имя пакета содержит ДИАГОНАЛЬ: образы под разные экраны не взаимозаменяемы,
 # и по имени файла должно быть видно, какой брать.
-check("pkg-autoname", os.path.isfile(os.path.join(root3, "horizon-9.9.9-70in.zip")))
-with open(os.path.join(root3, "horizon-9.9.9-70in", "flash.json"), encoding="utf-8") as f:
+check("pkg-autoname", os.path.isfile(os.path.join(root3, "horizon-9.9.9-35in.zip")))
+with open(os.path.join(root3, "horizon-9.9.9-35in", "flash.json"), encoding="utf-8") as f:
     m = json.load(f)
-check("pkg-manifest", m["name"] == "horizon-9.9.9-70in" and len(m["parts"]) == 5, str(m))
-check("pkg-panel-70", m.get("panel") == "70", str(m.get("panel")))
+check("pkg-manifest", m["name"] == "horizon-9.9.9-35in" and len(m["parts"]) == 5, str(m))
+check("pkg-panel-35", m.get("panel") == "35", str(m.get("panel")))
 try:
     code = pkg.main(["--out", "hz-dio", "--flash-mode", "dio"], root=root3)
 finally:
@@ -215,7 +215,7 @@ finally:
     os.chdir(cwd)
 check("pkg-mismatch-exit", code == 1)
 check("pkg-mismatch-nozip",
-      not os.path.isfile(os.path.join(root4, "horizon-9.9.9-70in.zip")))
+      not os.path.isfile(os.path.join(root4, "horizon-9.9.9-35in.zip")))
 with open(os.path.join(b4, "hz_fw_version.txt"), "w") as f:
     f.write("9.9.9\n")
 try:
@@ -307,7 +307,7 @@ code = gui.main()
 check("fatal-code", code == 1)
 check("fatal-log", os.path.isfile(fixed)
       and "трагедия в конструкторе" in open(fixed, encoding="utf-8").read())
-check("fatal-dialog", shown and shown[0][0] == "HorizonFlasher", str(shown))
+check("fatal-dialog", shown and shown[0][0] == "Сервисный Центр Горизонт", str(shown))
 # PyInstaller --windowed запускается без stdout/stderr: ловушка не должна
 # сама упасть до записи лога и сообщения об ошибке.
 original_stdout, original_stderr = sys.stdout, sys.stderr

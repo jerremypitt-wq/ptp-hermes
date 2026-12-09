@@ -9,6 +9,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class MeshtasticAuthContextTests(unittest.TestCase):
+    def test_wallet_uses_pki_decrypt_key_with_verified_identity(self):
+        source = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
+        handler = source.split("bool HorizonView::handleTimeSync(", 1)[1].split(
+            "bool HorizonView::queueWalletPacket", 1)[0]
+        self.assertIn("p.pki_encrypted && p.public_key.size == 32 && nodeDB", handler)
+        self.assertIn("isVerifiedSignerForKey(p.from, p.public_key.bytes)", handler)
+        self.assertNotIn("p.xeddsa_signed", handler)
+
     def test_exact_packet_binding_and_fail_closed_cases(self):
         compiler = shutil.which("g++")
         if not compiler:

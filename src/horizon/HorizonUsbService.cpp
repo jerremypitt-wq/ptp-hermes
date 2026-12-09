@@ -213,16 +213,21 @@ void handleCommand(void)
     if (!strcmp(commandLine, "HZSC/1 WALLET_INFO")) {
         const uint32_t owner = HorizonConfig::instance().meshNode;
         auto &wallet = HzWallet::runtime();
-        if (wallet.open(owner) != HzWallet::BootResult::Ready) {
-            writeLine("HZSC/1 WALLET_INFO STORAGE\n");
+        char response[160];
+        const auto status = wallet.open(owner);
+        if (status != HzWallet::BootResult::Ready) {
+            snprintf(response, sizeof(response), "HZSC/1 WALLET_INFO STORAGE %u\n", (unsigned)status);
+            writeLine(response);
             return;
         }
         const auto &state = wallet.ledger().state();
-        char response[128];
-        snprintf(response, sizeof(response), "HZSC/1 WALLET_INFO %08lx %016llx %llu %llu %llu\n",
+        unsigned pending = 0;
+        for (const auto &entry : state.entries)
+            if (entry.phase != HzWallet::Phase::Empty && !HzWallet::terminal(entry.phase)) ++pending;
+        snprintf(response, sizeof(response), "HZSC/1 WALLET_INFO %08lx %016llx %llu %llu %llu %u\n",
                  (unsigned long)owner, (unsigned long long)state.economy,
                  (unsigned long long)state.balance, (unsigned long long)wallet.ledger().reserved(),
-                 (unsigned long long)state.sequence);
+                 (unsigned long long)state.sequence, pending);
         writeLine(response);
         return;
     }

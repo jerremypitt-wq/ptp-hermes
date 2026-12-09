@@ -238,22 +238,17 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn('lv_label_set_text(pinDots, "----");', CORE)
         self.assertIn("dots[i] = (i < n) ? '*' : '-';", CORE)
 
-    def test_rank_map_destination_guard_including_old_points(self):
-        self.assertIn('cfg.rank < kRankOfficer ? "Подразделение"', UI)
-        self.assertIn('if (cfg.rank < kRankOfficer && vDest == 0)', UI)  # old general point
-        self.assertIn('lv_dropdown_set_selected(m->formDest, vDest - (cfg.rank < kRankOfficer ? 1 : 0))', UI)
-        self.assertIn('mapFormDestination(m->formDest)', UI)
-        self.assertIn('m->draftDest = mapFormDestination(m->formDest);', UI)
-        self.assertIn('bool wantPeer = (vis == 2);', UI)  # только режим «Поделиться»
-        self.assertIn('if (vis == 0 && cfg.rank < kRankOfficer && (dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh)))', UI)
-        self.assertIn('if (to == 0xFFFFFFFFu && cfg.rank < HorizonStrings::kRankOfficer && ch == cfg.generalCh)', VIEW)
-        # «Поделиться» больше не пункт списка назначения: это отдельный
-        # режим в списке видимости, поэтому назначение всегда 0/1.
-        for rank in range(4):
-            first = 1 if rank < 2 else 0
-            options = ["group"] if first else ["general", "group"]
-            self.assertEqual([i + first for i in range(len(options))],
-                             [1] if first else [0, 1])
+    def test_profile_map_destination_guard_including_old_points(self):
+        self.assertIn("canCreateGlobal || canKeepThisGlobal", UI)
+        self.assertIn("if (!canSelectGlobal && vDest == 0)", UI)
+        self.assertIn("m->formDestFirst = canSelectGlobal ? 0 : 1;", UI)
+        self.assertIn("lv_dropdown_set_selected(m->formDest, vDest - (canSelectGlobal ? 0 : 1))", UI)
+        self.assertIn("m->draftDest = mapFormDestination(m, m->formDest);", UI)
+        self.assertIn("bool wantPeer = (vis == 2);", UI)
+        self.assertIn("dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh)", UI)
+        self.assertIn("if (to == 0xFFFFFFFFu && ch == cfg.generalCh)", VIEW)
+        for permission in ("kPermPoiCreateGlobal", "kPermPoiEditAny"):
+            self.assertIn(f"cfg.hasRankPermission(cfg.rank, HorizonConfig::{permission})", VIEW)
 
     def test_theme_version_battery_reboot_contract(self):
         setup = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")

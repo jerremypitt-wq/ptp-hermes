@@ -25,6 +25,7 @@
 #endif
 #include "horizon/IHzNodeSource.h"
 #include "horizon/HzWalletWire.h"
+#include "horizon/HzWalletUXPolicy.h"
 #include "horizon/IHzNodeWriter.h"
 #include "horizon/IHzRadioRx.h"
 #include "horizon/IHzRadioTx.h"
@@ -412,8 +413,8 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
         uint64_t amount = 0;
         uint32_t startedMs = 0;
     } walletRequest;
-    uint8_t walletPinFailures = 0;
-    uint32_t walletPinLockedAt = 0;
+    HzWallet::PinGate walletPinGate;
+    bool handleWalletPayload(const HzRxPrivatePayload &payload);
     bool queueWalletPacket(const HzWallet::WirePacket &packet, uint8_t channel);
     size_t walletRetryCursor = 0;
     uint8_t nodeChannel(uint32_t nodeNum) const;

@@ -45,23 +45,6 @@ struct HorizonConfig {
     uint8_t generalCh = 0;
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
-namespace HzWallet {
-struct WirePacket {};
-enum class BootResult : uint8_t { Ready, NoOwner, IoError, Corrupt, Uncertain, OwnerMismatch };
-struct ProtocolReply { bool send = false; WirePacket packet{}; };
-enum class ProtocolResult : uint8_t { Handled, Malformed, WrongPeer, LedgerRejected, StorageUncertain, NoResponse };
-struct Protocol {
-    ProtocolResult receive(const WirePacket &, uint32_t, uint32_t, ProtocolReply &) { return ProtocolResult::NoResponse; }
-};
-struct Runtime {
-    BootResult open(uint32_t) { return BootResult::IoError; }
-    Protocol &protocol() { return protocol_; }
-    Protocol protocol_{};
-};
-inline Runtime &runtime() { static Runtime value; return value; }
-inline bool decodeWire(const uint8_t *, size_t, WirePacket &) { return true; }
-inline bool encodeWire(const WirePacket &, uint8_t *, size_t, size_t &) { return false; }
-}
 
 struct HorizonSound {
     enum Tone { DIRECT, MESSAGE };
@@ -171,7 +154,7 @@ struct FakeNodeDB {
         for (size_t i = 0; i < 32; ++i) out.bytes[i] = static_cast<uint8_t>(i + 1);
         return true;
     }
-    bool isVerifiedSignerForKey(uint32_t, const uint8_t *) const { return true; }
+    bool isVerifiedSignerForKey(uint32_t node, const uint8_t *key) const { return node == 42 && key[0] == 1; }
 };
 struct MeshtasticView {
     int basePackets = 0;
@@ -220,6 +203,9 @@ public:
     void updateLastHeard(uint32_t);
     void onRadioText(HzRxText &) override;
     bool onRadioPrivatePayload(const HzRxPrivatePayload &) override;
+    bool handleWalletPayload(const HzRxPrivatePayload &p) {
+        return p.size == 4 && p.bytes[0] == 1;
+    }
     HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &) override { return HzNodeWriteResult::Unavailable; }
     void onRadioNodeRemoved(uint32_t) override {}
     void onRadioPosition(const HzRxPosition &) override;
@@ -342,17 +328,21 @@ int main()
     assert(!rx.onRadioPrivatePayload(nullData) && view.timeSets == 1);
 
     // Wallet PRIVATE_APP is accepted only with the profile switch and a
-    // PKI-encrypted packet whose XEdDSA signer is verified by NodeDB.
+    // PKI decrypt key matches the sender identity verified by NodeDB.
     HorizonConfig::instance().walletEnabled = true;
     packet.which_payload_variant = meshtastic_MeshPacket_decoded_tag;
     packet.decoded.portnum = meshtastic_PortNum_PRIVATE_APP;
     packet.from = 42; packet.to = view.ownNode;
-    packet.pki_encrypted = true; packet.xeddsa_signed = true;
+    packet.pki_encrypted = true; packet.xeddsa_signed = false;
+    packet.public_key.size = 32; packet.public_key.bytes[0] = 1;
     packet.decoded.payload.size = 4;
     packet.decoded.payload.bytes[0] = 1; packet.decoded.payload.bytes[1] = 2;
     packet.decoded.payload.bytes[2] = 3; packet.decoded.payload.bytes[3] = 4;
 #ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
-    assert(view.handleTimeSync(packet)); // host fake store rejects closed, but packet is consumed
+    assert(view.handleTimeSync(packet));
+    packet.public_key.bytes[0] = 2;
+    assert(!view.handleTimeSync(packet));
+    packet.public_key.bytes[0] = 1;
     packet.pki_encrypted = false;
     assert(!view.handleTimeSync(packet));
 #else

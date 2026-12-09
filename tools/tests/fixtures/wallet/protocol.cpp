@@ -7,6 +7,20 @@ struct MemSlots:WalletSlots{
  uint8_t data[2][kSnapshotBytes]{};size_t size[2]{};bool has[2]{};
  Read read(uint8_t i,uint8_t*out,size_t cap,size_t&n)noexcept override{n=0;if(i>1)return Read::Error;if(!has[i])return Read::Missing;if(size[i]>cap)return Read::TooLarge;memcpy(out,data[i],size[i]);n=size[i];return Read::Found;}
  Write replace(uint8_t i,const uint8_t*p,size_t n)noexcept override{if(i>1||n>kSnapshotBytes)return Write::Indeterminate;memcpy(data[i],p,n);size[i]=n;has[i]=true;return Write::Durable;}
+ uint8_t history[2][kArchiveBytes]{};
+ size_t historyCount=0;
+ bool canArchive(uint32_t index) const noexcept override { return index < 2; }
+ ArchiveWrite archive(uint32_t owner, uint32_t index, const Entry &entry) noexcept override {
+  if (!canArchive(index)) return ArchiveWrite::Full;
+  encodeArchive(owner,index,entry,history[index]);
+  if (index >= historyCount) historyCount=index+1;
+  return ArchiveWrite::Durable;
+ }
+ ArchiveRead readArchive(uint32_t owner, uint32_t index, Entry &entry) const noexcept override {
+  return index < historyCount && decodeArchive(owner,index,history[index],entry)
+      ? ArchiveRead::Found : ArchiveRead::Fault;
+ }
+
 };
 static TxId tx(){TxId id{};id.bytes[0]=0xA7;id.bytes[15]=0x42;return id;}
 static WirePacket msg(Message t,uint32_t s,uint32_t r,uint64_t a=55){WirePacket p{};p.type=t;p.id=tx();p.sender=s;p.receiver=r;p.amount=a;return p;}
@@ -101,4 +115,20 @@ int main(){
  assert(delayedProtocol.receive(inbound,500,600,reply)==ProtocolResult::Handled);
  assert(reply.packet.type==Message::Reject);
  assert(delayedReceiver.state().balance==0);
+
+ // Move terminal entries to flash on both PDAs, then replay a radio receipt.
+ for (size_t n=0;n<kLegacyTransactions;++n) {
+  TxId grant{};
+  grant.bytes[0]=uint8_t(n+1);
+  assert(sender.creditGrant(grant,99,1,kLegacyEconomy)==Result::Ok);
+  assert(receiver.creditGrant(grant,99,1,kLegacyEconomy)==Result::Ok);
+ }
+ assert(sender.state().archived==1 && receiver.state().archived==1);
+ assert(bootWallet(ja,100,sender)==BootResult::Ready && bootWallet(jb,200,receiver)==BootResult::Ready);
+ const uint64_t senderBalance=sender.state().balance, receiverBalance=receiver.state().balance;
+ inbound=msg(Message::Commit,100,200);
+ assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);
+ inbound=reply.packet;
+ assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::FinalAck);
+ assert(sender.state().balance==senderBalance && receiver.state().balance==receiverBalance);
 }

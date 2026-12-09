@@ -1105,30 +1105,17 @@ bool HorizonView::handleTimeSync(const meshtastic_MeshPacket &p)
 {
     bool authenticated = false;
 #ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
-    if (p.pki_encrypted && p.xeddsa_signed && nodeDB) {
-        meshtastic_NodeInfoLite_public_key_t senderKey{};
-        authenticated = nodeDB->copyPublicKeyAuthoritative(p.from, senderKey) &&
-                        senderKey.size == HzPendingTextAuth::kPublicKeySize &&
-                        nodeDB->isVerifiedSignerForKey(p.from, senderKey.bytes);
-    }
+    // Router attaches the key that passed authenticated PKI decryption.
+    // Unicast PKI payloads do not carry a second XEdDSA frame signature.
+    // Require that exact decrypt key to match the verified node identity.
+    if (p.pki_encrypted && p.public_key.size == 32 && nodeDB)
+        authenticated = nodeDB->isVerifiedSignerForKey(p.from, p.public_key.bytes);
 #endif
     return GmMeshtasticRx::privatePayload(*this, p, authenticated);
 }
 
 namespace {
 constexpr uint32_t kWalletProbeTimeoutMs = 30000;
-
-bool walletPinMatches(const char *candidate, const char *stored)
-{
-    if (!candidate || !*stored) return false;
-    const size_t candidateLen = strlen(candidate);
-    const size_t storedLen = strlen(stored);
-    if (candidateLen != storedLen || candidateLen > 8) return false;
-    uint8_t difference = 0;
-    for (size_t i = 0; i < storedLen; ++i)
-        difference |= uint8_t(candidate[i] ^ stored[i]);
-    return difference == 0;
-}
 }
 
 bool HorizonView::queueWalletPacket(const HzWallet::WirePacket &packet, uint8_t channel)
@@ -1147,19 +1134,13 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
     if (!peer || peer == ownNode || peer == UINT32_MAX || !amount || amount > HzWallet::kMaxBalance)
         return "Проверьте получателя и сумму";
     if (walletRequest.peer) return "Проверка получателя уже выполняется";
-    if (!cfg.masterPin[0] && !cfg.userPin[0]) return "Необходимо установить пинкод для подтверждений транзакции";
     const uint32_t nowMs = millis();
-    if (walletPinFailures >= 5) {
-        if (nowMs - walletPinLockedAt < 30000) return "Слишком много попыток. Подождите 30 секунд";
-        walletPinFailures = 0;
+    switch (walletPinGate.verify(pin, cfg.userPin, cfg.masterPin, nowMs)) {
+    case HzWallet::PinDecision::Required: return "Необходимо установить пинкод для подтверждений транзакции";
+    case HzWallet::PinDecision::Locked: return "Слишком много попыток. Подождите 30 секунд";
+    case HzWallet::PinDecision::Invalid: return "Неверный PIN";
+    case HzWallet::PinDecision::Accepted: break;
     }
-    const bool userMatch = walletPinMatches(pin, cfg.userPin);
-    const bool masterMatch = walletPinMatches(pin, cfg.masterPin);
-    if (!userMatch && !masterMatch) {
-        if (++walletPinFailures == 5) walletPinLockedAt = nowMs;
-        return "Неверный PIN";
-    }
-    walletPinFailures = 0;
     auto &wallet = HzWallet::runtime();
     if (wallet.open(ownNode) != HzWallet::BootResult::Ready) return "Хранилище кошелька недоступно";
     if (amount > wallet.ledger().available()) return "Недостаточно средств";
@@ -1185,7 +1166,11 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
     if (handleTimeSyncPayload(payload.from, payload.bytes, payload.size)) return true;
     if (!HorizonConfig::instance().walletEnabled || !payload.authenticated ||
         payload.to != ownNode || payload.from == ownNode || !payload.from) return false;
+    return handleWalletPayload(payload);
+}
 
+bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
+{
     HzWallet::WirePacket packet{};
     if (!HzWallet::decodeWire(payload.bytes, payload.size, packet)) return false;
     const auto &walletConfig = HorizonConfig::instance();

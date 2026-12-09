@@ -110,7 +110,7 @@ class WindowsBuildBatTests(unittest.TestCase):
     def setUpClass(cls):
         from pip._vendor.distlib.scripts import ScriptMaker
 
-        cls.tmp = tempfile.TemporaryDirectory(prefix="germes cmd ")
+        cls.tmp = tempfile.TemporaryDirectory(prefix="horizon cmd ")
         tmp = Path(cls.tmp.name)
         cls.repo = tmp / "test repository with spaces"
         cls.repo.mkdir()
@@ -138,7 +138,7 @@ class WindowsBuildBatTests(unittest.TestCase):
         env.update({
             "PYTHONUTF8": "1",
             "PYTHONIOENCODING": "utf-8",
-            "GERMES_ENV": "elecrow-adv-70-germes",
+            "HORIZON_ENV": "elecrow-adv-70-horizon",
             "TEST_REAL_BUILD": str(ROOT / "tools/build/build.py"),
             "TEST_REAL_PACKAGE": str(ROOT / "tools/build/package.py"),
             "PATH": str(self.repo) + os.pathsep + env.get("PATH", ""),
@@ -191,7 +191,7 @@ class WindowsBuildBatTests(unittest.TestCase):
              [["--panel", "35", "--unique"]]),
             (("50", "--no-fs"), [["build", "50", False]], [["--panel", "50", "--unique", "--no-fs"]]),
             (("--panel", "50"), [["maps", "50", None], ["build", "50", True]], [["--panel", "50", "--unique"]]),
-            (("--env", "elecrow-adv-35-germes"),
+            (("--env", "elecrow-adv-35-horizon"),
              [["maps", "35", None], ["build", "35", True]], [["--panel", "35", "--unique"]]),
             (("--all", "--no-fs"), [["build", p, False] for p in ("35", "50")],
              [["--panel", p, "--unique", "--no-fs"] for p in ("35", "50")]),

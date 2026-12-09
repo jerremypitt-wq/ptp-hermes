@@ -3,10 +3,10 @@ from pathlib import Path
 import re
 import sys
 ROOT=Path(__file__).resolve().parents[2]
-s=(ROOT/'src/germes/GermesSetupUI.cpp').read_text()
-h=(ROOT/'src/germes/GermesUI.h').read_text()
+s=(ROOT/'src/horizon/HorizonSetupUI.cpp').read_text()
+h=(ROOT/'src/horizon/HorizonUI.h').read_text()
 def method(name, s=s):
-    start=s.index('GermesUI::'+name+'(')
+    start=s.index('HorizonUI::'+name+'(')
     start=s.rfind('\n',0,start)+1
     return s[start:s.index('\n}\n',start)+3]
 start=s.index('namespace {\nstruct SetItem')
@@ -15,12 +15,12 @@ enums='\n'.join(re.search(r'enum class '+name+r' : uint8_t \{.*?\n    \};',h,re.
 fields='setNav setPane setContent setBackRow setApplyBtn kbd kbdMatrix kbdTarget setBrightness setBrightnessVal setTimeout setOrientation setTheme setThemeFamily setDetailCh setDetailName setDetailKey setRegion setPreset setHops setRole setTx setVbatScale setVbatInfo timeHVal timeMVal timeDVal timeMoVal timeYVal timeCur pinOld pinNew1 pinNew2'
 source=(ROOT/'tools/tests/fixtures/ui_layout/settings.cpp').read_text()
 source=source.replace('// @ENUMS@',enums).replace('// @FIELDS@','\n'.join('lv_obj_t *'+f+'=nullptr;' for f in fields.split()))
-source=source.replace('// @METRICS@',re.search(r'struct Metrics \{.*?\n\};', (ROOT/'src/germes/GermesBoard.h').read_text(),re.S).group())
-board = (ROOT / 'src/germes/GermesBoard.cpp').read_text()
+source=source.replace('// @METRICS@',re.search(r'struct Metrics \{.*?\n\};', (ROOT/'src/horizon/HorizonBoard.h').read_text(),re.S).group())
+board = (ROOT / 'src/horizon/HorizonBoard.cpp').read_text()
 metrics_fn = 'Metrics metricsFor(' + board.split('Metrics metricsFor(', 1)[1].split('\nMetrics cached', 1)[0]
 source = source.replace('// @METRICS_FN@', metrics_fn)
 source=source.replace('// @METHODS@',items+'\n'+'\n'.join(method(n) for n in ('cbSetNav','showMaster','setNavBuild','setNavSelect','setBody','addSetBackRow','settingsOpen','cbThemeChanged','cbSoundSet','cbSoundToggle','screenFor','cbLockToggle','cbLockTimeout')))
-source += '\n'.join(method(n,(ROOT/'src/germes/GermesToolsUI.cpp').read_text()) for n in ('beginToolScreen','ensureToolNav'))
-source += '\n'.join(method(n,(ROOT/'src/germes/GermesUI.cpp').read_text()) for n in ('kbdShow','kbdHide'))
-source += method('chatPaneX',(ROOT/'src/germes/GermesChatUI.cpp').read_text())
+source += '\n'.join(method(n,(ROOT/'src/horizon/HorizonToolsUI.cpp').read_text()) for n in ('beginToolScreen','ensureToolNav'))
+source += '\n'.join(method(n,(ROOT/'src/horizon/HorizonUI.cpp').read_text()) for n in ('kbdShow','kbdHide'))
+source += method('chatPaneX',(ROOT/'src/horizon/HorizonChatUI.cpp').read_text())
 Path(sys.argv[1]).write_text(source)

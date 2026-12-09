@@ -1,4 +1,4 @@
-#include "germes/HzWalletJournal.h"
+#include "horizon/HzWalletJournal.h"
 #include <assert.h>
 #include <string.h>
 using namespace HzWallet;

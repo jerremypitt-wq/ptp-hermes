@@ -3,7 +3,7 @@
 The cache and read-only retention advisor have no radio, persistence, crypto,
 Meshtastic, LVGL or platform requirements. A comparison harness uses a simulated
 adapter; check_radio_real_headers.sh repeats it with real stores. Set
-GERMES_CACHE_SANITIZE=1 for ASAN/UBSAN when the toolchain supports them.
+HORIZON_CACHE_SANITIZE=1 for ASAN/UBSAN when the toolchain supports them.
 """
 from pathlib import Path
 import os
@@ -14,10 +14,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tools/tests/fixtures/radio_boundary"
-CACHE = ROOT / "src/germes/HzMemoryNodeCache.cpp"
-ADVISOR = ROOT / "src/germes/HzNodeRetentionAdvisor.cpp"
-ADAPTER = ROOT / "src/germes/GermesMeshtasticRadio.cpp"
-SANITIZE = os.environ.get("GERMES_CACHE_SANITIZE") == "1"
+CACHE = ROOT / "src/horizon/HzMemoryNodeCache.cpp"
+ADVISOR = ROOT / "src/horizon/HzNodeRetentionAdvisor.cpp"
+ADAPTER = ROOT / "src/horizon/HorizonMeshtasticRadio.cpp"
+SANITIZE = os.environ.get("HORIZON_CACHE_SANITIZE") == "1"
 
 
 def flags():
@@ -99,8 +99,8 @@ class MemoryNodeCacheRuntime(unittest.TestCase):
                 for firmware in (False, True):
                     with self.subTest(panel=panel, firmware=firmware):
                         binary = Path(directory) / f"comparison-{panel}-{int(firmware)}"
-                        cmd = ([self.cxx] + flags() + ["-DARDUINO_ARCH_ESP32", f"-DGERMES_PANEL_{panel}",
-                               "-DGERMES_PACKET_LINK" if firmware else "-DARCH_ESP32",
+                        cmd = ([self.cxx] + flags() + ["-DARDUINO_ARCH_ESP32", f"-DHORIZON_PANEL_{panel}",
+                               "-DHORIZON_PACKET_LINK" if firmware else "-DARCH_ESP32",
                                "-I", str(FIXTURES), "-I", str(ROOT / "src"), str(ADAPTER), str(CACHE), str(ADVISOR),
                                str(FIXTURES / "memory_node_comparison.cpp"), "-o", str(binary)])
                         run_checked(self, cmd)
@@ -108,14 +108,14 @@ class MemoryNodeCacheRuntime(unittest.TestCase):
     def test_capacity_bound_and_no_runtime_switch(self):
         with tempfile.TemporaryDirectory(prefix="gm-cache-bound-") as directory:
             source = Path(directory) / "too-large.cpp"
-            source.write_text('#include "germes/HzMemoryNodeCache.h"\nHzMemoryNodeCache<251> tooLarge;\n',
+            source.write_text('#include "horizon/HzMemoryNodeCache.h"\nHzMemoryNodeCache<251> tooLarge;\n',
                               encoding="utf-8")
             result = subprocess.run([self.cxx, "-std=c++17", "-fsyntax-only", "-I", str(ROOT / "src"), str(source)],
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0, "capacity 251 must not compile")
             self.assertIn("node cache capacity exceeds", result.stderr)
-        view = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
-        header = (ROOT / "src/germes/GermesView.h").read_text(encoding="utf-8")
+        view = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
+        header = (ROOT / "src/horizon/HorizonView.h").read_text(encoding="utf-8")
         transport = ADAPTER.read_text(encoding="utf-8") + ADAPTER.with_suffix(".h").read_text(encoding="utf-8")
         cache = CACHE.read_text(encoding="utf-8") + CACHE.with_suffix(".h").read_text(encoding="utf-8")
         production = view + header + transport

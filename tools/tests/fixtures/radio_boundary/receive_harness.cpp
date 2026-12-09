@@ -1,10 +1,10 @@
-// Настоящие методы GermesView вставляются тестом между каркасом и main.
+// Настоящие методы HorizonView вставляются тестом между каркасом и main.
 // Нет реального контроллера, файловой системы, шифрования или радио.
-#include "germes/GermesMeshtasticRx.h"
-#include "germes/GermesTimeSync.h"
-#include "germes/HzDossierIdentity.h"
-#include "germes/HzPendingTextAuth.h"
-#include "germes/IHzNodeWriter.h"
+#include "horizon/HorizonMeshtasticRx.h"
+#include "horizon/HorizonTimeSync.h"
+#include "horizon/HzDossierIdentity.h"
+#include "horizon/HzPendingTextAuth.h"
+#include "horizon/IHzNodeWriter.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -37,17 +37,17 @@ struct LogMessage {
     size_t _size = 0;
     uint8_t bytes[messagePayloadSize]{};
 };
-struct GermesConfig {
+struct HorizonConfig {
     uint32_t dmsClearedAt = 0;
-    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
+    static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
-struct GermesSound {
+struct HorizonSound {
     enum Tone { DIRECT, MESSAGE };
     std::vector<Tone> played;
-    static GermesSound &instance() { static GermesSound sound; return sound; }
+    static HorizonSound &instance() { static HorizonSound sound; return sound; }
     void play(Tone tone) { played.push_back(tone); }
 };
-struct GermesUI {
+struct HorizonUI {
     int messages = 0, toasts = 0;
     uint32_t from = 0, to = 0, time = 0;
     uint8_t channel = 0;
@@ -66,7 +66,7 @@ struct SavedMessage {
     std::string text;
     bool unread, persist;
 };
-struct GermesDossierInfo {
+struct HorizonDossierInfo {
     std::string callsign;
     uint8_t rank = 0, group = 0;
     uint32_t timestamp = 0;
@@ -75,7 +75,7 @@ struct GermesDossierInfo {
 };
 struct FakeStore {
     std::vector<SavedMessage> messages;
-    std::map<uint32_t, GermesDossierInfo> dossiers;
+    std::map<uint32_t, HorizonDossierInfo> dossiers;
     void addMessage(uint32_t from, uint32_t to, uint8_t ch, uint32_t ts, const char *text,
                     bool unread, uint8_t status, uint32_t request, bool persist)
     {
@@ -90,7 +90,7 @@ struct FakeStore {
         d.timestamp = timestamp;
         d.hasStableKeys = true;
     }
-    const GermesDossierInfo *findDossier(uint32_t id) const {
+    const HorizonDossierInfo *findDossier(uint32_t id) const {
         auto it = dossiers.find(id);
         return it == dossiers.end() ? nullptr : &it->second;
     }
@@ -157,9 +157,9 @@ struct MeshtasticView {
     FakeNodeDB *nodeDB = &fakeNodeDB;
     void packetReceived(const meshtastic_MeshPacket &) { ++basePackets; }
 };
-class GermesView : public MeshtasticView, public IHzRadioRx {
+class HorizonView : public MeshtasticView, public IHzRadioRx {
 public:
-    GermesUI *ui = nullptr;
+    HorizonUI *ui = nullptr;
     FakeStore store;
     FakeNodes nodeStore;
     IHzNodeWriter *nodeWriter = &nodeStore;
@@ -211,10 +211,10 @@ public:
 int main()
 {
     constexpr uint32_t all = 0xFFFFFFFFu;
-    GermesView view;
-    GermesUI ui;
+    HorizonView view;
+    HorizonUI ui;
     view.ui = &ui;
-    auto &sound = GermesSound::instance();
+    auto &sound = HorizonSound::instance();
     meshtastic_MeshPacket packet;
     packet.from = 42; packet.to = all; packet.channel = 3;
     packet.which_payload_variant = meshtastic_MeshPacket_decoded_tag;
@@ -231,7 +231,7 @@ int main()
     assert(first.from == 42 && first.to == all && first.channel == 3 && first.timestamp == view.now);
     assert(first.text == "hello" && first.status == kHzSendOk && first.unread && first.persist);
     assert(ui.messages == 1 && ui.text == "hello" && ui.time == timestamp);
-    assert(sound.played.size() == 1 && sound.played.back() == GermesSound::MESSAGE);
+    assert(sound.played.size() == 1 && sound.played.back() == HorizonSound::MESSAGE);
     assert(view.msgsDirty);
 
     // Нейтральное событие можно передать независимо от protobuf; его метка
@@ -240,7 +240,7 @@ int main()
     HzRxText dm{43, view.ownNode, 2, "personal", 1, false, {}};
     rx.onRadioText(dm);
     assert(dm.timestamp == view.now && view.store.messages.size() == 2);
-    assert(sound.played.size() == 2 && sound.played.back() == GermesSound::DIRECT);
+    assert(sound.played.size() == 2 && sound.played.back() == HorizonSound::DIRECT);
     timestamp = view.now + 5;
     view.newMessage(view.ownNode, all, 0, "echo", timestamp);
     assert(timestamp == view.now + 5 && sound.played.size() == 2 && ui.messages == 3);
@@ -269,7 +269,7 @@ int main()
            view.store.findDossier(43)->groupId == "group.horizon.2");
     view.newMessage(42, view.ownNode, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:A", timestamp);
     assert(view.store.dossiers.size() == 2 && view.store.messages.size() == 3 &&
-           sound.played.size() == 2 && sound.played.back() == GermesSound::DIRECT);
+           sound.played.size() == 2 && sound.played.back() == HorizonSound::DIRECT);
     view.newMessage(42, all, 4, "GM:POI:x", timestamp);
     assert(view.poi == 1 && view.notify && view.eventFrom == 42 && view.eventTo == all && view.eventCh == 4);
     view.newMessage(42, view.ownNode, 4, "GM:POI2:x", timestamp, true);
@@ -282,7 +282,7 @@ int main()
     // История: старые лички отсекаются, общий канал восстанавливается тихо.
     LogMessage log; log.from = 42; log.to = view.ownNode; log.ch = 1; log.time = 100;
     std::memcpy(log.bytes, "old", 3); log._size = 3;
-    GermesConfig::instance().dmsClearedAt = 100;
+    HorizonConfig::instance().dmsClearedAt = 100;
     view.restoreMessage(log);
     assert(view.store.messages.size() == 3);
     log.to = all;

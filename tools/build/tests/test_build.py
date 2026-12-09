@@ -50,22 +50,22 @@ check("py-no-39", not build.python_ok((3, 9, 9)))
 check("py-no-315", not build.python_ok((3, 15, 0)))
 check("py-no-27", not build.python_ok((2, 7, 18)))
 
-hdr = os.path.join(TMP, "src", "germes")
+hdr = os.path.join(TMP, "src", "horizon")
 os.makedirs(hdr, exist_ok=True)
-with open(os.path.join(hdr, "GermesStrings.h"), "w") as f:
+with open(os.path.join(hdr, "HorizonStrings.h"), "w") as f:
     f.write('constexpr const char *kFirmwareVersion = "1.7.0";\n')
 check("version-read", build.read_version(TMP) == "1.7.0")
 check("version-missing", build.read_version(os.path.join(TMP, "nope")) is None)
 
 fw = os.path.join(TMP, "fw1")
-os.makedirs(os.path.join(fw, "src", "germes"), exist_ok=True)
-with open(os.path.join(fw, "src", "germes", "germes_target.h"), "w") as f:
-    f.write("#define GERMES_PACKET_LINK 1\n")
+os.makedirs(os.path.join(fw, "src", "horizon"), exist_ok=True)
+with open(os.path.join(fw, "src", "horizon", "horizon_target.h"), "w") as f:
+    f.write("#define HORIZON_PACKET_LINK 1\n")
 check("overlay-ok", build.overlay_ok(fw))
 check("overlay-no-dir", not build.overlay_ok(os.path.join(TMP, "fw-missing")))
 fw2 = os.path.join(TMP, "fw2")
-os.makedirs(os.path.join(fw2, "src", "germes"), exist_ok=True)
-with open(os.path.join(fw2, "src", "germes", "germes_target.h"), "w") as f:
+os.makedirs(os.path.join(fw2, "src", "horizon"), exist_ok=True)
+with open(os.path.join(fw2, "src", "horizon", "horizon_target.h"), "w") as f:
     f.write("// stock\n")
 check("overlay-stock", not build.overlay_ok(fw2))
 
@@ -124,7 +124,7 @@ check("panels-tables", set(build.PANEL_NAMES) == set(build.PANEL_ORDER) == set(b
 for key, env in build.ENVS.items():
     # Каждая диагональ - свой env: один общий env дал бы один образ на все экраны.
     check(f"panel-env-unique-{key}", build.panel_of_env(env) == key, f"{env} -> {build.panel_of_env(env)}")
-check("panel-of-env-unknown", build.panel_of_env("elecrow-adv-99-germes") is None)
+check("panel-of-env-unknown", build.panel_of_env("elecrow-adv-99-horizon") is None)
 
 # env в дереве Meshtastic и метка панели: 5" и 7" делят один env (CROW_SELECT),
 # 3.5" - отдельный (SPI), поэтому проверяем именно метку, а не env.
@@ -141,8 +141,8 @@ check("overlay-detect-fn", "def detect_panel(" in ov_src)
 # detect_panel - эвристика по имени env: проверяем на настоящих именах,
 # включая env Meshtastic (elecrow-adv1-43-50-70-tft) и мусор.
 ov_mod = load_mod("hzoverlay", os.path.join(REPO, "fw", "overlay.py"))
-for nm, want in (("elecrow-adv-35-germes", "35"), ("elecrow-adv-50-germes", "50"),
-                 ("elecrow-adv-70-germes", "70"), ("elecrow-adv-35-tft", "35"),
+for nm, want in (("elecrow-adv-35-horizon", "35"), ("elecrow-adv-50-horizon", "50"),
+                 ("elecrow-adv-70-horizon", "70"), ("elecrow-adv-35-tft", "35"),
                  ("elecrow-adv1-43-50-70-tft", None), ("nonsense", None)):
     check(f"detect-panel-{nm}", ov_mod.detect_panel(nm) == want,
           f"{nm} -> {ov_mod.detect_panel(nm)}")
@@ -150,8 +150,8 @@ check("overlay-default-none", 'default=None' in ov_src)
 
 # check_overlay_panel ловит чужой config.h: страховка от «собрал 3.5", а легла 7.0"».
 ovw = os.path.join(TMP, "ovw")
-os.makedirs(os.path.join(ovw, "src", "germes"), exist_ok=True)
-with open(os.path.join(ovw, "src", "germes", "config.h"), "w") as f:
+os.makedirs(os.path.join(ovw, "src", "horizon"), exist_ok=True)
+with open(os.path.join(ovw, "src", "horizon", "config.h"), "w") as f:
     f.write("class LGFX_ELECROW_ADV_35 {};\n")
 build.check_overlay_panel(ovw, "35")
 try:
@@ -163,8 +163,8 @@ except build.Fail as e:
 
 print("== package.py: сквозная упаковка на синтетике ==")
 root3 = os.path.join(TMP, "root3")
-os.makedirs(os.path.join(root3, "src", "germes"), exist_ok=True)
-with open(os.path.join(root3, "src", "germes", "GermesStrings.h"), "w") as f:
+os.makedirs(os.path.join(root3, "src", "horizon"), exist_ok=True)
+with open(os.path.join(root3, "src", "horizon", "HorizonStrings.h"), "w") as f:
     f.write('constexpr const char *kFirmwareVersion = "9.9.9";\n')
 craft_build(os.path.join(root3, "firmware-hz", ".pio", "build", build.ENV), versioned=True)
 cwd = os.getcwd()
@@ -175,10 +175,10 @@ finally:
 check("pkg-exit", code == 0)
 # Имя пакета содержит ДИАГОНАЛЬ: образы под разные экраны не взаимозаменяемы,
 # и по имени файла должно быть видно, какой брать.
-check("pkg-autoname", os.path.isfile(os.path.join(root3, "germes-9.9.9-70in.zip")))
-with open(os.path.join(root3, "germes-9.9.9-70in", "flash.json"), encoding="utf-8") as f:
+check("pkg-autoname", os.path.isfile(os.path.join(root3, "horizon-9.9.9-70in.zip")))
+with open(os.path.join(root3, "horizon-9.9.9-70in", "flash.json"), encoding="utf-8") as f:
     m = json.load(f)
-check("pkg-manifest", m["name"] == "germes-9.9.9-70in" and len(m["parts"]) == 5, str(m))
+check("pkg-manifest", m["name"] == "horizon-9.9.9-70in" and len(m["parts"]) == 5, str(m))
 check("pkg-panel-70", m.get("panel") == "70", str(m.get("panel")))
 try:
     code = pkg.main(["--out", "hz-dio", "--flash-mode", "dio"], root=root3)
@@ -202,8 +202,8 @@ check("pkg-noroot-clean", code == 1)
 
 print("== package.py: сверка версии бинаря ==")
 root4 = os.path.join(TMP, "root4")
-os.makedirs(os.path.join(root4, "src", "germes"), exist_ok=True)
-with open(os.path.join(root4, "src", "germes", "GermesStrings.h"), "w") as f:
+os.makedirs(os.path.join(root4, "src", "horizon"), exist_ok=True)
+with open(os.path.join(root4, "src", "horizon", "HorizonStrings.h"), "w") as f:
     f.write('constexpr const char *kFirmwareVersion = "9.9.9";\n')
 b4 = craft_build(os.path.join(root4, "firmware-hz", ".pio", "build", build.ENV),
                  versioned=True)
@@ -215,7 +215,7 @@ finally:
     os.chdir(cwd)
 check("pkg-mismatch-exit", code == 1)
 check("pkg-mismatch-nozip",
-      not os.path.isfile(os.path.join(root4, "germes-9.9.9-70in.zip")))
+      not os.path.isfile(os.path.join(root4, "horizon-9.9.9-70in.zip")))
 with open(os.path.join(b4, "hz_fw_version.txt"), "w") as f:
     f.write("9.9.9\n")
 try:
@@ -307,7 +307,7 @@ code = gui.main()
 check("fatal-code", code == 1)
 check("fatal-log", os.path.isfile(fixed)
       and "трагедия в конструкторе" in open(fixed, encoding="utf-8").read())
-check("fatal-dialog", shown and shown[0][0] == "GermesFlasher", str(shown))
+check("fatal-dialog", shown and shown[0][0] == "HorizonFlasher", str(shown))
 # PyInstaller --windowed запускается без stdout/stderr: ловушка не должна
 # сама упасть до записи лога и сообщения об ошибке.
 original_stdout, original_stderr = sys.stdout, sys.stderr
@@ -355,22 +355,22 @@ OVP = os.path.join(REPO, "fw", "overlay.py")
 r = subprocess.run([sys.executable, OVP, "--fw", fwroot],
                    capture_output=True, text=True)
 check("ov-exit1", r.returncode == 0, r.stdout + r.stderr)
-hzdst = os.path.join(fwroot, "src", "germes")
+hzdst = os.path.join(fwroot, "src", "horizon")
 check("ov-marker", build.overlay_ok(fwroot))
 fs_header = os.path.join(fwroot, "src", "FSCommon.h")
 check("ov-fs-safe", ovmod.FS_SAFE in open(fs_header, "rb").read())
-check("ov-fs-backup", ovmod.FS_OLD in open(fs_header + ".stock-germes", "rb").read())
+check("ov-fs-backup", ovmod.FS_OLD in open(fs_header + ".stock-horizon", "rb").read())
 nodedb_path = os.path.join(fwroot, "src", "mesh", "NodeDB.cpp")
 check("ov-nodedb-safe", ovmod.NODEDB_FORMAT_SAFE in open(nodedb_path, "rb").read())
-check("ov-nodedb-backup", open(nodedb_path + ".stock-germes", "rb").read() == stock_nodedb)
+check("ov-nodedb-backup", open(nodedb_path + ".stock-horizon", "rb").read() == stock_nodedb)
 crypto_path = os.path.join(fwroot, "src", "mesh", "CryptoEngine.cpp")
 text_path = os.path.join(fwroot, "src", "modules", "TextMessageModule.cpp")
 check("ov-crypto-log", ovmod.CRYPTO_PATCHES[0][1] in open(crypto_path, "rb").read())
 check("ov-text-log", ovmod.TEXT_MODULE_PATCHES[0][1] in open(text_path, "rb").read())
-check("ov-target", os.path.isfile(os.path.join(hzdst, "germes_target.h")))
-with open(os.path.join(REPO, "src", "germes", "GermesStrings.h"), "rb") as f:
+check("ov-target", os.path.isfile(os.path.join(hzdst, "horizon_target.h")))
+with open(os.path.join(REPO, "src", "horizon", "HorizonStrings.h"), "rb") as f:
     real_hz = f.read()
-with open(os.path.join(hzdst, "GermesStrings.h"), "rb") as f:
+with open(os.path.join(hzdst, "HorizonStrings.h"), "rb") as f:
     check("ov-version", f.read() == real_hz)
 check("ov-readver", build.read_overlay_version(fwroot) == build.read_version(REPO))
 stock = os.path.join(fwroot, "src", "graphics", "tftSetup.cpp.stock")
@@ -382,24 +382,24 @@ check("ov-exit2", r.returncode == 0, r.stdout + r.stderr)
 check("ov-stock-once", open(stock, encoding="utf-8").read() == "// stock tft\n")
 check("ov-fs-idempotent", ovmod.FS_SAFE in open(fs_header, "rb").read())
 # Регрессия «замороженный оверлей»: протухшая копия обязана затоптаться повтором.
-with open(os.path.join(hzdst, "GermesStrings.h"), "w") as f:
+with open(os.path.join(hzdst, "HorizonStrings.h"), "w") as f:
     f.write('constexpr const char *kFirmwareVersion = "0.0.0";\n')
 r = subprocess.run([sys.executable, OVP, "--fw", fwroot],
                    capture_output=True, text=True)
 check("ov-exit3", r.returncode == 0, r.stdout + r.stderr)
-with open(os.path.join(hzdst, "GermesStrings.h"), "rb") as f:
+with open(os.path.join(hzdst, "HorizonStrings.h"), "rb") as f:
     check("ov-resync", f.read() == real_hz)
 r = subprocess.run([sys.executable, OVP, "--fw", fwroot, "--revert"],
                    capture_output=True, text=True)
 check("ov-revert-exit", r.returncode == 0, r.stdout + r.stderr)
 check("ov-fs-revert", ovmod.FS_OLD in open(fs_header, "rb").read()
-      and not os.path.exists(fs_header + ".stock-germes"))
+      and not os.path.exists(fs_header + ".stock-horizon"))
 check("ov-nodedb-revert", open(nodedb_path, "rb").read() == stock_nodedb
-      and not os.path.exists(nodedb_path + ".stock-germes"))
+      and not os.path.exists(nodedb_path + ".stock-horizon"))
 check("ov-crypto-revert", ovmod.CRYPTO_PATCHES[0][0] in open(crypto_path, "rb").read()
-      and not os.path.exists(crypto_path + ".stock-germes"))
+      and not os.path.exists(crypto_path + ".stock-horizon"))
 check("ov-text-revert", ovmod.TEXT_MODULE_PATCHES[0][0] in open(text_path, "rb").read()
-      and not os.path.exists(text_path + ".stock-germes"))
+      and not os.path.exists(text_path + ".stock-horizon"))
 
 print("== build.py: игровой пакет в data/gmmap ==")
 try:

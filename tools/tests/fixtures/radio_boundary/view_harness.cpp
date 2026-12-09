@@ -1,7 +1,7 @@
-// Тестовый каркас для реальных методов GermesView.cpp, вставляемых скриптом.
-#include "germes/IHzRadioTx.h"
-#include "germes/GermesMeshtasticRx.h"
-#include "germes/GermesTimeSync.h"
+// Тестовый каркас для реальных методов HorizonView.cpp, вставляемых скриптом.
+#include "horizon/IHzRadioTx.h"
+#include "horizon/HorizonMeshtasticRx.h"
+#include "horizon/HorizonTimeSync.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -67,21 +67,21 @@ struct FakeStore {
     }
     void markTextDelivered(uint32_t, bool) { ++failed; }
 };
-struct GermesUI {
+struct HorizonUI {
     std::vector<std::string> toasts;
     template <typename... T> void toast(const char *fmt, T...) { toasts.emplace_back(fmt); }
     static void fmtDate(uint32_t, char *dst, size_t cap) { snprintf(dst, cap, "date"); }
     static void fmtTime(uint32_t, char *dst, size_t cap) { snprintf(dst, cap, "time"); }
 };
-struct GermesConfig {
+struct HorizonConfig {
     uint8_t generalCh = 5;
-    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
+    static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
-class GermesView : public IHzRadioRx
+class HorizonView : public IHzRadioRx
 {
   public:
     IHzRadioTx *radioTx = nullptr;
-    GermesUI *ui = nullptr;
+    HorizonUI *ui = nullptr;
     FakeRequests requests;
     FakeStore store;
     uint32_t ownNode = 7, now = 1704067200u;
@@ -121,8 +121,8 @@ class GermesView : public IHzRadioRx
 int main()
 {
     RecordingRadio radio;
-    GermesUI ui;
-    GermesView view;
+    HorizonUI ui;
+    HorizonView view;
     view.radioTx = &radio;
     view.ui = &ui;
     view.clearTransportHistory();

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""GermesFlasher - полевая прошивка ПДА «Гермес» (ESP32-S3) без VSCode и интернета.
+"""HorizonFlasher - полевая прошивка ПДА «Горизонт» (ESP32-S3) без VSCode и интернета.
 
 В поле рядом с программой лежит папка пакета прошивки (flash.json + .bin,
 готовится дома через make_package.py), плата подключена к своему USB-разъёму прошивки кабелем с данными.
@@ -16,7 +16,7 @@ import tempfile
 
 from partition_table import BLOCK, find_data_partition, read_partition_table
 
-APP = "GermesFlasher"
+APP = "HorizonFlasher"
 MANIFEST = "flash.json"
 # Диагонали, под которые собираются разные образы (см. tools/build/build.py).
 # Образ 3.5" (SPI-панель) не работает на 5"/7" (RGB) и наоборот, поэтому
@@ -628,7 +628,7 @@ def pause_if_needed(args):
 def main(argv=None):
     win_console_utf8()
     ap = argparse.ArgumentParser(
-        prog=APP, description="Полевая прошивка ПДА «Гермес» через USB платы, без VSCode и интернета."
+        prog=APP, description="Полевая прошивка ПДА «Горизонт» через USB платы, без VSCode и интернета."
     )
     ap.add_argument("--package", help="папка пакета прошивки (по умолчанию - автопоиск рядом)")
     ap.add_argument("--port", help="COM-порт (по умолчанию - автоопределение)")
@@ -657,7 +657,7 @@ def main(argv=None):
             print(f"  {describe(p)}")
         return 0
 
-    print(f"{APP}: прошивка ПДА «Гермес»")
+    print(f"{APP}: прошивка ПДА «Горизонт»")
     pkgdir, err = find_package(args.package)
     if err:
         print(f"ОШИБКА: {err}")

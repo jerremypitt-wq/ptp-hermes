@@ -1,12 +1,12 @@
 // Archive is independent of the RAM window. Actual Store, injected FS.
 #include "PortduinoFS.h"
-#include "germes/GermesStore.h"
+#include "horizon/HorizonStore.h"
 #include <cassert>
 #include <string>
 fs::FS PortduinoFS;
-constexpr const char *path="/germes.msg", *temp="/germes.msg.tmp";
+constexpr const char *path="/horizon.msg", *temp="/horizon.msg.tmp";
 int main() {
-    PortduinoFS.reset(); GermesStore s;s.setMyNode(1);
+    PortduinoFS.reset(); HorizonStore s;s.setMyNode(1);
     for (uint32_t peer=2;peer<42;++peer)
         for (unsigned i=0;i<80;++i)
             s.addMessage(peer,1,0,1000+i,("peer="+std::to_string(peer)+" msg="+std::to_string(i)).c_str(),false);
@@ -14,7 +14,7 @@ int main() {
     auto original=*PortduinoFS.files.at(path);
     assert(s.rewriteMessages());
     assert(*PortduinoFS.files.at(path)==original); // all 3200 records, not 1200 cached
-    GermesStore restarted;restarted.setMyNode(1);restarted.loadMessages();
+    HorizonStore restarted;restarted.setMyNode(1);restarted.loadMessages();
     assert(!restarted.findDmConvo(2));
     assert(restarted.loadDmHistory(2));
     const auto *old=restarted.findDmConvo(2);
@@ -26,7 +26,7 @@ int main() {
     // record remains available on disk and can be reopened from contacts.
     for (uint32_t peer=100;peer<500;++peer) {
         restarted.addMessage(peer,1,0,peer,"unread",true);
-        assert(restarted.dmList().size()<=GermesStore::kMaxDmConvos);
+        assert(restarted.dmList().size()<=HorizonStore::kMaxDmConvos);
     }
     assert(restarted.dmUnreadIncomplete());
     assert(restarted.rewriteMessages());
@@ -42,7 +42,7 @@ int main() {
     PortduinoFS.failRenames.clear();
     assert(restarted.clearConvo(restarted.dmConvo(2)));
     assert(restarted.findDmConvo(2)->messages.empty());
-    GermesStore afterDelete;afterDelete.setMyNode(1);afterDelete.loadMessages();
+    HorizonStore afterDelete;afterDelete.setMyNode(1);afterDelete.loadMessages();
     assert(afterDelete.loadDmHistory(2) && !afterDelete.findDmConvo(2));
     assert(afterDelete.loadDmHistory(3));
     assert(afterDelete.findDmConvo(3)->messages.size()==60);
@@ -52,30 +52,30 @@ int main() {
     afterDelete.addMessage(1,99,0,777,"same",false,kHzSendPending,12);
     assert(afterDelete.markTextDelivered(12,false));
     assert(afterDelete.rewriteMessages());
-    GermesStore ack;ack.setMyNode(1);ack.loadMessages();
+    HorizonStore ack;ack.setMyNode(1);ack.loadMessages();
     auto c=ack.findDmConvo(99);assert(c && c->messages.size()==2);
     assert(c->messages[0].sendStatus==kHzSendUnknown && c->messages[1].sendStatus==kHzSendFailed);
     // Repeat rewrite, then reopen: identical text/time records remain distinct.
     assert(ack.rewriteMessages());
-    GermesStore again;again.setMyNode(1);again.loadMessages();
+    HorizonStore again;again.setMyNode(1);again.loadMessages();
     c=again.findDmConvo(99);assert(c && c->messages.size()==2);
     assert(c->messages[0].sendStatus==kHzSendUnknown && c->messages[1].sendStatus==kHzSendFailed);
     // Clearing DMs must preserve the full channel archive, not only 60 in RAM.
     for(unsigned i=0;i<100;++i) again.addMessage(2,0xffffffffu,0,100+i,"channel",false);
     assert(again.clearAllDms() && again.dmList().empty());
     assert(PortduinoFS.files.at(path)->size()==100*(17+7));
-    GermesStore channels;channels.setMyNode(1);channels.loadMessages();
+    HorizonStore channels;channels.setMyNode(1);channels.loadMessages();
     assert(channels.findChannelConvo(0)->messages.size()==60);
     assert(channels.clearConvo(channels.channelConvo(0)));
     assert(PortduinoFS.files.at(path)->empty());
     // Source read failure during rewrite must retain the entire original.
-    PortduinoFS.reset();GermesStore broken;broken.setMyNode(1);
+    PortduinoFS.reset();HorizonStore broken;broken.setMyNode(1);
     broken.addMessage(2,1,0,1,"kept",false);
     original=*PortduinoFS.files.at(path);
     PortduinoFS.failReadAfter[path]=4;
     assert(!broken.rewriteMessages() && *PortduinoFS.files.at(path)==original);
     // RAM-only controller restores still enter the archive on a checked save.
-    PortduinoFS.reset();GermesStore imported;imported.setMyNode(1);
+    PortduinoFS.reset();HorizonStore imported;imported.setMyNode(1);
     imported.addMessage(2,1,0,1,"restored",false,kHzSendOk,0,false);
     assert(imported.rewriteMessages());original=*PortduinoFS.files.at(path);
     assert(imported.rewriteMessages() && *PortduinoFS.files.at(path)==original);

@@ -6,9 +6,9 @@
 #include "comms/LinuxSerialClient.h"
 #include "comms/SerialClient.h"
 #include "comms/UARTClient.h"
-#if defined(GERMES_UI)
-#include "germes/GermesView.h"
-#include "germes/GermesUsbService.h"
+#if defined(HORIZON_UI)
+#include "horizon/HorizonView.h"
+#include "horizon/HorizonUsbService.h"
 #else
 #include "graphics/DeviceScreen.h"
 #endif
@@ -21,7 +21,7 @@
 #define FSCom LittleFS
 // Не форматировать автоматически при сбое монтирования: это стирает чаты,
 // свои и принятые точки. Новому прибору ФС ставится флешером по явной галочке.
-#if defined(GERMES_UI)
+#if defined(HORIZON_UI)
 #define FSBegin() LittleFS.begin(false)
 #else
 #define FSBegin() LittleFS.begin(true)
@@ -33,8 +33,8 @@
 #endif
 
 // this is pulled in by the device-ui library
-#if defined(GERMES_UI)
-const char *firmware_version = "1.0.0-germes";
+#if defined(HORIZON_UI)
+const char *firmware_version = "1.0.0-horizon";
 #else
 const char *firmware_version = "2.8.0";
 #endif
@@ -61,8 +61,8 @@ class DummyClient : public IClientBase
 #endif
 
 IClientBase *client = nullptr;
-#if defined(GERMES_UI)
-GermesView *screen = nullptr;
+#if defined(HORIZON_UI)
+HorizonView *screen = nullptr;
 #else
 DeviceScreen *screen = nullptr;
 #endif
@@ -182,11 +182,11 @@ void setup()
         ;
 #endif
     logger.setDebugLevel(logLevel);
-#if defined(GERMES_UI) && defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
-#if defined(GERMES_PANEL_35)
-    GermesUsbService::begin(firmware_version, "35");
-#elif defined(GERMES_PANEL_50)
-    GermesUsbService::begin(firmware_version, "50");
+#if defined(HORIZON_UI) && defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
+#if defined(HORIZON_PANEL_35)
+    HorizonUsbService::begin(firmware_version, "35");
+#elif defined(HORIZON_PANEL_50)
+    HorizonUsbService::begin(firmware_version, "50");
 #endif
 #endif
 #else
@@ -229,8 +229,8 @@ void setup()
 #else
     client = new UARTClient();
 #endif
-#if defined(GERMES_UI)
-    screen = &GermesView::instance();
+#if defined(HORIZON_UI)
+    screen = &HorizonView::instance();
 #else
     screen = &DeviceScreen::create();
 #endif
@@ -269,10 +269,10 @@ void setup()
 void loop()
 {
     screen->task_handler();
-#if defined(GERMES_UI) && defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
-    GermesUsbService::poll();
+#if defined(HORIZON_UI) && defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
+    HorizonUsbService::poll();
 #endif
-#if defined(GERMES_UI)
+#if defined(HORIZON_UI)
     delay(5); // yield, do not remove
 #else
     screen->sleep(5);

@@ -3,17 +3,17 @@
 #include <cassert>
 #include <cstdint>
 #include <functional>
-#include "germes/GermesSecurity.h"
+#include "horizon/HorizonSecurity.h"
 static uint32_t nowMs(){return 100;}
 static bool twoPane=true;
 // @METRICS@
 // @METRICS_FN@
-namespace GermesBoard { using Metrics = ::Metrics; static Metrics metrics=metricsFor(800,480); const Metrics &ui() { return metrics; } }
-static int gStatusH(){return GermesBoard::ui().statusH;} static int gHeaderH(){return GermesBoard::ui().headerH;}
-static int gInputH(){return GermesBoard::ui().inputH;}
+namespace HorizonBoard { using Metrics = ::Metrics; static Metrics metrics=metricsFor(800,480); const Metrics &ui() { return metrics; } }
+static int gStatusH(){return HorizonBoard::ui().statusH;} static int gHeaderH(){return HorizonBoard::ui().headerH;}
+static int gInputH(){return HorizonBoard::ui().inputH;}
 static lv_color_t gmColor(uint32_t c){return lv_color_hex(c);}
 struct Palette { uint32_t panel2=0x202830,border=0x405060,text=0xffffff; };
-struct GermesTheme {
+struct HorizonTheme {
     static const Palette &current(){ static Palette p;return p; }
     static void styleKeyboard(lv_obj_t *){}
     static void styleList(lv_obj_t *o) { lv_obj_set_style_pad_all(o,0,0); lv_obj_set_style_border_width(o,0,0); }
@@ -23,11 +23,11 @@ struct GermesTheme {
     static const lv_font_t *fontNormal(){return &lv_font_montserrat_14;}
 };
 struct ToolView { bool scan=false,trace=false; void stopScan(){scan=false;} void stopTrace(){trace=false;} };
-struct GermesConfig { bool succeeds=true,silent=false,lockEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t themeColors[2]={3,4}; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static GermesConfig &instance(){static GermesConfig c;return c;} };
-struct GermesBrand { enum class Id { A }; static const char *title(Id){return "brand";} };
+struct HorizonConfig { bool succeeds=true,silent=false,lockEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t themeColors[2]={3,4}; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static HorizonConfig &instance(){static HorizonConfig c;return c;} };
+struct HorizonBrand { enum class Id { A }; static const char *title(Id){return "brand";} };
 constexpr uint8_t kThemeCount=4;
-struct GermesSound { enum {MESSAGE}; int plays=0; static GermesSound &instance(){static GermesSound s;return s;} void stop(){} void play(int){++plays;} };
-class GermesUI {
+struct HorizonSound { enum {MESSAGE}; int plays=0; static HorizonSound &instance(){static HorizonSound s;return s;} void stop(){} void play(int){++plays;} };
+class HorizonUI {
 public:
 // @ENUMS@
     int width=800,height=480; int W(){return width;} int H(){return height;}
@@ -93,11 +93,11 @@ static unsigned objects(lv_obj_t *o){unsigned n=1;for(uint32_t i=0;i<lv_obj_get_
 int main(){
     lv_init();
     lv_display_t *display=lv_display_create(800,480);
-    GermesUI ui; ui.scr=lv_screen_active();
+    HorizonUI ui; ui.scr=lv_screen_active();
     lv_obj_set_style_pad_all(ui.scr,0,0);
     ui.setNavBuild();
     for(unsigned i=0;i<1000;++i){
-        for(auto sel:{GermesUI::SetSel::DISPLAY_SETTINGS,GermesUI::SetSel::TIME,GermesUI::SetSel::LANG,GermesUI::SetSel::SOUND,GermesUI::SetSel::MASTER}){
+        for(auto sel:{HorizonUI::SetSel::DISPLAY_SETTINGS,HorizonUI::SetSel::TIME,HorizonUI::SetSel::LANG,HorizonUI::SetSel::SOUND,HorizonUI::SetSel::MASTER}){
             ui.settingsOpen(sel);lv_obj_update_layout(ui.scr);
             assert(lv_obj_is_valid(ui.setContent));
             assert(ui.setBackRow==nullptr);
@@ -114,8 +114,8 @@ int main(){
     ui.showSettings();
     ui.setTheme=lv_dropdown_create(ui.setContent);
     lv_dropdown_set_options(ui.setTheme,"sand\ngraphite\nred\nolive");
-    lv_obj_add_event_cb(ui.setTheme,GermesUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
-    auto &cfg=GermesConfig::instance();
+    lv_obj_add_event_cb(ui.setTheme,HorizonUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
+    auto &cfg=HorizonConfig::instance();
     auto drain=[](){lv_tick_inc(10);lv_timer_handler();};
     lv_dropdown_set_selected(ui.setTimeout,3);lv_dropdown_set_selected(ui.setOrientation,1);
     cfg.succeeds=false;
@@ -134,7 +134,7 @@ int main(){
     ui.setThemeFamily=lv_dropdown_create(ui.setContent);
     lv_dropdown_set_options(ui.setThemeFamily,"Hermes\nMatrix");
     lv_dropdown_set_selected(ui.setThemeFamily,1);
-    lv_obj_add_event_cb(ui.setThemeFamily,GermesUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
+    lv_obj_add_event_cb(ui.setThemeFamily,HorizonUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
     auto *sameContent=ui.setContent;
     lv_dropdown_set_selected(ui.setThemeFamily,0);
     lv_obj_send_event(ui.setThemeFamily,LV_EVENT_VALUE_CHANGED,nullptr);
@@ -151,35 +151,35 @@ int main(){
     // Leaving the section before the async call must not pull us back.
     ui.setTheme=lv_dropdown_create(ui.setContent);
     lv_dropdown_set_options(ui.setTheme,"sand\ngraphite\nred\nolive");
-    lv_obj_add_event_cb(ui.setTheme,GermesUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
+    lv_obj_add_event_cb(ui.setTheme,HorizonUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
     lv_dropdown_set_selected(ui.setTheme,3);
     lv_obj_send_event(ui.setTheme,LV_EVENT_VALUE_CHANGED,nullptr);
-    ui.settingsOpen(GermesUI::SetSel::SOUND);
-    redraws=ui.redraws;drain();assert(ui.redraws==redraws && ui.setSel==GermesUI::SetSel::SOUND);
+    ui.settingsOpen(HorizonUI::SetSel::SOUND);
+    redraws=ui.redraws;drain();assert(ui.redraws==redraws && ui.setSel==HorizonUI::SetSel::SOUND);
     // Sound save failure: keep RAM, switch state and audible output unchanged.
     auto *sw=lv_switch_create(ui.setContent);
-    lv_obj_add_event_cb(sw,GermesUI::cbSoundToggle,LV_EVENT_VALUE_CHANGED,&ui);
+    lv_obj_add_event_cb(sw,HorizonUI::cbSoundToggle,LV_EVENT_VALUE_CHANGED,&ui);
     cfg.succeeds=false;lv_obj_add_state(sw,LV_STATE_CHECKED);
     lv_obj_send_event(sw,LV_EVENT_VALUE_CHANGED,nullptr);
     assert(!cfg.silent && !lv_obj_has_state(sw,LV_STATE_CHECKED));
     auto *button=lv_dropdown_create(ui.setContent);
     lv_dropdown_set_options(button,"triple\ndouble\nsingle");
-    lv_obj_add_event_cb(button,GermesUI::cbSoundSet,LV_EVENT_VALUE_CHANGED,&ui);
+    lv_obj_add_event_cb(button,HorizonUI::cbSoundSet,LV_EVENT_VALUE_CHANGED,&ui);
     auto *stableContent=ui.setContent;
     lv_dropdown_set_selected(button,2);
     lv_obj_send_event(button,LV_EVENT_VALUE_CHANGED,nullptr);
-    assert(cfg.soundSet==0 && GermesSound::instance().plays==0);
+    assert(cfg.soundSet==0 && HorizonSound::instance().plays==0);
     assert(lv_dropdown_get_selected(button)==0);
     cfg.succeeds=true;lv_dropdown_set_selected(button,2);
     lv_obj_send_event(button,LV_EVENT_VALUE_CHANGED,nullptr);
-    assert(cfg.soundSet==2 && GermesSound::instance().plays==1);
+    assert(cfg.soundSet==2 && HorizonSound::instance().plays==1);
     assert(ui.setContent==stableContent);
-    ui.settingsOpen(GermesUI::SetSel::LOCK);
+    ui.settingsOpen(HorizonUI::SetSel::LOCK);
     auto *lockSwitch=lv_switch_create(ui.setContent);
-    lv_obj_add_event_cb(lockSwitch,GermesUI::cbLockToggle,LV_EVENT_VALUE_CHANGED,&ui);
+    lv_obj_add_event_cb(lockSwitch,HorizonUI::cbLockToggle,LV_EVENT_VALUE_CHANGED,&ui);
     auto *lockTimeout=lv_dropdown_create(ui.setContent);
     lv_dropdown_set_options(lockTimeout,"1\n2\n5\n10\n30");
-    lv_obj_add_event_cb(lockTimeout,GermesUI::cbLockTimeout,LV_EVENT_VALUE_CHANGED,&ui);
+    lv_obj_add_event_cb(lockTimeout,HorizonUI::cbLockTimeout,LV_EVENT_VALUE_CHANGED,&ui);
     stableContent=ui.setContent;
     for(int repeat=0;repeat<100;++repeat){
         cfg.succeeds=false;lv_obj_add_state(lockSwitch,LV_STATE_CHECKED);
@@ -192,45 +192,45 @@ int main(){
         assert(cfg.lockTimeoutSec==600 && ui.setContent==stableContent);
     }
     auto *oldContent=ui.setContent;
-    ui.displayDirty=true;GermesConfig::instance().succeeds=false;
-    ui.settingsOpen(GermesUI::SetSel::SOUND);
+    ui.displayDirty=true;HorizonConfig::instance().succeeds=false;
+    ui.settingsOpen(HorizonUI::SetSel::SOUND);
     assert(ui.setContent==oldContent && ui.displayDirty);
-    GermesConfig::instance().succeeds=true;
-    ui.settingsOpen(GermesUI::SetSel::SOUND);
-    assert(!ui.displayDirty && ui.setSel==GermesUI::SetSel::SOUND);
+    HorizonConfig::instance().succeeds=true;
+    ui.settingsOpen(HorizonUI::SetSel::SOUND);
+    assert(!ui.displayDirty && ui.setSel==HorizonUI::SetSel::SOUND);
     // The actual nav callback never asks again inside the open Master tree.
-    ui.settingsOpen(GermesUI::SetSel::MASTER);
+    ui.settingsOpen(HorizonUI::SetSel::MASTER);
     auto *masterButton=lv_obj_get_child(ui.setNav,0);
     lv_obj_send_event(masterButton,LV_EVENT_CLICKED,nullptr);
     assert(ui.pins==0);
     // Actual tool-shell ownership and return-to-Master methods. Content
     // builders and clearScreen are doubles; LVGL objects/deletion are real.
     for(int repeat=0;repeat<100;++repeat){
-        ui.beginToolScreen(GermesUI::Screen::SET_TOOLS,"tools","");ui.ensureToolNav();
+        ui.beginToolScreen(HorizonUI::Screen::SET_TOOLS,"tools","");ui.ensureToolNav();
         auto *nav=ui.toolNav,*pane=ui.toolPane;
-        for(auto screen:{GermesUI::Screen::TOOL_DETECTOR,GermesUI::Screen::TOOL_SCAN,
-                         GermesUI::Screen::TOOL_ROUTE,GermesUI::Screen::TOOL_STATS,
-                         GermesUI::Screen::TOOL_LOG}){
-            ui.tools.scan=screen==GermesUI::Screen::TOOL_SCAN;
-            ui.tools.trace=screen==GermesUI::Screen::TOOL_ROUTE;
+        for(auto screen:{HorizonUI::Screen::TOOL_DETECTOR,HorizonUI::Screen::TOOL_SCAN,
+                         HorizonUI::Screen::TOOL_ROUTE,HorizonUI::Screen::TOOL_STATS,
+                         HorizonUI::Screen::TOOL_LOG}){
+            ui.tools.scan=screen==HorizonUI::Screen::TOOL_SCAN;
+            ui.tools.trace=screen==HorizonUI::Screen::TOOL_ROUTE;
             ui.beginToolScreen(screen,"ignored","");ui.ensureToolNav();
             assert(ui.toolNav==nav && ui.toolPane==pane);
-            assert(ui.tools.scan==(screen==GermesUI::Screen::TOOL_SCAN));
-            assert(ui.tools.trace==(screen==GermesUI::Screen::TOOL_ROUTE));
+            assert(ui.tools.scan==(screen==HorizonUI::Screen::TOOL_SCAN));
+            assert(ui.tools.trace==(screen==HorizonUI::Screen::TOOL_ROUTE));
             lv_label_set_text(lv_label_create(pane),"tool content");
         }
         ui.showMaster();
-        assert(ui.current==GermesUI::Screen::SETTINGS && ui.setSel==GermesUI::SetSel::MASTER);
+        assert(ui.current==HorizonUI::Screen::SETTINGS && ui.setSel==HorizonUI::SetSel::MASTER);
         assert(lv_obj_is_valid(ui.setContent) && ui.toolNav==nullptr);
     }
     // Exercise the actual single-pane dispatch for formerly missing routes.
     twoPane=false;ui.width=480;ui.height=320;
-    GermesBoard::metrics=metricsFor(480,320);lv_display_set_resolution(display,480,320);
+    HorizonBoard::metrics=metricsFor(480,320);lv_display_set_resolution(display,480,320);
     for(int repeat=0;repeat<50;++repeat){
-        for(auto sel:{GermesUI::SetSel::CHANNELS,GermesUI::SetSel::CHANNEL_DETAIL,
-                      GermesUI::SetSel::DEVICE,GermesUI::SetSel::BATTERY,
-                      GermesUI::SetSel::PIN,GermesUI::SetSel::RESET,GermesUI::SetSel::TOOLS,
-                      GermesUI::SetSel::LOCK}){
+        for(auto sel:{HorizonUI::SetSel::CHANNELS,HorizonUI::SetSel::CHANNEL_DETAIL,
+                      HorizonUI::SetSel::DEVICE,HorizonUI::SetSel::BATTERY,
+                      HorizonUI::SetSel::PIN,HorizonUI::SetSel::RESET,HorizonUI::SetSel::TOOLS,
+                      HorizonUI::SetSel::LOCK}){
             ui.settingsOpen(sel);lv_obj_update_layout(ui.scr);
             assert(ui.current==ui.screenFor(sel));
             assert(lv_obj_get_child_count(ui.scr)==1);
@@ -240,10 +240,10 @@ int main(){
     lv_obj_clean(ui.scr); ui.kbd=nullptr;
     for(auto size:{std::pair<int,int>{800,480},{480,320},{320,480}}){
         ui.width=size.first;ui.height=size.second;
-        GermesBoard::metrics=metricsFor(ui.width,ui.height);
+        HorizonBoard::metrics=metricsFor(ui.width,ui.height);
         lv_display_set_resolution(display,ui.width,ui.height);
         for(bool channel:{false,true}){
-            ui.chatIsChannel=channel;ui.current=GermesUI::Screen::CHAT;
+            ui.chatIsChannel=channel;ui.current=HorizonUI::Screen::CHAT;
             ui.chatList=lv_obj_create(ui.scr);
             int x=ui.chatPaneX();
             assert(x==(ui.width==800 && !channel ? 240:0));

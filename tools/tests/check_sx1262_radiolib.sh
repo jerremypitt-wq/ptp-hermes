@@ -4,7 +4,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CXX="${CXX:-g++}"
-work="$(mktemp -d "${TMPDIR:-/tmp}/germes-sx1262-radio.XXXXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/horizon-sx1262-radio.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 if [[ $# -gt 1 ]]; then
     echo "Usage: $0 [path-to-pinned-RadioLib]" >&2
@@ -41,10 +41,10 @@ if upstream != notice:
 PY
 rl="$lib/src"
 common=(-std=gnu++17 -O1 -g -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections
-        -DGERMES_SX1262_RX_EXPERIMENT -DRADIOLIB_STATIC_ONLY=1 -DRADIOLIB_SPI_PARANOID=1
+        -DHORIZON_SX1262_RX_EXPERIMENT -DRADIOLIB_STATIC_ONLY=1 -DRADIOLIB_SPI_PARANOID=1
         -I "$ROOT/src" -I "$rl")
 link=(-Wl,--gc-sections)
-if [[ "${GERMES_SX1262_SANITIZE:-0}" == 1 ]]; then
+if [[ "${HORIZON_SX1262_SANITIZE:-0}" == 1 ]]; then
     common+=(-fno-pie -fno-omit-frame-pointer -fsanitize=address,undefined)
     link+=(-no-pie -fsanitize=address,undefined)
     export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
@@ -61,8 +61,8 @@ for file in "$rl"/Hal.cpp "$rl"/Module.cpp "$rl"/protocols/PhysicalLayer/Physica
     "$CXX" "${common[@]}" -fno-sanitize=nonnull-attribute -c "$file" -o "$obj"
     objects+=("$obj")
 done
-for file in "$ROOT/src/germes/HzSx1262Rx.cpp" "$ROOT/src/germes/HzSx1262ResourceGuard.cpp" \
-            "$ROOT/src/germes/HzSx1262RadioLibRx.cpp" "$ROOT/tools/tests/fixtures/native_sx1262_rx/radiolib_harness.cpp"; do
+for file in "$ROOT/src/horizon/HzSx1262Rx.cpp" "$ROOT/src/horizon/HzSx1262ResourceGuard.cpp" \
+            "$ROOT/src/horizon/HzSx1262RadioLibRx.cpp" "$ROOT/tools/tests/fixtures/native_sx1262_rx/radiolib_harness.cpp"; do
     obj="$work/$(basename "$file" .cpp).o"
     "$CXX" "${common[@]}" -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers -c "$file" -o "$obj"
     objects+=("$obj")
@@ -72,16 +72,16 @@ done
 
 # The separate diagnostic entry point constructs no radio; exercise it with a
 # tiny Arduino double and the real RadioLib headers (generic host build).
-"$CXX" "${common[@]}" "${link[@]}" -DGERMES_NATIVE_RX_COMPILE_ONLY \
+"$CXX" "${common[@]}" "${link[@]}" -DHORIZON_NATIVE_RX_COMPILE_ONLY \
     -I "$ROOT/tools/tests/fixtures/native_relay/probe" \
-    "$ROOT/src/germes/HzNativeRxCompileProbe.cpp" "$ROOT/src/germes/HzSx1262ResourceGuard.cpp" \
+    "$ROOT/src/horizon/HzNativeRxCompileProbe.cpp" "$ROOT/src/horizon/HzSx1262ResourceGuard.cpp" \
     "$ROOT/tools/tests/fixtures/native_sx1262_rx/compile_probe_host.cpp" -o "$work/compile-probe"
 "$work/compile-probe"
 
 # Parse the actual RadioLib Arduino branches as well; these tiny Arduino/SPI
 # headers are doubles, not an ESP core or a substitute for a target build.
-for file in "$ROOT/src/germes/HzSx1262RadioLibRx.cpp" "$ROOT/src/germes/HzNativeRxCompileProbe.cpp"; do
-    "$CXX" "${common[@]}" -DARDUINO=10819 -DARDUINO_ARCH_ESP32 -DGERMES_NATIVE_RX_COMPILE_ONLY \
+for file in "$ROOT/src/horizon/HzSx1262RadioLibRx.cpp" "$ROOT/src/horizon/HzNativeRxCompileProbe.cpp"; do
+    "$CXX" "${common[@]}" -DARDUINO=10819 -DARDUINO_ARCH_ESP32 -DHORIZON_NATIVE_RX_COMPILE_ONLY \
         -I "$ROOT/tools/tests/fixtures/native_sx1262_rx/arduino" -fsyntax-only "$file"
 done
 
@@ -91,7 +91,7 @@ for option in '-DRADIOLIB_STATIC_SPI_ARRAY_SIZE=257' '-URADIOLIB_SPI_PARANOID -D
               '-URADIOLIB_STATIC_ONLY -DRADIOLIB_STATIC_ONLY=0'; do
     # Deliberate word splitting for the two -U/-D flag pairs.
     # shellcheck disable=SC2086
-    if "$CXX" "${common[@]}" $option -fsyntax-only "$ROOT/src/germes/HzSx1262RadioLibRx.cpp" >"$work/guard.log" 2>&1; then
+    if "$CXX" "${common[@]}" $option -fsyntax-only "$ROOT/src/horizon/HzSx1262RadioLibRx.cpp" >"$work/guard.log" 2>&1; then
         echo "ERROR: unsafe RadioLib configuration unexpectedly compiled: $option" >&2
         exit 1
     fi

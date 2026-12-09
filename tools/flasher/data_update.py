@@ -365,7 +365,7 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
     selected = set(selected)
     if not selected or not selected <= set(FILES):
         raise ValueError("выбери карту и/или точки")
-    root = Path(backup_dir) if backup_dir else Path.home() / "Documents" / "GermesBackups"
+    root = Path(backup_dir) if backup_dir else Path.home() / "Documents" / "HorizonBackups"
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryFile(dir=root):
         pass

@@ -6,7 +6,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CXX="${CXX:-g++}"
-work="$(mktemp -d "${TMPDIR:-/tmp}/germes-radio-headers.XXXXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/horizon-radio-headers.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 
 fetch() {
@@ -83,14 +83,14 @@ common=(
     -I "$ROOT/src" -I "$work/lvgl" -I "$work/nanopb" -I "$work/stubs"
 )
 for panel in 35 50 70; do
-    for unit in GermesView GermesSetupUI GermesMeshtasticRadio GermesMeshtasticRx HzMemoryNodeCache HzNodeRetentionAdvisor HzPeerJournal HzMeshRelay HzLoRaAirtime HzTxAirtimeBudget HzNativeProbe HzSx1262Rx HzSx1262ResourceGuard HzSx1262RadioLibRx HzNativeRxCompileProbe GermesChatUI GermesToolsUI GermesUI GermesRtc; do
-        src="$ROOT/src/germes/$unit.cpp"
+    for unit in HorizonView HorizonSetupUI HorizonMeshtasticRadio HorizonMeshtasticRx HzMemoryNodeCache HzNodeRetentionAdvisor HzPeerJournal HzMeshRelay HzLoRaAirtime HzTxAirtimeBudget HzNativeProbe HzSx1262Rx HzSx1262ResourceGuard HzSx1262RadioLibRx HzNativeRxCompileProbe HorizonChatUI HorizonToolsUI HorizonUI HorizonRtc; do
+        src="$ROOT/src/horizon/$unit.cpp"
         # Forked device-ui used by the standalone (external UART radio) build.
-        "$CXX" "${common[@]}" -D ARCH_ESP32 -D "GERMES_PANEL_$panel" \
+        "$CXX" "${common[@]}" -D ARCH_ESP32 -D "HORIZON_PANEL_$panel" \
             -I "$ROOT/lib" -I "$ROOT/lib/mesh" -I "$ROOT/lib/mesh/generated" \
             -I "$work/fork/include" -I "$work/fork/generated/ui_320x240" "$src"
         # Actual pinned firmware protocol headers and upstream device-ui.
-        "$CXX" "${common[@]}" -D GERMES_PACKET_LINK -D "GERMES_PANEL_$panel" \
+        "$CXX" "${common[@]}" -D HORIZON_PACKET_LINK -D "HORIZON_PANEL_$panel" \
             -I "$ROOT/fw/vendor" -I "$work/firmware/src" -I "$work/firmware/src/mesh" \
             -I "$work/firmware/src/mesh/generated" -I "$work/upstream/include" \
             -I "$work/upstream/generated/ui_320x240" "$src"
@@ -98,18 +98,18 @@ for panel in 35 50 70; do
     done
 done
 
-# GermesView.h must compile without ever including the concrete NodeStore.
+# HorizonView.h must compile without ever including the concrete NodeStore.
 # Poison that header ahead of the pinned include directories. This only
-# asserts the header dependency boundary; GermesView still derives from the
+# asserts the header dependency boundary; HorizonView still derives from the
 # Meshtastic view, and the production .cpp still constructs its adapter.
 mkdir -p "$work/header-poison/graphics/common"
-printf '#error "GermesView.h must not include NodeStore.h"\n' > "$work/header-poison/graphics/common/NodeStore.h"
-printf '#include "germes/GermesView.h"\n' > "$work/view-header.cpp"
+printf '#error "HorizonView.h must not include NodeStore.h"\n' > "$work/header-poison/graphics/common/NodeStore.h"
+printf '#include "horizon/HorizonView.h"\n' > "$work/view-header.cpp"
 for panel in 35 50 70; do
-    "$CXX" "${common[@]}" -D ARCH_ESP32 -D "GERMES_PANEL_$panel" -I "$work/header-poison" \
+    "$CXX" "${common[@]}" -D ARCH_ESP32 -D "HORIZON_PANEL_$panel" -I "$work/header-poison" \
         -I "$ROOT/lib" -I "$ROOT/lib/mesh" -I "$ROOT/lib/mesh/generated" \
         -I "$work/fork/include" -I "$work/fork/generated/ui_320x240" "$work/view-header.cpp"
-    "$CXX" "${common[@]}" -D GERMES_PACKET_LINK -D "GERMES_PANEL_$panel" -I "$work/header-poison" \
+    "$CXX" "${common[@]}" -D HORIZON_PACKET_LINK -D "HORIZON_PANEL_$panel" -I "$work/header-poison" \
         -I "$ROOT/fw/vendor" -I "$work/firmware/src" -I "$work/firmware/src/mesh" \
         -I "$work/firmware/src/mesh/generated" -I "$work/upstream/include" \
         -I "$work/upstream/generated/ui_320x240" "$work/view-header.cpp"
@@ -139,9 +139,9 @@ class ViewController {
 EOF
 node_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D GERMES_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
     -I "$ROOT/src" -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
-    "$ROOT/src/germes/GermesMeshtasticRadio.cpp" "$ROOT/tools/tests/fixtures/radio_boundary/node_store_real.cpp"
+    "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$ROOT/tools/tests/fixtures/radio_boundary/node_store_real.cpp"
 )
 # The pinned fork allocator unconditionally throws on OOM. Compile its actual
 # source with exceptions; the firmware's patched vendored copy is tested below
@@ -151,7 +151,7 @@ node_common=(
     "$work/fork/source/graphics/common/NodeStore.cpp" -o "$work/fork-node-test"
 "$work/fork-node-test"
 echo 'OK: runtime with the pinned standalone NodeStore and generated headers'
-"$CXX" "${node_common[@]}" -D GERMES_PACKET_LINK \
+"$CXX" "${node_common[@]}" -D HORIZON_PACKET_LINK \
     -I "$ROOT/fw/vendor" -I "$work/firmware/src" -I "$work/firmware/src/mesh" \
     -I "$work/firmware/src/mesh/generated" -I "$work/upstream/include" \
     "$ROOT/fw/vendor/graphics/common/NodeStore.cpp" -o "$work/firmware-node-test"
@@ -164,17 +164,17 @@ echo 'OK: runtime with the vendored firmware NodeStore and pinned generated head
 python3 "$ROOT/tools/tests/test_radio_node_writer_runtime.py" --generate "$work/node-writer-view.cpp"
 writer_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D GERMES_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
     -I "$ROOT/src" -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
-    "$ROOT/src/germes/GermesMeshtasticRadio.cpp" "$ROOT/src/germes/GermesMeshtasticRx.cpp" \
-    "$ROOT/src/germes/HzMemoryNodeCache.cpp" "$ROOT/src/germes/HzNodeRetentionAdvisor.cpp" "$work/node-writer-view.cpp"
+    "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$ROOT/src/horizon/HorizonMeshtasticRx.cpp" \
+    "$ROOT/src/horizon/HzMemoryNodeCache.cpp" "$ROOT/src/horizon/HzNodeRetentionAdvisor.cpp" "$work/node-writer-view.cpp"
 )
 "$CXX" "${writer_common[@]}" -fexceptions -D ARCH_ESP32 \
     -I "$ROOT/lib" -I "$ROOT/lib/mesh" -I "$ROOT/lib/mesh/generated" -I "$work/fork/include" \
     "$work/fork/source/graphics/common/NodeStore.cpp" -o "$work/fork-node-writer-test"
 "$work/fork-node-writer-test"
 echo 'OK: view mutations with the pinned standalone NodeStore'
-"$CXX" "${writer_common[@]}" -D GERMES_PACKET_LINK \
+"$CXX" "${writer_common[@]}" -D HORIZON_PACKET_LINK \
     -I "$ROOT/fw/vendor" -I "$work/firmware/src" -I "$work/firmware/src/mesh" \
     -I "$work/firmware/src/mesh/generated" -I "$work/upstream/include" \
     "$ROOT/fw/vendor/graphics/common/NodeStore.cpp" -o "$work/firmware-node-writer-test"
@@ -188,16 +188,16 @@ echo 'OK: view mutations with the vendored firmware NodeStore'
 python3 "$ROOT/tools/tests/test_radio_node_ownership_runtime.py" --generate "$work/node-constructor.cpp"
 constructor_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D GERMES_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
     -I "$ROOT/src" -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
-    "$ROOT/src/germes/GermesMeshtasticRadio.cpp" "$work/node-constructor.cpp"
+    "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$work/node-constructor.cpp"
 )
 "$CXX" "${constructor_common[@]}" -fexceptions -D ARCH_ESP32 \
     -I "$ROOT/lib" -I "$ROOT/lib/mesh" -I "$ROOT/lib/mesh/generated" -I "$work/fork/include" \
     "$work/fork/source/graphics/common/NodeStore.cpp" -o "$work/fork-node-constructor-test"
 "$work/fork-node-constructor-test"
 echo 'OK: view constructor with the pinned standalone NodeStore (simulated base)'
-"$CXX" "${constructor_common[@]}" -D GERMES_PACKET_LINK \
+"$CXX" "${constructor_common[@]}" -D HORIZON_PACKET_LINK \
     -I "$ROOT/fw/vendor" -I "$work/firmware/src" -I "$work/firmware/src/mesh" \
     -I "$work/firmware/src/mesh/generated" -I "$work/upstream/include" \
     "$ROOT/fw/vendor/graphics/common/NodeStore.cpp" -o "$work/firmware-node-constructor-test"
@@ -209,41 +209,41 @@ echo 'OK: view constructor with the vendored firmware NodeStore (simulated base)
 # differences; no cache is connected to the actual application or radio.
 comparison_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D GERMES_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
     -I "$ROOT/src" -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
-    "$ROOT/src/germes/GermesMeshtasticRadio.cpp" "$ROOT/src/germes/HzMemoryNodeCache.cpp" \
-    "$ROOT/src/germes/HzNodeRetentionAdvisor.cpp" "$ROOT/tools/tests/fixtures/radio_boundary/memory_node_comparison.cpp"
+    "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$ROOT/src/horizon/HzMemoryNodeCache.cpp" \
+    "$ROOT/src/horizon/HzNodeRetentionAdvisor.cpp" "$ROOT/tools/tests/fixtures/radio_boundary/memory_node_comparison.cpp"
 )
 "$CXX" "${comparison_common[@]}" -fexceptions -D ARCH_ESP32 \
     -I "$ROOT/lib" -I "$ROOT/lib/mesh" -I "$ROOT/lib/mesh/generated" -I "$work/fork/include" \
     "$work/fork/source/graphics/common/NodeStore.cpp" -o "$work/fork-node-comparison-test"
 "$work/fork-node-comparison-test"
 echo 'OK: selected comparison with the pinned standalone NodeStore'
-"$CXX" "${comparison_common[@]}" -D GERMES_PACKET_LINK \
+"$CXX" "${comparison_common[@]}" -D HORIZON_PACKET_LINK \
     -I "$ROOT/fw/vendor" -I "$work/firmware/src" -I "$work/firmware/src/mesh" \
     -I "$work/firmware/src/mesh/generated" -I "$work/upstream/include" \
     "$ROOT/fw/vendor/graphics/common/NodeStore.cpp" -o "$work/firmware-node-comparison-test"
 "$work/firmware-node-comparison-test"
 echo 'OK: selected comparison with the vendored firmware NodeStore'
 
-# Real GermesStore with an in-memory FS and simulated controller replay, plus
+# Real HorizonStore with an in-memory FS and simulated controller replay, plus
 # each actual NodeStore. The LittleFS header is a test double; this is not
 # a LittleFS, LogRotate, firmware or radio test.
 python3 "$ROOT/tools/tests/test_chat_retention_runtime.py" --generate "$work/chat-history.cpp"
 history_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D GERMES_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
     -I "$ROOT/tools/tests/fixtures/radio_boundary/persistence" -I "$ROOT/src"
     -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
-    "$ROOT/src/germes/GermesMeshtasticRadio.cpp" "$ROOT/src/germes/GermesMeshtasticRx.cpp"
-    "$ROOT/src/germes/GermesStore.cpp" "$ROOT/src/germes/GermesStrings.cpp" "$work/chat-history.cpp"
+    "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$ROOT/src/horizon/HorizonMeshtasticRx.cpp"
+    "$ROOT/src/horizon/HorizonStore.cpp" "$ROOT/src/horizon/HorizonStrings.cpp" "$work/chat-history.cpp"
 )
 "$CXX" "${history_common[@]}" -fexceptions -D ARCH_ESP32 \
     -I "$ROOT/lib" -I "$ROOT/lib/mesh" -I "$ROOT/lib/mesh/generated" -I "$work/fork/include" \
     "$work/fork/source/graphics/common/NodeStore.cpp" -o "$work/fork-chat-history-test"
 "$work/fork-chat-history-test"
 echo 'OK: real history store + simulated FS with the pinned standalone NodeStore'
-"$CXX" "${history_common[@]}" -D GERMES_PACKET_LINK \
+"$CXX" "${history_common[@]}" -D HORIZON_PACKET_LINK \
     -I "$ROOT/fw/vendor" -I "$work/firmware/src" -I "$work/firmware/src/mesh" \
     -I "$work/firmware/src/mesh/generated" -I "$work/upstream/include" \
     "$ROOT/fw/vendor/graphics/common/NodeStore.cpp" -o "$work/firmware-chat-history-test"
@@ -252,7 +252,7 @@ echo 'OK: real history store + simulated FS with the vendored firmware NodeStore
 
 # Optional reproducible lifetime/mutation checks with both real NodeStores.
 # Disabled by default so the syntax/runtime matrix does not require libasan.
-if [[ "${GERMES_RADIO_SANITIZE:-0}" == 1 ]]; then
+if [[ "${HORIZON_RADIO_SANITIZE:-0}" == 1 ]]; then
     sanitize=(-O1 -g -fno-pie -no-pie -fno-omit-frame-pointer -fsanitize=address,undefined)
     for suite in constructor writer comparison history; do
         if [[ "$suite" == constructor ]]; then
@@ -269,7 +269,7 @@ if [[ "${GERMES_RADIO_SANITIZE:-0}" == 1 ]]; then
             "$work/fork/source/graphics/common/NodeStore.cpp" -o "$work/asan-fork-$suite"
         ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/asan-fork-$suite"
         echo "OK: ASAN+UBSAN $suite with the pinned standalone NodeStore"
-        "$CXX" "${sources[@]}" "${sanitize[@]}" -D GERMES_PACKET_LINK \
+        "$CXX" "${sources[@]}" "${sanitize[@]}" -D HORIZON_PACKET_LINK \
             -I "$ROOT/fw/vendor" -I "$work/firmware/src" -I "$work/firmware/src/mesh" \
             -I "$work/firmware/src/mesh/generated" -I "$work/upstream/include" \
             "$ROOT/fw/vendor/graphics/common/NodeStore.cpp" -o "$work/asan-firmware-$suite"

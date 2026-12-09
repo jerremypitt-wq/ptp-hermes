@@ -1,5 +1,5 @@
 #pragma once
-// Хостовый двойник файловой системы для настоящего GermesStore.cpp.
+// Хостовый двойник файловой системы для настоящего HorizonStore.cpp.
 // Не моделирует атомарность флеша, драйвер LittleFS или ошибки питания.
 #include <algorithm>
 #include <cstddef>

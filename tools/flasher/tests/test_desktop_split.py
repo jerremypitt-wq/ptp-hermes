@@ -164,18 +164,18 @@ class DesktopIntegration(unittest.TestCase):
         self.assertEqual(colors["MUTED"], "#8d9baa")
         self.assertEqual(colors["ACCENT"], "#2b8c83")
         for size in (12, 14, 16, 20, 26, 32):
-            source = (ROOT / f"src/germes/fonts/ui_font_matrix_{size}.c").read_text()
+            source = (ROOT / f"src/horizon/fonts/ui_font_matrix_{size}.c").read_text()
             advances = set(map(int, __import__("re").findall(r"\.adv_w = (\d+)", source))) - {0}
             self.assertEqual(len(advances), 1, "Matrix must really be monospaced")
             self.assertIn("U+0410", source)
             self.assertIn("U+0451", source)
-        strings = (ROOT / "src/germes/GermesStrings.cpp").read_text()
+        strings = (ROOT / "src/horizon/HorizonStrings.cpp").read_text()
         self.assertIn('"Зелёный"', strings)
         self.assertIn('"Стальной"', strings)
         self.assertNotIn('"Matrix"', strings)
         self.assertNotIn('"Голубой"', strings)
-        config = (ROOT / "src/germes/GermesConfig.cpp").read_text()
-        self.assertIn("theme = GermesStrings::kDefaultTheme;", config)
+        config = (ROOT / "src/horizon/HorizonConfig.cpp").read_text()
+        self.assertIn("theme = HorizonStrings::kDefaultTheme;", config)
 
 
 if __name__ == "__main__":

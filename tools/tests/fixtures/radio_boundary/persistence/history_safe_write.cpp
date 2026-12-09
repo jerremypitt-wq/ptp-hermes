@@ -1,11 +1,11 @@
 // Real codec/store, injected filesystem failures; no hardware durability claim.
 #include "PortduinoFS.h"
-#include "germes/GermesStore.h"
+#include "horizon/HorizonStore.h"
 #include <cassert>
 #include <string>
 fs::FS PortduinoFS;
-constexpr const char *path="/germes.msg", *temp="/germes.msg.tmp";
-static void seed(GermesStore &s) {
+constexpr const char *path="/horizon.msg", *temp="/horizon.msg.tmp";
+static void seed(HorizonStore &s) {
     s.setMyNode(1);
     s.addMessage(2,1,0,100,"old personal message",false);
     assert(!s.messageSaveFailed());
@@ -13,13 +13,13 @@ static void seed(GermesStore &s) {
 int main() {
     // Every short write boundary, including empty file and partial text.
     for (size_t limit=0;limit<37;++limit) {
-        PortduinoFS.reset(); GermesStore s;seed(s);
+        PortduinoFS.reset(); HorizonStore s;seed(s);
         const auto before=*PortduinoFS.files.at(path);
         PortduinoFS.failWriteAfter[temp]=limit;
         assert(!s.rewriteMessages());
         assert(s.messageSaveFailed() && *PortduinoFS.files.at(path)==before);
         // A restart ignores incomplete/stale temporary files.
-        GermesStore restored;restored.setMyNode(1);restored.loadMessages();
+        HorizonStore restored;restored.setMyNode(1);restored.loadMessages();
         assert(restored.findDmConvo(2)->messages[0].text=="old personal message");
         PortduinoFS.failWriteAfter.clear();
         assert(s.rewriteMessages()); // safe retry; fault indication stays sticky
@@ -27,7 +27,7 @@ int main() {
         assert(!PortduinoFS.exists(temp));
     }
     for (int fault=0;fault<6;++fault) {
-        PortduinoFS.reset();GermesStore s;seed(s);
+        PortduinoFS.reset();HorizonStore s;seed(s);
         const auto before=*PortduinoFS.files.at(path);
         switch(fault) {
         case 0: PortduinoFS.failOpenWrites.insert(temp);break;
@@ -38,11 +38,11 @@ int main() {
         case 5: *PortduinoFS.files.at(path)+="tail";break;
         }
         if(fault==5) {
-            GermesStore loaded;loaded.loadMessages();
+            HorizonStore loaded;loaded.loadMessages();
             auto damaged=*PortduinoFS.files.at(path);
             assert(loaded.messageSaveFailed());
             assert(!loaded.rewriteMessages());
-            GermesMessage m;m.text="do not append";
+            HorizonMessage m;m.text="do not append";
             assert(!loaded.saveMessage(m));
             assert(*PortduinoFS.files.at(path)==damaged);
         } else {
@@ -52,25 +52,25 @@ int main() {
     }
     // Short source read is not proof of corruption; never rewrite its prefix.
     for (size_t limit=0;limit<37;++limit) {
-        PortduinoFS.reset();GermesStore s;seed(s);
+        PortduinoFS.reset();HorizonStore s;seed(s);
         const auto before=*PortduinoFS.files.at(path);
         PortduinoFS.failReadAfter[path]=limit;
-        GermesStore loaded;loaded.loadMessages();
+        HorizonStore loaded;loaded.loadMessages();
         assert(loaded.messageSaveFailed() && !loaded.rewriteMessages());
         assert(*PortduinoFS.files.at(path)==before);
     }
     // Open read failure blocks writes; genuinely missing file permits creation.
-    PortduinoFS.reset();GermesStore s;seed(s);
+    PortduinoFS.reset();HorizonStore s;seed(s);
     const auto before=*PortduinoFS.files.at(path);
     PortduinoFS.failOpenReads.insert(path);
-    GermesStore unavailable;unavailable.loadMessages();
-    GermesMessage m;m.text="new";
+    HorizonStore unavailable;unavailable.loadMessages();
+    HorizonMessage m;m.text="new";
     assert(unavailable.messageSaveFailed() && !unavailable.saveMessage(m));
     assert(*PortduinoFS.files.at(path)==before);
-    PortduinoFS.reset();GermesStore fresh;fresh.loadMessages();
+    PortduinoFS.reset();HorizonStore fresh;fresh.loadMessages();
     assert(!fresh.messageSaveFailed() && fresh.saveMessage(m));
     // Partial append must not permit subsequent records behind unreadable tail.
-    PortduinoFS.reset();GermesStore partial;seed(partial);
+    PortduinoFS.reset();HorizonStore partial;seed(partial);
     PortduinoFS.failWriteAfter[path]=4;
     assert(!partial.saveMessage(m));
     auto damaged=*PortduinoFS.files.at(path);
@@ -79,6 +79,6 @@ int main() {
     assert(!partial.saveMessage(m) && !partial.rewriteMessages());
     assert(*PortduinoFS.files.at(path)==damaged);
     // Empty explicit rewrite also commits a verified empty temporary file.
-    PortduinoFS.reset();GermesStore empty;assert(empty.rewriteMessages());
+    PortduinoFS.reset();HorizonStore empty;assert(empty.rewriteMessages());
     assert(PortduinoFS.files.at(path)->empty());
 }

@@ -1,4 +1,4 @@
-#include "germes/HzWalletGrant.h"
+#include "horizon/HzWalletGrant.h"
 #include <assert.h>
 using namespace HzWallet;
 struct V:GrantVerifier{bool yes=true;bool verify(const Grant&)const noexcept override{return yes;}};

@@ -1,4 +1,4 @@
-#include "germes/HzWalletUXPolicy.h"
+#include "horizon/HzWalletUXPolicy.h"
 #include <assert.h>
 using namespace HzWallet;
 int main(){assert(sendGate(true,false,true,false,true,10,50)==SendGate::SetPin);

@@ -103,7 +103,7 @@ PIN никогда не отправляется по радио и не зап�
   никогда не содержит команды начисления.
 
 ### W2 — persistence и ledger core (ядро политики добавлено, durable backend ещё впереди)
-- `src/germes/HzWalletLedger.h`: транзакционный state-machine seam с резервом исходящих сумм, PREPARED/READY/COMMITTED/SETTLED, атомарным изменением баланса вместе с dedupe record и fail-closed при неопределённой записи.
+- `src/horizon/HzWalletLedger.h`: транзакционный state-machine seam с резервом исходящих сумм, PREPARED/READY/COMMITTED/SETTLED, атомарным изменением баланса вместе с dedupe record и fail-closed при неопределённой записи.
 - Native host fixture проверяет повтор PREPARE/COMMIT/RECEIPT, конфликт одинакового ID с разным payload, insufficient funds и storage uncertainty; включён в `run_native.py`.
 - Добавлен `HzWalletJournal.h`: versioned fixed-size snapshot, CRC-32, проверка полей/дублирующихся transaction ID, выбор двух слотов по sequence, явная первичная инициализация только при Missing обоих слотов и fail-closed при ошибке/неопределённой замене.
 - Native fixture проверяет reopen, восстановление незавершённого sender transaction, persisted receiver credit, CRC corruption и storage uncertainty. Включён в `run_native.py`.

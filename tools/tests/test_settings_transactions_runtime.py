@@ -20,33 +20,33 @@ def function(source, name):
 
 class SettingsTransactions(unittest.TestCase):
     def test_actual_callbacks_failure_then_retry(self):
-        setup = (ROOT / 'src/germes/GermesSetupUI.cpp').read_text()
+        setup = (ROOT / 'src/horizon/HorizonSetupUI.cpp').read_text()
         source = r'''
-#include "germes/GermesConfig.h"
-#include "germes/GermesSecurity.h"
-#include "germes/GermesStrings.h"
-#include "germes/GermesBrand.h"
-#include "germes/GermesLang.h"
+#include "horizon/HorizonConfig.h"
+#include "horizon/HorizonSecurity.h"
+#include "horizon/HorizonStrings.h"
+#include "horizon/HorizonBrand.h"
+#include "horizon/HorizonLang.h"
 #include <cassert>
 #include <cstring>
 #include <functional>
 #include <string>
-using namespace GermesStrings;
+using namespace HorizonStrings;
 static bool saveOk=false;
-GermesConfig &GermesConfig::instance(){static GermesConfig c;return c;}
-bool GermesConfig::save() const {return saveOk;}
-std::string GermesConfig::meshLongName() const {return std::string(callsign) + " [" + std::to_string(group) + "]";}
-std::string GermesConfig::meshShortName() const {return std::string(callsign).substr(0, 4);}
-namespace GermesStrings {
+HorizonConfig &HorizonConfig::instance(){static HorizonConfig c;return c;}
+bool HorizonConfig::save() const {return saveOk;}
+std::string HorizonConfig::meshLongName() const {return std::string(callsign) + " [" + std::to_string(group) + "]";}
+std::string HorizonConfig::meshShortName() const {return std::string(callsign).substr(0, 4);}
+namespace HorizonStrings {
 const TimeoutEntry kTimeouts[]={{"0",0},{"60",60},{"120",120}};
 const uint8_t kTimeoutCount=3;
 void copyUtf8(char *dst,size_t cap,const char *src){strncpy(dst,src,cap-1);dst[cap-1]=0;}
 }
-namespace GermesBrand {
+namespace HorizonBrand {
 const char *const kNames[] = {"PTK","CFT"};
 const char *title(Id){return "brand";}
 }
-namespace GermesLang {
+namespace HorizonLang {
 static Lang active=Lang::RU;
 void set(Lang l){active=l;}
 }
@@ -76,9 +76,9 @@ struct View {
 };
 static bool hasCustomKey(View *,uint8_t){return false;}
 static int currentKeyIndex(View *,uint8_t){return 0;}
-struct GermesUI {
+struct HorizonUI {
     enum class SetSel {LANG,LOCK,CHANNELS,DISPLAY_SETTINGS};
-    View *view;explicit GermesUI(View *v):view(v){}
+    View *view;explicit HorizonUI(View *v):view(v){}
     Object *editName=nullptr,*editCall=nullptr,*editRank=nullptr,*editGroup=nullptr;
     Object *setDetailCh=nullptr,*setDetailName=nullptr,*setDetailKey=nullptr;
     Object *setBrightness=nullptr,*setTimeout=nullptr,*setOrientation=nullptr,*setTheme=nullptr,*setVbatScale=nullptr;
@@ -97,10 +97,10 @@ struct GermesUI {
 '''
         names = ('saveDossier', 'askBrand', 'askLanguage', 'cbSetApplyBattery',
                  'cbSetApplyDisplay', 'cbSetApplyChannelDetail', 'cbLockToggle', 'cbLockTimeout')
-        source += '\n'.join(function(setup, 'GermesUI::' + n) for n in names)
+        source += '\n'.join(function(setup, 'HorizonUI::' + n) for n in names)
         source += r'''
 int main(){
-    View view;GermesUI ui(&view);auto &cfg=GermesConfig::instance();
+    View view;HorizonUI ui(&view);auto &cfg=HorizonConfig::instance();
     Object target;lv_event_t event{&ui,&target};
     Object name,call,rank,group;name.text="New";call.text="Call";rank.value=2;group.value=3;
     ui.editName=&name;ui.editCall=&call;ui.editRank=&rank;ui.editGroup=&group;
@@ -119,32 +119,32 @@ int main(){
     group.value=4;ui.saveDossier();
     assert(view.owners==1 && view.announces==3 && ui.confirmed);
     ui.confirmed();assert(view.owners==2);
-    saveOk=false;ui.askLanguage();ui.confirmed();assert(cfg.lang==0 && GermesLang::active==GermesLang::Lang::RU);
-    saveOk=true;ui.askLanguage();ui.confirmed();assert(cfg.lang==1 && GermesLang::active==GermesLang::Lang::EN);
+    saveOk=false;ui.askLanguage();ui.confirmed();assert(cfg.lang==0 && HorizonLang::active==HorizonLang::Lang::RU);
+    saveOk=true;ui.askLanguage();ui.confirmed();assert(cfg.lang==1 && HorizonLang::active==HorizonLang::Lang::EN);
     saveOk=false;ui.askBrand();ui.confirmed();assert(cfg.brand==0);
     saveOk=true;ui.askBrand();ui.confirmed();assert(cfg.brand==1);
     Object scale;scale.value=1100;ui.setVbatScale=&scale;saveOk=false;
-    int screens=ui.screens;GermesUI::cbSetApplyBattery(&event);assert(cfg.vbatScale==1000 && ui.screens==screens);
-    saveOk=true;GermesUI::cbSetApplyBattery(&event);assert(cfg.vbatScale==1100 && ui.screens==screens+1);
+    int screens=ui.screens;HorizonUI::cbSetApplyBattery(&event);assert(cfg.vbatScale==1000 && ui.screens==screens);
+    saveOk=true;HorizonUI::cbSetApplyBattery(&event);assert(cfg.vbatScale==1100 && ui.screens==screens+1);
     target.value=3;saveOk=false;int opens=ui.opens;
-    GermesUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==300 && ui.opens==opens);
-    target.value=3;saveOk=true;GermesUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==600 && ui.opens==opens);
+    HorizonUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==300 && ui.opens==opens);
+    target.value=3;saveOk=true;HorizonUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==600 && ui.opens==opens);
     target.checked=true;saveOk=false;opens=ui.opens;
-    GermesUI::cbLockToggle(&event);assert(!cfg.lockEnabled && !target.checked && ui.opens==opens);
-    target.checked=true;saveOk=true;GermesUI::cbLockToggle(&event);assert(cfg.lockEnabled && ui.lastTouchMs==100);
+    HorizonUI::cbLockToggle(&event);assert(!cfg.lockEnabled && !target.checked && ui.opens==opens);
+    target.checked=true;saveOk=true;HorizonUI::cbLockToggle(&event);assert(cfg.lockEnabled && ui.lastTouchMs==100);
     Object channel,key;channel.value=3;key.value=0xff;ui.setDetailCh=&channel;ui.setDetailKey=&key;ui.setDetailKind=1;
-    saveOk=false;GermesUI::cbSetApplyChannelDetail(&event);
+    saveOk=false;HorizonUI::cbSetApplyChannelDetail(&event);
     assert(cfg.groupCh==1 && !view.refreshes && !view.channels && !ui.channelsDirty);
-    saveOk=true;GermesUI::cbSetApplyChannelDetail(&event);assert(cfg.groupCh==3 && view.refreshes==1 && view.channels==1);
+    saveOk=true;HorizonUI::cbSetApplyChannelDetail(&event);assert(cfg.groupCh==3 && view.refreshes==1 && view.channels==1);
     Object timeout,orientation;timeout.value=2;orientation.value=1;ui.setTimeout=&timeout;ui.setOrientation=&orientation;
     event.target=&timeout;
-    saveOk=false;int changes=view.driver.changes;GermesUI::cbSetApplyDisplay(&event);
+    saveOk=false;int changes=view.driver.changes;HorizonUI::cbSetApplyDisplay(&event);
     assert(cfg.timeoutSec==60 && cfg.orientation==0 && ui.displayDirty && view.driver.changes==changes);
-    timeout.value=2;saveOk=true;GermesUI::cbSetApplyDisplay(&event);
+    timeout.value=2;saveOk=true;HorizonUI::cbSetApplyDisplay(&event);
     assert(cfg.timeoutSec==120 && !ui.displayDirty && view.driver.changes==changes);
-#if !GERMES_PANEL_RGB
+#if !HORIZON_PANEL_RGB
     event.target=&orientation;
-    saveOk=true;GermesUI::cbSetApplyDisplay(&event);
+    saveOk=true;HorizonUI::cbSetApplyDisplay(&event);
     assert(cfg.orientation==0 && ui.confirmed && orientation.value==0);
     saveOk=false;ui.confirmed();assert(cfg.orientation==0);
     saveOk=true;ui.confirmed();assert(cfg.orientation==1);
@@ -155,8 +155,8 @@ int main(){
             tmp = Path(directory)
             (tmp / 'main.cpp').write_text(source)
             for panel in ('35', '50'):
-                flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-DGERMES_PANEL_' + panel]
-                if os.getenv('GERMES_CHAT_SANITIZE') == '1':
+                flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-DHORIZON_PANEL_' + panel]
+                if os.getenv('HORIZON_CHAT_SANITIZE') == '1':
                     flags += ['-O1', '-g', '-fno-pie', '-no-pie', '-fsanitize=address,undefined']
                 subprocess.run(['g++', *flags, '-I', str(ROOT / 'src'), str(tmp / 'main.cpp'), '-o', str(tmp / 'test')], check=True)
                 subprocess.run([str(tmp / 'test')], check=True)

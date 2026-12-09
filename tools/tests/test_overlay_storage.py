@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tools/tests/fixtures/overlay"
 OVERLAY = ROOT / "fw/overlay.py"
 
-spec = importlib.util.spec_from_file_location("germes_overlay_storage_test", OVERLAY)
+spec = importlib.util.spec_from_file_location("horizon_overlay_storage_test", OVERLAY)
 overlay = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(overlay)
 STOCK_NODEDB = gzip.decompress((FIXTURES / "NodeDB.cpp.gz").read_bytes())
@@ -89,12 +89,12 @@ class OverlayStorage(unittest.TestCase):
         self.warm = self.fw / "src/mesh/WarmNodeStore.cpp"
         self.crypto = self.fw / "src/mesh/CryptoEngine.cpp"
         self.text_module = self.fw / "src/modules/TextMessageModule.cpp"
-        self.fs_backup = Path(str(self.fs) + ".stock-germes")
-        self.node_backup = Path(str(self.node) + ".stock-germes")
-        self.legacy_backup = Path(str(self.legacy) + ".stock-germes")
-        self.warm_backup = Path(str(self.warm) + ".stock-germes")
-        self.crypto_backup = Path(str(self.crypto) + ".stock-germes")
-        self.text_backup = Path(str(self.text_module) + ".stock-germes")
+        self.fs_backup = Path(str(self.fs) + ".stock-horizon")
+        self.node_backup = Path(str(self.node) + ".stock-horizon")
+        self.legacy_backup = Path(str(self.legacy) + ".stock-horizon")
+        self.warm_backup = Path(str(self.warm) + ".stock-horizon")
+        self.crypto_backup = Path(str(self.crypto) + ".stock-horizon")
+        self.text_backup = Path(str(self.text_module) + ".stock-horizon")
 
     def tearDown(self):
         self.directory.cleanup()
@@ -151,7 +151,7 @@ class OverlayStorage(unittest.TestCase):
         save = function(patched, "bool NodeDB::saveToDisk(int saveWhat)")
         self.assertNotIn("fsFormat(", save)
         self.assertIn("filesystemStillReadable()", save)
-        self.assertIn("GermesStorageFault::noteRadioSaveFailure()", save)
+        self.assertIn("HorizonStorageFault::noteRadioSaveFailure()", save)
         node_save = function(patched, "bool NodeDB::saveNodeDatabaseToDisk()")
         proto_save = function(patched, "bool NodeDB::saveProto(")
         self.assertIn(overlay.NODEDB_SIZE_SAFE.decode(), node_save)
@@ -163,7 +163,7 @@ class OverlayStorage(unittest.TestCase):
         self.assertIn(overlay.NODEDB_AUTO_RESET_SAFE.decode(), load)
         self.assertNotIn('rmDir("/prefs")', load)
         self.assertIn(overlay.NODEDB_BOOT_SAVE_SAFE.decode(), constructor)
-        self.assertLess(constructor.index("nodeDBSelfCare();"), constructor.index("germesNodeDBGate.finishBoot();"))
+        self.assertLess(constructor.index("nodeDBSelfCare();"), constructor.index("horizonNodeDBGate.finishBoot();"))
         self.assertIn(overlay.FS_SAFE, self.fs.read_bytes())
         # The whole checked file, not only a snippet, round-trips to the pin.
         self.assertEqual(overlay.replace_checked(self.node.read_bytes(), overlay.NODEDB_PATCHES, reverse=True), STOCK_NODEDB)
@@ -188,7 +188,7 @@ class OverlayStorage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'NodeDB.cpp'
             path.write_bytes(overlay.replace_checked(STOCK_NODEDB, overlay.NODEDB_PREVIOUS_BOOT_PATCHES))
-            Path(str(path) + '.stock-germes').write_bytes(STOCK_NODEDB)
+            Path(str(path) + '.stock-horizon').write_bytes(STOCK_NODEDB)
             item = overlay.prepare_managed(str(path), overlay.NODEDB_SHA256, overlay.NODEDB_PATCHES,
                                            previous=(overlay.NODEDB_PREVIOUS_BOOT_PATCHES,))
             overlay.apply_managed(item, False)
@@ -215,9 +215,9 @@ class OverlayStorage(unittest.TestCase):
             self.skipTest("g++ unavailable")
         # Preprocess the exact overlay conditionals without their includes.
         node = overlay.NODEDB_GUARD_INCLUDE_SAFE.decode()
-        node = node[node.index("#if !defined(ARCH_ESP32)"):node.index('#include "germes/GermesNodeDBGuard.h"')]
+        node = node[node.index("#if !defined(ARCH_ESP32)"):node.index('#include "horizon/HorizonNodeDBGuard.h"')]
         warm = overlay.WARM_INCLUDE_SAFE.decode()
-        warm = warm[warm.index("#if !defined(ARCH_ESP32)"):warm.index('#include "germes/GermesNodeDBGuard.h"')]
+        warm = warm[warm.index("#if !defined(ARCH_ESP32)"):warm.index('#include "horizon/HorizonNodeDBGuard.h"')]
         cases = (([], False, False), (["-DARCH_ESP32"], False, False),
                  (["-DFSCom=LittleFS"], False, False), (["-DARCH_ESP32", "-DFSCom=LittleFS"], True, True),
                  (["-DARCH_ESP32", "-DFSCom=LittleFS", "-DMESHTASTIC_ENCRYPTED_STORAGE"], False, True),
@@ -242,17 +242,17 @@ class OverlayStorage(unittest.TestCase):
             original_warm, original_legacy = warm.read_bytes(), legacy.read_bytes()
             original_crypto, original_text = crypto.read_bytes(), text_module.read_bytes()
             # Simulate a user upgrading the previous version of this overlay.
-            Path(str(fs) + ".stock-germes").write_bytes(original_fs)
+            Path(str(fs) + ".stock-horizon").write_bytes(original_fs)
             fs.write_bytes(original_fs.replace(overlay.FS_OLD, overlay.FS_SAFE))
             result = run_overlay(fw)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for source in (node, warm, legacy, crypto, text_module):
                 self.assertNotIn(b"\n", source.read_bytes().replace(b"\r\n", b""))
-            self.assertEqual(Path(str(node) + ".stock-germes").read_bytes(), original_node)
-            self.assertEqual(Path(str(warm) + ".stock-germes").read_bytes(), original_warm)
-            self.assertEqual(Path(str(legacy) + ".stock-germes").read_bytes(), original_legacy)
-            self.assertEqual(Path(str(crypto) + ".stock-germes").read_bytes(), original_crypto)
-            self.assertEqual(Path(str(text_module) + ".stock-germes").read_bytes(), original_text)
+            self.assertEqual(Path(str(node) + ".stock-horizon").read_bytes(), original_node)
+            self.assertEqual(Path(str(warm) + ".stock-horizon").read_bytes(), original_warm)
+            self.assertEqual(Path(str(legacy) + ".stock-horizon").read_bytes(), original_legacy)
+            self.assertEqual(Path(str(crypto) + ".stock-horizon").read_bytes(), original_crypto)
+            self.assertEqual(Path(str(text_module) + ".stock-horizon").read_bytes(), original_text)
             result = run_overlay(fw, "--revert")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(fs.read_bytes(), original_fs)
@@ -273,7 +273,7 @@ class OverlayStorage(unittest.TestCase):
                 with self.subTest(version=label, crlf=crlf), tempfile.TemporaryDirectory(prefix="gm-overlay-upgrade-") as directory:
                     fw = make_fw(Path(directory) / "fw", crlf=crlf)
                     node = fw / "src/mesh/NodeDB.cpp"
-                    backup = Path(str(node) + ".stock-germes")
+                    backup = Path(str(node) + ".stock-horizon")
                     stock = node.read_bytes()
                     normalized, newline = overlay.normalized_source(stock, str(node))
                     previous = overlay.replace_checked(normalized, patches).replace(b"\n", newline)
@@ -305,7 +305,7 @@ class OverlayStorage(unittest.TestCase):
         self.node.write_bytes(STOCK_NODEDB + b"\nvoid unexpected() { fsFormat(); }\n")
         result = self.reject_without_changes("--force")
         self.assertIn("NodeDB.cpp", result.stderr)
-        self.assertFalse((self.fw / "src/germes").exists())
+        self.assertFalse((self.fw / "src/horizon").exists())
         self.node.write_bytes(STOCK_NODEDB)
         self.fs.write_bytes(STOCK_FS.replace(overlay.FS_OLD, overlay.FS_OLD + b"\n" + overlay.FS_OLD))
         result = self.reject_without_changes("--force", "--dry-run")
@@ -357,11 +357,11 @@ class OverlayStorage(unittest.TestCase):
             with self.subTest(which=which), tempfile.TemporaryDirectory(prefix="gm-overlay-backup-") as directory:
                 fw = make_fw(Path(directory) / "fw")
                 self.assertEqual(run_overlay(fw).returncode, 0)
-                target = fw / {"fs": "src/FSCommon.h.stock-germes", "node": "src/mesh/NodeDB.cpp.stock-germes",
-                               "legacy": "src/mesh/NodeDBLegacyMigration.cpp.stock-germes",
-                               "warm": "src/mesh/WarmNodeStore.cpp.stock-germes",
-                               "crypto": "src/mesh/CryptoEngine.cpp.stock-germes",
-                               "text": "src/modules/TextMessageModule.cpp.stock-germes"}[which.split("-")[0]]
+                target = fw / {"fs": "src/FSCommon.h.stock-horizon", "node": "src/mesh/NodeDB.cpp.stock-horizon",
+                               "legacy": "src/mesh/NodeDBLegacyMigration.cpp.stock-horizon",
+                               "warm": "src/mesh/WarmNodeStore.cpp.stock-horizon",
+                               "crypto": "src/mesh/CryptoEngine.cpp.stock-horizon",
+                               "text": "src/modules/TextMessageModule.cpp.stock-horizon"}[which.split("-")[0]]
                 if which.endswith("bad"):
                     target.write_bytes(b"local user data, not a stock backup\n")
                 else:
@@ -426,8 +426,8 @@ except (OSError, ValueError) as e:
                     target = fw / relative
                     stock = before[relative][1]  # exact input bytes, independent of checkout line endings
                     self.assertEqual(target.read_bytes(), stock)
-                    self.assertEqual(Path(str(target) + ".stock-germes").read_bytes(), stock)
-                    self.assertFalse(list(fw.rglob(".germes-overlay-*")))
+                    self.assertEqual(Path(str(target) + ".stock-horizon").read_bytes(), stock)
+                    self.assertFalse(list(fw.rglob(".horizon-overlay-*")))
                     reverted = run_overlay(fw, "--revert")
                     self.assertEqual(reverted.returncode, 0, reverted.stdout + reverted.stderr)
                     self.assertEqual(snapshot(fw), before)
@@ -495,7 +495,7 @@ except (OSError, ValueError) as e:
         (tmp / "harness.cpp").write_text(source, encoding="utf-8")
         binary = tmp / "safefile-test"
         flags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror"]
-        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+        if os.environ.get("HORIZON_STORAGE_SANITIZE") == "1":
             flags += ["-O1", "-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
         result = subprocess.run([cxx, *flags, "-I", str(tmp), "-I", str(FIXTURES / "safe_file_host"),
                                  "-I", str(ROOT / "src"), str(tmp / "SafeFile.cpp"), str(tmp / "harness.cpp"),
@@ -543,7 +543,7 @@ except (OSError, ValueError) as e:
         self.assertEqual(hashlib.sha256((crc_source.parent / "ErriezCRC32.h").read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
                          "7831a70b7759d5e0e3eca9c2b5e218f0d9e82b189a0c37cb9c94a4dd6a736ed5")
         flags = ["-O1", "-g", "-fno-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"] \
-            if os.environ.get("GERMES_STORAGE_SANITIZE") == "1" else []
+            if os.environ.get("HORIZON_STORAGE_SANITIZE") == "1" else []
         obj = tmp / "crc.o"
         result = subprocess.run([cc, "-std=c11", *flags, "-c", str(crc_source), "-o", str(obj)],
                                 capture_output=True, text=True)
@@ -554,7 +554,7 @@ except (OSError, ValueError) as e:
             cxxflags += ["-no-pie"]
         result = subprocess.run([cxx, *cxxflags, *flags, "-I", str(tmp), "-I", str(FIXTURES / "warm_host"),
                                  "-I", str(ROOT / "src"), str(tmp / "SafeFile.cpp"), str(source), str(obj),
-                                 str(ROOT / "src/germes/GermesStorageFault.cpp"), "-Wl,--wrap=stat", "-o", str(binary)],
+                                 str(ROOT / "src/horizon/HorizonStorageFault.cpp"), "-Wl,--wrap=stat", "-o", str(binary)],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         cases = ("fresh", "valid", "empty-valid", "legacy-v1", "legacy-v2", "no-mount", "root-open-fail",
@@ -611,14 +611,14 @@ except (OSError, ValueError) as e:
         source.write_text(template, encoding="utf-8")
         flags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror",
                  "-Wno-missing-field-initializers", "-Wno-sign-compare", "-Wno-unused-parameter"]
-        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+        if os.environ.get("HORIZON_STORAGE_SANITIZE") == "1":
             flags += ["-O1", "-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
         # Compile both with and without the upstream optional warm tier.
         for warm in (0, 4):
             binary = tmp / f"retention-{warm}"
             result = subprocess.run([cxx, *flags, f"-DWARM_NODE_COUNT={warm}", "-I", str(tmp / "nanopb"),
                                      "-I", str(FIXTURES / "warm_host"), "-I", str(ROOT / "src"), "-I", str(tmp),
-                                     str(source), str(ROOT / "src/germes/GermesStorageFault.cpp"), "-o", str(binary)],
+                                     str(source), str(ROOT / "src/horizon/HorizonStorageFault.cpp"), "-o", str(binary)],
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             cases = ["cleanup", "full", "low-memory", "space", "invalid-inbound", "self-full", "self-over", "self-key-mismatch",
@@ -676,7 +676,7 @@ except (OSError, ValueError) as e:
         harness = tmp / "harness.cpp"
         harness.write_text(template, encoding="utf-8")
         flags = ["-DPB_ENABLE_MALLOC=1", "-DPB_VALIDATE_UTF8=1"]
-        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+        if os.environ.get("HORIZON_STORAGE_SANITIZE") == "1":
             flags += ["-O1", "-g", "-fno-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
         objects = []
         for name in ("pb_common", "pb_decode", "pb_encode"):
@@ -689,11 +689,11 @@ except (OSError, ValueError) as e:
         binary = tmp / "node-load-test"
         cxxflags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror",
                     "-Wno-missing-field-initializers", "-Wno-sign-compare"]
-        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+        if os.environ.get("HORIZON_STORAGE_SANITIZE") == "1":
             cxxflags += ["-no-pie"]
         result = subprocess.run([cxx, *cxxflags, *flags, "-I", str(FIXTURES / "load_host"),
                                  "-I", str(ROOT / "src"), "-I", str(tmp), "-I", str(tmp / "nanopb"),
-                                 str(harness), str(ROOT / "src/germes/GermesStorageFault.cpp"),
+                                 str(harness), str(ROOT / "src/horizon/HorizonStorageFault.cpp"),
                                  *map(str, sorted((tmp / "meshtastic").glob("*.cpp"))), *objects,
                                  "-Wl,--wrap=stat", "-o", str(binary)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -757,10 +757,10 @@ except (OSError, ValueError) as e:
         binary = Path(self.directory.name) / "save"
         source.write_text(template, encoding="utf-8")
         flags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror", "-pthread"]
-        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+        if os.environ.get("HORIZON_STORAGE_SANITIZE") == "1":
             flags += ["-O1", "-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
         result = subprocess.run([cxx, *flags, "-I", str(ROOT / "src"), str(source),
-                                 str(ROOT / "src/germes/GermesStorageFault.cpp"), "-o", str(binary)],
+                                 str(ROOT / "src/horizon/HorizonStorageFault.cpp"), "-o", str(binary)],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for case in ("success", "retry1", "retry2", "readable", "unreadable", "power-start", "power-zero-mask",
@@ -786,10 +786,10 @@ except (OSError, ValueError) as e:
         binary = Path(self.directory.name) / "save-node-full"
         source.write_text(template.replace(marker, body), encoding="utf-8")
         flags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror"]
-        if os.environ.get("GERMES_STORAGE_SANITIZE") == "1":
+        if os.environ.get("HORIZON_STORAGE_SANITIZE") == "1":
             flags += ["-O1", "-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
         result = subprocess.run([cxx, *flags, "-I", str(ROOT / "src"), str(source),
-                                 str(ROOT / "src/germes/GermesStorageFault.cpp"), "-o", str(binary)],
+                                 str(ROOT / "src/horizon/HorizonStorageFault.cpp"), "-o", str(binary)],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for case in ("success", "licensed", "no-key", "xmodem", "deferred", "denied", "power", "size",

@@ -1,6 +1,6 @@
 """Real Tk/Service Center smoke test when a display is available (no serial device).
 
-Set GERMES_REQUIRE_TK=1 in graphical CI to treat missing Tk/display as failure.
+Set HORIZON_REQUIRE_TK=1 in graphical CI to treat missing Tk/display as failure.
 The same checks run inside the frozen Service Center with --self-test.
 """
 import os
@@ -18,7 +18,7 @@ class TkSmoke(unittest.TestCase):
         try:
             import tkinter as tk
         except ImportError as exc:
-            if os.environ.get("GERMES_REQUIRE_TK") == "1":
+            if os.environ.get("HORIZON_REQUIRE_TK") == "1":
                 self.fail(f"Tk unavailable: {exc}")
             self.skipTest(f"Tk unavailable: {exc}")
         import flasher_gui
@@ -27,7 +27,7 @@ class TkSmoke(unittest.TestCase):
             with patch.object(flasher_gui.flasher, "list_serial_ports", return_value=([], None)):
                 app = flasher_gui.App()
         except tk.TclError as exc:
-            if os.environ.get("GERMES_REQUIRE_TK") == "1":
+            if os.environ.get("HORIZON_REQUIRE_TK") == "1":
                 self.fail(f"Tk display unavailable: {exc}")
             self.skipTest(f"Tk display unavailable: {exc}")
         try:

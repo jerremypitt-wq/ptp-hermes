@@ -58,7 +58,7 @@ firmware cannot resolve them locally.
 
 - Intercepts stable Dossier2 and retired numeric Dossier frames before chat history; legacy frames are dropped.
 - Malformed Dossier2 payloads are ignored; unknown but valid stable IDs are preserved.
-- Persists stable rank/group IDs in `/germes.dos` v3 rows.
+- Persists stable rank/group IDs in `/horizon.dos` v3 rows.
 - Does not migrate legacy dossier files; coordinated reflashing is the rollout assumption.
 - C++ host tests verify shared rank mapping and that Horizon/custom group keys
   cannot be mistaken for Hermes group indexes.
@@ -78,7 +78,7 @@ unknown stable group.
 The host receive-path harness now includes the Dossier2 codec declaration,
 versioned prefix constants, and a stable-key persistence stub. This keeps the
 extracted production receive methods compiling against the same interface as
-GermesStore without pretending the fixture performs LittleFS persistence.
+HorizonStore without pretending the fixture performs LittleFS persistence.
 
 The Windows desktop test failure was an accidental literal backslash-n inserted
 between the embedded-package button and package-info label during a GUI edit.

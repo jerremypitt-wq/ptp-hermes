@@ -1,5 +1,5 @@
 // Реальные методы вида и отбор контактов вставляются хост-тестом ниже.
-#include "germes/IHzNodeSource.h"
+#include "horizon/IHzNodeSource.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -14,10 +14,10 @@ static time_t fakeTime(time_t *out) { if (out) *out = fakeEpoch; return fakeEpoc
 #define time fakeTime
 constexpr uint32_t secs_until_offline = 900;
 
-struct GermesDossierInfo { char callsign[32]{}; };
+struct HorizonDossierInfo { char callsign[32]{}; };
 struct FakeStore {
-    std::map<uint32_t, GermesDossierInfo> entries;
-    const GermesDossierInfo *findDossier(uint32_t id) const {
+    std::map<uint32_t, HorizonDossierInfo> entries;
+    const HorizonDossierInfo *findDossier(uint32_t id) const {
         auto it = entries.find(id);
         return it == entries.end() ? nullptr : &it->second;
     }
@@ -34,12 +34,12 @@ struct FakeSource : IHzNodeSource {
         if (visitor) for (const auto &e : entries) visitor(ctx, e.second);
     }
 };
-struct GermesConfig {
+struct HorizonConfig {
     std::set<uint32_t> favorites;
-    static GermesConfig &instance() { static GermesConfig config; return config; }
+    static HorizonConfig &instance() { static HorizonConfig config; return config; }
     bool isFavorite(uint32_t id) const { return favorites.count(id) != 0; }
 };
-class GermesView {
+class HorizonView {
 public:
     const IHzNodeSource *nodeSource = nullptr;
     uint32_t ownNode = 1, actTime = 0;
@@ -62,14 +62,14 @@ public:
     uint8_t nodeHopLimit(uint32_t) const;
 };
 struct Row { uint32_t id, lh; bool fav; };
-class GermesUI {
+class HorizonUI {
 public:
-    GermesView *view = nullptr;
+    HorizonView *view = nullptr;
     uint8_t contactsFilter = 0;
     std::vector<Row> filtered() const {
         static const uint32_t kContactFreshSec = 10 * 60;
         std::vector<Row> rows;
-        GermesConfig &cfg = GermesConfig::instance();
+        HorizonConfig &cfg = HorizonConfig::instance();
         // @CONTACT_LOOP@
         // @CONTACT_SORT@
         return rows;
@@ -106,9 +106,9 @@ int main()
     source.entries[8] = node(8, fakeEpoch - 1, true, true, "", "short");
     source.entries[2].channel = 4;
     source.entries[2].hopsAway = 2;
-    GermesView view; view.nodeSource = &source; view.group = {2, 4};
-    GermesConfig::instance().favorites = {4, 6};
-    GermesUI ui; ui.view = &view;
+    HorizonView view; view.nodeSource = &source; view.group = {2, 4};
+    HorizonConfig::instance().favorites = {4, 6};
+    HorizonUI ui; ui.view = &view;
 
     // Список строится по настоящему коду UI: избранные первыми, остальные
     // только с именем, моделью и активностью за 10 минут; далее фильтры.

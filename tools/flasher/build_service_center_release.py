@@ -12,7 +12,7 @@ from build_firmware_catalog import build_catalog
 def stage_release_catalog(packages_dir, catalog_dir):
     source = Path(packages_dir).resolve()
     target = Path(catalog_dir).resolve()
-    packages = sorted(source.glob("germes-*.zip"))
+    packages = sorted(source.glob("horizon-*.zip"))
     if not packages:
         raise ValueError(
             f"No firmware ZIPs found in {source}. Build both 3.5-inch and 5-inch "

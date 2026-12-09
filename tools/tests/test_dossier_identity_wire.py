@@ -9,8 +9,8 @@ if not COMPILER:
 source=r"""
 #include <cassert>
 #include <cstring>
-#include "src/germes/HzDossierIdentity.h"
-#include "src/germes/HzDossierProfileMap.h"
+#include "src/horizon/HzDossierIdentity.h"
+#include "src/horizon/HzDossierProfileMap.h"
 int main() {
   using namespace HzDossierIdentity;
   char wire[221]{};

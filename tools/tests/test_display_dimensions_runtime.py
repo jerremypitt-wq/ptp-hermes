@@ -9,66 +9,66 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
+SOURCE = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
 
 
 def view_factory():
-    start = SOURCE.index("GermesView &GermesView::instance(void)")
+    start = SOURCE.index("HorizonView &HorizonView::instance(void)")
     return SOURCE[start:SOURCE.index("\n}\n", start) + 3]
 
 
 HARNESS = r'''
-#include "germes/GermesBoard.h"
+#include "horizon/HorizonBoard.h"
 #include <cassert>
 #include <cstdint>
 #include "Wire.h"
 #define ILOG_INFO(...) ((void)0)
 TwoWire Wire, Wire1;
-namespace GermesI2cBus { bool begin(){return true;} }
-namespace GermesPanelCtrl {
-int16_t width() { return GermesBoard::nativeWidth(); }
-int16_t height() { return GermesBoard::nativeHeight(); }
+namespace HorizonI2cBus { bool begin(){return true;} }
+namespace HorizonPanelCtrl {
+int16_t width() { return HorizonBoard::nativeWidth(); }
+int16_t height() { return HorizonBoard::nativeHeight(); }
 }
-struct GermesConfig {
+struct HorizonConfig {
     int orientation = 0, lang = 0, loads = 0;
     void load() { ++loads; }
-    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
+    static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
-struct GermesLang {
+struct HorizonLang {
     enum Lang { RUSSIAN = 0 };
     static void set(Lang) {}
 };
 struct DisplayDriver { uint16_t width, height; };
-DisplayDriver *germesCreateDisplayDriver(uint16_t width, uint16_t height) {
+DisplayDriver *horizonCreateDisplayDriver(uint16_t width, uint16_t height) {
     return new DisplayDriver{width, height};
 }
-struct GermesView {
-    static GermesView *gui;
-    static GermesView &instance();
+struct HorizonView {
+    static HorizonView *gui;
+    static HorizonView &instance();
     DisplayDriver *driver;
-    GermesView(void *, DisplayDriver *d) : driver(d) {}
-    ~GermesView() { delete driver; }
+    HorizonView(void *, DisplayDriver *d) : driver(d) {}
+    ~HorizonView() { delete driver; }
 };
-GermesView *GermesView::gui = nullptr;
+HorizonView *HorizonView::gui = nullptr;
 '''
 
 MAIN = r'''
 int main() {
-    auto &cfg = GermesConfig::instance();
+    auto &cfg = HorizonConfig::instance();
     for (int orientation = 0; orientation <= 1; ++orientation) {
         cfg.orientation = orientation;
-        auto &view = GermesView::instance();
-        assert(&view == &GermesView::instance());
+        auto &view = HorizonView::instance();
+        assert(&view == &HorizonView::instance());
         assert(cfg.loads == orientation + 1);
-#if GERMES_PANEL_RGB
+#if HORIZON_PANEL_RGB
         // Even a saved portrait preference from another device is ignored.
         assert(view.driver->width == 800 && view.driver->height == 480);
 #else
         assert(view.driver->width == (orientation ? 320 : 480));
         assert(view.driver->height == (orientation ? 480 : 320));
 #endif
-        delete GermesView::gui;
-        GermesView::gui = nullptr;
+        delete HorizonView::gui;
+        HorizonView::gui = nullptr;
     }
 }
 '''
@@ -87,8 +87,8 @@ extern TwoWire Wire, Wire1;
 
 class DisplayDimensions(unittest.TestCase):
     def test_35_menu_metrics_match_both_orientations(self):
-        board = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
-        ui = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
+        board = (ROOT / "src/horizon/HorizonBoard.cpp").read_text(encoding="utf-8")
+        ui = (ROOT / "src/horizon/HorizonUI.cpp").read_text(encoding="utf-8")
         self.assertIn("m.menuCols = (w > h) ? 4 : 2;", board)
         self.assertIn("m.menuRows = (w > h) ? 2 : 4;", board)
         self.assertIn("const int cols = m.menuCols;", ui)
@@ -96,27 +96,27 @@ class DisplayDimensions(unittest.TestCase):
         self.assertNotIn("isPortrait() ? m.menuRows : m.menuCols", ui)
 
     def test_compact_settings_reserve_footer_space(self):
-        ui = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
-        header = (ROOT / "src/germes/GermesUI.h").read_text(encoding="utf-8")
+        ui = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
+        header = (ROOT / "src/horizon/HorizonUI.h").read_text(encoding="utf-8")
         self.assertIn("setBody(bool reserveFooter = false)", header)
         self.assertIn("reserveFooter ? 56 : 2", ui)
         for name in ("buildSetChannelDetail", "buildSetDevice", "buildSetBattery", "buildSetPin"):
-            start = ui.index(f"void GermesUI::{name}(void)")
-            end = ui.find("\nvoid GermesUI::", start + 1)
+            start = ui.index(f"void HorizonUI::{name}(void)")
+            end = ui.find("\nvoid HorizonUI::", start + 1)
             body = ui[start:end if end >= 0 else len(ui)]
             self.assertIn("setBody(true)", body, name)
 
     def test_custom_channel_psk_is_preserved_by_default(self):
-        ui = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
+        ui = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
         self.assertIn('strcat(opts, "Не менять (текущий)")', ui)
         self.assertIn("return kSimpleKeyCount; // пользовательский PSK: по умолчанию не менять", ui)
         self.assertIn("if (key == kSimpleKeyCount)", ui)
         self.assertIn("key = 0xFF", ui)
 
     def test_time_apply_reopens_section_instead_of_appending_duplicate_widgets(self):
-        ui = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
-        start = ui.index("void GermesUI::cbTimeApply(lv_event_t *e)")
-        end = ui.find("\\nvoid GermesUI::", start + 1)
+        ui = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
+        start = ui.index("void HorizonUI::cbTimeApply(lv_event_t *e)")
+        end = ui.find("\\nvoid HorizonUI::", start + 1)
         callback = ui[start:end]
         self.assertIn("self->settingsOpen(SetSel::TIME);", callback)
         self.assertNotIn("self->buildSetTime();", callback)
@@ -135,9 +135,9 @@ class DisplayDimensions(unittest.TestCase):
             for panel in ("35", "50", "70"):
                 with self.subTest(panel=panel):
                     binary = tmp / ("view" + panel)
-                    cmd = [cxx, "-std=c++17", f"-DGERMES_PANEL_{panel}",
+                    cmd = [cxx, "-std=c++17", f"-DHORIZON_PANEL_{panel}",
                            "-I", str(tmp), "-I", str(ROOT / "src"), str(source),
-                           str(ROOT / "src/germes/GermesBoard.cpp"), "-o", str(binary)]
+                           str(ROOT / "src/horizon/HorizonBoard.cpp"), "-o", str(binary)]
                     compiled = subprocess.run(cmd, text=True, capture_output=True)
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     run = subprocess.run([str(binary)], text=True, capture_output=True)

@@ -12,8 +12,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tools/tests/fixtures/radio_boundary"
-VIEW = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
-STORE = (ROOT / "src/germes/GermesStore.cpp").read_text(encoding="utf-8")
+VIEW = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
+STORE = (ROOT / "src/horizon/HorizonStore.cpp").read_text(encoding="utf-8")
 
 
 def function(name, source=VIEW):
@@ -25,14 +25,14 @@ def function(name, source=VIEW):
 def harness():
     # Contiguous chunks retain #ifdefs and both overloads; individual methods
     # are taken verbatim. The surrounding View/controller are host doubles.
-    receive = VIEW[VIEW.index("void GermesView::addOrUpdateNode("):VIEW.index("void GermesView::syncGroupContacts(")]
-    removal = VIEW[VIEW.index("void GermesView::removeNode("):VIEW.index("void GermesView::newMessage(")]
-    methods = "\n".join((receive, removal, function("GermesView::applyOwnerFromDossier"),
-                          function("GermesView::pushOwnerFromDossier"), function("GermesView::resetNodeDb")))
+    receive = VIEW[VIEW.index("void HorizonView::addOrUpdateNode("):VIEW.index("void HorizonView::syncGroupContacts(")]
+    removal = VIEW[VIEW.index("void HorizonView::removeNode("):VIEW.index("void HorizonView::newMessage(")]
+    methods = "\n".join((receive, removal, function("HorizonView::applyOwnerFromDossier"),
+                          function("HorizonView::pushOwnerFromDossier"), function("HorizonView::resetNodeDb")))
     template = (FIXTURES / "node_writer_harness.cpp").read_text(encoding="utf-8")
     if template.count("// @ACTUAL_METHODS@") != 1 or template.count("// @ACTUAL_STORE_METHODS@") != 1:
         raise ValueError("node writer harness must have exactly one insertion point for each source")
-    store_methods = "\n".join((function("GermesStore::dmConvo", STORE), function("GermesStore::findDmConvo", STORE)))
+    store_methods = "\n".join((function("HorizonStore::dmConvo", STORE), function("HorizonStore::findDmConvo", STORE)))
     return template.replace("// @ACTUAL_METHODS@", methods).replace("// @ACTUAL_STORE_METHODS@", store_methods)
 
 
@@ -50,38 +50,38 @@ class NodeWriterRuntime(unittest.TestCase):
                     with self.subTest(panel=panel, firmware=firmware):
                         binary = temp / f"writer-{panel}-{int(firmware)}"
                         cmd = [compiler, "-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror",
-                               "-DARDUINO_ARCH_ESP32", f"-DGERMES_PANEL_{panel}",
-                               "-DGERMES_PACKET_LINK" if firmware else "-DARCH_ESP32",
+                               "-DARDUINO_ARCH_ESP32", f"-DHORIZON_PANEL_{panel}",
+                               "-DHORIZON_PACKET_LINK" if firmware else "-DARCH_ESP32",
                                "-I", str(FIXTURES), "-I", str(ROOT / "src"),
-                               str(ROOT / "src/germes/GermesMeshtasticRadio.cpp"),
-                               str(ROOT / "src/germes/GermesMeshtasticRx.cpp"),
-                               str(ROOT / "src/germes/HzMemoryNodeCache.cpp"),
-                               str(ROOT / "src/germes/HzNodeRetentionAdvisor.cpp"), str(source), "-o", str(binary)]
+                               str(ROOT / "src/horizon/HorizonMeshtasticRadio.cpp"),
+                               str(ROOT / "src/horizon/HorizonMeshtasticRx.cpp"),
+                               str(ROOT / "src/horizon/HzMemoryNodeCache.cpp"),
+                               str(ROOT / "src/horizon/HzNodeRetentionAdvisor.cpp"), str(source), "-o", str(binary)]
                         built = subprocess.run(cmd, capture_output=True, text=True)
                         self.assertEqual(built.returncode, 0, built.stderr)
                         run = subprocess.run([str(binary)], capture_output=True, text=True)
                         self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_mutations_go_through_neutral_boundary(self):
-        header = (ROOT / "src/germes/GermesView.h").read_text(encoding="utf-8")
+        header = (ROOT / "src/horizon/HorizonView.h").read_text(encoding="utf-8")
         self.assertIn("nodeWriter = adapter", VIEW)
         self.assertNotIn("nodeStore", VIEW)
         self.assertNotIn("NodeRecord", VIEW + header)
         self.assertNotIn("NodeStore", header)
         self.assertIn("IHzNodeWriter *nodeWriter", header)
         for name in ("IHzNodeWriter.h", "IHzRadioRx.h"):
-            interface = (ROOT / "src/germes" / name).read_text(encoding="utf-8")
+            interface = (ROOT / "src/horizon" / name).read_text(encoding="utf-8")
             self.assertNotIn("meshtastic_", interface)
             self.assertNotIn('"graphics/', interface)
         self.assertIn("nodeWriter->upsertNode(", VIEW)
         self.assertIn("onRadioNodeRemoved(nodeNum)", VIEW)
         self.assertIn("radioTx->configureOwnerNames(", VIEW)  # явное действие пользователя
-        owner = function("GermesView::pushOwnerFromDossier")
+        owner = function("HorizonView::pushOwnerFromDossier")
         self.assertNotIn("hasContactName", owner)
         self.assertNotIn("findNode(", owner)  # отображаемая база не разрешает set_owner
         self.assertIn("radioTx->autoOwnerState(ownNode)", owner)
         self.assertIn("radioTx->tryAutoOwnerNames(ownNode", owner)
-        adapter = (ROOT / "src/germes/GermesMeshtasticRadio.cpp").read_text(encoding="utf-8")
+        adapter = (ROOT / "src/horizon/HorizonMeshtasticRadio.cpp").read_text(encoding="utf-8")
         self.assertIn("GmMeshtasticController::autoOwnerState(node)", adapter)  # перепроверка в транспорте
         self.assertIn("controller->requestReset(false, ownNode)", VIEW)
 

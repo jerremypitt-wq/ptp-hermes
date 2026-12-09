@@ -75,46 +75,46 @@ class FirmwareOverlayProfiles(unittest.TestCase):
                                          "--panel", panel, "--no-bootpatch"],
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                hdr = fw / "src/germes/germes_target.h"
+                hdr = fw / "src/horizon/horizon_target.h"
                 target = hdr.read_text(encoding="utf-8")
-                self.assertNotIn("// @GERMES_OVERLAY_PANEL@", target)
-                config = (fw / "src/germes/config.h").read_text(encoding="utf-8")
+                self.assertNotIn("// @HORIZON_OVERLAY_PANEL@", target)
+                config = (fw / "src/horizon/config.h").read_text(encoding="utf-8")
                 self.assertIn("class LGFX_ELECROW_ADV_" + panel, config)
                 # Адаптеры и нейтральные контракты должны попасть в дерево
                 # каждой панели. Экспериментальные кэш, журнал и RX-слой тоже
                 # копируются, но текущим видом/радио не используются.
-                for name in ("IHzRadioTx.h", "IHzRadioRx.h", "IHzNodeSource.h", "IHzNodeWriter.h", "GermesTimeSync.h",
-                             "GermesMeshtasticRadio.h", "GermesMeshtasticRadio.cpp",
-                             "GermesMeshtasticRx.h", "GermesMeshtasticRx.cpp",
+                for name in ("IHzRadioTx.h", "IHzRadioRx.h", "IHzNodeSource.h", "IHzNodeWriter.h", "HorizonTimeSync.h",
+                             "HorizonMeshtasticRadio.h", "HorizonMeshtasticRadio.cpp",
+                             "HorizonMeshtasticRx.h", "HorizonMeshtasticRx.cpp",
                              "HzMemoryNodeCache.h", "HzMemoryNodeCache.cpp",
                              "HzNodeRetentionAdvisor.h", "HzNodeRetentionAdvisor.cpp",
-                             "HzPeerJournal.h", "HzPeerJournal.cpp", "GermesNodeDBGuard.h", "GermesNodeDBSave.h",
-                             "GermesAtomicFile.h", "GermesStorageFault.h", "GermesStorageFault.cpp",
+                             "HzPeerJournal.h", "HzPeerJournal.cpp", "HorizonNodeDBGuard.h", "HorizonNodeDBSave.h",
+                             "HorizonAtomicFile.h", "HorizonStorageFault.h", "HorizonStorageFault.cpp",
                              "HzSx1262Rx.h", "HzSx1262Rx.cpp", "HzSx1262ResourceGuard.h",
                              "HzSx1262ResourceGuard.cpp", "HzSx1262RadioLibRx.h", "HzSx1262RadioLibRx.cpp"):
-                    self.assertEqual((fw / "src/germes" / name).read_bytes(),
-                                     (ROOT / "src/germes" / name).read_bytes(), name)
+                    self.assertEqual((fw / "src/horizon" / name).read_bytes(),
+                                     (ROOT / "src/horizon" / name).read_bytes(), name)
                 source = (f'#include "{hdr.as_posix()}"\n'
-                          f'#if !defined(GERMES_PACKET_LINK) || !defined(GERMES_PANEL_{panel})\n#error wrong profile\n#endif\n'
-                          f'#if GERMES_PANEL_RGB != {int(panel != "35")}\n#error wrong display family\n#endif\n')
+                          f'#if !defined(HORIZON_PACKET_LINK) || !defined(HORIZON_PANEL_{panel})\n#error wrong profile\n#endif\n'
+                          f'#if HORIZON_PANEL_RGB != {int(panel != "35")}\n#error wrong display family\n#endif\n')
                 preprocessed = subprocess.run([cxx, "-std=c++17", "-E", "-x", "c++", "-"], input=source,
                                               text=True, capture_output=True)
                 self.assertEqual(preprocessed.returncode, 0, preprocessed.stderr)
                 wrong = "50" if panel == "35" else "35"
-                conflict = subprocess.run([cxx, "-std=c++17", "-DGERMES_PANEL_" + wrong, "-E", "-x", "c++", "-"],
+                conflict = subprocess.run([cxx, "-std=c++17", "-DHORIZON_PANEL_" + wrong, "-E", "-x", "c++", "-"],
                                           input=source, text=True, capture_output=True)
                 self.assertNotEqual(conflict.returncode, 0)
-                rgb_conflict = subprocess.run([cxx, "-std=c++17", "-DGERMES_PANEL_RGB=" + str(int(panel == "35")),
+                rgb_conflict = subprocess.run([cxx, "-std=c++17", "-DHORIZON_PANEL_RGB=" + str(int(panel == "35")),
                                                "-E", "-x", "c++", "-"], input=source, text=True, capture_output=True)
                 self.assertNotEqual(rgb_conflict.returncode, 0)
             self.assertIn("FSCom.begin(false)", (fw / "src/FSCommon.h").read_text())
-            self.assertTrue((fw / "src/FSCommon.h.stock-germes").is_file())
-            self.assertIn("GermesStorageFault::noteRadioSaveFailure", (fw / "src/mesh/NodeDB.cpp").read_text())
-            self.assertTrue((fw / "src/mesh/NodeDB.cpp.stock-germes").is_file())
+            self.assertTrue((fw / "src/FSCommon.h.stock-horizon").is_file())
+            self.assertIn("HorizonStorageFault::noteRadioSaveFailure", (fw / "src/mesh/NodeDB.cpp").read_text())
+            self.assertTrue((fw / "src/mesh/NodeDB.cpp.stock-horizon").is_file())
             self.assertNotIn('printBytes("Attempt encrypt with shared_key', (fw / "src/mesh/CryptoEngine.cpp").read_text())
             self.assertNotIn('msg=%.*s', (fw / "src/modules/TextMessageModule.cpp").read_text())
-            self.assertTrue((fw / "src/mesh/CryptoEngine.cpp.stock-germes").is_file())
-            self.assertTrue((fw / "src/modules/TextMessageModule.cpp.stock-germes").is_file())
+            self.assertTrue((fw / "src/mesh/CryptoEngine.cpp.stock-horizon").is_file())
+            self.assertTrue((fw / "src/modules/TextMessageModule.cpp.stock-horizon").is_file())
 
 
 if __name__ == "__main__":

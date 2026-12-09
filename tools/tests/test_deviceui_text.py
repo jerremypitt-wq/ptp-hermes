@@ -53,7 +53,7 @@ class TextPatch(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         patch.prepare(root, manager)
                     header.write_bytes(good)
-                    backup = Path(str(header) + '.stock-germes')
+                    backup = Path(str(header) + '.stock-horizon')
                     backup.write_bytes(b'corrupt')
                     with self.assertRaises(ValueError):
                         patch.prepare(root, manager, revert=True)
@@ -149,7 +149,7 @@ int main(){
                     manager.apply_managed(item, False)
                 shutil.copy(FIX / 'ILogEntry.h', root / 'include/util/ILogEntry.h')
                 source = (root / 'source/graphics/common/ViewController.cpp').read_text()
-                start = source.index('        // Germes: protobuf bytes')
+                start = source.index('        // Horizon: protobuf bytes')
                 end = source.index('        break;', start)
                 # Include invalid-channel break in a real switch, stop after log write.
                 end = source.index('        break;\n    }\n    case meshtastic_PortNum_POSITION_APP', start)
@@ -158,7 +158,7 @@ int main(){
                 cpp = root / 'test.cpp'
                 cpp.write_text(harness)
                 flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror']
-                if os.environ.get('GERMES_CHAT_SANITIZE') == '1':
+                if os.environ.get('HORIZON_CHAT_SANITIZE') == '1':
                     flags += ['-g', '-O1', '-fno-pie', '-no-pie', '-fsanitize=address,undefined']
                 binary = str(root / 'test')
                 subprocess.run([cxx, *flags, '-I', str(root / 'include/util'), str(cpp), '-o', binary], check=True)

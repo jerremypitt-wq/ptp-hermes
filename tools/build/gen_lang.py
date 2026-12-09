@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Сборка таблицы перевода GermesLang.cpp из пар (ru, en).
+"""Сборка таблицы перевода HorizonLang.cpp из пар (ru, en).
 
-Таблица живёт в исходнике (src/germes/GermesLang.cpp), а этот скрипт - только
+Таблица живёт в исходнике (src/horizon/HorizonLang.cpp), а этот скрипт - только
 генератор: экранирование кавычек и переводы в одном месте, руками не
 ошибиться. Правки переводов - здесь, затем перегенерировать.
 """
@@ -478,7 +478,7 @@ PAIRS = [
     ("Сессия: %d%% → %d%% · %d–%d мВ", "Session: %d%% → %d%% · %d–%d mV"),
     ("пока недостаточно данных", "not enough data yet"),
 
-    # --- таблицы строк (GermesStrings) ---
+    # --- таблицы строк (HorizonStrings) ---
     ("Ночная", "Night"),
     ("Ночная (так)", "Night (yes)"),
     ("Дневная", "Day"),
@@ -552,8 +552,8 @@ PAIRS = [
     ("Лого: %s", "Logo: %s"),
     ("Язык: русский", "Language: Russian"),
     ("Переключить на CFT \"Hermes\"?", "Switch to CFT \"Hermes\"?"),
-    ("Переключить на ПТК «Гермес»?", "Switch to PTK «Hermes»?"),
-    ("Светлая сторона: ПТК «Гермес» (полевой тактический комплекс).", "Light side: PTK «Hermes» (field tactical complex)."),
+    ("Переключить на ПТК «Горизонт»?", "Switch to PTK «Hermes»?"),
+    ("Светлая сторона: ПТК «Горизонт» (полевой тактический комплекс).", "Light side: PTK «Hermes» (field tactical complex)."),
     ("Тёмная сторона: CFT \"Hermes\" (Combat Field Tablet).", "Dark side: CFT \"Hermes\" (Combat Field Tablet)."),
     ("Переключить интерфейс на English?", "Switch the interface to English?"),
     ("Переключить язык устройства на русский?", "Switch the device language to Russian?"),
@@ -568,7 +568,7 @@ PAIRS = [
     ("Публичная", "Public"),
     ("Отправить контакту", "Send to contact"),
     ("Прибор, NodeDB, заводской", "Device, NodeDB, factory"),
-    ("ПТК «Гермес», прошивка %s", "PTK «Hermes», firmware %s"),
+    ("ПТК «Горизонт», прошивка %s", "PTK «Hermes», firmware %s"),
     ("UART от радио: %u байт / %u кадров", "UART from radio: %u bytes / %u frames"),
     ("%s %s>%s ch%u %s %uБ", "%s %s>%s ch%u %s %uB"),
     ("%s %s>all ch%u %s %uБ", "%s %s>all ch%u %s %uB"),
@@ -663,32 +663,32 @@ def main():
         raise SystemExit("ОШИБКА: разные переводы для одного ключа: %s" % ", ".join(sorted(set(dupes))))
 
     lines = []
-    lines.append('#include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)')
-    lines.append('// ПТК «Гермес» / CFT «Hermes» - таблица перевода интерфейса (RU -> EN).')
+    lines.append('#include "horizon_target.h" // целевые флаги сборки (вкус: standalone/прошивка)')
+    lines.append('// ПТК «Горизонт» / CFT «Hermes» - таблица перевода интерфейса (RU -> EN).')
     lines.append('// СГЕНЕРИРОВАНО tools/build/gen_lang.py - правки делать там и перегенерировать.')
     lines.append('//')
     lines.append('// Ключ - русская строка ровно в том виде, как она стоит в коде. Если')
     lines.append('// литерал в экране изменили, а ключ нет - строка останется русской на')
     lines.append('// английском; это ловит tools/build/tests/test_lang.py.')
-    lines.append('#ifdef GERMES_UI')
+    lines.append('#ifdef HORIZON_UI')
     lines.append('')
     lines.append('')
     lines.append('#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)')
     lines.append('#include <Arduino.h> // раньше lvgl.h: IRAM_ATTR для LV_ATTRIBUTE_FAST_MEM')
     lines.append('#endif')
     lines.append('')
-    lines.append('#include "germes/GermesLang.h"')
+    lines.append('#include "horizon/HorizonLang.h"')
     lines.append('#include "lvgl.h" // ДО обёрток: макросы не должны ломать объявления LVGL')
-    lines.append('#include "germes/GermesLangWrap.h"')
+    lines.append('#include "horizon/HorizonLangWrap.h"')
     lines.append('#include <stdarg.h>')
     lines.append('#include <stdio.h>')
     lines.append('#include <string.h>')
     lines.append('')
-    lines.append('namespace GermesLang {')
+    lines.append('namespace HorizonLang {')
     lines.append('')
     lines.append('const char *const kNames[(int)Lang::COUNT] = {"Русский", "English"};')
     lines.append('')
-    lines.append('static Lang gLang = Lang::RU; // по умолчанию русский (ПТК «Гермес»)')
+    lines.append('static Lang gLang = Lang::RU; // по умолчанию русский (ПТК «Горизонт»)')
     lines.append('')
     lines.append('Lang current(void)')
     lines.append('{')
@@ -707,7 +707,7 @@ def main():
     lines.append('};')
     lines.append('const size_t kTableCount = sizeof(kTable) / sizeof(kTable[0]);')
     lines.append('')
-    lines.append('} // namespace GermesLang')
+    lines.append('} // namespace HorizonLang')
     lines.append('')
     lines.append('namespace {')
     lines.append('')
@@ -718,9 +718,9 @@ def main():
     lines.append('        return nullptr;')
     lines.append('    // Линейный поиск: таблица отсортирована по частоте использования,')
     lines.append('    // а строк на экране единицы - на 240 МГц это доли микросекунды.')
-    lines.append('    for (size_t i = 0; i < GermesLang::kTableCount; i++) {')
-    lines.append('        if (!strcmp(GermesLang::kTable[i].ru, s))')
-    lines.append('            return GermesLang::kTable[i].en;')
+    lines.append('    for (size_t i = 0; i < HorizonLang::kTableCount; i++) {')
+    lines.append('        if (!strcmp(HorizonLang::kTable[i].ru, s))')
+    lines.append('            return HorizonLang::kTable[i].en;')
     lines.append('    }')
     lines.append('    return nullptr;')
     lines.append('}')
@@ -747,7 +747,7 @@ def main():
     lines.append('{')
     lines.append('    if (!s || !*s)')
     lines.append('        return s;')
-    lines.append('    if (GermesLang::current() == GermesLang::Lang::RU)')
+    lines.append('    if (HorizonLang::current() == HorizonLang::Lang::RU)')
     lines.append('        return s; // русский - это язык исходных литералов, поиск не нужен')
     lines.append('')
     lines.append('    // Многострочные строки (опции dropdown) переводим построчно:')
@@ -797,7 +797,7 @@ def main():
     lines.append('    return out;')
     lines.append('}')
     lines.append('')
-    lines.append('// --- транспорт: обёртки вызываются из GermesLangWrap.h ---')
+    lines.append('// --- транспорт: обёртки вызываются из HorizonLangWrap.h ---')
     lines.append('int gmVSPrintf(char *buf, size_t cap, const char *fmt, va_list ap)')
     lines.append('{')
     lines.append('    if (!buf || cap == 0)')
@@ -826,13 +826,13 @@ def main():
     lines.append('    (lv_label_set_text)(obj, buf);')
     lines.append('}')
     lines.append('')
-    lines.append('#endif // GERMES_UI')
+    lines.append('#endif // HORIZON_UI')
     lines.append('')
 
     src = "\n".join(lines)
-    with io.open("src/germes/GermesLang.cpp", "w", encoding="utf-8", newline="\n") as f:
+    with io.open("src/horizon/HorizonLang.cpp", "w", encoding="utf-8", newline="\n") as f:
         f.write(src)
-    print("GermesLang.cpp: %d строк таблицы, %d символов" % (len(PAIRS), len(src)))
+    print("HorizonLang.cpp: %d строк таблицы, %d символов" % (len(PAIRS), len(src)))
 
 
 if __name__ == "__main__":

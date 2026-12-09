@@ -1,0 +1,427 @@
+#include "horizon_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
+// ПТК «Горизонт» - загрузка/сохранение настроек.
+#ifdef HORIZON_UI
+
+#include "horizon/HorizonBrand.h"
+#include "horizon/HorizonConfig.h"
+#include "horizon/HorizonCheckedTextFile.h"
+#include "horizon/HorizonFileParsing.h"
+#include "horizon/HorizonLang.h"
+#include "horizon/HorizonSecurity.h"
+#include "horizon/HorizonStrings.h"
+#include "util/ILog.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h> // strtol
+#include <string.h>
+
+#if defined(ARCH_PORTDUINO)
+#include "PortduinoFS.h"
+static fs::FS &cfgFs = PortduinoFS;
+#else
+#include "LittleFS.h"
+static fs::FS &cfgFs = LittleFS;
+#endif
+
+namespace {
+constexpr const char *kPath = "/horizon.cfg";
+constexpr const char *kTimePath = "/horizon.time";
+
+void copyField(char *dst, size_t cap, const char *src)
+{
+    if (!src || !*src)
+        return; // пустое значение - оставляем текущее
+    HorizonStrings::copyUtf8(dst, cap, src);
+    // убрать \r \n на конце
+    size_t n = strlen(dst);
+    while (n > 0 && (dst[n - 1] == '\r' || dst[n - 1] == '\n'))
+        dst[--n] = '\0';
+}
+
+int parseInt(const char *s, int fallback, int lo, int hi)
+{
+    if (!s || !*s)
+        return fallback;
+    char *end = nullptr;
+    errno = 0;
+    long value = strtol(s, &end, 10);
+    if (end == s || *end)
+        return fallback;
+    if (errno == ERANGE)
+        return value < 0 ? lo : hi;
+    if (value < lo)
+        return lo;
+    if (value > hi)
+        return hi;
+    return static_cast<int>(value);
+}
+
+// Узлы сохраняются в hex. Запрещаем знак, хвост и переполнение: они не
+// должны превращаться в другой node ID при приведении к uint32_t.
+bool parseNode(const char *first, const char *last, uint32_t &node)
+{
+    while (first < last && (*first == ' ' || *first == '\t'))
+        ++first;
+    while (first < last && (last[-1] == ' ' || last[-1] == '\t'))
+        --last;
+    if (last - first >= 2 && first[0] == '0' && (first[1] == 'x' || first[1] == 'X'))
+        first += 2;
+    return HorizonFileParsing::parseUnsigned(first, last, 16, node);
+}
+
+// Обрезать UTF-8 строку до maxBytes байт, не разрывая символ.
+std::string utf8Truncate(const std::string &s, size_t maxBytes)
+{
+    if (s.size() <= maxBytes)
+        return s;
+    size_t n = maxBytes;
+    while (n > 0 && (s[n] & 0xC0) == 0x80)
+        n--;
+    return s.substr(0, n);
+}
+} // namespace
+
+HorizonConfig &HorizonConfig::instance(void)
+{
+    static HorizonConfig cfg;
+    return cfg;
+}
+
+void HorizonConfig::resetToDefaults(void)
+{
+    walletEnabled = false;
+    generalCh = 0;
+    groupCh = 1;
+    announceCh = 2;
+    strcpy(masterPin, "0000");
+    userPin[0] = '\0';
+    lockEnabled = false;
+    lockTimeoutSec = 300;
+    brightness = 180;
+    timeoutSec = 60;
+    orientation = 0;
+    stcFamily = 0;
+    theme = HorizonStrings::kDefaultTheme;
+    themeColors[0] = 3; themeColors[1] = 4;
+    brand = 0;
+    lang = 0;
+    silent = false;
+    soundSet = 0;
+    vbatScale = 1000;
+    dmsClearedAt = 0;
+    strcpy(charName, ""); // пусто = подставится kDefaultCallsign
+    strcpy(callsign, "Новичок");
+    rank = 0;
+    group = 0;
+    for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i)
+        rankPermissions[i] = 0;
+    if (HorizonStrings::kRankCount > 2)
+        rankPermissions[2] = kPermAnnouncements | kPermPoiCreateGlobal;
+    if (HorizonStrings::kRankCount > 3)
+        rankPermissions[3] = kKnownRankPermissions;
+    meshNode = 0;
+    poiSeq = 0;
+    favorites.clear();
+}
+
+bool HorizonConfig::hasRankPermission(uint8_t rankIndex, uint8_t permission) const
+{
+    return rankIndex < HorizonStrings::kRankCount && permission != 0 &&
+           (rankPermissions[rankIndex] & permission) == permission;
+}
+
+bool HorizonConfig::isFavorite(uint32_t node) const
+{
+    if (!node)
+        return false;
+    for (uint32_t f : favorites) {
+        if (f == node)
+            return true;
+    }
+    return false;
+}
+
+void HorizonConfig::toggleFavorite(uint32_t node)
+{
+    if (!node)
+        return;
+    for (auto it = favorites.begin(); it != favorites.end(); ++it) {
+        if (*it == node) {
+            favorites.erase(it);
+            return;
+        }
+    }
+    while (favorites.size() >= kMaxFavorites)
+        favorites.erase(favorites.begin()); // переполнено - вытеснить старейшее
+    favorites.push_back(node);
+}
+
+void HorizonConfig::load(void)
+{
+    resetToDefaults();
+    File f = cfgFs.open(kPath, "r");
+    if (!f) {
+        ILOG_INFO("Horizon: no config file, using defaults");
+        return;
+    }
+    char line[160]; // строка FAV с 16 узлами - самая длинная
+    while (f.available()) {
+        // Не применять префикс повреждённой строки и не трактовать её хвост
+        // как отдельный ключ (например, silent=0 или lockEnabled=0).
+        if (!HorizonFileParsing::readLine(f, line))
+            continue;
+        char *eq = strchr(line, '=');
+        if (!eq)
+            continue;
+        *eq = '\0';
+        const char *key = line;
+        const char *val = eq + 1;
+        if (!strcmp(key, "walletEnabled"))
+            walletEnabled = parseInt(val, 0, 0, 1) != 0;
+        else if (!strcmp(key, "generalCh"))
+            generalCh = (uint8_t)parseInt(val, 0, 0, 7);
+        else if (!strcmp(key, "groupCh"))
+            groupCh = (uint8_t)parseInt(val, 1, 0, 7);
+        else if (!strcmp(key, "announceCh"))
+            announceCh = (uint8_t)parseInt(val, 2, 0, 7);
+        else if (!strcmp(key, "masterPin")) {
+            // Сохранённые PIN длиной 5-8 остаются рабочими до смены на
+            // новый 4-значный: иначе обновление прошивки отрезало бы
+            // владельца от Мастера. Принимаем только цифры и только 4..8.
+            size_t len = strlen(val);
+            bool digits = len >= 4 && len <= 8;
+            for (const char *c = val; digits && *c; ++c)
+                digits = *c >= '0' && *c <= '9';
+            if (digits)
+                copyField(masterPin, sizeof(masterPin), val);
+        }
+        // PIN пользователя - только 4 цифры. Испорченную строку в файле
+        // молча пропускаем: запор останется выключенным, прибор не залипнет.
+        else if (!strcmp(key, "userPin")) {
+            if (HorizonSecurity::validFourDigitPin(val))
+                memcpy(userPin, val, 5);
+        }
+        else if (!strcmp(key, "lockEnabled"))
+            lockEnabled = parseInt(val, 0, 0, 1) != 0;
+        else if (!strcmp(key, "lockTimeoutSec"))
+            lockTimeoutSec = HorizonSecurity::normalizeLockTimeout(parseInt(val, 300, 60, 1800));
+        else if (!strcmp(key, "brightness"))
+            brightness = (uint8_t)parseInt(val, 180, 20, 255);
+        else if (!strcmp(key, "timeoutSec"))
+            timeoutSec = (uint16_t)parseInt(val, 60, 0, 3600);
+        else if (!strcmp(key, "orientation"))
+            orientation = (uint8_t)parseInt(val, 0, 0, 1);
+        else if (!strcmp(key, "stcFamily"))
+            stcFamily = (uint8_t)parseInt(val, 0, 0, 3);
+        else if (!strcmp(key, "theme")) {
+            // 0..3 сохранены; 4 — Matrix. Старый индекс 5 -> цветовой вариант 3.
+            int savedTheme = parseInt(val, HorizonStrings::kDefaultTheme, 0, 5);
+            theme = (uint8_t)(savedTheme == 5 ? 3 : savedTheme);
+        }
+        else if (!strcmp(key, "appearance"))
+            theme = (uint8_t)parseInt(val, HorizonStrings::kDefaultTheme, 0, 9);
+        else if (!strcmp(key, "hermesColor"))
+            themeColors[0] = (uint8_t)parseInt(val, 3, 0, 4);
+        else if (!strcmp(key, "matrixColor"))
+            themeColors[1] = (uint8_t)parseInt(val, 4, 0, 4);
+        // Бренд и язык: ключи brand/lang. Старые конфиги их не знают -
+        // тогда остаются значения по умолчанию (ПТК «Горизонт», русский).
+        else if (!strcmp(key, "brand"))
+            brand = (uint8_t)parseInt(val, 0, 0, (int)HorizonBrand::Id::COUNT - 1);
+        else if (!strcmp(key, "lang"))
+            lang = (uint8_t)parseInt(val, 0, 0, (int)HorizonLang::Lang::COUNT - 1);
+        else if (!strcmp(key, "silent"))
+            silent = parseInt(val, 0, 0, 1) != 0;
+        else if (!strcmp(key, "soundSet"))
+            soundSet = (uint8_t)parseInt(val, 0, 0, 2);
+        else if (!strcmp(key, "vbatScale"))
+            vbatScale = (uint16_t)parseInt(val, 1000, 800, 1200);
+        else if (!strcmp(key, "dmsClearedAt"))
+            dmsClearedAt = (uint32_t)parseInt(val, 0, 0, 2147483647);
+        else if (!strcmp(key, "charName"))
+            copyField(charName, sizeof(charName), val);
+        else if (!strcmp(key, "callsign"))
+            copyField(callsign, sizeof(callsign), val);
+        else if (!strcmp(key, "rank"))
+            rank = (uint8_t)parseInt(val, 0, 0, (int)HorizonStrings::kRankCount - 1);
+        else if (!strncmp(key, "rankPerm", 8) && key[8] >= '0' &&
+                 key[8] < ('0' + HorizonStrings::kRankCount) && key[9] == '\0') {
+            const uint8_t index = (uint8_t)(key[8] - '0');
+            rankPermissions[index] = (uint8_t)parseInt(
+                val, rankPermissions[index], 0, kKnownRankPermissions);
+        }
+        else if (!strcmp(key, "group"))
+            group = (uint8_t)parseInt(val, 0, 0, (int)HorizonStrings::kGroupCount - 1);
+        else if (!strcmp(key, "meshNode")) {
+            uint32_t node = 0;
+            meshNode = parseNode(val, val + strlen(val), node) ? node : 0;
+        }
+        else if (!strcmp(key, "poiSeq"))
+            poiSeq = (uint16_t)parseInt(val, 0, 0, 65535);
+        else if (!strcmp(key, "favorites")) {
+            favorites.clear();
+            // Список hex через запятую; плохой элемент пропускаем целиком,
+            // остальные не теряем и никогда не принимаем обрезанный ID.
+            const char *p = val;
+            while (*p && favorites.size() < kMaxFavorites) {
+                const char *end = strchr(p, ',');
+                if (!end)
+                    end = p + strlen(p);
+                uint32_t node = 0;
+                if (parseNode(p, end, node) && node)
+                    favorites.push_back(node);
+                p = *end ? end + 1 : end;
+            }
+        }
+    }
+    f.close();
+    themeColors[theme < 5 ? 1 : 0] = theme % 5;
+    ILOG_INFO("Horizon: config loaded (ch %u/%u/%u, theme %u, orient %u)", generalCh, groupCh, announceCh, theme,
+              orientation);
+}
+
+bool HorizonConfig::save(void) const
+{
+    // Names are values in a line-based format, not new configuration lines.
+    if (strpbrk(charName, "\r\n") || strpbrk(callsign, "\r\n")) {
+        saveFailure = true;
+        return false;
+    }
+    HorizonCheckedTextFile::Builder f;
+    f.printf("walletEnabled=%u\n", walletEnabled ? 1 : 0);
+    f.printf("generalCh=%u\n", generalCh);
+    f.printf("groupCh=%u\n", groupCh);
+    f.printf("announceCh=%u\n", announceCh);
+    f.printf("masterPin=%s\n", masterPin);
+    f.printf("userPin=%s\n", userPin);
+    f.printf("lockEnabled=%u\n", lockEnabled ? 1 : 0);
+    f.printf("lockTimeoutSec=%u\n", lockTimeoutSec);
+    f.printf("brightness=%u\n", brightness);
+    f.printf("timeoutSec=%u\n", timeoutSec);
+    f.printf("orientation=%u\n", orientation);
+    f.printf("theme=%u\n", theme % 5); // compatibility with older firmware
+    f.printf("appearance=%u\n", theme);
+    f.printf("hermesColor=%u\n", themeColors[0]);
+    f.printf("matrixColor=%u\n", themeColors[1]);
+    f.printf("brand=%u\n", brand);
+    f.printf("lang=%u\n", lang);
+    f.printf("stcFamily=%u\n", stcFamily);
+    f.printf("silent=%u\n", silent ? 1 : 0);
+    f.printf("soundSet=%u\n", soundSet);
+    f.printf("vbatScale=%u\n", vbatScale);
+    f.printf("dmsClearedAt=%u\n", (unsigned)dmsClearedAt);
+    f.printf("charName=%s\n", charName);
+    f.printf("callsign=%s\n", callsign);
+    f.printf("rank=%u\n", rank);
+    for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i)
+        f.printf("rankPerm%u=%u\n", (unsigned)i,
+                 (unsigned)(rankPermissions[i] & kKnownRankPermissions));
+    f.printf("group=%u\n", group);
+    f.printf("meshNode=%08x\n", (unsigned)meshNode);
+    f.printf("poiSeq=%u\n", poiSeq);
+    f.printf("favorites=");
+    for (size_t i = 0; i < favorites.size(); i++)
+        f.printf(i ? ",%08x" : "%08x", (unsigned)favorites[i]);
+    f.printf("\n");
+    if (!f.ok() || !HorizonCheckedTextFile::replace(cfgFs, kPath, "/horizon.cfg.tmp", f.text())) {
+        saveFailure = true;
+        ILOG_ERROR("Horizon: config save failed; original retained");
+        return false;
+    }
+    ILOG_INFO("Horizon: config saved");
+    return true;
+}
+
+void HorizonConfig::loadTime(void)
+{
+    savedEpoch = 0;
+    savedMs = 0;
+    File f = cfgFs.open(kTimePath, "r");
+    if (!f)
+        return;
+    char line[48];
+    bool valid = HorizonFileParsing::readLine(f, line);
+    f.close();
+    if (!valid)
+        return;
+    char *sep = line;
+    while (*sep && *sep != ' ' && *sep != '\t')
+        ++sep;
+    if (!*sep)
+        return;
+    *sep++ = '\0';
+    while (*sep == ' ' || *sep == '\t')
+        ++sep;
+    char *end = sep + strlen(sep);
+    while (end > sep && (end[-1] == ' ' || end[-1] == '\t'))
+        --end;
+    uint32_t epoch = 0, ms = 0;
+    if (HorizonFileParsing::parseUnsigned(line, line + strlen(line), 10, epoch) && epoch > 1000000 &&
+        HorizonFileParsing::parseUnsigned(sep, end, 10, ms)) {
+        savedEpoch = epoch;
+        savedMs = ms;
+    }
+}
+
+bool HorizonConfig::saveTime(uint32_t epoch, uint32_t ms) const
+{
+    if (epoch < 1000000) return false;
+    HorizonCheckedTextFile::Builder f;
+    f.printf("%lu %lu\n", (unsigned long)epoch, (unsigned long)ms);
+    if (!f.ok() || !HorizonCheckedTextFile::replace(cfgFs, kTimePath, "/horizon.time.tmp", f.text())) {
+        saveFailure = true;
+        ILOG_ERROR("Horizon: time save failed; original retained");
+        return false;
+    }
+    return true;
+}
+
+bool HorizonConfig::checkPin(const char *pin) const
+{
+    return pin && !strcmp(pin, masterPin);
+}
+
+bool HorizonConfig::checkUnlockPin(const char *pin) const
+{
+    return checkPin(pin) || (pin && HorizonSecurity::validFourDigitPin(userPin) && !strcmp(pin, userPin));
+}
+
+void HorizonConfig::setUserPin(const char *pin)
+{
+    if (HorizonSecurity::validFourDigitPin(pin))
+        memcpy(userPin, pin, 5);
+}
+
+void HorizonConfig::setPin(const char *pin)
+{
+    // Новый мастер-PIN - ровно 4 цифры. Пустое/битое значение не превращаем
+    // в «0000» молча: сброс на заводской PIN - это потеря защиты, а не смена.
+    if (HorizonSecurity::validFourDigitPin(pin))
+        memcpy(masterPin, pin, 5);
+}
+
+std::string HorizonConfig::meshLongName(void) const
+{
+    // Формат: "Позывной [ТЕГ]", лимит - 24 байта UTF-8 (прошивка обрежет лишнее).
+    std::string tag = "[";
+    tag += HorizonStrings::kGroupTags[group < HorizonStrings::kGroupCount ? group : 0];
+    tag += "]";
+    std::string cs = callsign;
+    // Оставляем место под пробел и тег
+    size_t room = 24 > tag.size() + 1 ? 24 - tag.size() - 1 : 8;
+    cs = utf8Truncate(cs, room);
+    if (cs.empty())
+        cs = "Боец"; // пустое досье: не отправляем в эфир пустую строку
+    return cs + " " + tag;
+}
+
+std::string HorizonConfig::meshShortName(void) const
+{
+    std::string cs = callsign;
+    std::string s = utf8Truncate(cs, 4);
+    if (s.empty())
+        s = "TRM"; // короткое имя Meshtastic: 4 байта, латиница безопаснее
+    return s;
+}
+
+#endif // HORIZON_UI

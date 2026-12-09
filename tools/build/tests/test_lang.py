@@ -3,7 +3,7 @@
 """Проверка перевода интерфейса (RU -> EN).
 
 Что ловит:
-1. Русский литерал в экранном коде, которого нет в таблице GermesLang ->
+1. Русский литерал в экранном коде, которого нет в таблице HorizonLang ->
    на английском он останется русским. Это главный регресс: строку
    добавили, перевод забыли.
 2. Перевод, у которого пропал ключ (строка в коде переименована) -
@@ -21,24 +21,24 @@ import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-SRC = os.path.join(ROOT, "src", "germes")
+SRC = os.path.join(ROOT, "src", "horizon")
 
 # Файлы экранов: текст отсюда обязан быть в таблице.
 SCREEN_FILES = [
-    "GermesUI.cpp",
-    "GermesSetupUI.cpp",
-    "GermesChatUI.cpp",
-    "GermesMapUI.cpp",
-    "GermesToolsUI.cpp",
-    "GermesStrings.cpp",
-    "GermesConfig.cpp",
+    "HorizonUI.cpp",
+    "HorizonSetupUI.cpp",
+    "HorizonChatUI.cpp",
+    "HorizonMapUI.cpp",
+    "HorizonToolsUI.cpp",
+    "HorizonStrings.cpp",
+    "HorizonConfig.cpp",
 ]
 
 # Однобуквенные литералы - это раскладка экранной клавиатуры (кнопки «А»,
 # «Б», «В»), они не переводятся: клавиши всегда показывают свою раскладку.
 LETTERS = set("абвгдеёжзийклмнопрстуфхцчшщъыьэюя" "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ")
 
-# Теги подразделений уходят в эфир в имени узла (GermesConfig::meshLongName) -
+# Теги подразделений уходят в эфир в имени узла (HorizonConfig::meshLongName) -
 # это сетевой идентификатор, а не текст интерфейса: у обеих сторон он обязан
 # совпадать, поэтому не переводится.
 NETWORK_TAGS = {"ШТБ", "1Р", "2Р", "РЗВ", "СНП", "ШТМ", "СПР", "СВЗ", "МЕД", "РЕЗ", "АБВ"}
@@ -61,7 +61,7 @@ def unescape(lit):
 
 def table():
     """Пары (ru, en) из исходника таблицы."""
-    path = os.path.join(SRC, "GermesLang.cpp")
+    path = os.path.join(SRC, "HorizonLang.cpp")
     src = open(path, encoding="utf-8").read()
     pairs = []
     for m in re.finditer(r'^\s*\{"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\},', src, re.M):

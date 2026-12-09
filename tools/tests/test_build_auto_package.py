@@ -32,14 +32,14 @@ FILES = (
 
 class AutoPackageTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="germes auto package ")
+        self.tmp = tempfile.TemporaryDirectory(prefix="horizon auto package ")
         self.root = Path(self.tmp.name) / "repository with spaces"
         self.root.mkdir()
         for relative in FILES:
             dst = self.root / relative
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, dst)
-        header = self.root / "src/germes/GermesStrings.h"
+        header = self.root / "src/horizon/HorizonStrings.h"
         header.parent.mkdir(parents=True)
         header.write_text(f'constexpr const char *kFirmwareVersion = "{VERSION}";\n', encoding="utf-8")
         spec = importlib.util.spec_from_file_location("gm_auto_build", self.root / "tools/build/build.py")
@@ -106,7 +106,7 @@ class AutoPackageTests(unittest.TestCase):
 
     def test_selected_panel_is_packaged_and_unselected_stale_build_is_ignored(self):
         # A stale 7-inch build from an older checkout must never be selected.
-        stale = self.root / "firmware-hz/.pio/build/elecrow-adv-70-germes"
+        stale = self.root / "firmware-hz/.pio/build/elecrow-adv-70-horizon"
         stale.mkdir(parents=True)
         (stale / "firmware.bin").write_bytes(b"stale 7-inch image")
         code, output, calls, prompts = self.run_build(["--choose", "--package"], ["2"])
@@ -114,8 +114,8 @@ class AutoPackageTests(unittest.TestCase):
         self.assertEqual(self.trace, [("maps", "50", None), ("build", "50", True)])
         self.assertEqual(calls[0].args[0][2:], ["--panel", "50", "--unique"])
         self.assertEqual(calls[0].kwargs["cwd"], str(self.root))
-        self.inspect_zip(f"germes-{VERSION}-50in.zip", "50", True)
-        self.assertFalse((self.root / f"germes-{VERSION}-70in.zip").exists())
+        self.inspect_zip(f"horizon-{VERSION}-50in.zip", "50", True)
+        self.assertFalse((self.root / f"horizon-{VERSION}-70in.zip").exists())
         self.assertIn("СБОРКА И УПАКОВКА ГОТОВЫ", output)
 
     def test_all_panels_get_separate_packages_after_every_build_succeeds(self):
@@ -126,7 +126,7 @@ class AutoPackageTests(unittest.TestCase):
         self.assertEqual([call.args[0][2:] for call in calls],
                          [["--panel", p, "--unique"] for p in ("35", "50")])
         for panel in ("35", "50"):
-            self.inspect_zip(f"germes-{VERSION}-{panel}in.zip", panel, True)
+            self.inspect_zip(f"horizon-{VERSION}-{panel}in.zip", panel, True)
 
     def test_no_fs_creates_marked_package_without_stale_filesystem(self):
         code, output, calls, _ = self.run_build(["--choose", "--package", "--no-fs"], ["1"])
@@ -134,15 +134,15 @@ class AutoPackageTests(unittest.TestCase):
         self.assertEqual(self.trace, [("build", "35", False)])
         self.assertEqual(calls[0].args[0][2:], ["--panel", "35", "--unique", "--no-fs"])
         self.assertIn("Пакет будет без ФС", output)
-        self.inspect_zip(f"germes-{VERSION}-35in-no-fs.zip", "35", False)
-        self.assertFalse((self.root / f"germes-{VERSION}-35in.zip").exists())
+        self.inspect_zip(f"horizon-{VERSION}-35in-no-fs.zip", "35", False)
+        self.assertFalse((self.root / f"horizon-{VERSION}-35in.zip").exists())
 
         # Manual short syntax must retain --no-fs and --unique too.
         cmd = [sys.executable, str(self.root / "tools/build/package.py"), "35", "--no-fs", "--unique"]
         result = subprocess.run(cmd, cwd=self.root, capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.inspect_zip(f"germes-{VERSION}-35in-no-fs-2.zip", "35", False)
+        self.inspect_zip(f"horizon-{VERSION}-35in-no-fs-2.zip", "35", False)
 
     def test_all_no_fs_packages_exclude_every_stale_filesystem(self):
         code, output, calls, _ = self.run_build(["--all", "--package", "--no-fs"])
@@ -151,19 +151,19 @@ class AutoPackageTests(unittest.TestCase):
         self.assertEqual([call.args[0][2:] for call in calls],
                          [["--panel", p, "--unique", "--no-fs"] for p in ("35", "50")])
         for panel in ("35", "50"):
-            self.inspect_zip(f"germes-{VERSION}-{panel}in-no-fs.zip", panel, False)
+            self.inspect_zip(f"horizon-{VERSION}-{panel}in-no-fs.zip", panel, False)
 
     def test_manual_packager_rejects_dormant_7_inch_target_and_env(self):
-        for selector in (["--panel", "70"], ["70"], ["--env", "elecrow-adv-70-germes"]):
+        for selector in (["--panel", "70"], ["70"], ["--env", "elecrow-adv-70-horizon"]):
             result = subprocess.run(
                 [sys.executable, str(self.root / "tools/build/package.py"), *selector],
                 cwd=self.root, capture_output=True, text=True,
                 encoding="utf-8", errors="replace", timeout=10)
             self.assertNotEqual(result.returncode, 0, selector)
-            self.assertFalse(list(self.root.glob("germes-*.zip")))
+            self.assertFalse(list(self.root.glob("horizon-*.zip")))
 
     def test_previous_archive_and_directory_are_not_overwritten_on_rebuild(self):
-        base = self.root / f"germes-{VERSION}-35in"
+        base = self.root / f"horizon-{VERSION}-35in"
         old_zip = Path(str(base) + ".zip")
         old_zip.write_bytes(b"old archive")  # zip exists even though its directory was removed
         old_dir = self.root / (base.name + "-2")
@@ -191,8 +191,8 @@ class AutoPackageTests(unittest.TestCase):
         for proc in processes:
             out, err = proc.communicate(timeout=30)
             self.assertEqual(proc.returncode, 0, out + err)
-        self.inspect_zip(f"germes-{VERSION}-35in.zip", "35", True)
-        self.inspect_zip(f"germes-{VERSION}-35in-2.zip", "35", True)
+        self.inspect_zip(f"horizon-{VERSION}-35in.zip", "35", True)
+        self.inspect_zip(f"horizon-{VERSION}-35in-2.zip", "35", True)
 
     def test_failed_build_never_invokes_packaging_even_after_an_earlier_success(self):
         def fail_second(root, fw, py, panel, with_fs):
@@ -217,8 +217,8 @@ class AutoPackageTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertEqual([call.args[0][2:] for call in calls],
                          [["--panel", "35", "--unique"], ["--panel", "50", "--unique"]])
-        self.inspect_zip(f"germes-{VERSION}-35in.zip", "35", True)
-        self.assertFalse((self.root / f"germes-{VERSION}-70in.zip").exists())
+        self.inspect_zip(f"horizon-{VERSION}-35in.zip", "35", True)
+        self.assertFalse((self.root / f"horizon-{VERSION}-70in.zip").exists())
         self.assertIn("упаковка панели 50 не удалась", output)
 
     def test_package_failure_returns_error_and_preserves_successful_build(self):
@@ -232,8 +232,8 @@ class AutoPackageTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("прошивка собрана, но упаковка панели 35 не удалась", output)
         self.assertNotIn("СБОРКА И УПАКОВКА ГОТОВЫ", output)
-        self.assertFalse((self.root / f"germes-{VERSION}-35in.zip").exists())
-        self.assertFalse((self.root / f"germes-{VERSION}-35in").exists())
+        self.assertFalse((self.root / f"horizon-{VERSION}-35in.zip").exists())
+        self.assertFalse((self.root / f"horizon-{VERSION}-35in").exists())
         self.assertTrue((self.root / "firmware-hz/.pio/build" / self.build.ENVS["35"] / "firmware.bin").exists())
 
     def test_cancellation_and_build_only_do_not_run_packager(self):
@@ -250,18 +250,18 @@ class AutoPackageTests(unittest.TestCase):
 
     def test_manual_package_preserves_existing_zip_unless_force_is_explicit(self):
         self.fake_compile(str(self.root), "fw", sys.executable, "35", True)
-        old_zip = self.root / f"germes-{VERSION}-35in.zip"
+        old_zip = self.root / f"horizon-{VERSION}-35in.zip"
         old_zip.write_bytes(b"keep old zip")
         cmd = [sys.executable, str(self.root / "tools/build/package.py"), "--panel", "35"]
         result = subprocess.run(cmd, cwd=self.root, text=True, capture_output=True,
                                 encoding="utf-8", errors="replace", timeout=30)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(old_zip.read_bytes(), b"keep old zip")
-        self.assertFalse((self.root / f"germes-{VERSION}-35in").exists())
+        self.assertFalse((self.root / f"horizon-{VERSION}-35in").exists())
         result = subprocess.run(cmd + ["--force"], cwd=self.root, text=True, capture_output=True,
                                 encoding="utf-8", errors="replace", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.inspect_zip(f"germes-{VERSION}-35in.zip", "35", True)
+        self.inspect_zip(f"horizon-{VERSION}-35in.zip", "35", True)
 
 
 if __name__ == "__main__":

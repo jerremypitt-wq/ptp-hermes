@@ -91,9 +91,9 @@ extern fs::FS PortduinoFS;
 '''
 
 HARNESS = r'''#include "PortduinoFS.h"
-#include "germes/GermesConfig.h"
-#include "germes/GermesFileParsing.h"
-#include "germes/GermesMap.h"
+#include "horizon/HorizonConfig.h"
+#include "horizon/HorizonFileParsing.h"
+#include "horizon/HorizonMap.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -108,14 +108,14 @@ static void test_line_boundary() {
     PortduinoFS.seed("/lines", input);
     File f = PortduinoFS.open("/lines", "r");
     char row[8];
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "1234567");
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "ok");
-    assert(!GermesFileParsing::readLine(f, row));
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "next");
-    assert(!GermesFileParsing::readLine(f, row));
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "end");
-    assert(!GermesFileParsing::readLine(f, row));
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "1234567");
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "1234567");
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "ok");
+    assert(!HorizonFileParsing::readLine(f, row));
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "next");
+    assert(!HorizonFileParsing::readLine(f, row));
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "end");
+    assert(!HorizonFileParsing::readLine(f, row));
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "1234567");
     assert(!f.available());
 }
 
@@ -186,8 +186,8 @@ static void test_config() {
     cfg += "meshNode=100000000\n"; // hex, too large for uint32
     cfg += "favorites=ffffffff,100000000,deadbeefG,0x1234,2\n";
     cfg += "poiSeq=42"; // final line without LF
-    PortduinoFS.seed("/germes.cfg", cfg);
-    GermesConfig c;
+    PortduinoFS.seed("/horizon.cfg", cfg);
+    HorizonConfig c;
     c.load();
     assert(c.generalCh == 3 && c.checkPin("123456") && c.checkUnlockPin("9876"));
     assert(c.lockEnabled && c.silent && c.brightness == 77);
@@ -198,11 +198,11 @@ static void test_config() {
            c.favorites[1] == 0x1234 && c.favorites[2] == 2);
 
     // Hex bounds and numeric garbage must be platform-independent (32/64 bit).
-    PortduinoFS.seed("/germes.cfg", "meshNode=ffffffff\ngeneralCh=3oops\n"
+    PortduinoFS.seed("/horizon.cfg", "meshNode=ffffffff\ngeneralCh=3oops\n"
         "brightness=-99999999999999999999999\n");
     c.load();
     assert(c.meshNode == UINT32_MAX && c.generalCh == 0 && c.brightness == 20);
-    PortduinoFS.seed("/germes.cfg", "meshNode=1234junk\n");
+    PortduinoFS.seed("/horizon.cfg", "meshNode=1234junk\n");
     c.load();
     assert(c.meshNode == 0);
 
@@ -210,17 +210,17 @@ static void test_config() {
     std::string with_nul = "silent=1";
     with_nul.push_back('\0');
     with_nul += "ignore\nbrightness=33\n";
-    PortduinoFS.seed("/germes.cfg", with_nul);
+    PortduinoFS.seed("/horizon.cfg", with_nul);
     c.load();
     assert(!c.silent && c.brightness == 33);
 
-    PortduinoFS.seed("/germes.time", "1700000000 4294967295\r\n");
+    PortduinoFS.seed("/horizon.time", "1700000000 4294967295\r\n");
     c.loadTime();
     assert(c.savedEpoch == 1700000000 && c.savedMs == UINT32_MAX);
-    PortduinoFS.seed("/germes.time", "4295967296 2\n");
+    PortduinoFS.seed("/horizon.time", "4295967296 2\n");
     c.loadTime();
     assert(c.savedEpoch == 0 && c.savedMs == 0);
-    PortduinoFS.seed("/germes.time", "1700000000 2 trailing\n");
+    PortduinoFS.seed("/horizon.time", "1700000000 2 trailing\n");
     c.loadTime();
     assert(c.savedEpoch == 0 && c.savedMs == 0);
 }
@@ -274,8 +274,8 @@ class PersistedFilesRuntime(unittest.TestCase):
                 "#pragma once\n#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n",
                 encoding="utf-8",
             )
-            sources = [ROOT / "src/germes" / name for name in
-                       ("GermesMap.cpp", "GermesConfig.cpp", "GermesStrings.cpp")]
+            sources = [ROOT / "src/horizon" / name for name in
+                       ("HorizonMap.cpp", "HorizonConfig.cpp", "HorizonStrings.cpp")]
             binary = tmp / "persistence-test"
             result = subprocess.run(
                 [cxx, "-std=c++17", "-DARCH_PORTDUINO", "-I", str(tmp), "-I", str(ROOT / "src"),

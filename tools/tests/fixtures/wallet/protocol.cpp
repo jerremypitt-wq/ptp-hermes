@@ -1,5 +1,5 @@
-#include "germes/HzWalletProtocol.h"
-#include "germes/HzWalletStore.h"
+#include "horizon/HzWalletProtocol.h"
+#include "horizon/HzWalletStore.h"
 #include <assert.h>
 #include <string.h>
 using namespace HzWallet;

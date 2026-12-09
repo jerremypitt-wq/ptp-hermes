@@ -2,17 +2,17 @@
   "$schema": "../schema/horizon-profile.schema.json",
   "schemaVersion": 1,
   "profileId": "builtin.hermes",
-  "name": "Гермес",
-  "description": "Базовый переносимый профиль, извлечённый из исходной конфигурации ПТК «Гермес». Набор permissions и сетевые значения требуют завершения аудита/настройки.",
+  "name": "Горизонт",
+  "description": "Базовый переносимый профиль, извлечённый из исходной конфигурации ПТК «Горизонт». Набор permissions и сетевые значения требуют завершения аудита/настройки.",
   "profileState": "baseline",
   "source": {
     "repository": "jerremypitt-wq/ptp-hermes",
     "ref": "9bd9b650ccbec34991b38b61c4bf32706c639bd9",
     "files": [
-      "src/germes/GermesConfig.h",
-      "src/germes/GermesStrings.cpp",
-      "src/germes/GermesTheme.cpp",
-      "src/germes/GermesBrand.cpp"
+      "src/horizon/HorizonConfig.h",
+      "src/horizon/HorizonStrings.cpp",
+      "src/horizon/HorizonTheme.cpp",
+      "src/horizon/HorizonBrand.cpp"
     ]
   },
   "ui": {
@@ -71,8 +71,8 @@
     "defaultThemeVariant": "matrix",
     "branding": {
       "brandId": "ptk.hermes",
-      "brandName": "ПТК «Гермес»",
-      "appTitle": "ПТК «Гермес»",
+      "brandName": "ПТК «Горизонт»",
+      "appTitle": "ПТК «Горизонт»",
       "subtitle": "Полевой тактический комплекс"
     }
   },
@@ -421,7 +421,7 @@
     "permissionMigration": "mapped"
   },
   "boot": {
-    "profileName": "ПТК «Гермес»",
+    "profileName": "ПТК «Горизонт»",
     "subtitle": "Полевой тактический комплекс",
     "logoAsset": null,
     "backgroundColor": "#0D0D0D"

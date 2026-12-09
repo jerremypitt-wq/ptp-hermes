@@ -1,4 +1,4 @@
-#include "germes/HzWalletWire.h"
+#include "horizon/HzWalletWire.h"
 #include <assert.h>
 using namespace HzWallet;
 int main(){WirePacket p{};p.type=Message::Prepare;p.id.bytes[0]=4;p.sender=11;p.receiver=22;p.amount=333;

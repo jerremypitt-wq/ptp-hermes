@@ -1,4 +1,4 @@
-#include "germes/HzWalletMenu.h"
+#include "horizon/HzWalletMenu.h"
 #include <assert.h>
 using namespace HzWallet;
 int main() {

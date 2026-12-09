@@ -327,11 +327,11 @@ class FirmwareSafety(unittest.TestCase):
             "/horizon.dos": b"marker-horizon-dossier",
             "/horizon.battery": b"marker-horizon-battery",
             "/hzmap/my.csv": b"marker-horizon-map",
-            "/germes.cfg": b"marker-germes-config",
-            "/germes.msg": b"marker-germes-messages",
-            "/germes.dos": b"marker-germes-dossier",
-            "/germes.battery": b"marker-germes-battery",
-            "/gmmap/my.csv": b"marker-germes-map",
+            "/horizon.cfg": b"marker-horizon-config",
+            "/horizon.msg": b"marker-horizon-messages",
+            "/horizon.dos": b"marker-horizon-dossier",
+            "/horizon.battery": b"marker-horizon-battery",
+            "/gmmap/my.csv": b"marker-horizon-map",
         }
         for path, marker in markers.items():
             with fs.open(path, "wb") as f:

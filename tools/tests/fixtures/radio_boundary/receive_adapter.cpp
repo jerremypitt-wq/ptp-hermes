@@ -1,4 +1,4 @@
-#include "germes/GermesMeshtasticRx.h"
+#include "horizon/HorizonMeshtasticRx.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>

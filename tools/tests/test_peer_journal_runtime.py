@@ -1,7 +1,7 @@
 """Experimental native peer journal; not connected to firmware or radio.
 
 Exercises actual C++ code with fault-injected slots and a POSIX-only host adapter.
-Set GERMES_PEER_SANITIZE=1 for ASAN/UBSAN. No ESP or LittleFS backend, hardware,
+Set HORIZON_PEER_SANITIZE=1 for ASAN/UBSAN. No ESP or LittleFS backend, hardware,
 secure identity, message encryption or real power-cut test is provided here.
 """
 from pathlib import Path
@@ -13,9 +13,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "src/germes/HzPeerJournal.cpp"
+SOURCE = ROOT / "src/horizon/HzPeerJournal.cpp"
 FIXTURES = ROOT / "tools/tests/fixtures/peer_journal"
-SANITIZE = os.environ.get("GERMES_PEER_SANITIZE") == "1"
+SANITIZE = os.environ.get("HORIZON_PEER_SANITIZE") == "1"
 
 
 def flags():
@@ -105,7 +105,7 @@ class PeerJournalRuntime(unittest.TestCase):
             for forbidden in ("operator new", "malloc", "calloc", "realloc", "aligned_alloc"):
                 self.assertNotIn(forbidden, symbols.stdout)
             too_large = root / "capacity.cpp"
-            too_large.write_text('#include "germes/HzPeerJournal.h"\n'
+            too_large.write_text('#include "horizon/HzPeerJournal.h"\n'
                                  'static_assert(sizeof(HzPeerJournal<251>) > 0, "instantiate");\n', encoding="utf-8")
             result = subprocess.run([self.cxx, "-std=c++17", "-I", str(ROOT / "src"), "-fsyntax-only", str(too_large)],
                                     capture_output=True, text=True)
@@ -113,8 +113,8 @@ class PeerJournalRuntime(unittest.TestCase):
             self.assertIn("peer journal capacity exceeds", result.stderr)
 
     def test_not_yet_connected_to_production(self):
-        paths = [ROOT / "src/germes/GermesView.cpp", ROOT / "src/germes/GermesView.h",
-                 ROOT / "src/germes/GermesMeshtasticRadio.cpp", ROOT / "src/germes/GermesMeshtasticRadio.h"]
+        paths = [ROOT / "src/horizon/HorizonView.cpp", ROOT / "src/horizon/HorizonView.h",
+                 ROOT / "src/horizon/HorizonMeshtasticRadio.cpp", ROOT / "src/horizon/HorizonMeshtasticRadio.h"]
         for path in paths:
             self.assertNotIn("HzPeerJournal", path.read_text(encoding="utf-8"), path.name)
 

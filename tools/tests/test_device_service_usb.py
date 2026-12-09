@@ -61,7 +61,7 @@ class FakeSerial:
     def write(self, data):
         self.writes.append(data)
         if data == b"HZSC/1 INFO" + NL:
-            self.lines.append(b"HZSC/1 INFO panel=50 version=2.9.1-germes" + CRLF)
+            self.lines.append(b"HZSC/1 INFO panel=50 version=2.9.1-horizon" + CRLF)
         elif data == b"HZSC/1 BOOT" + NL:
             self.lines.append(b"HZSC/1 READY" + CRLF)
         elif data.startswith(b"HZSC/1 RIGHTS "):
@@ -86,7 +86,7 @@ class UsbServiceHandshake(unittest.TestCase):
     def test_probe_device_info_uses_usb_service_without_reset_lines(self):
         with patch.dict(sys.modules, {"serial": self.module}):
             info = device_service.probe_device_info("COM8", timeout=0.5)
-        self.assertEqual(info, {"panel": "50", "version": "2.9.1-germes"})
+        self.assertEqual(info, {"panel": "50", "version": "2.9.1-horizon"})
         link = FakeSerial.instances[-1]
         self.assertEqual(link.writes, [b"HZSC/1 INFO" + NL])
         self.assertFalse(link.dtr)

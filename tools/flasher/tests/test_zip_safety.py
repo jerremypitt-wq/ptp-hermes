@@ -66,11 +66,11 @@ class ZipSafety(unittest.TestCase):
             root = Path(directory)
             archive = root / "ok.zip"
             with zipfile.ZipFile(archive, "w") as zf:
-                zf.writestr("germes-2.5.0-70in/data.json", "{}")
-                zf.writestr("germes-2.5.0-70in/карта.csv", "data")
+                zf.writestr("horizon-2.5.0-70in/data.json", "{}")
+                zf.writestr("horizon-2.5.0-70in/карта.csv", "data")
             with zipfile.ZipFile(archive) as zf:
                 package.safe_extract(zf, root / "out")
-            self.assertEqual((root / "out/germes-2.5.0-70in/карта.csv").read_text(), "data")
+            self.assertEqual((root / "out/horizon-2.5.0-70in/карта.csv").read_text(), "data")
 
 
 if __name__ == "__main__":

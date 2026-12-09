@@ -14,7 +14,7 @@ class MeshtasticAuthContextTests(unittest.TestCase):
         if not compiler:
             self.skipTest("g++ required")
         source = r'''
-#include "germes/HzPendingTextAuth.h"
+#include "horizon/HzPendingTextAuth.h"
 #include <cassert>
 #include <cstdint>
 

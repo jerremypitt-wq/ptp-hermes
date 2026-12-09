@@ -341,6 +341,28 @@ int main()
     HzRxPrivatePayload nullData{42, all, 1, nullptr, 8};
     assert(!rx.onRadioPrivatePayload(nullData) && view.timeSets == 1);
 
+    // Wallet PRIVATE_APP is accepted only with the profile switch and a
+    // PKI-encrypted packet whose XEdDSA signer is verified by NodeDB.
+    HorizonConfig::instance().walletEnabled = true;
+    packet.which_payload_variant = meshtastic_MeshPacket_decoded_tag;
+    packet.decoded.portnum = meshtastic_PortNum_PRIVATE_APP;
+    packet.from = 42; packet.to = view.ownNode;
+    packet.pki_encrypted = true; packet.xeddsa_signed = true;
+    packet.decoded.payload.size = 4;
+    packet.decoded.payload.bytes[0] = 1; packet.decoded.payload.bytes[1] = 2;
+    packet.decoded.payload.bytes[2] = 3; packet.decoded.payload.bytes[3] = 4;
+#ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
+    assert(view.handleTimeSync(packet)); // host fake store rejects closed, but packet is consumed
+    packet.pki_encrypted = false;
+    assert(!view.handleTimeSync(packet));
+#else
+    assert(!view.handleTimeSync(packet)); // no verified auth context => fail closed
+#endif
+    packet.pki_encrypted = true;
+    HorizonConfig::instance().walletEnabled = false;
+    assert(!view.handleTimeSync(packet));
+    HorizonConfig::instance().walletEnabled = true;
+
     // Метки узлов, координаты, RSSI и число хопов передаются по нейтральным
     // событиям, но текущий NodeStore по-прежнему владеет данными.
     view.nodeStore.entries[42] = StoredNode{};

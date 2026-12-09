@@ -30,7 +30,7 @@ class ProfileStoreTests(unittest.TestCase):
   self.assertEqual(by_id["builtin.hermes"]["ui"]["branding"]["appTitle"],"ПТК «Гермес»")
   self.assertIn("ПТК «Гермес»",by_id["builtin.hermes"]["description"])
   self.assertEqual(by_id["builtin.horizon"]["name"],"Горизонт")
-  self.assertEqual(by_id["builtin.horizon"]["boot"]["profileName"],"ПТК «Горизонт»")
+  self.assertEqual(by_id["builtin.horizon"]["boot"]["profileName"],"ПДА «ГОРИЗОНТ»")
   self.assertNotEqual(by_id["builtin.hermes"]["name"],by_id["builtin.horizon"]["name"])
  def test_fixed_settings_immutable(self):
   bad=json.loads(json.dumps(self.profile)); bad["ui"]["fixedOsSection"]["removable"]=True

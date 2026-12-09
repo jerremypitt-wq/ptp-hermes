@@ -16,6 +16,7 @@
 Запуск: python3 tools/build/tests/test_lang.py
 """
 
+import json
 import os
 import re
 import sys
@@ -41,7 +42,11 @@ LETTERS = set("абвгдеёжзийклмнопрстуфхцчшщъыьэю�
 # Теги подразделений уходят в эфир в имени узла (HorizonConfig::meshLongName) -
 # это сетевой идентификатор, а не текст интерфейса: у обеих сторон он обязан
 # совпадать, поэтому не переводится.
-NETWORK_TAGS = {"ШТБ", "1Р", "2Р", "РЗВ", "СНП", "ШТМ", "СПР", "СВЗ", "МЕД", "РЕЗ", "АБВ"}
+NETWORK_TAGS = {"АБВ"}
+for profile_name in ("hermes", "horizon"):
+    with open(os.path.join(ROOT, "profiles", "builtin", f"{profile_name}.json"), encoding="utf-8") as file:
+        profile = json.load(file)
+    NETWORK_TAGS.update(group["tag"] for group in profile["dossier"]["groupOptions"])
 
 CYR = re.compile(r"[А-Яа-яЁё]")
 LIT = re.compile(r'"((?:[^"\\]|\\.)*)"', re.S)

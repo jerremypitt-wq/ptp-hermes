@@ -1,6 +1,6 @@
 # Horizon OS Wallet — спецификация и этапы реализации
 
-Статус: W1 реализован на уровне профиля; W2 содержит ledger core и host-testable snapshot/journal policy. Реальный LittleFS адаптер и обмен между двумя физическими ПДА ещё не реализованы и не проверены.
+Статус: W1 — профиль; W2 — ledger core + snapshot/journal policy; W3 — версионированный wire codec; W4 — host-tested UX policy; W5 — grant validation/replay/audit contract. В текущем наборе ещё нет production LittleFS adapter, radio dispatch/retry/recovery, LVGL wallet screens, secure PIN verifier/storage, production Ed25519 verifier и organizer key provisioning. Ни один host fake не считается аппаратной приёмкой.
 
 ## Цель и границы
 
@@ -59,6 +59,40 @@ PIN никогда не отправляется по радио и не зап�
 - Зафиксировать модель, профильный toggle и UX PIN.
 - Включить schema validation и примеры профиля.
 - Зафиксировать wire messages, лимиты, ошибки, recovery states.
+
+### W3 — radio protocol foundation (codec implemented; transport wiring pending)
+- Добавлен fixed-size, versioned wallet packet codec с CRC, строгой длиной,
+  проверкой ID/адресов/сумм и отказом при неизвестной версии/type.
+- Кодек не является криптографической аутентификацией и ещё не подключён
+  к Meshtastic PacketAPI, радио-очереди, ACK/retry/backoff или reboot recovery.
+- Acceptance: runtime dispatch принимает только проверенные payloads и
+  маршрутизирует PREPARE/READY/COMMIT/RECEIPT/FINAL_ACK/REJECT/STATUS;
+  повторные пакеты связываются с W2 ledger, UI показывает pending без ложного
+  успеха, а host replay tests и двух физических устройств проходят.
+
+### W4 — UI/PIN policy foundation (policy implemented; LVGL integration pending)
+- Добавлена чистая send-gate policy для включённого кошелька, доступности
+  ledger, суммы, доступного баланса, PIN setup и локального подтверждения.
+- Добавлена модель сортировки истории по sequence и проверка отображаемого delta.
+- Пока не добавлены экран кошелька/перевода/истории, настройки PIN в
+  Security, устойчивый verifier и rate-limit. PIN нельзя передавать в радио
+  или лог.
+- Acceptance: экран показывает available/reserved, безопасно формирует
+  PREPARE только после локального подтверждения, pending/failed/rejected
+  статусы, историю с зафиксированным label контакта; входящий валидный credit
+  не вызывает модальный экран.
+
+### W5 — administrative grant foundation (validation contract implemented; crypto/device wiring pending)
+- Добавлены Grant record и policy: проверка обязательных полей, получателя,
+  подписи через verifier interface, replay по grant ID, overflow и единая
+  apply-and-audit операция хранилища.
+- Signature verifier намеренно является интерфейсом: production Ed25519,
+  публичный ключ организатора, безопасная выдача/ротация ключей, USB
+  Service Center workflow и физическая atomic persistence ещё не реализованы.
+- Acceptance: подписанное начисление записывается вместе с audit + grant ID
+  атомарно; повтор ID не начисляет; неправильная подпись/получатель,
+  переполнение или storage uncertainty не изменяют баланс. Обычный профиль
+  никогда не содержит команды начисления.
 
 ### W2 — persistence и ledger core (ядро политики добавлено, durable backend ещё впереди)
 - `src/germes/HzWalletLedger.h`: транзакционный state-machine seam с резервом исходящих сумм, PREPARED/READY/COMMITTED/SETTLED, атомарным изменением баланса вместе с dedupe record и fail-closed при неопределённой записи.

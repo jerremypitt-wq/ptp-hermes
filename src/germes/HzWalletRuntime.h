@@ -8,6 +8,7 @@
 #include "LittleFS.h"
 #endif
 #include <stdio.h>
+#include <string.h>
 namespace HzWallet {
 class HorizonWalletSlots final : public WalletSlots {
 public:
@@ -48,6 +49,15 @@ public:
         // The opposite slot retains the previous generation across interruption.
         if (fs.exists(path) && !fs.remove(path)) { fs.remove(temp); return Write::Indeterminate; }
         if (!fs.rename(temp, path)) { fs.remove(temp); return Write::Indeterminate; }
+        File verify = fs.open(path, "r");
+        if (!verify || (size_t)verify.size() != size) {
+            if (verify) verify.close();
+            return Write::Indeterminate;
+        }
+        uint8_t check[kSnapshotBytes];
+        const size_t readBack = verify.read(check, size);
+        verify.close();
+        if (readBack != size || memcmp(check, data, size) != 0) return Write::Indeterminate;
         return Write::Durable;
     }
 };

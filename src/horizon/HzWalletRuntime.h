@@ -93,5 +93,33 @@ inline HorizonWalletRuntime &runtime() {
     static HorizonWalletRuntime instance;
     return instance;
 }
+#else
+// Host/UI contract builds without a mounted filesystem fail closed. Production
+// ESP32 and Portduino builds use the real dual-slot adapter above.
+class HorizonWalletSlots final : public WalletSlots {
+public:
+    Read read(uint8_t, uint8_t *, size_t, size_t &) noexcept override { return Read::Error; }
+    Write replace(uint8_t, const uint8_t *, size_t) noexcept override { return Write::Indeterminate; }
+};
+class HorizonWalletRuntime {
+public:
+    BootResult open(uint32_t owner) noexcept {
+        return owner ? BootResult::IoError : BootResult::NoOwner;
+    }
+    BootResult result() const noexcept { return BootResult::IoError; }
+    const Ledger &ledger() const noexcept { return ledger_; }
+    Protocol &protocol() noexcept { return protocol_; }
+private:
+    HorizonWalletSlots slots_;
+    WalletJournal journal_{slots_};
+    JournalStateAdapter durable_{journal_};
+    Ledger ledger_{durable_};
+    Protocol protocol_{ledger_};
+};
+inline HorizonWalletRuntime &runtime() {
+    static HorizonWalletRuntime instance;
+    return instance;
+}
+#endif
 } // namespace HzWallet
 #endif // HORIZON_UI

@@ -2,7 +2,7 @@
   "$schema": "../schema/horizon-profile.schema.json",
   "schemaVersion": 1,
   "profileId": "builtin.hermes",
-  "name": "Горизонт",
+  "name": "Гермес",
   "description": "Базовый переносимый профиль, извлечённый из исходной конфигурации ПТК «Горизонт». Набор permissions и сетевые значения требуют завершения аудита/настройки.",
   "profileState": "baseline",
   "source": {
@@ -421,7 +421,7 @@
     "permissionMigration": "mapped"
   },
   "boot": {
-    "profileName": "ПТК «Горизонт»",
+    "profileName": "ПТК «Гермес»",
     "subtitle": "Полевой тактический комплекс",
     "logoAsset": null,
     "backgroundColor": "#0D0D0D"

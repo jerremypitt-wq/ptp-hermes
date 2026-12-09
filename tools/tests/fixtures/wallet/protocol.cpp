@@ -30,4 +30,21 @@ int main(){
  assert(sender.state().balance==445&&receiver.state().balance==55);
  inbound=msg(Message::Commit,100,200);assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&receiver.state().balance==55);
  inbound=msg(Message::Prepare,999,200);assert(b.receive(inbound,100,200,reply)==ProtocolResult::WrongPeer);
+
+ // A status query must not let a sender skip READY and cause a receiver credit.
+ MemSlots sc;WalletJournal jc(sc);JournalStateAdapter dc(jc);Ledger pendingSender(dc);
+ assert(bootWallet(jc,300,pendingSender)==BootResult::Ready);
+ State pendingFunded=pendingSender.state();pendingFunded.balance=100;assert(jc.save(pendingFunded));assert(pendingSender.load(jc.state()));
+ assert(pendingSender.prepareOutgoing(tx(),400,20)==Result::Ok);
+ Protocol pendingProtocol(pendingSender);
+ inbound=msg(Message::StatusQuery,400,300,20);
+ assert(pendingProtocol.receive(inbound,400,300,reply)==ProtocolResult::NoResponse&&!reply.send);
+ assert(pendingSender.state().entries[0].phase==Phase::Prepared);
+ assert(pendingSender.state().balance==100);
+
+ // Receiver status query replays READY/RECEIPT from durable phase, amount-bound.
+ inbound=msg(Message::StatusQuery,100,200,55);
+ assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);
+ inbound=msg(Message::StatusQuery,100,200,54);
+ assert(b.receive(inbound,100,200,reply)==ProtocolResult::WrongPeer&&!reply.send);
 }

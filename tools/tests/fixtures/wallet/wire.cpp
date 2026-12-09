@@ -6,4 +6,8 @@ int main(){WirePacket p{};p.type=Message::Prepare;p.id.bytes[0]=4;p.sender=11;p.
  WirePacket q{};assert(decodeWire(b,n,q)&&q.amount==333&&q.sender==11&&sameId(q.id,p.id));
  b[27]^=1;assert(!decodeWire(b,n,q));assert(!decodeWire(b,n-1,q));
  p.amount=0;assert(!encodeWire(p,b,sizeof(b),n));p.amount=1;p.sender=p.receiver;assert(!encodeWire(p,b,sizeof(b),n));
+ p.sender=11;p.receiver=22;p.type=Message::StatusQuery;p.amount=0;assert(!encodeWire(p,b,sizeof(b),n));
+ p.amount=1;assert(encodeWire(p,b,sizeof(b),n));b[25]=0; b[26]=0;b[27]=0;b[28]=0;b[29]=0;b[30]=0;b[31]=0;b[32]=0;b[33]=0; // zero the encoded amount
+ // Recompute CRC so the semantic amount check, not CRC, rejects the frame.
+ wirePut32(b+34,wireCrc(b,34));assert(!decodeWire(b,n,q));
 }

@@ -37,8 +37,7 @@ inline bool encodeWire(const WirePacket &packet,uint8_t *out,size_t capacity,siz
  for(uint8_t byte:packet.id.bytes) idBits|=byte;
  if(!out||capacity<kWireBytes||!validMessage(uint8_t(packet.type))||!idBits||
     !packet.sender||!packet.receiver||packet.sender==packet.receiver) return false;
- if((packet.type==Message::Prepare||packet.type==Message::Commit)&&
-    (!packet.amount||packet.amount>kMaxBalance)) return false;
+ if(!packet.amount||packet.amount>kMaxBalance) return false;
  out[0]=kWireVersion;
  out[1]=uint8_t(packet.type);
  memcpy(out+2,packet.id.bytes,16);
@@ -61,8 +60,7 @@ inline bool decodeWire(const uint8_t *in,size_t size,WirePacket &out) {
  uint8_t idBits=0;
  for(uint8_t byte:packet.id.bytes) idBits|=byte;
  if(!idBits||!packet.sender||!packet.receiver||packet.sender==packet.receiver||
-    ((packet.type==Message::Prepare||packet.type==Message::Commit)&&
-     (!packet.amount||packet.amount>kMaxBalance))) return false;
+    (!packet.amount||packet.amount>kMaxBalance)) return false;
  out=packet;
  return true;
 }

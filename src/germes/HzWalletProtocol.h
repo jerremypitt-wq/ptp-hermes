@@ -18,7 +18,7 @@ class Protocol {
    return ProtocolResult::WrongPeer;
   const Entry *known=findEntry(ledger_.state(),packet.id);
   if(packet.type!=Message::Prepare) {
-   if(!known||(packet.type!=Message::StatusQuery&&known->amount!=packet.amount))
+   if(!known||known->amount!=packet.amount)
     return ProtocolResult::WrongPeer;
    if((packet.type==Message::Ready||packet.type==Message::Receipt)&&
       (known->sender!=localNode||known->receiver!=radioFrom))
@@ -63,11 +63,17 @@ class Protocol {
    case Message::StatusQuery: {
     const Entry *entry=findEntry(ledger_.state(),packet.id);
     if(!entry) { result=Result::NotReady; break; }
-    if(entry->sender==localNode)
-     response=entry->phase==Phase::Settled?Message::FinalAck:Message::Commit;
-    else
-     response=(entry->phase==Phase::Committed||entry->phase==Phase::Settled)
-       ?Message::Receipt:Message::Ready;
+    if(entry->sender==localNode) {
+     if(entry->phase==Phase::Settled) response=Message::FinalAck;
+     else if(entry->phase==Phase::Ready) response=Message::Commit;
+     else if(entry->phase==Phase::Rejected) response=Message::Reject;
+     else respond=false; // PREPARED sender has not received READY: never trigger COMMIT.
+    } else {
+     if(entry->phase==Phase::Committed||entry->phase==Phase::Settled) response=Message::Receipt;
+     else if(entry->phase==Phase::Prepared) response=Message::Ready;
+     else if(entry->phase==Phase::Rejected) response=Message::Reject;
+     else respond=false;
+    }
     result=Result::Ok;
     break;
    }

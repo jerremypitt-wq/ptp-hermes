@@ -11,9 +11,11 @@ static constexpr uint16_t kJournalVersion = 3;
 static constexpr size_t kLegacySnapshotBytes = 28 + kMaxTransactions * 33 + 4;
 static constexpr size_t kEconomySnapshotBytes = kLegacySnapshotBytes + 8;
 static constexpr size_t kSnapshotBytes = kEconomySnapshotBytes + 4;
-static constexpr size_t kArchiveBytes = 49;
+static constexpr size_t kLegacyArchiveBytes = 49;
+static constexpr size_t kArchiveBytes = 57;
 static constexpr size_t kArchiveQuotaBytes = 128 * 1024;
-static constexpr uint32_t kArchiveMagic = UINT32_C(0x31415a48);
+static constexpr uint32_t kLegacyArchiveMagic = UINT32_C(0x31415a48);
+static constexpr uint32_t kArchiveMagic = UINT32_C(0x32415a48);
 
 inline void put16(uint8_t *p,uint16_t v){p[0]=uint8_t(v);p[1]=uint8_t(v>>8);}
 inline void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=uint8_t(v>>(8*i));}
@@ -36,29 +38,36 @@ inline void encodeArchive(uint32_t owner, uint32_t index, const Entry &entry, ui
  put32(bytes+29, entry.sender);
  put32(bytes+33, entry.receiver);
  put64(bytes+37, entry.amount);
- put32(bytes+45, crc32(bytes,45));
+ put64(bytes+45, entry.economy);
+ put32(bytes+53, crc32(bytes,53));
 }
-inline bool decodeArchive(uint32_t owner, uint32_t index, const uint8_t *bytes, Entry &entry) noexcept {
- if (get32(bytes) != kArchiveMagic || get32(bytes+4) != owner || get32(bytes+8) != index ||
-     get32(bytes+45) != crc32(bytes,45)) return false;
+inline bool decodeArchive(uint32_t owner, uint32_t index, const uint8_t *bytes, Entry &entry,
+                          size_t size = kArchiveBytes) noexcept {
+ if (size != kArchiveBytes && size != kLegacyArchiveBytes) return false;
+ const bool legacy = size == kLegacyArchiveBytes;
+ if (get32(bytes) != (legacy ? kLegacyArchiveMagic : kArchiveMagic) ||
+     get32(bytes+4) != owner || get32(bytes+8) != index ||
+     get32(bytes+size-4) != crc32(bytes,size-4)) return false;
  Entry decoded{};
  decoded.phase = Phase(bytes[12]);
  memcpy(decoded.id.bytes,bytes+13,kIdBytes);
  decoded.sender = get32(bytes+29);
  decoded.receiver = get32(bytes+33);
  decoded.amount = get64(bytes+37);
+ decoded.economy = legacy ? kLegacyEconomy : get64(bytes+45);
  uint8_t idBits = 0;
  for (uint8_t b : decoded.id.bytes) idBits |= b;
- if (!terminal(decoded.phase) || !idBits || !decoded.sender || !decoded.receiver ||
-     !decoded.amount || decoded.amount > kMaxBalance ||
-     (decoded.phase == Phase::Granted && decoded.receiver != owner) ||
-     (decoded.phase != Phase::Granted && decoded.sender == decoded.receiver) ||
+ const bool administrative = decoded.phase == Phase::Granted || eventMarker(decoded.phase);
+ if (!terminal(decoded.phase) || !idBits || !decoded.sender || !decoded.receiver || !decoded.economy ||
+     (!eventMarker(decoded.phase) && !decoded.amount) || decoded.amount > kMaxBalance ||
+     (administrative && decoded.receiver != owner) ||
+     (!administrative && decoded.sender == decoded.receiver) ||
      (decoded.sender != owner && decoded.receiver != owner)) return false;
  entry = decoded;
  return true;
 }
 inline bool validState(const State&s){
- if(!s.owner||!s.economy||s.balance>kMaxBalance|| (s.archived && !archiveFits(s.archived-1)))return false;
+ if(!s.owner||!s.economy||s.balance>kMaxBalance|| (s.archived && uint64_t(s.archived) * kLegacyArchiveBytes > kArchiveQuotaBytes))return false;
  uint64_t reserve=0, incoming=0;
  for(size_t i=0;i<kMaxTransactions;i++){
   const Entry&e=s.entries[i];if(e.phase==Phase::Empty)continue;

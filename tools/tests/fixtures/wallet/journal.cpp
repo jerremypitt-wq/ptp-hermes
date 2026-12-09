@@ -138,4 +138,30 @@ int main() {
  assert(sameId(decoded.entries[0].id,tx(1)));
  quotaFs.history[1][12]^=1;
  assert(bootWallet(quotaJournal,100,quota)==BootResult::Corrupt);
+
+ MemSlots eventFs;
+ WalletJournal eventJournal(eventFs);
+ JournalStateAdapter eventStore(eventJournal);
+ Ledger eventLedger(eventStore);
+ assert(bootWallet(eventJournal,100,eventLedger)==BootResult::Ready);
+ assert(eventLedger.beginEvent(tx(70),99,42,true)==Result::Ok);
+ assert(eventLedger.state().economy==42 && eventLedger.state().balance==0);
+ assert(eventLedger.creditGrant(tx(71),99,50,42)==Result::Ok);
+ assert(eventLedger.prepareOutgoing(tx(72),200,12)==Result::Ok);
+ assert(eventLedger.beginEvent(tx(73),99,43,false)==Result::NotReady);
+ assert(eventLedger.state().economy==42 && eventLedger.reserved()==12);
+ assert(bootWallet(eventJournal,100,eventLedger)==BootResult::Ready);
+ assert(eventLedger.beginEvent(tx(70),99,42,true)==Result::Duplicate);
+
+ MemSlots resetFs;
+ WalletJournal resetJournal(resetFs);
+ JournalStateAdapter resetStore(resetJournal);
+ Ledger resetLedger(resetStore);
+ assert(bootWallet(resetJournal,100,resetLedger)==BootResult::Ready);
+ assert(resetLedger.creditGrant(tx(81),99,70,kLegacyEconomy)==Result::Ok);
+ assert(resetLedger.beginEvent(tx(82),99,43,false)==Result::Ok);
+ assert(resetLedger.state().economy==43 && resetLedger.state().balance==0);
+ Entry marker{};
+ assert(resetLedger.history(1,marker)==ArchiveRead::Found);
+ assert(marker.phase==Phase::EventReset && marker.economy==43 && marker.amount==70);
 }

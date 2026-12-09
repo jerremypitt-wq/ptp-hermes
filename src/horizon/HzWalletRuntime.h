@@ -66,9 +66,10 @@ public:
         File file = fs.open(path, "r");
         if (!file) return ArchiveRead::Fault;
         uint8_t bytes[kArchiveBytes];
-        const bool ok = (size_t)file.size() == sizeof(bytes) && file.read(bytes, sizeof(bytes)) == sizeof(bytes);
+        const size_t size = (size_t)file.size();
+        const bool ok = size <= sizeof(bytes) && file.read(bytes, size) == size;
         file.close();
-        return ok && decodeArchive(owner, index, bytes, entry) ? ArchiveRead::Found : ArchiveRead::Fault;
+        return ok && decodeArchive(owner, index, bytes, entry, size) ? ArchiveRead::Found : ArchiveRead::Fault;
     }
 
     bool canArchive(uint32_t index) const noexcept override {
@@ -132,6 +133,9 @@ public:
     BootResult result() const noexcept { return result_; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Protocol &protocol() noexcept { return protocol_; }
+    Result beginEvent(const TxId &id, uint32_t issuer, uint64_t economy, bool carry) noexcept {
+        return ledger_.beginEvent(id, issuer, economy, carry);
+    }
     Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
         return ledger_.creditGrant(id, issuer, amount, economy);
     }
@@ -169,6 +173,9 @@ public:
     BootResult result() const noexcept { return BootResult::IoError; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Protocol &protocol() noexcept { return protocol_; }
+    Result beginEvent(const TxId &id, uint32_t issuer, uint64_t economy, bool carry) noexcept {
+        return ledger_.beginEvent(id, issuer, economy, carry);
+    }
     Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
         return ledger_.creditGrant(id, issuer, amount, economy);
     }

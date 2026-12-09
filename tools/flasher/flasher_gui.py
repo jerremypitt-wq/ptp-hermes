@@ -238,17 +238,26 @@ class FlashWorker(DeviceWorker):
 
 
 class WalletUsbWorker(DeviceWorker):
-    def __init__(self, events, port, key, value, outbox=None):
+    def __init__(self, events, port, action, key, value, outbox):
         super().__init__(events)
         self.port = port
+        self.action = action
         self.key = key
         self.value = value
         self.outbox = outbox
 
     def go(self):
-        if self.outbox is None:
+        if self.action == "export":
+            (owner, economy, balance, reserved), count = wallet_service.export_history(self.port, self.value)
+            return True, (f"ПДА {owner:08X}, экономика {economy:016X}, баланс {balance}, "
+                          f"в резерве {reserved}. Экспортировано записей: {count}")
+        if self.action == "key":
             wallet_service.provision(self.port, self.key, self.value)
             return True, "Ключ организатора зарегистрирован на ПДА"
+        if self.action == "event":
+            economy, carry = self.value
+            owner = wallet_service.begin_event(self.port, self.key, economy, carry, self.outbox)
+            return True, f"Новая экономика {economy:016X} подготовлена на ПДА {owner:08X}"
         owner = wallet_service.grant(self.port, self.key, self.value, self.outbox)
         return True, f"Начисление {self.value} подтверждено ПДА {owner:08X}"
 
@@ -802,11 +811,16 @@ class App(tk.Tk):
             row=6, column=1, sticky="ew", pady=8)
 
         ttk.Button(profile_tab, text="Зарегистрировать ключ организатора",
-                   command=lambda: self._wallet_usb(provision=True)).grid(
+                   command=lambda: self._wallet_usb("key")).grid(
             row=8, column=0, sticky="w", pady=8)
         ttk.Button(profile_tab, text="Начислить через USB",
-                   command=lambda: self._wallet_usb(provision=False)).grid(
+                   command=lambda: self._wallet_usb("grant")).grid(
             row=8, column=1, sticky="w", pady=8)
+
+        ttk.Button(profile_tab, text="Подготовить новое мероприятие",
+                   command=lambda: self._wallet_usb("event")).grid(row=9, column=0, sticky="w", pady=8)
+        ttk.Button(profile_tab, text="Экспортировать историю USB",
+                   command=lambda: self._wallet_usb("export")).grid(row=9, column=1, sticky="w", pady=8)
 
         themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         themes_tab.columnconfigure(0, weight=1)
@@ -2191,7 +2205,7 @@ class App(tk.Tk):
         )
         self.worker.start()
 
-    def _wallet_usb(self, provision):
+    def _wallet_usb(self, action):
         if self.worker is not None and self.worker.is_alive():
             return
         try:
@@ -2199,34 +2213,56 @@ class App(tk.Tk):
                                               flasher.list_serial_ports, auto_pick, selected_port_vid)
             if vid != 0x303A:
                 raise ValueError("Выберите USB-порт ESP32 ПДА")
-            create = provision and messagebox.askyesno(
-                "Ключ организатора", "Создать новый файл ключа?", parent=self)
-            if create:
-                path = filedialog.asksaveasfilename(parent=self, defaultextension=".pem")
-            else:
-                path = filedialog.askopenfilename(parent=self, filetypes=[("Ключ организатора", "*.pem")])
-            if not path:
-                return
-            password = simpledialog.askstring("Ключ организатора", "Пароль файла ключа", show="*", parent=self)
-            if not password:
-                return
-            key = wallet_service.organizer_key(path, password, create)
-            if provision:
+            key = None
+            if action != "export":
+                create = action == "key" and messagebox.askyesno(
+                    "Ключ организатора", "Создать новый файл ключа?", parent=self)
+                if create:
+                    path = filedialog.asksaveasfilename(parent=self, defaultextension=".pem")
+                else:
+                    path = filedialog.askopenfilename(parent=self, filetypes=[("Ключ организатора", "*.pem")])
+                if not path:
+                    return
+                password = simpledialog.askstring("Ключ организатора", "Пароль файла ключа", show="*", parent=self)
+                if not password:
+                    return
+                key = wallet_service.organizer_key(path, password, create)
+
+            if action == "key":
                 value = simpledialog.askstring("Ключ организатора", "Мастерский PIN подключённого ПДА",
                                                show="*", parent=self)
+            elif action == "event":
+                text = simpledialog.askstring("Новое мероприятие",
+                                              "Общий идентификатор экономики для всех ПДА (16 шестнадцатеричных цифр)",
+                                              parent=self)
+                if text is None:
+                    return
+                if not re.fullmatch(r"[a-fA-F0-9]{16}", text) or int(text, 16) <= 1:
+                    raise ValueError("Введите новый идентификатор экономики из 16 шестнадцатеричных цифр")
+                carry = messagebox.askyesnocancel(
+                    "Баланс нового мероприятия",
+                    "Перенести текущий баланс?\nДа — перенести. Нет — начать с нуля. История сохранится.",
+                    parent=self,
+                )
+                if carry is None:
+                    return
+                value = (int(text, 16), carry)
+            elif action == "export":
+                value = filedialog.asksaveasfilename(parent=self, defaultextension=".csv",
+                                                     filetypes=[("История кошелька", "*.csv")])
             else:
                 value = simpledialog.askinteger("Начисление", "Целая сумма для подключённого ПДА",
                                                 minvalue=1, maxvalue=(1 << 63) - 1, parent=self)
-            if value is None:
+            if value is None or value == "":
                 return
         except (ValueError, OSError) as error:
             messagebox.showerror("Кошелёк", str(error), parent=self)
             return
 
-        outbox = None if provision else os.path.join(self.profile_custom_dir, "..", "wallet-outbox")
+        outbox = os.path.join(self.profile_custom_dir, "..", "wallet-outbox")
         self._set_busy(True)
         self.status_var.set("Связь с кошельком ПДА по USB…")
-        self.worker = WalletUsbWorker(self.q, port, key, value, outbox)
+        self.worker = WalletUsbWorker(self.q, port, action, key, value, outbox)
         self.worker.start()
 
     def start_map_upload(self, project):

@@ -17,16 +17,20 @@ struct TxId { uint8_t bytes[kIdBytes]{}; };
 inline bool sameId(const TxId &a, const TxId &b) {
     return memcmp(a.bytes, b.bytes, kIdBytes) == 0;
 }
-enum class Phase : uint8_t { Empty, Prepared, Ready, Committed, Settled, Rejected, Granted };
+enum class Phase : uint8_t { Empty, Prepared, Ready, Committed, Settled, Rejected, Granted, EventReset, EventCarry };
 struct Entry {
     TxId id{};
     uint32_t sender = 0;
     uint32_t receiver = 0;
     uint64_t amount = 0;
     Phase phase = Phase::Empty;
+    uint64_t economy = kLegacyEconomy;
 };
+inline bool eventMarker(Phase phase) noexcept {
+    return phase == Phase::EventReset || phase == Phase::EventCarry;
+}
 inline bool terminal(Phase phase) noexcept {
-    return phase == Phase::Settled || phase == Phase::Rejected || phase == Phase::Granted;
+    return phase == Phase::Settled || phase == Phase::Rejected || phase == Phase::Granted || eventMarker(phase);
 }
 struct State {
     uint32_t owner = 0;
@@ -210,6 +214,46 @@ public:
         if (amount > incomingCapacity()) return Result::Overflow;
         return insert(Entry{id, issuer, state_.owner, amount, Phase::Granted}, amount);
     }
+    Result beginEvent(const TxId &id, uint32_t issuer, uint64_t economy, bool carry) noexcept {
+        if (!ready()) return Result::NotReady;
+        if (!validId(id) || !issuer || economy <= kLegacyEconomy) return Result::Invalid;
+        const Phase change = carry ? Phase::EventCarry : Phase::EventReset;
+        Entry existing{};
+        const auto old = archivedEntry(id, existing);
+        if (old == ArchiveRead::Fault) return Result::StorageUncertain;
+        if (old == ArchiveRead::Found)
+            return existing.phase == change && existing.economy == economy && existing.sender == issuer
+                ? Result::Duplicate : Result::Conflict;
+        if (economy == state_.economy || find(id) >= 0) return Result::Conflict;
+        uint32_t required = 1;
+        for (const Entry &entry : state_.entries) {
+            if (entry.phase == Phase::Empty) continue;
+            if (!terminal(entry.phase)) return Result::NotReady;
+            ++required;
+        }
+        // Scan before writing to exclude reuse of a previous event identifier.
+        for (uint32_t i = 0; i < state_.archived; ++i) {
+            if (history(i, existing) != ArchiveRead::Found) return Result::StorageUncertain;
+            if (existing.economy == economy) return Result::Conflict;
+        }
+        if (!store_.canArchive(state_.archived + required - 1)) return Result::Full;
+        State candidate = state_;
+        for (Entry &entry : candidate.entries) {
+            if (entry.phase == Phase::Empty) continue;
+            entry.economy = state_.economy;
+            if (store_.archive(state_.owner, candidate.archived, entry) != ArchiveWrite::Durable)
+                return Result::StorageUncertain;
+            ++candidate.archived;
+            entry = {};
+        }
+        const Entry marker{id, issuer, state_.owner, state_.balance, change, economy};
+        if (store_.archive(state_.owner, candidate.archived, marker) != ArchiveWrite::Durable)
+            return Result::StorageUncertain;
+        ++candidate.archived;
+        candidate.economy = economy;
+        if (!carry) candidate.balance = 0;
+        return persist(candidate);
+    }
     Result rejectIncoming(const TxId &id, uint32_t peer) noexcept {
         if (!ready()) return Result::NotReady;
         const int i = find(id);
@@ -251,7 +295,9 @@ private:
         if (i < 0) {
             i = terminalSlot();
             if (i < 0 || !store_.canArchive(state_.archived)) return Result::Full;
-            const auto result = store_.archive(state_.owner, state_.archived, state_.entries[i]);
+            Entry archived = state_.entries[i];
+            archived.economy = state_.economy;
+            const auto result = store_.archive(state_.owner, state_.archived, archived);
             if (result == ArchiveWrite::Full) return Result::Full;
             if (result != ArchiveWrite::Durable) return Result::StorageUncertain;
             ++candidate.archived;

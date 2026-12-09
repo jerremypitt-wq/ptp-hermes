@@ -167,7 +167,8 @@ class Protocol {
                                       ProtocolReply &reply) noexcept {
   const bool outgoing = entry.sender == packet.receiver && entry.receiver == packet.sender;
   const bool incoming = entry.receiver == packet.receiver && entry.sender == packet.sender;
-  if ((!outgoing && !incoming) || entry.amount != packet.amount || entry.phase == Phase::Granted)
+  if ((!outgoing && !incoming) || entry.amount != packet.amount || entry.economy != packet.economy ||
+      entry.phase == Phase::Granted || eventMarker(entry.phase))
    return ProtocolResult::WrongPeer;
   Message response = Message::Reject;
   if (outgoing) {

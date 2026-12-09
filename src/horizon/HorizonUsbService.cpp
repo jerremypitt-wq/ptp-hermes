@@ -96,50 +96,108 @@ void provisionWalletKey(char *arguments)
         ? "HZSC/1 WALLET_KEY OK\n" : "HZSC/1 WALLET_KEY STORAGE\n");
 }
 
-void applyWalletGrant(const char *argument)
+void applyWalletOperation(const char *argument, bool newEvent)
 {
+    const char *verb = newEvent ? "WALLET_EVENT" : "WALLET_GRANT";
+    const auto reply = [&](const char *status) {
+        char line[64];
+        snprintf(line, sizeof(line), "HZSC/1 %s %s\n", verb, status);
+        writeLine(line);
+    };
     uint8_t bytes[HzWallet::kGrantSigningBytes + 64];
-    if (!decodeHex(argument, bytes, sizeof(bytes)) || memcmp(bytes, "HZWGRANT", 8) != 0) {
-        writeLine("HZSC/1 WALLET_GRANT INVALID\n");
+    if (!decodeHex(argument, bytes, sizeof(bytes)) ||
+        memcmp(bytes, newEvent ? "HZWEVENT" : "HZWGRANT", 8) != 0) {
+        reply("INVALID");
         return;
     }
-    HzWallet::Grant grant{};
-    memcpy(grant.id.bytes, bytes + 8, 16);
-    grant.recipient = HzWallet::get32(bytes + 24);
-    grant.amount = HzWallet::get64(bytes + 28);
-    grant.issuer = HzWallet::get32(bytes + 36);
-    grant.issuedAt = HzWallet::get64(bytes + 40);
-    grant.economy = HzWallet::get64(bytes + 48);
+    HzWallet::Grant request{};
+    memcpy(request.id.bytes, bytes + 8, 16);
+    request.recipient = HzWallet::get32(bytes + 24);
+    request.amount = HzWallet::get64(bytes + 28);
+    request.issuer = HzWallet::get32(bytes + 36);
+    request.issuedAt = HzWallet::get64(bytes + 40);
+    request.economy = HzWallet::get64(bytes + 48);
     const auto &cfg = HorizonConfig::instance();
-    if (!HzWallet::validGrant(grant) || grant.recipient != cfg.meshNode) {
-        writeLine("HZSC/1 WALLET_GRANT INVALID\n");
+    const bool valid = newEvent ? request.amount <= 1 && request.economy > HzWallet::kLegacyEconomy &&
+                                  request.issuedAt && request.issuer && request.recipient
+                                : HzWallet::validGrant(request);
+    if (!valid || request.recipient != cfg.meshNode) {
+        reply("INVALID");
         return;
     }
     Preferences storage;
     uint8_t key[32];
     if (!storage.begin("hz-wallet", true) ||
         storage.getBytes("organizer", key, sizeof(key)) != sizeof(key) ||
-        organizerId(key) != grant.issuer ||
+        organizerId(key) != request.issuer ||
         !Ed25519::verify(bytes + HzWallet::kGrantSigningBytes, key, bytes, HzWallet::kGrantSigningBytes)) {
-        writeLine("HZSC/1 WALLET_GRANT DENIED\n");
+        reply("DENIED");
         return;
     }
     auto &wallet = HzWallet::runtime();
     if (wallet.open(cfg.meshNode) != HzWallet::BootResult::Ready) {
-        writeLine("HZSC/1 WALLET_GRANT STORAGE\n");
+        reply("STORAGE");
         return;
     }
     HzWallet::TxId id{};
-    memcpy(id.bytes, grant.id.bytes, sizeof(id.bytes));
-    switch (wallet.creditGrant(id, grant.issuer, grant.amount, grant.economy)) {
-    case HzWallet::Result::Ok: writeLine("HZSC/1 WALLET_GRANT OK\n"); break;
-    case HzWallet::Result::Duplicate: writeLine("HZSC/1 WALLET_GRANT DUPLICATE\n"); break;
-    case HzWallet::Result::Full: writeLine("HZSC/1 WALLET_GRANT FULL\n"); break;
-    case HzWallet::Result::Overflow: writeLine("HZSC/1 WALLET_GRANT OVERFLOW\n"); break;
-    case HzWallet::Result::StorageUncertain: writeLine("HZSC/1 WALLET_GRANT STORAGE\n"); break;
-    default: writeLine("HZSC/1 WALLET_GRANT INVALID\n"); break;
+    memcpy(id.bytes, request.id.bytes, sizeof(id.bytes));
+    const auto result = newEvent ? wallet.beginEvent(id, request.issuer, request.economy, request.amount != 0)
+                                 : wallet.creditGrant(id, request.issuer, request.amount, request.economy);
+    switch (result) {
+    case HzWallet::Result::Ok: reply("OK"); break;
+    case HzWallet::Result::Duplicate: reply("DUPLICATE"); break;
+    case HzWallet::Result::Full: reply("FULL"); break;
+    case HzWallet::Result::Overflow: reply("OVERFLOW"); break;
+    case HzWallet::Result::StorageUncertain: reply("STORAGE"); break;
+    case HzWallet::Result::NotReady: reply("PENDING"); break;
+    default: reply("INVALID"); break;
     }
 }
+
+void writeWalletHistory(const char *text)
+{
+    if (!*text) { writeLine("HZSC/1 WALLET_HISTORY INVALID\n"); return; }
+    uint32_t index = 0;
+    for (; *text; ++text) {
+        if (*text < '0' || *text > '9' || index > (UINT32_MAX - (*text-'0')) / 10) {
+            writeLine("HZSC/1 WALLET_HISTORY INVALID\n");
+            return;
+        }
+        index = index * 10 + (*text-'0');
+    }
+    auto &wallet = HzWallet::runtime();
+    if (wallet.open(HorizonConfig::instance().meshNode) != HzWallet::BootResult::Ready) {
+        writeLine("HZSC/1 WALLET_HISTORY STORAGE\n");
+        return;
+    }
+    const auto &ledger = wallet.ledger();
+    HzWallet::Entry entry{};
+    if (index < ledger.state().archived) {
+        if (ledger.history(index, entry) != HzWallet::ArchiveRead::Found) {
+            writeLine("HZSC/1 WALLET_HISTORY STORAGE\n");
+            return;
+        }
+    } else {
+        index -= ledger.state().archived;
+        for (const auto &active : ledger.state().entries) {
+            if (active.phase == HzWallet::Phase::Empty) continue;
+            if (index-- != 0) continue;
+            entry = active;
+            entry.economy = ledger.state().economy;
+            break;
+        }
+        if (entry.phase == HzWallet::Phase::Empty) { writeLine("HZSC/1 WALLET_HISTORY END\n"); return; }
+    }
+    char id[33];
+    for (size_t i = 0; i < HzWallet::kIdBytes; ++i)
+        snprintf(id + i * 2, 3, "%02x", (unsigned)entry.id.bytes[i]);
+    char line[160];
+    snprintf(line, sizeof(line), "HZSC/1 WALLET_HISTORY %s %u %08lx %08lx %llu %016llx\n",
+             id, (unsigned)entry.phase, (unsigned long)entry.sender, (unsigned long)entry.receiver,
+             (unsigned long long)entry.amount, (unsigned long long)entry.economy);
+    writeLine(line);
+}
+
 #endif
 
 void handleCommand(void)
@@ -161,9 +219,10 @@ void handleCommand(void)
         }
         const auto &state = wallet.ledger().state();
         char response[128];
-        snprintf(response, sizeof(response), "HZSC/1 WALLET_INFO %08lx %016llx %llu %llu\n",
+        snprintf(response, sizeof(response), "HZSC/1 WALLET_INFO %08lx %016llx %llu %llu %llu\n",
                  (unsigned long)owner, (unsigned long long)state.economy,
-                 (unsigned long long)state.balance, (unsigned long long)wallet.ledger().reserved());
+                 (unsigned long long)state.balance, (unsigned long long)wallet.ledger().reserved(),
+                 (unsigned long long)state.sequence);
         writeLine(response);
         return;
     }
@@ -172,9 +231,18 @@ void handleCommand(void)
         return;
     }
     if (!strncmp(commandLine, "HZSC/1 WALLET_GRANT ", 20)) {
-        applyWalletGrant(commandLine + 20);
+        applyWalletOperation(commandLine + 20, false);
         return;
     }
+    if (!strncmp(commandLine, "HZSC/1 WALLET_EVENT ", 20)) {
+        applyWalletOperation(commandLine + 20, true);
+        return;
+    }
+    if (!strncmp(commandLine, "HZSC/1 WALLET_HISTORY ", 22)) {
+        writeWalletHistory(commandLine + 22);
+        return;
+    }
+
 #endif
     if (!strncmp(commandLine, "HZSC/1 RIGHTS ", 14)) {
         unsigned values[HorizonStrings::kRankCount] = {};

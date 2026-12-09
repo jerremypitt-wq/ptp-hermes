@@ -419,11 +419,13 @@ void HorizonUI::updateWalletHistory()
         case HzWallet::Phase::Committed: phase = "Зачислена"; break;
         case HzWallet::Phase::Settled: phase = "Завершена"; break;
         case HzWallet::Phase::Granted: phase = "Начисление"; break;
+        case HzWallet::Phase::EventReset: phase = "Новое мероприятие с нуля"; break;
+        case HzWallet::Phase::EventCarry: phase = "Новое мероприятие с переносом"; break;
         default: break;
         }
         char line[160];
         snprintf(line, sizeof(line), "%s · %llu %s · %08lX", phase, (unsigned long long)entry.amount,
-                 HorizonConfig::instance().walletCurrency,
+                 entry.economy == state.economy ? HorizonConfig::instance().walletCurrency : "",
                  (unsigned long)(entry.sender == state.owner ? entry.receiver : entry.sender));
         auto *label = lv_label_create(walletHistoryRows);
         lv_obj_set_width(label, lv_pct(100));
@@ -435,7 +437,11 @@ void HorizonUI::updateWalletHistory()
     for (size_t i = HzWallet::kMaxTransactions; i > 0 && index < pageEnd; --i) {
         const auto &entry = state.entries[i - 1];
         if (entry.phase == HzWallet::Phase::Empty) continue;
-        if (index >= walletHistoryOffset) addEntry(entry);
+        if (index >= walletHistoryOffset) {
+            auto current = entry;
+            current.economy = state.economy;
+            addEntry(current);
+        }
         ++index;
     }
     if (index < walletHistoryOffset) index = walletHistoryOffset;

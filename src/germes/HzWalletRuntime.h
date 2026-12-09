@@ -65,10 +65,8 @@ public:
 class HorizonWalletRuntime {
 public:
     BootResult open(uint32_t owner) noexcept {
-        if (opened_ && owner == owner_) return result_;
-        opened_ = true;
-        owner_ = owner;
         if (!owner) return result_ = BootResult::NoOwner;
+        owner_ = owner;
         return result_ = bootWallet(journal_, owner, ledger_);
     }
     BootResult result() const noexcept { return result_; }
@@ -80,7 +78,6 @@ private:
     JournalStateAdapter durable_{journal_};
     Ledger ledger_{durable_};
     uint32_t owner_ = 0;
-    bool opened_ = false;
     BootResult result_ = BootResult::NoOwner;
 };
 

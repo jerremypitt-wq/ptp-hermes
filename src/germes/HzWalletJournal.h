@@ -8,7 +8,7 @@
 namespace HzWallet {
 static constexpr uint32_t kJournalMagic = UINT32_C(0x31575A48); // HZW1 LE
 static constexpr uint16_t kJournalVersion = 1;
-static constexpr size_t kSnapshotBytes = 28 + kMaxTransactions * 37 + 4;
+static constexpr size_t kSnapshotBytes = 28 + kMaxTransactions * 33 + 4;
 
 inline void put16(uint8_t *p,uint16_t v){p[0]=uint8_t(v);p[1]=uint8_t(v>>8);}
 inline void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=uint8_t(v>>(8*i));}

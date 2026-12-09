@@ -45,6 +45,17 @@ inline void delay(unsigned long) {}
 struct ESPClass { void restart() {} };
 extern ESPClass ESP;
 EOF
+cat > "$work/stubs/esp_random.h" <<'EOF'
+#pragma once
+#include <cstddef>
+void esp_fill_random(void *buffer, size_t length);
+EOF
+cat > "$work/stubs/esp_mac.h" <<'EOF'
+#pragma once
+#include <cstdint>
+constexpr int ESP_OK = 0;
+int esp_efuse_mac_get_default(uint8_t *mac);
+EOF
 cat > "$work/stubs/FS.h" <<'EOF'
 #pragma once
 #include <cstddef>
@@ -68,6 +79,8 @@ class LittleFSDouble {
 public:
     File open(const char *, const char *) { return File{}; }
     bool exists(const char *) const { return false; }
+    size_t totalBytes() const { return 64 * 1024; }
+    size_t usedBytes() const { return 0; }
     bool remove(const char *) { return true; }
     bool rename(const char *, const char *) { return true; }
 };

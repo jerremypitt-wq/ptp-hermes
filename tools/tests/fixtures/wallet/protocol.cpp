@@ -1,0 +1,30 @@
+#include "germes/HzWalletProtocol.h"
+#include "germes/HzWalletStore.h"
+#include <assert.h>
+#include <string.h>
+using namespace HzWallet;
+struct MemSlots:WalletSlots{
+ uint8_t data[2][kSnapshotBytes]{};size_t size[2]{};bool has[2]{};
+ Read read(uint8_t i,uint8_t*out,size_t cap,size_t&n)noexcept override{n=0;if(i>1)return Read::Error;if(!has[i])return Read::Missing;if(size[i]>cap)return Read::TooLarge;memcpy(out,data[i],size[i]);n=size[i];return Read::Found;}
+ Write replace(uint8_t i,const uint8_t*p,size_t n)noexcept override{if(i>1||n>kSnapshotBytes)return Write::Indeterminate;memcpy(data[i],p,n);size[i]=n;has[i]=true;return Write::Durable;}
+};
+static TxId tx(){TxId id{};id.bytes[0]=0xA7;id.bytes[15]=0x42;return id;}
+static WirePacket msg(Message t,uint32_t s,uint32_t r,uint64_t a=55){WirePacket p{};p.type=t;p.id=tx();p.sender=s;p.receiver=r;p.amount=a;return p;}
+int main(){
+ MemSlots sa,sb;WalletJournal ja(sa),jb(sb);JournalStateAdapter da(ja),db(jb);Ledger sender(da),receiver(db);
+ assert(bootWallet(ja,0,sender)==BootResult::NoOwner);
+ assert(bootWallet(ja,100,sender)==BootResult::Ready&&sender.state().balance==0);
+ assert(bootWallet(jb,200,receiver)==BootResult::Ready&&receiver.state().balance==0);
+ // Test fixture injects organizer-provisioned funds only into a seeded state
+ // to exercise transfers; production grants use the separate W5 grant path.
+ State funded=sender.state();funded.balance=500;assert(ja.save(funded));assert(sender.load(ja.state()));
+ Protocol a(sender),b(receiver);ProtocolReply reply{};
+ assert(sender.prepareOutgoing(tx(),200,55)==Result::Ok);
+ auto p=msg(Message::Prepare,100,200);assert(b.receive(p,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Ready);
+ assert(a.receive(reply.packet,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Commit);
+ assert(b.receive(reply.packet,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);
+ assert(a.receive(reply.packet,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::FinalAck);
+ assert(sender.state().balance==445&&receiver.state().balance==55);
+ assert(b.receive(msg(Message::Commit,100,200),100,200,reply)==ProtocolResult::Handled&&receiver.state().balance==55);
+ assert(b.receive(msg(Message::Prepare,999,200),100,200,reply)==ProtocolResult::WrongPeer);
+}

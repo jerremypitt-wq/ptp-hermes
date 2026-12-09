@@ -60,9 +60,15 @@ PIN никогда не отправляется по радио и не зап�
 - Включить schema validation и примеры профиля.
 - Зафиксировать wire messages, лимиты, ошибки, recovery states.
 
-### W3 — radio protocol foundation (codec implemented; transport wiring pending)
-- Добавлен fixed-size, versioned wallet packet codec с CRC, строгой длиной,
-  проверкой ID/адресов/сумм и отказом при неизвестной версии/type.
+### W3 — radio protocol foundation (codec + ledger protocol bridge implemented; radio transport wiring pending)
+- Добавлены fixed-size versioned packet codec и Protocol bridge: PREPARE
+  устойчиво создаёт receiver record, READY переводит sender в резервируемую
+  фазу, COMMIT выполняет exactly-once credit, RECEIPT — exactly-once debit,
+  FINAL_ACK не меняет деньги. Ответы выбираются по сохранённой фазе; есть
+  обработка STATUS_QUERY и peer binding (radioFrom должен совпадать с sender).
+- Добавлена композиция Journal → DurableState → Ledger и boot policy: первый
+  запуск создаёт нулевой баланс, profile/boot не может выдать валюту; владелец
+  ledger должен совпадать с локальным node ID.
 - Кодек не является криптографической аутентификацией и ещё не подключён
   к Meshtastic PacketAPI, радио-очереди, ACK/retry/backoff или reboot recovery.
 - Acceptance: runtime dispatch принимает только проверенные payloads и
@@ -82,10 +88,12 @@ PIN никогда не отправляется по радио и не зап�
   статусы, историю с зафиксированным label контакта; входящий валидный credit
   не вызывает модальный экран.
 
-### W5 — administrative grant foundation (validation contract implemented; crypto/device wiring pending)
+### W5 — administrative grant foundation (validation + canonical signing message implemented; crypto/device wiring pending)
 - Добавлены Grant record и policy: проверка обязательных полей, получателя,
   подписи через verifier interface, replay по grant ID, overflow и единая
-  apply-and-audit операция хранилища.
+  apply-and-audit операция хранилища. Подписываемое сообщение определено
+  детерминированно (domain separator + fixed-width little-endian fields),
+  без padding/ABI-зависимости C++ struct.
 - Signature verifier намеренно является интерфейсом: production Ed25519,
   публичный ключ организатора, безопасная выдача/ротация ключей, USB
   Service Center workflow и физическая atomic persistence ещё не реализованы.

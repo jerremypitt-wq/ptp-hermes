@@ -1,6 +1,6 @@
 # Horizon OS Wallet — спецификация и этапы реализации
 
-Статус: W1 реализован на уровне профиля; W2 ledger core начат. Обмен между двумя физическими ПДА ещё не реализован и не проверен.
+Статус: W1 реализован на уровне профиля; W2 содержит ledger core и host-testable snapshot/journal policy. Реальный LittleFS адаптер и обмен между двумя физическими ПДА ещё не реализованы и не проверены.
 
 ## Цель и границы
 
@@ -63,7 +63,9 @@ PIN никогда не отправляется по радио и не зап�
 ### W2 — persistence и ledger core (ядро политики добавлено, durable backend ещё впереди)
 - `src/germes/HzWalletLedger.h`: транзакционный state-machine seam с резервом исходящих сумм, PREPARED/READY/COMMITTED/SETTLED, атомарным изменением баланса вместе с dedupe record и fail-closed при неопределённой записи.
 - Native host fixture проверяет повтор PREPARE/COMMIT/RECEIPT, конфликт одинакового ID с разным payload, insufficient funds и storage uncertainty; включён в `run_native.py`.
-- Это пока **не** LittleFS/NVS WalletStore: `DurableState` — контракт backend, а тестовый backend хранит состояние в RAM. CRC/формат checkpoint, power-loss тесты и прошивочная интеграция остаются незавершёнными.
+- Добавлен `HzWalletJournal.h`: versioned fixed-size snapshot, CRC-32, проверка полей/дублирующихся transaction ID, выбор двух слотов по sequence, явная первичная инициализация только при Missing обоих слотов и fail-closed при ошибке/неопределённой замене.
+- Native fixture проверяет reopen, восстановление незавершённого sender transaction, persisted receiver credit, CRC corruption и storage uncertainty. Включён в `run_native.py`.
+- Это пока **не** реальный LittleFS WalletStore: `WalletSlots` — интерфейс-контракт, а host fixture использует fake memory slots. Требуется ESP/LittleFS adapter с доказанной атомарностью/flush, power-cut fault injection и интеграция.
 - Balance только из ledger, не из UI/config после начального grant.
 
 ### W3 — радио-протокол

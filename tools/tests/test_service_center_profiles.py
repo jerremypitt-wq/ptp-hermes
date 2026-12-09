@@ -27,6 +27,8 @@ class ProfileStoreTests(unittest.TestCase):
   by_id={profile["profileId"]:profile for profile in self.profiles}
   self.assertEqual(by_id["builtin.hermes"]["name"],"Гермес")
   self.assertEqual(by_id["builtin.hermes"]["boot"]["profileName"],"ПТК «Гермес»")
+  self.assertEqual(by_id["builtin.hermes"]["ui"]["branding"]["appTitle"],"ПТК «Гермес»")
+  self.assertIn("ПТК «Гермес»",by_id["builtin.hermes"]["description"])
   self.assertEqual(by_id["builtin.horizon"]["name"],"Горизонт")
   self.assertEqual(by_id["builtin.horizon"]["boot"]["profileName"],"ПТК «Горизонт»")
   self.assertNotEqual(by_id["builtin.hermes"]["name"],by_id["builtin.horizon"]["name"])

@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "profileId": "builtin.hermes",
   "name": "Гермес",
-  "description": "Базовый переносимый профиль, извлечённый из исходной конфигурации ПТК «Горизонт». Набор permissions и сетевые значения требуют завершения аудита/настройки.",
+  "description": "Базовый переносимый профиль, извлечённый из исходной конфигурации ПТК «Гермес». Набор permissions и сетевые значения требуют завершения аудита/настройки.",
   "profileState": "baseline",
   "source": {
     "repository": "jerremypitt-wq/ptp-hermes",
@@ -71,8 +71,8 @@
     "defaultThemeVariant": "matrix",
     "branding": {
       "brandId": "ptk.hermes",
-      "brandName": "ПТК «Горизонт»",
-      "appTitle": "ПТК «Горизонт»",
+      "brandName": "ПТК «Гермес»",
+      "appTitle": "ПТК «Гермес»",
       "subtitle": "Полевой тактический комплекс"
     }
   },

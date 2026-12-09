@@ -675,7 +675,7 @@ int setItemIndex(HorizonUI::SetSel sel)
         sel == HorizonUI::SetSel::CHANNEL_DETAIL)
         sel = HorizonUI::SetSel::MASTER;
     for (int i = 0; i < kSetItemCount; i++) {
-        if (kSetItems[i].sel == SetSel::DOSSIER && !HorizonConfig::instance().walletEnabled) continue;
+        if (kSetItems[i].sel == HorizonUI::SetSel::DOSSIER && !HorizonConfig::instance().walletEnabled) continue;
         if (kSetItems[i].sel == sel)
             return i;
     }

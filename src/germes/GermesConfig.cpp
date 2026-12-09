@@ -89,6 +89,7 @@ GermesConfig &GermesConfig::instance(void)
 
 void GermesConfig::resetToDefaults(void)
 {
+    walletEnabled = false;
     generalCh = 0;
     groupCh = 1;
     announceCh = 2;
@@ -175,7 +176,9 @@ void GermesConfig::load(void)
         *eq = '\0';
         const char *key = line;
         const char *val = eq + 1;
-        if (!strcmp(key, "generalCh"))
+        if (!strcmp(key, "walletEnabled"))
+            walletEnabled = parseInt(val, 0, 0, 1) != 0;
+        else if (!strcmp(key, "generalCh"))
             generalCh = (uint8_t)parseInt(val, 0, 0, 7);
         else if (!strcmp(key, "groupCh"))
             groupCh = (uint8_t)parseInt(val, 1, 0, 7);
@@ -285,6 +288,7 @@ bool GermesConfig::save(void) const
         return false;
     }
     GermesCheckedTextFile::Builder f;
+    f.printf("walletEnabled=%u\n", walletEnabled ? 1 : 0);
     f.printf("generalCh=%u\n", generalCh);
     f.printf("groupCh=%u\n", groupCh);
     f.printf("announceCh=%u\n", announceCh);

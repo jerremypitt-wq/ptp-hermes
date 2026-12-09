@@ -34,6 +34,8 @@ struct FakeLittleFS {
     unsigned openCalls = 0;
     unsigned replaceCalls = 0;
     bool exists(const char *) const { return slotExists; }
+    size_t totalBytes() const { return 64 * 1024; }
+    size_t usedBytes() const { return 0; }
     File open(const char *, const char *) { ++openCalls; return File(false); }
     bool remove(const char *) { ++replaceCalls; return true; }
     bool rename(const char *, const char *) { return true; }

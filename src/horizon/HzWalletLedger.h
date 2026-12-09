@@ -9,7 +9,7 @@
 
 namespace HzWallet {
 static constexpr size_t kIdBytes = 16;
-static constexpr size_t kMaxTransactions = 32; // fail closed; never evict dedupe IDs
+static constexpr size_t kMaxTransactions = 32; // hot snapshot and legacy slot size
 static constexpr uint64_t kLegacyEconomy = 1;
 static constexpr uint64_t kMaxBalance = UINT64_C(0x7fffffffffffffff);
 
@@ -25,19 +25,28 @@ struct Entry {
     uint64_t amount = 0;
     Phase phase = Phase::Empty;
 };
+inline bool terminal(Phase phase) noexcept {
+    return phase == Phase::Settled || phase == Phase::Rejected || phase == Phase::Granted;
+}
 struct State {
     uint32_t owner = 0;
     uint64_t balance = 0; // includes reserved outgoing until sender receipt
     uint64_t sequence = 0;
     uint64_t economy = kLegacyEconomy;
+    uint32_t archived = 0;
     Entry entries[kMaxTransactions]{};
 };
 enum class Write : uint8_t { Durable, Indeterminate };
+enum class ArchiveRead : uint8_t { Found, Missing, Fault };
+enum class ArchiveWrite : uint8_t { Durable, Full, Fault };
 class DurableState {
 public:
     virtual ~DurableState() = default;
     // MUST atomically replace the complete state, including sequence and dedupe.
     virtual Write commit(const State &candidate) noexcept = 0;
+    virtual ArchiveRead readArchive(uint32_t, uint32_t, Entry &) const noexcept { return ArchiveRead::Fault; }
+    virtual bool canArchive(uint32_t) const noexcept { return false; }
+    virtual ArchiveWrite archive(uint32_t, uint32_t, const Entry &) noexcept { return ArchiveWrite::Full; }
 };
 enum class Result : uint8_t {
     Ok, Duplicate, Conflict, Invalid, Insufficient, Full, NotReady, StorageUncertain, Overflow
@@ -68,7 +77,8 @@ public:
         return r > state_.balance ? 0 : state_.balance - r;
     }
     bool canReceiveNewPayment() const noexcept {
-        return incomingCapacity() > 0 && freeSlot() >= 0;
+        return incomingCapacity() > 0 &&
+               (freeSlot() >= 0 || (terminalSlot() >= 0 && store_.canArchive(state_.archived)));
     }
     uint64_t incomingCapacity() const noexcept {
         if (!ready()) return 0;
@@ -80,6 +90,19 @@ public:
         }
         return capacity;
     }
+    ArchiveRead archivedEntry(const TxId &id, Entry &entry) const noexcept {
+        for (uint32_t n = state_.archived; n > 0; --n) {
+            if (store_.readArchive(state_.owner, n - 1, entry) != ArchiveRead::Found)
+                return ArchiveRead::Fault;
+            if (sameId(entry.id, id)) return ArchiveRead::Found;
+        }
+        return ArchiveRead::Missing;
+    }
+    ArchiveRead history(uint32_t index, Entry &out) const noexcept {
+        if (!ready()) return ArchiveRead::Fault;
+        if (index >= state_.archived) return ArchiveRead::Missing;
+        return store_.readArchive(state_.owner, index, out);
+    }
     Result prepareOutgoing(const TxId &id, uint32_t receiver, uint64_t amount) noexcept {
         if (!ready()) return Result::NotReady;
         if (!validId(id) || !receiver || receiver == state_.owner || !amount || amount > kMaxBalance)
@@ -87,10 +110,14 @@ public:
         int idx = find(id);
         if (idx >= 0) return match(state_.entries[idx], state_.owner, receiver, amount)
             ? Result::Duplicate : Result::Conflict;
+        Entry archived{};
+        const auto old = archivedEntry(id, archived);
+        if (old == ArchiveRead::Fault) return Result::StorageUncertain;
+        if (old == ArchiveRead::Found)
+            return archived.phase != Phase::Granted && match(archived, state_.owner, receiver, amount)
+                ? Result::Duplicate : Result::Conflict;
         if (amount > available()) return Result::Insufficient;
-        idx = freeSlot(); if (idx < 0) return Result::Full;
-        State c = state_; c.entries[idx] = Entry{id, state_.owner, receiver, amount, Phase::Prepared};
-        return persist(c);
+        return insert(Entry{id, state_.owner, receiver, amount, Phase::Prepared});
     }
     // Called only after a validated PREPARE was durably stored by receiver.
     Result markReady(const TxId &id) noexcept {
@@ -112,10 +139,14 @@ public:
         if (i >= 0) return state_.entries[i].phase != Phase::Granted &&
             match(state_.entries[i], sender, state_.owner, amount)
             ? Result::Duplicate : Result::Conflict;
+        Entry archived{};
+        const auto old = archivedEntry(id, archived);
+        if (old == ArchiveRead::Fault) return Result::StorageUncertain;
+        if (old == ArchiveRead::Found)
+            return archived.phase != Phase::Granted && match(archived, sender, state_.owner, amount)
+                ? Result::Duplicate : Result::Conflict;
         if (amount > incomingCapacity()) return Result::Overflow;
-        i = freeSlot(); if (i < 0) return Result::Full;
-        State c = state_; c.entries[i] = Entry{id, sender, state_.owner, amount, Phase::Prepared};
-        return persist(c); // PREPARED only; credit is on COMMIT
+        return insert(Entry{id, sender, state_.owner, amount, Phase::Prepared});
     }
     Result acceptCommit(const TxId &id) noexcept {
         if (!ready()) return Result::NotReady;
@@ -170,13 +201,14 @@ public:
             return existing.phase == Phase::Granted && match(existing, issuer, state_.owner, amount)
                 ? Result::Duplicate : Result::Conflict;
         }
+        Entry archived{};
+        const auto old = archivedEntry(id, archived);
+        if (old == ArchiveRead::Fault) return Result::StorageUncertain;
+        if (old == ArchiveRead::Found)
+            return archived.phase == Phase::Granted && match(archived, issuer, state_.owner, amount)
+                ? Result::Duplicate : Result::Conflict;
         if (amount > incomingCapacity()) return Result::Overflow;
-        i = freeSlot();
-        if (i < 0) return Result::Full;
-        State candidate = state_;
-        candidate.balance += amount;
-        candidate.entries[i] = Entry{id, issuer, state_.owner, amount, Phase::Granted};
-        return persist(candidate);
+        return insert(Entry{id, issuer, state_.owner, amount, Phase::Granted}, amount);
     }
     Result rejectIncoming(const TxId &id, uint32_t peer) noexcept {
         if (!ready()) return Result::NotReady;
@@ -207,6 +239,26 @@ private:
         for (size_t i=0;i<kMaxTransactions;++i)
             if (state_.entries[i].phase == Phase::Empty) return static_cast<int>(i);
         return -1;
+    }
+    int terminalSlot() const noexcept {
+        for (size_t i = 0; i < kMaxTransactions; ++i)
+            if (terminal(state_.entries[i].phase)) return static_cast<int>(i);
+        return -1;
+    }
+    Result insert(const Entry &entry, uint64_t credit = 0) noexcept {
+        State candidate = state_;
+        int i = freeSlot();
+        if (i < 0) {
+            i = terminalSlot();
+            if (i < 0 || !store_.canArchive(state_.archived)) return Result::Full;
+            const auto result = store_.archive(state_.owner, state_.archived, state_.entries[i]);
+            if (result == ArchiveWrite::Full) return Result::Full;
+            if (result != ArchiveWrite::Durable) return Result::StorageUncertain;
+            ++candidate.archived;
+        }
+        candidate.entries[i] = entry;
+        candidate.balance += credit;
+        return persist(candidate);
     }
     Result persist(const State &candidate) noexcept {
         if (state_.sequence == UINT64_MAX) { fault_ = true; return Result::StorageUncertain; }

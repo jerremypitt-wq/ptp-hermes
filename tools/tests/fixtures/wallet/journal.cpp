@@ -1,4 +1,4 @@
-#include "horizon/HzWalletJournal.h"
+#include "horizon/HzWalletStore.h"
 #include <assert.h>
 #include <string.h>
 using namespace HzWallet;
@@ -7,6 +7,19 @@ struct MemSlots final:WalletSlots {
  size_t sizes[2]{};
  bool present[2]{};
  bool fail=false;
+ uint8_t history[2][kArchiveBytes]{};
+ size_t historyCount=0;
+ ArchiveRead readArchive(uint32_t owner, uint32_t index, Entry &entry) const noexcept override {
+  return index < historyCount && decodeArchive(owner,index,history[index],entry)
+      ? ArchiveRead::Found : ArchiveRead::Fault;
+ }
+ bool canArchive(uint32_t index) const noexcept override { return index < 2; }
+ ArchiveWrite archive(uint32_t owner, uint32_t index, const Entry &entry) noexcept override {
+  if (!canArchive(index)) return ArchiveWrite::Full;
+  encodeArchive(owner,index,entry,history[index]);
+  if (index >= historyCount) historyCount=index+1;
+  return ArchiveWrite::Durable;
+ }
  Read read(uint8_t slot,uint8_t *out,size_t cap,size_t &used) noexcept override {
   used=0;
   if(slot>1) return Read::Error;
@@ -79,7 +92,7 @@ int main() {
  assert(encodeSnapshot(afterRestart.state(),current,sizeof(current),used));
  memcpy(legacyFs.bytes[0],current,28);
  put16(legacyFs.bytes[0]+4,1);
- memcpy(legacyFs.bytes[0]+28,current+36,kLegacySnapshotBytes-32);
+ memcpy(legacyFs.bytes[0]+28,current+40,kLegacySnapshotBytes-32);
  put32(legacyFs.bytes[0]+kLegacySnapshotBytes-4,
        crc32(legacyFs.bytes[0],kLegacySnapshotBytes-4));
  legacyFs.present[0]=true;
@@ -99,4 +112,30 @@ int main() {
  assert(legacyFs.sizes[0]==kLegacySnapshotBytes && legacyFs.sizes[1]==kSnapshotBytes);
  assert(legacy.open()==WalletJournal::Status::Ready && legacy.state().sequence==3);
  assert(legacy.state().balance==500 && legacy.state().entries[0].phase==Phase::Ready);
+
+ // Older IDs remain durable and idempotent beyond the hot snapshot capacity.
+ MemSlots quotaFs;
+ WalletJournal quotaJournal(quotaFs);
+ JournalStateAdapter quotaAdapter(quotaJournal);
+ Ledger quota(quotaAdapter);
+ assert(bootWallet(quotaJournal,100,quota)==BootResult::Ready);
+ for (size_t i=0;i<kMaxTransactions;++i)
+  assert(quota.creditGrant(tx(uint8_t(i+1)),99,1,kLegacyEconomy)==Result::Ok);
+ quotaFs.fail=true;
+ assert(quota.creditGrant(tx(50),99,1,kLegacyEconomy)==Result::StorageUncertain);
+ assert(quotaFs.historyCount==1);
+ quotaFs.fail=false;
+ assert(bootWallet(quotaJournal,100,quota)==BootResult::Ready);
+ assert(quota.state().archived==0 && quota.state().balance==kMaxTransactions);
+ assert(quota.creditGrant(tx(50),99,1,kLegacyEconomy)==Result::Ok);
+ assert(quota.creditGrant(tx(51),99,1,kLegacyEconomy)==Result::Ok);
+ assert(quota.state().archived==2 && quota.state().balance==kMaxTransactions+2);
+ assert(bootWallet(quotaJournal,100,quota)==BootResult::Ready);
+ assert(quota.creditGrant(tx(1),99,1,kLegacyEconomy)==Result::Duplicate);
+ assert(quota.creditGrant(tx(52),99,1,kLegacyEconomy)==Result::Full);
+ assert(quota.state().balance==kMaxTransactions+2);
+ assert(quota.history(0,decoded.entries[0])==ArchiveRead::Found);
+ assert(sameId(decoded.entries[0].id,tx(1)));
+ quotaFs.history[1][12]^=1;
+ assert(bootWallet(quotaJournal,100,quota)==BootResult::Corrupt);
 }

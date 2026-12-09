@@ -17,15 +17,27 @@
 namespace HzWallet {
 #if HZ_WALLET_HAS_FILESYSTEM
 class HorizonWalletSlots final : public WalletSlots {
+    static auto &filesystem() noexcept {
+#if defined(ARCH_PORTDUINO)
+        return PortduinoFS;
+#else
+        return LittleFS;
+#endif
+    }
+
 public:
     Read read(uint8_t slot, uint8_t *dst, size_t cap, size_t &used) noexcept override {
         char path[20];
         snprintf(path, sizeof(path), "/wallet.%c", slot ? 'b' : 'a');
 #if defined(ARCH_PORTDUINO)
-        if (!PortduinoFS.exists(path)) return Read::Missing;
+        if (!PortduinoFS.exists(path))
+            return PortduinoFS.exists("/wallet.log.00000000") && !PortduinoFS.exists(slot ? "/wallet.a" : "/wallet.b")
+                ? Read::Error : Read::Missing;
         File file = PortduinoFS.open(path, "r");
 #else
-        if (!LittleFS.exists(path)) return Read::Missing;
+        if (!LittleFS.exists(path))
+            return LittleFS.exists("/wallet.log.00000000") && !LittleFS.exists(slot ? "/wallet.a" : "/wallet.b")
+                ? Read::Error : Read::Missing;
         File file = LittleFS.open(path, "r");
 #endif
         // An existing slot that cannot be opened is an I/O fault, not an
@@ -42,34 +54,70 @@ public:
     }
 
     Write replace(uint8_t slot, const uint8_t *data, size_t size) noexcept override {
-        char path[20], temp[24];
+        char path[20];
         snprintf(path, sizeof(path), "/wallet.%c", slot ? 'b' : 'a');
-        snprintf(temp, sizeof(temp), "/wallet.%c.tmp", slot ? 'b' : 'a');
-#if defined(ARCH_PORTDUINO)
-        auto &fs = PortduinoFS;
-#else
-        auto &fs = LittleFS;
+        return replaceFile(path, "/wallet.slot.tmp", data, size) ? Write::Durable : Write::Indeterminate;
+    }
+
+    ArchiveRead readArchive(uint32_t owner, uint32_t index, Entry &entry) const noexcept override {
+        char path[32];
+        snprintf(path, sizeof(path), "/wallet.log.%08lx", (unsigned long)index);
+        auto &fs = filesystem();
+        File file = fs.open(path, "r");
+        if (!file) return ArchiveRead::Fault;
+        uint8_t bytes[kArchiveBytes];
+        const bool ok = (size_t)file.size() == sizeof(bytes) && file.read(bytes, sizeof(bytes)) == sizeof(bytes);
+        file.close();
+        return ok && decodeArchive(owner, index, bytes, entry) ? ArchiveRead::Found : ArchiveRead::Fault;
+    }
+
+    bool canArchive(uint32_t index) const noexcept override {
+        if (!archiveFits(index)) return false;
+#if !defined(ARCH_PORTDUINO)
+        // Keep flash space for replacements of both active snapshots, including
+        // LittleFS metadata copy-on-write and a temporary record.
+        constexpr size_t reserve = 32 * 1024;
+        const size_t total = LittleFS.totalBytes();
+        const size_t used = LittleFS.usedBytes();
+        if (used > total || total - used < reserve) return false;
 #endif
-        if (fs.exists(temp)) fs.remove(temp);
+        return true;
+    }
+
+    ArchiveWrite archive(uint32_t owner, uint32_t index, const Entry &entry) noexcept override {
+        if (!canArchive(index)) return ArchiveWrite::Full;
+        char path[32];
+        snprintf(path, sizeof(path), "/wallet.log.%08lx", (unsigned long)index);
+        uint8_t bytes[kArchiveBytes];
+        encodeArchive(owner, index, entry, bytes);
+        return replaceFile(path, "/wallet.log.tmp", bytes, sizeof(bytes)) ? ArchiveWrite::Durable : ArchiveWrite::Fault;
+    }
+
+private:
+    static bool replaceFile(const char *path, const char *temp, const uint8_t *data, size_t size) noexcept {
+        auto &fs = filesystem();
+        if (fs.exists(temp) && !fs.remove(temp)) return false;
         File file = fs.open(temp, "w");
-        if (!file) return Write::Indeterminate;
+        if (!file) return false;
         const size_t written = file.write(data, size);
         file.flush();
         file.close();
-        if (written != size) { fs.remove(temp); return Write::Indeterminate; }
-        // The opposite slot retains the previous generation across interruption.
-        if (fs.exists(path) && !fs.remove(path)) { fs.remove(temp); return Write::Indeterminate; }
-        if (!fs.rename(temp, path)) { fs.remove(temp); return Write::Indeterminate; }
+        if (written != size) { fs.remove(temp); return false; }
+        // On interruption the previous slot retains its generation and still
+        // owns any uncommitted archive record.
+        if (fs.exists(path) && !fs.remove(path)) { fs.remove(temp); return false; }
+        if (!fs.rename(temp, path)) { fs.remove(temp); return false; }
         File verify = fs.open(path, "r");
-        if (!verify || (size_t)verify.size() != size) {
-            if (verify) verify.close();
-            return Write::Indeterminate;
+        if (!verify) return false;
+        bool valid = (size_t)verify.size() == size;
+        uint8_t check[64];
+        for (size_t offset = 0; valid && offset < size;) {
+            const size_t chunk = size - offset < sizeof(check) ? size - offset : sizeof(check);
+            valid = verify.read(check, chunk) == chunk && memcmp(check, data + offset, chunk) == 0;
+            offset += chunk;
         }
-        uint8_t check[kSnapshotBytes];
-        const size_t readBack = verify.read(check, size);
         verify.close();
-        if (readBack != size || memcmp(check, data, size) != 0) return Write::Indeterminate;
-        return Write::Durable;
+        return valid;
     }
 };
 

@@ -355,12 +355,98 @@ void HorizonUI::buildWallet(void){
         }
     }, LV_EVENT_VALUE_CHANGED, this);
 
- lv_obj_t*h=lv_label_create(body);lv_label_set_text(h,"История операций");lv_obj_set_style_text_color(h,gmColor(HorizonTheme::current().accent),LV_PART_MAIN);
- const HzWallet::State&s=HzWallet::runtime().ledger().state();bool any=false;
- for(size_t i=0;i<HzWallet::kMaxTransactions;i++){const HzWallet::Entry&e=s.entries[i];if(e.phase==HzWallet::Phase::Empty)continue;any=true;lv_obj_t*row=lv_obj_create(body);HorizonTheme::stylePanel(row);lv_obj_set_width(row,lv_pct(100));lv_obj_set_height(row,LV_SIZE_CONTENT);lv_obj_set_style_pad_all(row,8,LV_PART_MAIN);
- char line[160];const char*phase=e.phase==HzWallet::Phase::Prepared?"Ожидает подтверждения":e.phase==HzWallet::Phase::Ready?"Подтверждена":e.phase==HzWallet::Phase::Committed?"Зачислена":e.phase==HzWallet::Phase::Settled?"Завершена":e.phase==HzWallet::Phase::Granted?"Начисление":"Отклонена";
- snprintf(line,sizeof(line),"%s · %llu %s · %08lX",phase,(unsigned long long)e.amount,HorizonConfig::instance().walletCurrency,(unsigned long)(e.sender==s.owner?e.receiver:e.sender));lv_obj_t*l=lv_label_create(row);lv_label_set_text(l,line);lv_obj_set_width(l,lv_pct(100));lv_label_set_long_mode(l,LV_LABEL_LONG_WRAP);}
- if(!any){lv_obj_t*empty=lv_label_create(body);lv_label_set_text(empty,"Операций пока нет");lv_obj_set_style_text_color(empty,gmColor(HorizonTheme::current().textDim),LV_PART_MAIN);}refreshStatus();
+    auto *historyTitle = lv_label_create(body);
+    lv_label_set_text(historyTitle, "История операций");
+    lv_obj_set_style_text_color(historyTitle, gmColor(HorizonTheme::current().accent), LV_PART_MAIN);
+    walletHistoryRows = lv_obj_create(body);
+    lv_obj_set_width(walletHistoryRows, lv_pct(100));
+    lv_obj_set_height(walletHistoryRows, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(walletHistoryRows, LV_FLEX_FLOW_COLUMN);
+    auto *pageControls = lv_obj_create(body);
+    lv_obj_set_width(pageControls, lv_pct(100));
+    lv_obj_set_height(pageControls, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(pageControls, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(pageControls, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    walletHistoryPage = lv_label_create(pageControls);
+    const auto addPageButton = [&](const char *text, lv_event_cb_t callback) {
+        auto *button = lv_btn_create(pageControls);
+        HorizonTheme::styleButton(button, false);
+        auto *label = lv_label_create(button);
+        lv_label_set_text(label, text);
+        lv_obj_center(label);
+        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, this);
+    };
+    addPageButton("Новее", [](lv_event_t *event) {
+        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+        if (self->walletHistoryOffset >= 8) self->walletHistoryOffset -= 8;
+        self->updateWalletHistory();
+    });
+    addPageButton("Старее", [](lv_event_t *event) {
+        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+        self->walletHistoryOffset += 8;
+        self->updateWalletHistory();
+    });
+    walletHistoryOffset = 0;
+    updateWalletHistory();
+    refreshStatus();
+}
+
+void HorizonUI::updateWalletHistory()
+{
+    constexpr size_t pageSize = 8;
+    const auto &ledger = HzWallet::runtime().ledger();
+    const auto &state = ledger.state();
+    size_t hotCount = 0;
+    for (const auto &entry : state.entries)
+        if (entry.phase != HzWallet::Phase::Empty) ++hotCount;
+    const size_t total = state.archived + hotCount;
+    const size_t maxOffset = total ? (total - 1) / pageSize * pageSize : 0;
+    if (walletHistoryOffset > maxOffset) walletHistoryOffset = maxOffset;
+    char page[32];
+    snprintf(page, sizeof(page), "%u / %u", (unsigned)(walletHistoryOffset / pageSize + 1),
+             (unsigned)(maxOffset / pageSize + 1));
+    lv_label_set_text(walletHistoryPage, page);
+    lv_obj_clean(walletHistoryRows);
+    if (!total) {
+        lv_label_set_text(lv_label_create(walletHistoryRows), "Операций пока нет");
+        return;
+    }
+    const auto addEntry = [&](const HzWallet::Entry &entry) {
+        const char *phase = "Отклонена";
+        switch (entry.phase) {
+        case HzWallet::Phase::Prepared: phase = "Ожидает подтверждения"; break;
+        case HzWallet::Phase::Ready: phase = "Подтверждена"; break;
+        case HzWallet::Phase::Committed: phase = "Зачислена"; break;
+        case HzWallet::Phase::Settled: phase = "Завершена"; break;
+        case HzWallet::Phase::Granted: phase = "Начисление"; break;
+        default: break;
+        }
+        char line[160];
+        snprintf(line, sizeof(line), "%s · %llu %s · %08lX", phase, (unsigned long long)entry.amount,
+                 HorizonConfig::instance().walletCurrency,
+                 (unsigned long)(entry.sender == state.owner ? entry.receiver : entry.sender));
+        auto *label = lv_label_create(walletHistoryRows);
+        lv_obj_set_width(label, lv_pct(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(label, line);
+    };
+    const size_t pageEnd = walletHistoryOffset + pageSize;
+    size_t index = 0;
+    for (size_t i = HzWallet::kMaxTransactions; i > 0 && index < pageEnd; --i) {
+        const auto &entry = state.entries[i - 1];
+        if (entry.phase == HzWallet::Phase::Empty) continue;
+        if (index >= walletHistoryOffset) addEntry(entry);
+        ++index;
+    }
+    if (index < walletHistoryOffset) index = walletHistoryOffset;
+    for (; index < total && index < pageEnd; ++index) {
+        HzWallet::Entry entry{};
+        if (ledger.history(uint32_t(total - index - 1), entry) != HzWallet::ArchiveRead::Found) {
+            lv_label_set_text(lv_label_create(walletHistoryRows), "Ошибка чтения истории");
+            break;
+        }
+        addEntry(entry);
+    }
 }
 
 void HorizonUI::buildWalletTransfer(lv_obj_t *body)

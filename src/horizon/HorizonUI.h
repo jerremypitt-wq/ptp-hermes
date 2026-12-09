@@ -222,6 +222,10 @@ class HorizonUI
     // --- Кошелёк ---
     void buildWallet(void);
     void buildWalletTransfer(lv_obj_t *body);
+    void updateWalletHistory();
+    lv_obj_t *walletHistoryRows = nullptr;
+    lv_obj_t *walletHistoryPage = nullptr;
+    size_t walletHistoryOffset = 0;
     std::vector<uint32_t> walletPeers;
     lv_obj_t *walletRecipient = nullptr;
     lv_obj_t *walletAmount = nullptr;

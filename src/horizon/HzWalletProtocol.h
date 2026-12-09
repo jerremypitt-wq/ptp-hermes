@@ -30,6 +30,12 @@ class Protocol {
   }
   if (packet.type == Message::ProbeReply) return ProtocolResult::NoResponse;
   const Entry *known=findEntry(ledger_.state(),packet.id);
+  Entry archived{};
+  if (!known) {
+   const auto result = ledger_.archivedEntry(packet.id, archived);
+   if (result == ArchiveRead::Fault) return ProtocolResult::StorageUncertain;
+   if (result == ArchiveRead::Found) return answerArchived(archived, packet, reply);
+  }
   if (known && known->phase == Phase::Granted) return ProtocolResult::WrongPeer;
   if(packet.type!=Message::Prepare) {
    if(!known||known->amount!=packet.amount)
@@ -157,6 +163,30 @@ class Protocol {
   return false;
  }
  private:
+ static ProtocolResult answerArchived(const Entry &entry, const WirePacket &packet,
+                                      ProtocolReply &reply) noexcept {
+  const bool outgoing = entry.sender == packet.receiver && entry.receiver == packet.sender;
+  const bool incoming = entry.receiver == packet.receiver && entry.sender == packet.sender;
+  if ((!outgoing && !incoming) || entry.amount != packet.amount || entry.phase == Phase::Granted)
+   return ProtocolResult::WrongPeer;
+  Message response = Message::Reject;
+  if (outgoing) {
+   if (packet.type == Message::Receipt || packet.type == Message::StatusQuery) {
+    response = entry.phase == Phase::Settled ? Message::FinalAck : Message::Reject;
+   } else if (packet.type == Message::Ready) {
+    response = entry.phase == Phase::Settled ? Message::Commit : Message::Reject;
+   } else {
+    return ProtocolResult::NoResponse;
+   }
+  } else {
+   if (packet.type != Message::Prepare && packet.type != Message::Commit && packet.type != Message::StatusQuery)
+    return ProtocolResult::NoResponse;
+   response = entry.phase == Phase::Settled ? Message::Receipt : Message::Reject;
+  }
+  reply.send = true;
+  reply.packet = {response, packet.id, packet.receiver, packet.sender, packet.amount, packet.economy};
+  return ProtocolResult::Handled;
+ }
  Ledger &ledger_;
 };
 }

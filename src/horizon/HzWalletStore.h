@@ -11,6 +11,13 @@ class JournalStateAdapter final:public DurableState{
    return Write::Indeterminate;
   return journal_.save(candidate)?Write::Durable:Write::Indeterminate;
  }
+ ArchiveRead readArchive(uint32_t owner, uint32_t index, Entry &entry) const noexcept override {
+  return journal_.slots().readArchive(owner, index, entry);
+ }
+ bool canArchive(uint32_t index) const noexcept override { return journal_.slots().canArchive(index); }
+ ArchiveWrite archive(uint32_t owner, uint32_t index, const Entry &entry) noexcept override {
+  return journal_.slots().archive(owner, index, entry);
+ }
  private:WalletJournal&journal_;
 };
 enum class BootResult:uint8_t{Ready,NoOwner,IoError,Corrupt,Uncertain,OwnerMismatch,InitFailed,InvalidSnapshot};

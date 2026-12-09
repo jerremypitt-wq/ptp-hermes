@@ -7,9 +7,13 @@
 
 namespace HzWallet {
 static constexpr uint32_t kJournalMagic = UINT32_C(0x31575A48); // HZW1 LE
-static constexpr uint16_t kJournalVersion = 2;
+static constexpr uint16_t kJournalVersion = 3;
 static constexpr size_t kLegacySnapshotBytes = 28 + kMaxTransactions * 33 + 4;
-static constexpr size_t kSnapshotBytes = kLegacySnapshotBytes + 8;
+static constexpr size_t kEconomySnapshotBytes = kLegacySnapshotBytes + 8;
+static constexpr size_t kSnapshotBytes = kEconomySnapshotBytes + 4;
+static constexpr size_t kArchiveBytes = 49;
+static constexpr size_t kArchiveQuotaBytes = 128 * 1024;
+static constexpr uint32_t kArchiveMagic = UINT32_C(0x31415a48);
 
 inline void put16(uint8_t *p,uint16_t v){p[0]=uint8_t(v);p[1]=uint8_t(v>>8);}
 inline void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=uint8_t(v>>(8*i));}
@@ -20,8 +24,41 @@ inline uint64_t get64(const uint8_t*p){uint64_t v=0;for(unsigned i=0;i<8;i++)v|=
 inline uint32_t crc32(const uint8_t*p,size_t n){
  uint32_t c=UINT32_MAX;for(size_t i=0;i<n;i++){c^=p[i];for(unsigned b=0;b<8;b++)c=(c>>1)^((c&1)?UINT32_C(0xedb88320):0);}return c^UINT32_MAX;
 }
+inline bool archiveFits(uint32_t index) noexcept {
+ return uint64_t(index + UINT64_C(1)) * kArchiveBytes <= kArchiveQuotaBytes;
+}
+inline void encodeArchive(uint32_t owner, uint32_t index, const Entry &entry, uint8_t *bytes) noexcept {
+ put32(bytes, kArchiveMagic);
+ put32(bytes+4, owner);
+ put32(bytes+8, index);
+ bytes[12] = static_cast<uint8_t>(entry.phase);
+ memcpy(bytes+13, entry.id.bytes, kIdBytes);
+ put32(bytes+29, entry.sender);
+ put32(bytes+33, entry.receiver);
+ put64(bytes+37, entry.amount);
+ put32(bytes+45, crc32(bytes,45));
+}
+inline bool decodeArchive(uint32_t owner, uint32_t index, const uint8_t *bytes, Entry &entry) noexcept {
+ if (get32(bytes) != kArchiveMagic || get32(bytes+4) != owner || get32(bytes+8) != index ||
+     get32(bytes+45) != crc32(bytes,45)) return false;
+ Entry decoded{};
+ decoded.phase = Phase(bytes[12]);
+ memcpy(decoded.id.bytes,bytes+13,kIdBytes);
+ decoded.sender = get32(bytes+29);
+ decoded.receiver = get32(bytes+33);
+ decoded.amount = get64(bytes+37);
+ uint8_t idBits = 0;
+ for (uint8_t b : decoded.id.bytes) idBits |= b;
+ if (!terminal(decoded.phase) || !idBits || !decoded.sender || !decoded.receiver ||
+     !decoded.amount || decoded.amount > kMaxBalance ||
+     (decoded.phase == Phase::Granted && decoded.receiver != owner) ||
+     (decoded.phase != Phase::Granted && decoded.sender == decoded.receiver) ||
+     (decoded.sender != owner && decoded.receiver != owner)) return false;
+ entry = decoded;
+ return true;
+}
 inline bool validState(const State&s){
- if(!s.owner||!s.economy||s.balance>kMaxBalance)return false;
+ if(!s.owner||!s.economy||s.balance>kMaxBalance|| (s.archived && !archiveFits(s.archived-1)))return false;
  uint64_t reserve=0, incoming=0;
  for(size_t i=0;i<kMaxTransactions;i++){
   const Entry&e=s.entries[i];if(e.phase==Phase::Empty)continue;
@@ -49,7 +86,8 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  memset(out,0,kSnapshotBytes);put32(out,kJournalMagic);put16(out+4,kJournalVersion);
  put16(out+6,uint16_t(kMaxTransactions));put32(out+8,s.owner);put64(out+12,s.balance);put64(out+20,s.sequence);
  put64(out+28,s.economy);
- size_t pos=36;
+ put32(out+36,s.archived);
+ size_t pos=40;
  for(const Entry&e:s.entries){
   out[pos++]=uint8_t(e.phase);memcpy(out+pos,e.id.bytes,kIdBytes);pos+=kIdBytes;
   put32(out+pos,e.sender);pos+=4;put32(out+pos,e.receiver);pos+=4;put64(out+pos,e.amount);pos+=8;
@@ -57,13 +95,14 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  put32(out+pos,crc32(out,pos));used=pos+4;return used==kSnapshotBytes;
 }
 inline bool decodeSnapshot(const uint8_t*in,size_t n,State&out){
- if (!in || (n != kSnapshotBytes && n != kLegacySnapshotBytes)) return false;
- const bool legacy = n == kLegacySnapshotBytes;
- if (get32(in) != kJournalMagic || get16(in+4) != (legacy ? 1 : kJournalVersion) ||
+ if (!in || (n != kSnapshotBytes && n != kEconomySnapshotBytes && n != kLegacySnapshotBytes)) return false;
+ const uint16_t version = n == kSnapshotBytes ? kJournalVersion : (n == kEconomySnapshotBytes ? 2 : 1);
+ if (get32(in) != kJournalMagic || get16(in+4) != version ||
      get16(in+6) != kMaxTransactions || get32(in+n-4) != crc32(in,n-4)) return false;
  State s{};s.owner=get32(in+8);s.balance=get64(in+12);s.sequence=get64(in+20);
- s.economy = legacy ? kLegacyEconomy : get64(in+28);
- size_t pos = legacy ? 28 : 36;
+ s.economy = version == 1 ? kLegacyEconomy : get64(in+28);
+ s.archived = version >= 3 ? get32(in+36) : 0;
+ size_t pos = version == 1 ? 28 : (version == 2 ? 36 : 40);
  for(Entry&e:s.entries){
   e.phase=Phase(in[pos++]);memcpy(e.id.bytes,in+pos,kIdBytes);pos+=kIdBytes;
   e.sender=get32(in+pos);pos+=4;e.receiver=get32(in+pos);pos+=4;e.amount=get64(in+pos);pos+=8;
@@ -79,6 +118,9 @@ public:
  virtual ~WalletSlots()=default;
  virtual Read read(uint8_t slot,uint8_t*dst,size_t cap,size_t&used)noexcept=0;
  virtual Write replace(uint8_t slot,const uint8_t*data,size_t size)noexcept=0;
+ virtual ArchiveRead readArchive(uint32_t, uint32_t, Entry &) const noexcept { return ArchiveRead::Fault; }
+ virtual bool canArchive(uint32_t) const noexcept { return false; }
+ virtual ArchiveWrite archive(uint32_t, uint32_t, const Entry &) noexcept { return ArchiveWrite::Full; }
 };
 class WalletJournal {
 public:
@@ -92,7 +134,11 @@ public:
   if((ra==WalletSlots::Read::Found&&!va)||(rb==WalletSlots::Read::Found&&!vb))return fail(Status::Corrupt);
   if(!va&&!vb){if(ra==WalletSlots::Read::Missing&&rb==WalletSlots::Read::Missing)return fail(Status::Uninitialized);return fail(Status::Corrupt);}
   if(va&&vb&&sa==sb)return fail(Status::Corrupt);
-  state_=(!vb||(va&&sa>sb))?a:b;active_=(!vb||(va&&sa>sb))?0:1;status_=Status::Ready;return status_;
+  state_=(!vb||(va&&sa>sb))?a:b;
+  Entry last{};
+  if (state_.archived && slots_.readArchive(state_.owner,state_.archived-1,last)!=ArchiveRead::Found)
+   return fail(Status::Corrupt);
+  active_=(!vb||(va&&sa>sb))?0:1;status_=Status::Ready;return status_;
  }
  // Explicit first initialization only; never use as a recovery/reset command.
  bool initialize(uint32_t owner,uint64_t initialBalance)noexcept{
@@ -102,6 +148,7 @@ public:
   if(slots_.replace(0,bytes,n)!=WalletSlots::Write::Durable)return fail(Status::Uncertain),false;
   state_=s;active_=0;status_=Status::Ready;return true;
  }
+ WalletSlots &slots() noexcept { return slots_; }
  const State&state()const noexcept{return state_;}
  Status status()const noexcept{return status_;}
  bool save(const State&candidate)noexcept{

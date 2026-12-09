@@ -17,6 +17,9 @@ SUITES = (
     ('test_native_airtime_runtime.py', 'GERMES_AIRTIME_SANITIZE'),
     ('test_wallet_ledger_runtime.py', 'GERMES_WALLET_SANITIZE'),
     ('test_wallet_journal_runtime.py', 'GERMES_WALLET_JOURNAL_SANITIZE'),
+    ('test_wallet_wire_runtime.py', 'GERMES_WALLET_WIRE_SANITIZE'),
+    ('test_wallet_ux_runtime.py', 'GERMES_WALLET_UX_SANITIZE'),
+    ('test_wallet_grant_runtime.py', 'GERMES_WALLET_GRANT_SANITIZE'),
 )
 
 

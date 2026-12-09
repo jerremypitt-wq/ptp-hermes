@@ -60,8 +60,11 @@
    идемпотентный перевод с подтверждением получателя, общий PIN с независимыми
    переключателями блокировки экрана/подтверждения транзакций, история и
    административное начисление Service Center. План и критерии приёмки:
-   docs/HORIZON_WALLET_SPEC.md. W1 начат: schema + редактор Service Center
-   получили флаг включения; ledger, радио и экран ПДА ещё не реализованы.
+   docs/HORIZON_WALLET_SPEC.md. W1 профильный toggle; W2 host-testable ledger/snapshot policy; W3 versioned wire codec;
+   W4 send-gate/history policy; W5 signed-grant validation/replay/audit seam.
+   LittleFS backend, live radio dispatch, LVGL screens/PIN persistence, production
+   Ed25519/organizer key flow and physical two-device validation remain pending.
+   Текущий статус и критерии — docs/HORIZON_WALLET_SPEC.md.
 
 ---
 

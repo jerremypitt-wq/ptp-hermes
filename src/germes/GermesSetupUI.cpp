@@ -326,6 +326,11 @@ void GermesUI::buildWallet(void){
 
 void GermesUI::showDossier(void)
 {
+    if (GermesConfig::instance().walletEnabled) {
+        showSettings();
+        settingsOpen(SetSel::DOSSIER);
+        return;
+    }
     buildDossier();
 }
 
@@ -798,6 +803,9 @@ void GermesUI::cbSetNav(lv_event_t *e)
 void GermesUI::setNavPrev(void)
 {
     switch (setSel) {
+    case SetSel::DOSSIER:
+        buildSettings();
+        return;
     case SetSel::MASTER:
         buildSettings();
         return;

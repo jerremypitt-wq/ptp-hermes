@@ -553,7 +553,7 @@ class App(tk.Tk):
 
     def _diagnostic_append(self, message):
         self.diag_log.configure(state=tk.NORMAL)
-        self.diag_log.insert(tk.END, str(message).rstrip() + "\\n")
+        self.diag_log.insert(tk.END, str(message).rstrip() + "\n")
         self.diag_log.see(tk.END)
         self.diag_log.configure(state=tk.DISABLED)
 
@@ -591,7 +591,7 @@ class App(tk.Tk):
                 stream.write(self.diag_log.get("1.0", "end-1c"))
             self.diagnostic_status_var.set(f"Отчёт сохранён: {path}")
         except OSError as error:
-            messagebox.showerror("Диагностика", f"Не удалось сохранить отчёт:\\n{error}",
+            messagebox.showerror("Диагностика", f"Не удалось сохранить отчёт:\n{error}",
                                  parent=self)
 
     def diagnostic_scan_ports(self):

@@ -1,6 +1,6 @@
 # Horizon OS Wallet — спецификация и этапы реализации
 
-Статус: W1 в работе. Добавлены профильный schema flag и переключатель Service Center; обмен между двумя физическими ПДА ещё не реализован и не проверен.
+Статус: W1 реализован на уровне профиля; W2 ledger core начат. Обмен между двумя физическими ПДА ещё не реализован и не проверен.
 
 ## Цель и границы
 
@@ -55,14 +55,15 @@ PIN никогда не отправляется по радио и не зап�
 
 ## План реализации и критерии приёмки
 
-### W1 — контракт и профиль (текущий этап)
+### W1 — контракт и профиль (реализовано в PR #34)
 - Зафиксировать модель, профильный toggle и UX PIN.
 - Включить schema validation и примеры профиля.
 - Зафиксировать wire messages, лимиты, ошибки, recovery states.
 
-### W2 — persistence и ledger core
-- WalletStore: атомарный append/checkpoint, CRC, проверка переполнения, резерв средств.
-- Host tests: power-failure точки, malformed records, duplicate/conflicting ID, недостаток баланса, integer overflow.
+### W2 — persistence и ledger core (ядро политики добавлено, durable backend ещё впереди)
+- `src/germes/HzWalletLedger.h`: транзакционный state-machine seam с резервом исходящих сумм, PREPARED/READY/COMMITTED/SETTLED, атомарным изменением баланса вместе с dedupe record и fail-closed при неопределённой записи.
+- Native host fixture проверяет повтор PREPARE/COMMIT/RECEIPT, конфликт одинакового ID с разным payload, insufficient funds и storage uncertainty; включён в `run_native.py`.
+- Это пока **не** LittleFS/NVS WalletStore: `DurableState` — контракт backend, а тестовый backend хранит состояние в RAM. CRC/формат checkpoint, power-loss тесты и прошивочная интеграция остаются незавершёнными.
 - Balance только из ledger, не из UI/config после начального grant.
 
 ### W3 — радио-протокол

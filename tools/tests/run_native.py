@@ -22,6 +22,7 @@ SUITES = (
     ('test_wallet_grant_runtime.py', 'HORIZON_WALLET_GRANT_SANITIZE'),
     ('test_wallet_protocol_runtime.py', 'HORIZON_WALLET_PROTOCOL_SANITIZE'),
     ('test_wallet_menu_runtime.py', 'HORIZON_WALLET_MENU_SANITIZE'),
+    ('test_wallet_fs_fail_closed.py', 'HORIZON_WALLET_FS_SANITIZE'),
     ('test_horizon_naming.py', 'HORIZON_NAMING_SANITIZE'),
 )
 

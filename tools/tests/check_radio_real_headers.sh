@@ -160,7 +160,7 @@ class ViewController {
 EOF
 node_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_50
     -I "$ROOT/src" -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
     "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$ROOT/tools/tests/fixtures/radio_boundary/node_store_real.cpp"
 )
@@ -185,7 +185,7 @@ echo 'OK: runtime with the vendored firmware NodeStore and pinned generated head
 python3 "$ROOT/tools/tests/test_radio_node_writer_runtime.py" --generate "$work/node-writer-view.cpp"
 writer_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_50
     -I "$ROOT/src" -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
     "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$ROOT/src/horizon/HorizonMeshtasticRx.cpp" \
     "$ROOT/src/horizon/HzMemoryNodeCache.cpp" "$ROOT/src/horizon/HzNodeRetentionAdvisor.cpp" "$work/node-writer-view.cpp"
@@ -209,7 +209,7 @@ echo 'OK: view mutations with the vendored firmware NodeStore'
 python3 "$ROOT/tools/tests/test_radio_node_ownership_runtime.py" --generate "$work/node-constructor.cpp"
 constructor_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_50
     -I "$ROOT/src" -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
     "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$work/node-constructor.cpp"
 )
@@ -230,7 +230,7 @@ echo 'OK: view constructor with the vendored firmware NodeStore (simulated base)
 # differences; no cache is connected to the actual application or radio.
 comparison_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_50
     -I "$ROOT/src" -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
     "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$ROOT/src/horizon/HzMemoryNodeCache.cpp" \
     "$ROOT/src/horizon/HzNodeRetentionAdvisor.cpp" "$ROOT/tools/tests/fixtures/radio_boundary/memory_node_comparison.cpp"
@@ -253,7 +253,7 @@ echo 'OK: selected comparison with the vendored firmware NodeStore'
 python3 "$ROOT/tools/tests/test_chat_retention_runtime.py" --generate "$work/chat-history.cpp"
 history_common=(
     -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
-    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_70
+    -D UNIT_TEST -D ARDUINO_ARCH_ESP32 -D HORIZON_PANEL_50
     -I "$ROOT/tools/tests/fixtures/radio_boundary/persistence" -I "$ROOT/src"
     -I "$work/node-stubs" -I "$work/stubs" -I "$work/nanopb"
     "$ROOT/src/horizon/HorizonMeshtasticRadio.cpp" "$ROOT/src/horizon/HorizonMeshtasticRx.cpp"

@@ -129,7 +129,9 @@ public:
         const Entry &e = state_.entries[i];
         if (e.sender != state_.owner || e.receiver != peer) return Result::Invalid;
         if (e.phase == Phase::Rejected) return Result::Duplicate;
-        if (e.phase != Phase::Prepared && e.phase != Phase::Ready) return Result::NotReady;
+        // READY permits COMMIT to have reached the receiver. A generic REJECT
+        // cannot prove that credit did not occur; retain the reservation.
+        if (e.phase != Phase::Prepared) return Result::NotReady;
         State c = state_; c.entries[i].phase = Phase::Rejected;
         return persist(c); // release reservation but retain the dedupe record
     }

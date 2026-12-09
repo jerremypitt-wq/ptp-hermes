@@ -22,6 +22,14 @@ class ProfileStoreTests(unittest.TestCase):
  def test_builtins_and_fixed_settings(self):
   self.assertEqual({p["profileId"] for p in self.profiles},{"builtin.hermes","builtin.horizon"})
   for p in self.profiles: self.assertEqual(p["ui"]["fixedOsSection"]["id"],"os.settings")
+
+ def test_builtin_profiles_keep_distinct_product_identities(self):
+  by_id={profile["profileId"]:profile for profile in self.profiles}
+  self.assertEqual(by_id["builtin.hermes"]["name"],"Гермес")
+  self.assertEqual(by_id["builtin.hermes"]["boot"]["profileName"],"ПТК «Гермес»")
+  self.assertEqual(by_id["builtin.horizon"]["name"],"Горизонт")
+  self.assertEqual(by_id["builtin.horizon"]["boot"]["profileName"],"ПТК «Горизонт»")
+  self.assertNotEqual(by_id["builtin.hermes"]["name"],by_id["builtin.horizon"]["name"])
  def test_fixed_settings_immutable(self):
   bad=json.loads(json.dumps(self.profile)); bad["ui"]["fixedOsSection"]["removable"]=True
   with self.assertRaises(ProfileError): validate_profile(bad)

@@ -17,6 +17,18 @@ class Protocol {
   reply=ProtocolReply{};
   if(!radioFrom||!localNode||p.sender!=radioFrom||p.receiver!=localNode||p.sender==p.receiver)
    return ProtocolResult::WrongPeer;
+  const Entry*known=findEntry(ledger_.state(),p.id);
+  // Every phase after PREPARE is bound to the previously persisted peer and
+  // exact amount. A radio-authenticated but unrelated node cannot advance it.
+  if(p.type!=Message::Prepare){
+   if(!known||known->amount!=p.amount)return ProtocolResult::WrongPeer;
+   if((p.type==Message::Ready||p.type==Message::Receipt)&&
+      (known->sender!=localNode||known->receiver!=radioFrom))return ProtocolResult::WrongPeer;
+   if((p.type==Message::Commit||p.type==Message::FinalAck)&&
+      (known->receiver!=localNode||known->sender!=radioFrom))return ProtocolResult::WrongPeer;
+   if(p.type==Message::StatusQuery&&known->sender!=radioFrom&&known->receiver!=radioFrom)
+      return ProtocolResult::WrongPeer;
+  }
   Result r=Result::Invalid;Message response=Message::Reject;bool respond=true;
   switch(p.type){
    case Message::Prepare:

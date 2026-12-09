@@ -136,6 +136,7 @@ enum Id : uint8_t {
     Contacts,        // две фигуры
     Chats,           // два облачка
     Dossier,         // планшет-документ
+    Wallet,          // кошелёк / монета
     Settings,        // шестерня
     Maps,            // карта (складка)
     Battery,         // батарея

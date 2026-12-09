@@ -6,7 +6,10 @@ struct MemSlots final:WalletSlots {
  uint8_t bytes[2][kSnapshotBytes]{};size_t sizes[2]{};bool present[2]{};bool fail=false;
  Read read(uint8_t i,uint8_t*out,size_t cap,size_t&used)noexcept override{
   used=0;if(i>1)return Read::Error;if(!present[i])return Read::Missing;
-  if(sizes[i]>cap)return Read::TooLarge;memcpy(out,bytes[i],sizes[i]);used=sizes[i];return Read::Found;
+  if(sizes[i]>cap)return Read::TooLarge;
+  memcpy(out,bytes[i],sizes[i]);
+  used=sizes[i];
+  return Read::Found;
  }
  Write replace(uint8_t i,const uint8_t*p,size_t n)noexcept override{
   if(i>1||fail||n>kSnapshotBytes)return Write::Indeterminate;

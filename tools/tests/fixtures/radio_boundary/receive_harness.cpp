@@ -5,6 +5,7 @@
 #include "horizon/HzDossierIdentity.h"
 #include "horizon/HzPendingTextAuth.h"
 #include "horizon/IHzNodeWriter.h"
+#include "horizon/IHzRadioTx.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -16,6 +17,7 @@
 
 #define ILOG_INFO(...) ((void)0)
 #define ILOG_DEBUG(...) ((void)0)
+#define ILOG_WARN(...) ((void)0)
 constexpr size_t messagePayloadSize = 233;
 constexpr int c_max_channels = 8;
 constexpr uint8_t kHzSendOk = 0;
@@ -39,8 +41,28 @@ struct LogMessage {
 };
 struct HorizonConfig {
     uint32_t dmsClearedAt = 0;
+    bool walletEnabled = false;
+    uint8_t generalCh = 0;
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
+namespace HzWallet {
+struct WirePacket {};
+enum class BootResult : uint8_t { Ready, NoOwner, IoError, Corrupt, Uncertain, OwnerMismatch };
+struct ProtocolReply { bool send = false; WirePacket packet{}; };
+enum class ProtocolResult : uint8_t { Handled, Malformed, WrongPeer, LedgerRejected, StorageUncertain, NoResponse };
+struct Protocol {
+    ProtocolResult receive(const WirePacket &, uint32_t, uint32_t, ProtocolReply &) { return ProtocolResult::NoResponse; }
+};
+struct Runtime {
+    BootResult open(uint32_t) { return BootResult::IoError; }
+    Protocol &protocol() { return protocol_; }
+    Protocol protocol_{};
+};
+inline Runtime &runtime() { static Runtime value; return value; }
+inline bool decodeWire(const uint8_t *, size_t, WirePacket &) { return true; }
+inline bool encodeWire(const WirePacket &, uint8_t *, size_t, size_t &) { return false; }
+}
+
 struct HorizonSound {
     enum Tone { DIRECT, MESSAGE };
     std::vector<Tone> played;
@@ -169,6 +191,9 @@ public:
     int battery = -1;
     bool nodesDirty = false, msgsDirty = false, timeStale = false;
     int packetsNoted = 0, configsSynced = 0, persisted = 0, timeSets = 0;
+    IHzRadioTx *radioTx = nullptr;
+    bool radioConnected() const { return false; }
+    uint8_t nodeHopLimit(uint32_t) const { return 1; }
     int announcements = 0, poi = 0, deletes = 0;
     bool notify = false;
     uint32_t eventFrom = 0, eventTo = 0;

@@ -44,18 +44,14 @@ inline bool groupKey(uint8_t index, char *out, size_t capacity)
 
 inline bool groupIndex(const char *key, uint8_t &index)
 {
-    static const char prefix[] = "group.hermes.";
-    if (!key || strncmp(key, prefix, sizeof(prefix) - 1) != 0 ||
-        !HzDossierIdentity::validKey(key, strlen(key))) return false;
-    const char *number = key + sizeof(prefix) - 1;
-    if (!*number) return false;
-    unsigned value = 0;
-    for (const char *p = number; *p; ++p) {
-        if (*p < '0' || *p > '9') return false;
-        value = value * 10u + (unsigned)(*p - '0');
-        if (value > 9) return false;
+    if (!key || !HzDossierIdentity::validKey(key, strlen(key))) return false;
+    for (uint8_t candidate = 0; candidate < 10; ++candidate) {
+        char expected[sizeof("group.hermes.9")];
+        if (groupKey(candidate, expected, sizeof(expected)) && !strcmp(key, expected)) {
+            index = candidate;
+            return true;
+        }
     }
-    index = (uint8_t)value;
-    return true;
+    return false;
 }
 } // namespace HzDossierProfileMap

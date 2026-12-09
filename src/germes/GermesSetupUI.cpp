@@ -290,12 +290,39 @@ void GermesUI::cbRow(lv_event_t *e)
     case 7:
         self->settingsOpen(SetSel::LANG);
         break;
+    case 8:
+        if (GermesConfig::instance().walletEnabled) self->settingsOpen(SetSel::DOSSIER);
+        break;
     default:
         break;
     }
 }
 
 // ---------------- досье ----------------
+
+void GermesUI::showWallet(void){if(!GermesConfig::instance().walletEnabled){showMenu();return;}buildWallet();}
+void GermesUI::buildWallet(void){
+ clearScreen(Screen::WALLET);addStatusBar(scr);addNavHeader(scr,"Кошелёк","Личный игровой счёт");
+ lv_obj_t*body=lv_obj_create(scr);const int16_t y=gStatusH()+gHeaderH()+2;lv_obj_set_pos(body,0,y);lv_obj_set_size(body,lv_pct(100),H()-y-2);
+ lv_obj_set_style_bg_opa(body,LV_OPA_TRANSP,LV_PART_MAIN);lv_obj_set_style_border_width(body,0,LV_PART_MAIN);lv_obj_set_style_pad_all(body,10,LV_PART_MAIN);
+ lv_obj_set_flex_flow(body,LV_FLEX_FLOW_COLUMN);lv_obj_set_style_pad_row(body,8,LV_PART_MAIN);
+ const HzWallet::BootResult status=HzWallet::runtime().open(GermesConfig::instance().meshNode);const char*error=nullptr;
+ switch(status){case HzWallet::BootResult::Ready:break;case HzWallet::BootResult::NoOwner:error="Ожидается идентификатор устройства";break;
+ case HzWallet::BootResult::IoError:error="Ошибка чтения хранилища кошелька";break;case HzWallet::BootResult::Corrupt:error="Хранилище повреждено. Операции заблокированы";break;
+ case HzWallet::BootResult::Uncertain:error="Не подтверждена запись. Кошелёк заблокирован";break;case HzWallet::BootResult::OwnerMismatch:error="Кошелёк принадлежит другому устройству";break;
+ default:error="Хранилище кошелька недоступно";break;}
+ lv_obj_t*card=lv_obj_create(body);GermesTheme::stylePanel(card);lv_obj_set_width(card,lv_pct(100));lv_obj_set_height(card,LV_SIZE_CONTENT);lv_obj_set_style_pad_all(card,14,LV_PART_MAIN);lv_obj_set_flex_flow(card,LV_FLEX_FLOW_COLUMN);
+ lv_obj_t*cap=lv_label_create(card);lv_label_set_text(cap,"ДОСТУПНЫЙ БАЛАНС");lv_obj_set_style_text_color(cap,gmColor(GermesTheme::current().textDim),LV_PART_MAIN);
+ lv_obj_t*amount=lv_label_create(card);if(status==HzWallet::BootResult::Ready){char v[48];snprintf(v,sizeof(v),"%llu КР",(unsigned long long)HzWallet::runtime().ledger().available());lv_label_set_text(amount,v);lv_obj_set_style_text_font(amount,GermesTheme::fontBig(),LV_PART_MAIN);}
+ else{lv_label_set_text(amount,"—");lv_obj_set_style_text_color(amount,gmColor(GermesTheme::current().danger),LV_PART_MAIN);}
+ if(error){lv_obj_t*e=lv_label_create(body);lv_label_set_text(e,error);lv_obj_set_width(e,lv_pct(100));lv_label_set_long_mode(e,LV_LABEL_LONG_WRAP);lv_obj_set_style_text_color(e,gmColor(GermesTheme::current().danger),LV_PART_MAIN);refreshStatus();return;}
+ lv_obj_t*h=lv_label_create(body);lv_label_set_text(h,"История операций");lv_obj_set_style_text_color(h,gmColor(GermesTheme::current().accent),LV_PART_MAIN);
+ const HzWallet::State&s=HzWallet::runtime().ledger().state();bool any=false;
+ for(size_t i=0;i<HzWallet::kMaxTransactions;i++){const HzWallet::Entry&e=s.entries[i];if(e.phase==HzWallet::Phase::Empty)continue;any=true;lv_obj_t*row=lv_obj_create(body);GermesTheme::stylePanel(row);lv_obj_set_width(row,lv_pct(100));lv_obj_set_height(row,LV_SIZE_CONTENT);lv_obj_set_style_pad_all(row,8,LV_PART_MAIN);
+ char line[96];const char*phase=e.phase==HzWallet::Phase::Prepared?"Ожидает подтверждения":e.phase==HzWallet::Phase::Ready?"Подтверждена":e.phase==HzWallet::Phase::Committed?"Зачислена":e.phase==HzWallet::Phase::Settled?"Завершена":"Отклонена";
+ snprintf(line,sizeof(line),"%s · %llu КР · %08lX",phase,(unsigned long long)e.amount,(unsigned long)(e.sender==s.owner?e.receiver:e.sender));lv_obj_t*l=lv_label_create(row);lv_label_set_text(l,line);lv_obj_set_width(l,lv_pct(100));lv_label_set_long_mode(l,LV_LABEL_LONG_WRAP);}
+ if(!any){lv_obj_t*empty=lv_label_create(body);lv_label_set_text(empty,"Операций пока нет");lv_obj_set_style_text_color(empty,gmColor(GermesTheme::current().textDim),LV_PART_MAIN);}refreshStatus();
+}
 
 void GermesUI::showDossier(void)
 {
@@ -304,15 +331,11 @@ void GermesUI::showDossier(void)
 
 void GermesUI::buildDossier(void)
 {
-    clearScreen(Screen::DOSSIER);
-    const GermesPalette &p = GermesTheme::current();
-    GermesConfig &cfg = GermesConfig::instance();
-    addStatusBar(scr);
-    addNavHeader(scr, "Досье", "Персонаж игрока");
-
-    lv_obj_t *body = lv_obj_create(scr);
-    lv_obj_set_pos(body, 0, gStatusH() + gHeaderH() + 2);
-    lv_obj_set_size(body, lv_pct(100), H() - (gStatusH() + gHeaderH() + 2) - 56);
+    const bool inlinePane=setTwoPane()&&current==Screen::SETTINGS&&setContent&&lv_obj_is_valid(setContent);
+    if(!inlinePane){clearScreen(Screen::DOSSIER);addStatusBar(scr);addNavHeader(scr,"Досье","Персонаж игрока");}
+    const GermesPalette &p=GermesTheme::current();GermesConfig &cfg=GermesConfig::instance();
+    lv_obj_t *host=inlinePane?setContent:scr;lv_obj_t *body=inlinePane?setBody():lv_obj_create(host);
+    if(!inlinePane){lv_obj_set_pos(body,0,gStatusH()+gHeaderH()+2);lv_obj_set_size(body,lv_pct(100),H()-(gStatusH()+gHeaderH()+2)-56);}
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -408,7 +431,7 @@ void GermesUI::buildDossier(void)
         lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     }
 
-    lv_obj_t *edit = lv_btn_create(scr);
+    lv_obj_t *edit = lv_btn_create(host);
     GermesTheme::styleButton(edit, true);
     lv_obj_set_size(edit, 64, 40);
     lv_obj_align(edit, LV_ALIGN_BOTTOM_LEFT, 8, -8);
@@ -622,6 +645,7 @@ const SetItem kSetItems[] = {
     {GermesUI::SetSel::TIME, "Время"},
     {GermesUI::SetSel::SOUND, "Звук"},
     {GermesUI::SetSel::ABOUT, "О приборе"},
+    {GermesUI::SetSel::DOSSIER, "Досье"},
     {GermesUI::SetSel::MASTER, "Мастер"},
 };
 const SetItem kMasterItems[] = {
@@ -646,6 +670,7 @@ int setItemIndex(GermesUI::SetSel sel)
         sel == GermesUI::SetSel::CHANNEL_DETAIL)
         sel = GermesUI::SetSel::MASTER;
     for (int i = 0; i < kSetItemCount; i++) {
+        if (kSetItems[i].sel == SetSel::DOSSIER && !GermesConfig::instance().walletEnabled) continue;
         if (kSetItems[i].sel == sel)
             return i;
     }
@@ -682,13 +707,14 @@ void GermesUI::setNavBuild(void)
     lv_obj_set_style_border_side(setNav, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
 
     // Только разделы: возврат уже есть в шапке.
-    const int16_t navRows = (int16_t)kSetItemCount;
+    const int16_t navRows = (int16_t)(kSetItemCount - (GermesConfig::instance().walletEnabled ? 0 : 1));
     const int16_t gapRow = 2;
     int16_t rowH = (int16_t)((h - m.pad - navRows * gapRow) / navRows);
     if (rowH > m.rowH)
         rowH = m.rowH;
     const bool tight = rowH < m.rowH - 6; // тесно: мельче шрифт
     for (int i = 0; i < kSetItemCount; i++) {
+        if (kSetItems[i].sel == SetSel::DOSSIER && !GermesConfig::instance().walletEnabled) continue;
         lv_obj_t *b = lv_btn_create(setNav);
         GermesTheme::styleButton(b, false);
         lv_obj_set_width(b, lv_pct(100));
@@ -756,6 +782,7 @@ void GermesUI::cbSetNav(lv_event_t *e)
     if (!valid) return;
     if (selected == self->setSel)
         return;
+    if (selected == SetSel::DOSSIER && !GermesConfig::instance().walletEnabled) return;
     if (selected == SetSel::MASTER && setItemIndex(self->setSel) != setItemIndex(SetSel::MASTER)) {
         self->askPin("Мастер-PIN:", [self]() { self->settingsOpen(SetSel::MASTER); });
         return;
@@ -851,6 +878,8 @@ GermesUI::Screen GermesUI::screenFor(SetSel sel)
         return Screen::SET_SOUND;
     case SetSel::ABOUT:
         return Screen::SET_ABOUT;
+    case SetSel::DOSSIER:
+        return Screen::DOSSIER;
     case SetSel::MASTER:
         return Screen::SET_MASTER;
     case SetSel::CHANNELS:
@@ -938,6 +967,11 @@ void GermesUI::settingsOpen(SetSel sel)
             openSetScreen(SetSel::TOOLS, "Инструменты", "");
             buildSetTools();
             return;
+        case SetSel::DOSSIER:
+            if (!GermesConfig::instance().walletEnabled) { showDossier(); return; }
+            openSetScreen(SetSel::DOSSIER, "Досье", "Персонаж игрока");
+            buildDossier();
+            return;
         case SetSel::ABOUT:
             if (screenFor(SetSel::ABOUT) != Screen::SETTINGS)
                 openSetScreen(SetSel::ABOUT, "О приборе",
@@ -1021,6 +1055,9 @@ void GermesUI::settingsOpen(SetSel sel)
     case SetSel::ABOUT:
         buildSetAbout();
         break;
+    case SetSel::DOSSIER:
+        buildDossier();
+        break;
     case SetSel::CHANNELS:
         buildSetChannels();
         break;
@@ -1071,6 +1108,7 @@ void GermesUI::buildSettings(void)
         rowButton(body, "Время", timesub, 1);
         rowButton(body, "Звук", cfg.silent ? "Бесшумный режим" : "Звук включён", 2);
         rowButton(body, "О приборе", "Версия и состояние", 3);
+        if (cfg.walletEnabled) rowButton(body, "Досье", "Персонаж игрока", 8);
         rowButton(body, "Мастер", "Каналы, радио, сброс (PIN)", 5);
         return;
     }

@@ -21,7 +21,7 @@ class Protocol {
   // Every phase after PREPARE is bound to the previously persisted peer and
   // exact amount. A radio-authenticated but unrelated node cannot advance it.
   if(p.type!=Message::Prepare){
-   if(!known||known->amount!=p.amount)return ProtocolResult::WrongPeer;
+   if(!known||(p.type!=Message::StatusQuery&&known->amount!=p.amount))return ProtocolResult::WrongPeer;
    if((p.type==Message::Ready||p.type==Message::Receipt)&&
       (known->sender!=localNode||known->receiver!=radioFrom))return ProtocolResult::WrongPeer;
    if((p.type==Message::Commit||p.type==Message::FinalAck)&&
@@ -67,7 +67,7 @@ class Protocol {
    response=Message::Reject;
   }
   if(respond){
-   reply.packet.type=response;reply.packet.id=p.id;reply.packet.sender=localNode;reply.packet.receiver=radioFrom;reply.packet.amount=p.amount;reply.send=true;
+   reply.packet.type=response;reply.packet.id=p.id;reply.packet.sender=localNode;reply.packet.receiver=radioFrom;reply.packet.amount=known?known->amount:p.amount;reply.send=true;
   }
   return (r==Result::Ok||r==Result::Duplicate)?(reply.send?ProtocolResult::Handled:ProtocolResult::NoResponse):ProtocolResult::LedgerRejected;
  }

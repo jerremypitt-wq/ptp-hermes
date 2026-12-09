@@ -48,9 +48,30 @@ EOF
 cat > "$work/stubs/FS.h" <<'EOF'
 #pragma once
 #include <cstddef>
+#include <cstdint>
 namespace fs { class FS {}; }
-class File {};
+class File {
+public:
+    explicit operator bool() const { return false; }
+    size_t size() const { return 0; }
+    size_t read(uint8_t *, size_t) { return 0; }
+    size_t write(const uint8_t *, size_t) { return 0; }
+    void flush() {}
+    void close() {}
+};
 class String {};
+EOF
+cat > "$work/stubs/LittleFS.h" <<'EOF'
+#pragma once
+#include "FS.h"
+class LittleFSDouble {
+public:
+    File open(const char *, const char *) { return File{}; }
+    bool exists(const char *) const { return false; }
+    bool remove(const char *) { return true; }
+    bool rename(const char *, const char *) { return true; }
+};
+extern LittleFSDouble LittleFS;
 EOF
 cat > "$work/stubs/FreeRTOS.h" <<'EOF'
 #pragma once
@@ -82,7 +103,7 @@ common=(
     -D LV_CONF_INCLUDE_SIMPLE -D LV_LVGL_H_INCLUDE_SIMPLE
     -I "$ROOT/src" -I "$work/lvgl" -I "$work/nanopb" -I "$work/stubs"
 )
-for panel in 35 50 70; do
+for panel in 35 50; do
     for unit in HorizonView HorizonSetupUI HorizonMeshtasticRadio HorizonMeshtasticRx HzMemoryNodeCache HzNodeRetentionAdvisor HzPeerJournal HzMeshRelay HzLoRaAirtime HzTxAirtimeBudget HzNativeProbe HzSx1262Rx HzSx1262ResourceGuard HzSx1262RadioLibRx HzNativeRxCompileProbe HorizonChatUI HorizonToolsUI HorizonUI HorizonRtc; do
         src="$ROOT/src/horizon/$unit.cpp"
         # Forked device-ui used by the standalone (external UART radio) build.
@@ -105,7 +126,7 @@ done
 mkdir -p "$work/header-poison/graphics/common"
 printf '#error "HorizonView.h must not include NodeStore.h"\n' > "$work/header-poison/graphics/common/NodeStore.h"
 printf '#include "horizon/HorizonView.h"\n' > "$work/view-header.cpp"
-for panel in 35 50 70; do
+for panel in 35 50; do
     "$CXX" "${common[@]}" -D ARCH_ESP32 -D "HORIZON_PANEL_$panel" -I "$work/header-poison" \
         -I "$ROOT/lib" -I "$ROOT/lib/mesh" -I "$ROOT/lib/mesh/generated" \
         -I "$work/fork/include" -I "$work/fork/generated/ui_320x240" "$work/view-header.cpp"

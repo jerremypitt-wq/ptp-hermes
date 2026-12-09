@@ -13,4 +13,10 @@ int main(){WirePacket p{};p.type=Message::Prepare;p.id.bytes[0]=4;p.sender=11;p.
  p.type=Message::Probe;p.amount=0;assert(encodeWire(p,b,sizeof(b),n));
  assert(decodeWire(b,n,q)&&q.type==Message::Probe&&q.amount==0);
  p.type=Message::ProbeReply;p.amount=1;assert(!encodeWire(p,b,sizeof(b),n));
+ p.amount=0;assert(encodeWire(p,b,sizeof(b),n)&&decodeWire(b,n,q));
+ assert(matchesProbeReply(q,p.id,11,22,11));
+ assert(!matchesProbeReply(q,p.id,11,22,99));
+ assert(!matchesProbeReply(q,p.id,11,99,11));
+ TxId oldNonce=p.id;oldNonce.bytes[1]=7;
+ assert(!matchesProbeReply(q,oldNonce,11,22,11));
 }

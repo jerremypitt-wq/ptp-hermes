@@ -84,6 +84,9 @@ public:
     BootResult result() const noexcept { return result_; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Protocol &protocol() noexcept { return protocol_; }
+    Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount) noexcept {
+        return ledger_.prepareOutgoing(id, peer, amount);
+    }
 
 private:
     HorizonWalletSlots slots_;
@@ -115,6 +118,9 @@ public:
     BootResult result() const noexcept { return BootResult::IoError; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Protocol &protocol() noexcept { return protocol_; }
+    Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount) noexcept {
+        return ledger_.prepareOutgoing(id, peer, amount);
+    }
 private:
     HorizonWalletSlots slots_;
     WalletJournal journal_{slots_};

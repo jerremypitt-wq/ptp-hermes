@@ -13,6 +13,7 @@
 #include <functional>
 #include <stdint.h>
 #include <string>
+#include <vector>
 
 class HorizonView;
 
@@ -220,6 +221,11 @@ class HorizonUI
 
     // --- Кошелёк ---
     void buildWallet(void);
+    void buildWalletTransfer(lv_obj_t *body);
+    std::vector<uint32_t> walletPeers;
+    lv_obj_t *walletRecipient = nullptr;
+    lv_obj_t *walletAmount = nullptr;
+    lv_obj_t *walletPin = nullptr;
 
     // --- Досье ---
     void buildDossier(void);

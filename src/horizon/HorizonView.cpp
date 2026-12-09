@@ -23,6 +23,10 @@
 #include "horizon/HorizonRtc.h"
 #include "horizon/HorizonStc.h"
 #include "horizon/HorizonUI.h"
+#include "horizon/HzWalletRuntime.h"
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+#include <esp_random.h>
+#endif
 #include "util/ILog.h"
 #include <stdlib.h> // strtoul для разбора маяков
 #include <string.h>
@@ -1100,6 +1104,70 @@ bool HorizonView::handleTimeSync(const meshtastic_MeshPacket &p)
     return GmMeshtasticRx::privatePayload(*this, p, authenticated);
 }
 
+namespace {
+constexpr uint32_t kWalletProbeTimeoutMs = 30000;
+
+bool walletPinMatches(const char *candidate, const char *stored)
+{
+    if (!candidate || !*stored) return false;
+    const size_t candidateLen = strlen(candidate);
+    const size_t storedLen = strlen(stored);
+    if (candidateLen != storedLen || candidateLen > 8) return false;
+    uint8_t difference = 0;
+    for (size_t i = 0; i < storedLen; ++i)
+        difference |= uint8_t(candidate[i] ^ stored[i]);
+    return difference == 0;
+}
+}
+
+bool HorizonView::queueWalletPacket(const HzWallet::WirePacket &packet, uint8_t channel)
+{
+    uint8_t bytes[HzWallet::kWireBytes] = {};
+    size_t used = 0;
+    return radioTx && HzWallet::encodeWire(packet, bytes, sizeof(bytes), used) &&
+           radioTx->sendPrivatePayload(packet.receiver, channel, nodeHopLimit(packet.receiver), bytes, used) ==
+               HzTxResult::Queued;
+}
+
+const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, const char *pin)
+{
+    const auto &cfg = HorizonConfig::instance();
+    if (!cfg.walletEnabled || !radioConnected() || !radioTx) return "Кошелёк или радиосвязь недоступны";
+    if (!peer || peer == ownNode || peer == UINT32_MAX || !amount || amount > HzWallet::kMaxBalance)
+        return "Проверьте получателя и сумму";
+    if (walletRequest.peer) return "Проверка получателя уже выполняется";
+    if (!cfg.masterPin[0] && !cfg.userPin[0]) return "Необходимо установить пинкод для подтверждений транзакции";
+    const uint32_t nowMs = millis();
+    if (walletPinFailures >= 5) {
+        if (nowMs - walletPinLockedAt < 30000) return "Слишком много попыток. Подождите 30 секунд";
+        walletPinFailures = 0;
+    }
+    const bool userMatch = walletPinMatches(pin, cfg.userPin);
+    const bool masterMatch = walletPinMatches(pin, cfg.masterPin);
+    if (!userMatch && !masterMatch) {
+        if (++walletPinFailures == 5) walletPinLockedAt = nowMs;
+        return "Неверный PIN";
+    }
+    walletPinFailures = 0;
+    auto &wallet = HzWallet::runtime();
+    if (wallet.open(ownNode) != HzWallet::BootResult::Ready) return "Хранилище кошелька недоступно";
+    if (amount > wallet.ledger().available()) return "Недостаточно средств";
+
+    HzWallet::WirePacket probe{};
+    probe.type = HzWallet::Message::Probe;
+    probe.sender = ownNode;
+    probe.receiver = peer;
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+    esp_fill_random(probe.id.bytes, sizeof(probe.id.bytes));
+#endif
+    walletRequest = {probe.id, peer, amount, nowMs};
+    if (!queueWalletPacket(probe, cfg.generalCh)) {
+        walletRequest = {};
+        return "Не удалось запросить доступность получателя";
+    }
+    return "Проверяем доступность получателя…";
+}
+
 bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
 {
     if (handleTimeSyncPayload(payload.from, payload.bytes, payload.size)) return true;
@@ -1112,6 +1180,24 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
     const HzWallet::BootResult boot = HzWallet::runtime().open(ownNode);
     if (boot != HzWallet::BootResult::Ready) {
         ILOG_WARN("Horizon wallet: reject packet; ledger boot state=%u", (unsigned)boot);
+        return true;
+    }
+
+    if (packet.type == HzWallet::Message::ProbeReply) {
+        if (!HzWallet::matchesProbeReply(packet, walletRequest.id, walletRequest.peer, ownNode, payload.from) ||
+            millis() - walletRequest.startedMs >= kWalletProbeTimeoutMs)
+            return true;
+        const WalletRequest request = walletRequest;
+        walletRequest = {};
+        const auto result = HzWallet::runtime().prepareOutgoing(request.id, request.peer, request.amount);
+        if (result != HzWallet::Result::Ok) {
+            if (ui) ui->toast("Не удалось зарезервировать перевод (%u)", (unsigned)result);
+            return true;
+        }
+        const HzWallet::WirePacket prepare{HzWallet::Message::Prepare, request.id, ownNode,
+                                           request.peer, request.amount};
+        queueWalletPacket(prepare, walletConfig.generalCh);
+        if (ui) ui->toast("Перевод ожидает подтверждения");
         return true;
     }
 
@@ -1139,6 +1225,11 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
 
 void HorizonView::walletRecoverTick(uint32_t nowMs)
 {
+    if (walletRequest.peer &&
+        (!HorizonConfig::instance().walletEnabled || nowMs - walletRequest.startedMs >= kWalletProbeTimeoutMs)) {
+        walletRequest = {};
+        if (ui) ui->toast("Получатель недоступен. Перевод не начат");
+    }
     if (!HorizonConfig::instance().walletEnabled || !radioTx || !ownNode || !radioConnected() ||
         (lastWalletRetryMs && nowMs - lastWalletRetryMs < 5000)) return;
     lastWalletRetryMs = nowMs;

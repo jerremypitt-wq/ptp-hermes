@@ -18,6 +18,8 @@
 #include "util/ILog.h"
 #include "horizon/HorizonLangWrap.h" // перевод строк: после lvgl.h
 #include <ctype.h>
+#include <errno.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -316,6 +318,15 @@ void HorizonUI::buildWallet(void){
  lv_obj_t*amount=lv_label_create(card);if(status==HzWallet::BootResult::Ready){char v[90];snprintf(v,sizeof(v),"%llu %s",(unsigned long long)HzWallet::runtime().ledger().available(),HorizonConfig::instance().walletCurrency);lv_label_set_text(amount,v);lv_obj_set_style_text_font(amount,HorizonTheme::fontBig(),LV_PART_MAIN);}
  else{lv_label_set_text(amount,"—");lv_obj_set_style_text_color(amount,gmColor(HorizonTheme::current().danger),LV_PART_MAIN);}
  if(error){lv_obj_t*e=lv_label_create(body);lv_label_set_text(e,error);lv_obj_set_width(e,lv_pct(100));lv_label_set_long_mode(e,LV_LABEL_LONG_WRAP);lv_obj_set_style_text_color(e,gmColor(HorizonTheme::current().danger),LV_PART_MAIN);refreshStatus();return;}
+    const auto &wallet = HzWallet::runtime().ledger();
+    char reserved[128];
+    snprintf(reserved, sizeof(reserved), "В резерве: %llu %s",
+             (unsigned long long)wallet.reserved(), HorizonConfig::instance().walletCurrency);
+    lv_obj_t *reservedLabel = lv_label_create(card);
+    lv_label_set_text(reservedLabel, reserved);
+    lv_obj_set_width(reservedLabel, lv_pct(100));
+    buildWalletTransfer(body);
+
     auto &config = HorizonConfig::instance();
     lv_obj_t *acceptRow = lv_obj_create(body);
     HorizonTheme::stylePanel(acceptRow);
@@ -350,6 +361,69 @@ void HorizonUI::buildWallet(void){
  char line[160];const char*phase=e.phase==HzWallet::Phase::Prepared?"Ожидает подтверждения":e.phase==HzWallet::Phase::Ready?"Подтверждена":e.phase==HzWallet::Phase::Committed?"Зачислена":e.phase==HzWallet::Phase::Settled?"Завершена":"Отклонена";
  snprintf(line,sizeof(line),"%s · %llu %s · %08lX",phase,(unsigned long long)e.amount,HorizonConfig::instance().walletCurrency,(unsigned long)(e.sender==s.owner?e.receiver:e.sender));lv_obj_t*l=lv_label_create(row);lv_label_set_text(l,line);lv_obj_set_width(l,lv_pct(100));lv_label_set_long_mode(l,LV_LABEL_LONG_WRAP);}
  if(!any){lv_obj_t*empty=lv_label_create(body);lv_label_set_text(empty,"Операций пока нет");lv_obj_set_style_text_color(empty,gmColor(HorizonTheme::current().textDim),LV_PART_MAIN);}refreshStatus();
+}
+
+void HorizonUI::buildWalletTransfer(lv_obj_t *body)
+{
+    if (!view) return;
+    walletPeers.clear();
+    std::string recipients = "Выберите получателя";
+    const uint32_t owner = HzWallet::runtime().ledger().state().owner;
+    view->forEachNode([&](const HzNodeInfo &node) {
+        if (!node.id || node.id == owner || node.id == UINT32_MAX || !node.hasContactName) return;
+        char id[12];
+        snprintf(id, sizeof(id), "%08lX", (unsigned long)node.id);
+        std::string name = node.longName;
+        for (char &ch : name)
+            if (ch == '\n' || ch == '\r') ch = ' ';
+        recipients += "\n" + name + " · " + id;
+        walletPeers.push_back(node.id);
+    });
+
+    walletRecipient = lv_dropdown_create(body);
+    lv_obj_set_width(walletRecipient, lv_pct(100));
+    lv_dropdown_set_options(walletRecipient, recipients.c_str());
+    const auto addNumberField = [&](const char *placeholder, uint32_t maxLength, bool secret) {
+        lv_obj_t *input = lv_textarea_create(body);
+        HorizonTheme::styleField(input);
+        lv_obj_set_width(input, lv_pct(100));
+        lv_obj_set_height(input, 40);
+        lv_textarea_set_one_line(input, true);
+        lv_textarea_set_accepted_chars(input, "0123456789");
+        lv_textarea_set_max_length(input, maxLength);
+        lv_textarea_set_password_mode(input, secret);
+        lv_textarea_set_placeholder_text(input, placeholder);
+        lv_obj_add_event_cb(input, cbInputFocus, LV_EVENT_FOCUSED, this);
+        lv_obj_add_event_cb(input, cbInputFocus, LV_EVENT_DEFOCUSED, this);
+        return input;
+    };
+    walletAmount = addNumberField("Сумма перевода", 19, false);
+    walletPin = addNumberField("PIN для подтверждения", 8, true);
+    lv_obj_t *send = lv_btn_create(body);
+    HorizonTheme::styleButton(send, true);
+    lv_obj_set_width(send, lv_pct(100));
+    lv_obj_set_height(send, 42);
+    lv_obj_t *label = lv_label_create(send);
+    lv_label_set_text(label, "Перевести");
+    lv_obj_center(label);
+    lv_obj_add_event_cb(send, [](lv_event_t *event) {
+        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+        const size_t selected = lv_dropdown_get_selected(self->walletRecipient);
+        const char *text = lv_textarea_get_text(self->walletAmount);
+        char *end = nullptr;
+        errno = 0;
+        const uint64_t amount = strtoull(text, &end, 10);
+        if (!selected || selected > self->walletPeers.size() || !amount || errno || *end) {
+            lv_textarea_set_text(self->walletPin, "");
+            self->toast("Проверьте получателя и сумму");
+            return;
+        }
+        const char *status = self->view->requestWalletTransfer(
+            self->walletPeers[selected - 1], amount, lv_textarea_get_text(self->walletPin));
+        lv_textarea_set_text(self->walletPin, "");
+        self->kbdHide();
+        self->toast("%s", status);
+    }, LV_EVENT_CLICKED, this);
 }
 
 void HorizonUI::showDossier(void)

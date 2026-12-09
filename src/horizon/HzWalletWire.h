@@ -10,6 +10,11 @@ static constexpr uint8_t kWireVersion=1;
 static constexpr size_t kWireBytes=38;
 enum class Message:uint8_t { Prepare=1,Ready=2,Commit=3,Receipt=4,FinalAck=5,Reject=6,StatusQuery=7, Probe=8, ProbeReply=9 };
 struct WirePacket { Message type=Message::Prepare; TxId id{}; uint32_t sender=0,receiver=0; uint64_t amount=0; };
+inline bool matchesProbeReply(const WirePacket &reply, const TxId &nonce,
+                              uint32_t peer, uint32_t owner, uint32_t radioFrom) noexcept {
+ return reply.type == Message::ProbeReply && peer && peer == radioFrom &&
+        reply.sender == peer && reply.receiver == owner && sameId(reply.id, nonce);
+}
 inline uint32_t wireCrc(const uint8_t *data,size_t size) {
  uint32_t crc=UINT32_MAX;
  for(size_t i=0;i<size;i++) {

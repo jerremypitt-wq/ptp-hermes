@@ -151,6 +151,18 @@ public:
         State c = state_; c.entries[i].phase = Phase::Rejected;
         return persist(c); // release reservation but retain the dedupe record
     }
+    Result rejectIncoming(const TxId &id, uint32_t peer) noexcept {
+        if (!ready()) return Result::NotReady;
+        const int i = find(id);
+        if (i < 0) return Result::NotReady;
+        const Entry &entry = state_.entries[i];
+        if (entry.receiver != state_.owner || entry.sender != peer) return Result::Invalid;
+        if (entry.phase == Phase::Rejected) return Result::Duplicate;
+        if (entry.phase != Phase::Prepared) return Result::NotReady;
+        State candidate = state_;
+        candidate.entries[i].phase = Phase::Rejected;
+        return persist(candidate);
+    }
 private:
     static bool validId(const TxId &id) noexcept {
         uint8_t v = 0; for (uint8_t b : id.bytes) v |= b; return v != 0;

@@ -29,7 +29,7 @@ inline bool validState(const State&s){
   if(e.phase<Phase::Prepared||e.phase>Phase::Rejected)return false;
   if(e.sender!=s.owner&&e.receiver!=s.owner)return false;
   if(e.sender==s.owner&&e.phase==Phase::Committed)return false;
-  if(e.receiver==s.owner&&(e.phase==Phase::Ready||e.phase==Phase::Rejected))return false;
+  if(e.receiver==s.owner&&e.phase==Phase::Ready)return false;
   if(e.receiver==s.owner&&e.phase==Phase::Prepared){
    if(e.amount>kMaxBalance-s.balance-incoming)return false;
    incoming+=e.amount;

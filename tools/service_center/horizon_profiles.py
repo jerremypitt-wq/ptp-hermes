@@ -240,6 +240,13 @@ def update_access_profile(profile: object, legacy_rank_index: int,
     return validate_profile(data)
 
 
+def validate_wallet_currency(label: object) -> str:
+    if (not isinstance(label, str) or not 1 <= len(label) <= 16 or not label.strip(" ")
+            or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 or 0xD800 <= ord(ch) <= 0xDFFF for ch in label)):
+        raise ProfileError("Название валюты должно содержать от 1 до 16 символов без управляющих знаков")
+    return label
+
+
 def set_wallet_options(profile: object, enabled: bool, currency_label: str = "КР",
                       decimal_places: int = 0) -> dict:
     """Set profile wallet visibility/configuration without touching device funds."""
@@ -488,10 +495,9 @@ def validate_profile(profile: object) -> dict:
     decimal_places=wallet.get("decimalPlaces",0)
     if not isinstance(enabled,bool):
         raise ProfileError("wallet.enabled должен быть boolean")
-    if not isinstance(currency_label,str) or not currency_label.strip() or len(currency_label)>16:
-        raise ProfileError("Метка валюты должна содержать от 1 до 16 символов")
-    if not isinstance(decimal_places,int) or isinstance(decimal_places,bool) or not 0<=decimal_places<=3:
-        raise ProfileError("wallet.decimalPlaces должен быть числом 0..3")
+    validate_wallet_currency(currency_label)
+    if type(decimal_places) is not int or decimal_places != 0:
+        raise ProfileError("Кошелёк поддерживает только целые суммы")
     scan(profile)
     return copy.deepcopy(profile)
 def load_profile(path: str|Path)->dict:

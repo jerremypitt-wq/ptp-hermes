@@ -404,6 +404,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     HzDossierBeaconGate dossierBeaconGate;
     uint32_t lastPeriodicBeaconMs = 0; // переозвучка досье раз в 15 минут
     uint32_t lastWalletRetryMs = 0;
+    size_t walletRetryCursor = 0;
     uint8_t nodeChannel(uint32_t nodeNum) const;
     uint8_t nodeHopLimit(uint32_t nodeNum) const;
 

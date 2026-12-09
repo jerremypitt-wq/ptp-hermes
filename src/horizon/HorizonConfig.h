@@ -19,6 +19,9 @@ class HorizonConfig
     static constexpr uint8_t kPermPoiDeleteAny = 1u << 3;
     static constexpr uint8_t kKnownRankPermissions = 0x0F;
 
+    static constexpr size_t kWalletCurrencyBytes = 65;
+    static bool validWalletCurrency(const char *label);
+    char walletCurrency[kWalletCurrencyBytes] = "КР";
     bool walletEnabled = false; // profile feature flag; independent of ledger state
 
     // --- Каналы чатов (индексы 0..7) ---

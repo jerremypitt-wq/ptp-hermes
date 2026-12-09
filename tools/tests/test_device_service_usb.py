@@ -66,6 +66,8 @@ class FakeSerial:
             self.lines.append(b"HZSC/1 READY" + CRLF)
         elif data.startswith(b"HZSC/1 RIGHTS "):
             self.lines.append(b"HZSC/1 RIGHTS OK" + CRLF)
+        elif data.startswith(b"HZSC/1 WALLET "):
+            self.lines.append(b"HZSC/1 WALLET OK" + CRLF)
         return len(data)
 
     def flush(self):
@@ -108,6 +110,13 @@ class UsbServiceHandshake(unittest.TestCase):
         link = FakeSerial.instances[-1]
         self.assertEqual(link.writes, [b"HZSC/1 RIGHTS 0,0,3,15" + NL])
         self.assertTrue(link.closed)
+
+    def test_apply_wallet_currency_over_usb(self):
+        with patch.dict(sys.modules, {"serial": self.module}):
+            self.assertTrue(device_service.apply_wallet_enabled(
+                "COM8", True, timeout=0.5, currency_label="Игровой жетон"))
+        self.assertEqual(FakeSerial.instances[-1].writes,
+                         ["HZSC/1 WALLET 1 Игровой жетон".encode("utf-8") + NL])
 
     def test_apply_rank_permissions_rejects_bad_matrix(self):
         with self.assertRaises(ValueError):

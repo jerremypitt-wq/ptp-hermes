@@ -1141,19 +1141,16 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
         (lastWalletRetryMs && nowMs - lastWalletRetryMs < 5000)) return;
     lastWalletRetryMs = nowMs;
     if (HzWallet::runtime().open(ownNode) != HzWallet::BootResult::Ready) return;
-    const HzWallet::State &state = HzWallet::runtime().ledger().state();
-    const HorizonConfig &cfg = HorizonConfig::instance();
-    for (const HzWallet::Entry &entry : state.entries) {
-        HzWallet::WirePacket packet{};
-        if (!HzWallet::runtime().protocol().makeRetryPacket(entry, ownNode, packet)) continue;
-        uint8_t bytes[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};
-        size_t used = 0;
-        if (!HzWallet::encodeWire(packet, bytes, sizeof(bytes), used)) continue;
-        const HzTxResult tx = radioTx->sendPrivatePayload(entry.receiver, cfg.generalCh,
-                                                           nodeHopLimit(entry.receiver), bytes, used);
-        if (tx != HzTxResult::Queued)
-            ILOG_WARN("Horizon wallet: retry not queued for %08x", (unsigned)entry.receiver);
-    }
+    HzWallet::WirePacket packet{};
+    if (!HzWallet::runtime().protocol().nextRetryPacket(walletRetryCursor, ownNode, packet)) return;
+    uint8_t bytes[HzWallet::kWireBytes] = {};
+    size_t used = 0;
+    if (!HzWallet::encodeWire(packet, bytes, sizeof(bytes), used)) return;
+    const auto &cfg = HorizonConfig::instance();
+    const HzTxResult tx = radioTx->sendPrivatePayload(packet.receiver, cfg.generalCh,
+                                                       nodeHopLimit(packet.receiver), bytes, used);
+    if (tx != HzTxResult::Queued)
+        ILOG_WARN("Horizon wallet: retry not queued for %08x", (unsigned)packet.receiver);
 }
 
 bool HorizonView::handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len)

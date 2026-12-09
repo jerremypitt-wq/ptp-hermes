@@ -191,10 +191,15 @@ def apply_rank_permissions(port, masks, timeout=25.0):
     return False
 
 
-def apply_wallet_enabled(port, enabled, timeout=15.0):
-    """Persist profile visibility only; wallet funds and journal are untouched."""
+def apply_wallet_enabled(port, enabled, timeout=15.0, *, currency_label=None):
+    """Apply wallet display settings over USB."""
     import time
-    command = b"HZSC/1 WALLET " + (b"1" if enabled else b"0") + bytes([10])
+    from .horizon_profiles import validate_wallet_currency
+
+    command = b"HZSC/1 WALLET " + (b"1" if enabled else b"0")
+    if currency_label is not None:
+        command += b" " + validate_wallet_currency(currency_label).encode("utf-8")
+    command += b"\n"
     deadline = time.monotonic() + max(1.0, float(timeout))
     while time.monotonic() < deadline:
         link = None

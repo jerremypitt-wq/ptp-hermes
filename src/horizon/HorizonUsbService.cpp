@@ -15,7 +15,8 @@
 
 namespace {
 HWCDC serviceUsb;
-char commandLine[64];
+char commandLine[96];
+bool discardCommand = false;
 size_t commandLength = 0;
 const char *serviceVersion = "unknown";
 const char *servicePanel = "unknown";
@@ -56,9 +57,26 @@ void handleCommand(void)
     }
     if (!strncmp(commandLine, "HZSC/1 WALLET ", 14)) {
         const char *value = commandLine + 14;
-        if (strcmp(value, "0") && strcmp(value, "1")) { writeLine("HZSC/1 WALLET ERROR\n"); return; }
-        HorizonConfig &config = HorizonConfig::instance(); config.walletEnabled = value[0] == '1';
-        writeLine(config.save() ? "HZSC/1 WALLET OK\n" : "HZSC/1 WALLET SAVE_ERROR\n"); return;
+        if ((value[0] != '0' && value[0] != '1') ||
+            (value[1] && (value[1] != ' ' || !HorizonConfig::validWalletCurrency(value + 2)))) {
+            writeLine("HZSC/1 WALLET ERROR\n");
+            return;
+        }
+        HorizonConfig &config = HorizonConfig::instance();
+        const bool previousEnabled = config.walletEnabled;
+        char previousCurrency[HorizonConfig::kWalletCurrencyBytes];
+        strcpy(previousCurrency, config.walletCurrency);
+        config.walletEnabled = value[0] == '1';
+        if (value[1])
+            strcpy(config.walletCurrency, value + 2);
+        if (!config.save()) {
+            config.walletEnabled = previousEnabled;
+            strcpy(config.walletCurrency, previousCurrency);
+            writeLine("HZSC/1 WALLET SAVE_ERROR\n");
+        } else {
+            writeLine("HZSC/1 WALLET OK\n");
+        }
+        return;
     }
     if (!strcmp(commandLine, "HZSC/1 BOOT")) {
         // Ответ должен уйти до перезапуска, иначе ПК не успеет закрыть COM-порт.
@@ -93,12 +111,14 @@ void poll(void)
             continue;
         if (ch == '\n') {
             commandLine[commandLength] = '\0';
-            handleCommand();
+            if (!discardCommand)
+                handleCommand();
+            discardCommand = false;
             commandLength = 0;
             continue;
         }
-        if (commandLength + 1 >= sizeof(commandLine)) {
-            commandLength = 0;
+        if (discardCommand || ch == '\0' || commandLength + 1 >= sizeof(commandLine)) {
+            discardCommand = true;
             continue;
         }
         commandLine[commandLength++] = ch;

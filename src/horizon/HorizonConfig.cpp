@@ -90,6 +90,7 @@ HorizonConfig &HorizonConfig::instance(void)
 void HorizonConfig::resetToDefaults(void)
 {
     walletEnabled = false;
+    strcpy(walletCurrency, "КР");
     generalCh = 0;
     groupCh = 1;
     announceCh = 2;
@@ -156,6 +157,32 @@ void HorizonConfig::toggleFavorite(uint32_t node)
     favorites.push_back(node);
 }
 
+bool HorizonConfig::validWalletCurrency(const char *label)
+{
+    size_t count = 0;
+    bool visible = false;
+    const auto *p = reinterpret_cast<const uint8_t *>(label);
+    while (*p) {
+        const uint8_t lead = *p++;
+        unsigned extra = 0;
+        uint32_t cp = lead;
+        if (lead >= 0xc2 && lead <= 0xdf) { extra = 1; cp &= 0x1f; }
+        else if (lead >= 0xe0 && lead <= 0xef) { extra = 2; cp &= 0x0f; }
+        else if (lead >= 0xf0 && lead <= 0xf4) { extra = 3; cp &= 0x07; }
+        else if (lead >= 0x80) return false;
+        for (unsigned i = 0; i < extra; ++i) {
+            if ((*p & 0xc0) != 0x80) return false;
+            cp = (cp << 6) | (*p++ & 0x3f);
+        }
+        if ((extra == 2 && cp < 0x800) || (extra == 3 && cp < 0x10000) ||
+            cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ||
+            cp < 0x20 || (cp >= 0x7f && cp <= 0x9f) || ++count > 16)
+            return false;
+        visible |= cp != 0x20;
+    }
+    return visible;
+}
+
 void HorizonConfig::load(void)
 {
     resetToDefaults();
@@ -178,7 +205,10 @@ void HorizonConfig::load(void)
         const char *val = eq + 1;
         if (!strcmp(key, "walletEnabled"))
             walletEnabled = parseInt(val, 0, 0, 1) != 0;
-        else if (!strcmp(key, "generalCh"))
+        else if (!strcmp(key, "walletCurrency")) {
+            if (validWalletCurrency(val))
+                strcpy(walletCurrency, val);
+        } else if (!strcmp(key, "generalCh"))
             generalCh = (uint8_t)parseInt(val, 0, 0, 7);
         else if (!strcmp(key, "groupCh"))
             groupCh = (uint8_t)parseInt(val, 1, 0, 7);
@@ -289,6 +319,7 @@ bool HorizonConfig::save(void) const
     }
     HorizonCheckedTextFile::Builder f;
     f.printf("walletEnabled=%u\n", walletEnabled ? 1 : 0);
+    f.printf("walletCurrency=%s\n", walletCurrency);
     f.printf("generalCh=%u\n", generalCh);
     f.printf("groupCh=%u\n", groupCh);
     f.printf("announceCh=%u\n", announceCh);

@@ -313,14 +313,14 @@ void HorizonUI::buildWallet(void){
  default:error="Хранилище кошелька недоступно";break;}
  lv_obj_t*card=lv_obj_create(body);HorizonTheme::stylePanel(card);lv_obj_set_width(card,lv_pct(100));lv_obj_set_height(card,LV_SIZE_CONTENT);lv_obj_set_style_pad_all(card,14,LV_PART_MAIN);lv_obj_set_flex_flow(card,LV_FLEX_FLOW_COLUMN);
  lv_obj_t*cap=lv_label_create(card);lv_label_set_text(cap,"ДОСТУПНЫЙ БАЛАНС");lv_obj_set_style_text_color(cap,gmColor(HorizonTheme::current().textDim),LV_PART_MAIN);
- lv_obj_t*amount=lv_label_create(card);if(status==HzWallet::BootResult::Ready){char v[48];snprintf(v,sizeof(v),"%llu КР",(unsigned long long)HzWallet::runtime().ledger().available());lv_label_set_text(amount,v);lv_obj_set_style_text_font(amount,HorizonTheme::fontBig(),LV_PART_MAIN);}
+ lv_obj_t*amount=lv_label_create(card);if(status==HzWallet::BootResult::Ready){char v[90];snprintf(v,sizeof(v),"%llu %s",(unsigned long long)HzWallet::runtime().ledger().available(),HorizonConfig::instance().walletCurrency);lv_label_set_text(amount,v);lv_obj_set_style_text_font(amount,HorizonTheme::fontBig(),LV_PART_MAIN);}
  else{lv_label_set_text(amount,"—");lv_obj_set_style_text_color(amount,gmColor(HorizonTheme::current().danger),LV_PART_MAIN);}
  if(error){lv_obj_t*e=lv_label_create(body);lv_label_set_text(e,error);lv_obj_set_width(e,lv_pct(100));lv_label_set_long_mode(e,LV_LABEL_LONG_WRAP);lv_obj_set_style_text_color(e,gmColor(HorizonTheme::current().danger),LV_PART_MAIN);refreshStatus();return;}
  lv_obj_t*h=lv_label_create(body);lv_label_set_text(h,"История операций");lv_obj_set_style_text_color(h,gmColor(HorizonTheme::current().accent),LV_PART_MAIN);
  const HzWallet::State&s=HzWallet::runtime().ledger().state();bool any=false;
  for(size_t i=0;i<HzWallet::kMaxTransactions;i++){const HzWallet::Entry&e=s.entries[i];if(e.phase==HzWallet::Phase::Empty)continue;any=true;lv_obj_t*row=lv_obj_create(body);HorizonTheme::stylePanel(row);lv_obj_set_width(row,lv_pct(100));lv_obj_set_height(row,LV_SIZE_CONTENT);lv_obj_set_style_pad_all(row,8,LV_PART_MAIN);
- char line[96];const char*phase=e.phase==HzWallet::Phase::Prepared?"Ожидает подтверждения":e.phase==HzWallet::Phase::Ready?"Подтверждена":e.phase==HzWallet::Phase::Committed?"Зачислена":e.phase==HzWallet::Phase::Settled?"Завершена":"Отклонена";
- snprintf(line,sizeof(line),"%s · %llu КР · %08lX",phase,(unsigned long long)e.amount,(unsigned long)(e.sender==s.owner?e.receiver:e.sender));lv_obj_t*l=lv_label_create(row);lv_label_set_text(l,line);lv_obj_set_width(l,lv_pct(100));lv_label_set_long_mode(l,LV_LABEL_LONG_WRAP);}
+ char line[160];const char*phase=e.phase==HzWallet::Phase::Prepared?"Ожидает подтверждения":e.phase==HzWallet::Phase::Ready?"Подтверждена":e.phase==HzWallet::Phase::Committed?"Зачислена":e.phase==HzWallet::Phase::Settled?"Завершена":"Отклонена";
+ snprintf(line,sizeof(line),"%s · %llu %s · %08lX",phase,(unsigned long long)e.amount,HorizonConfig::instance().walletCurrency,(unsigned long)(e.sender==s.owner?e.receiver:e.sender));lv_obj_t*l=lv_label_create(row);lv_label_set_text(l,line);lv_obj_set_width(l,lv_pct(100));lv_label_set_long_mode(l,LV_LABEL_LONG_WRAP);}
  if(!any){lv_obj_t*empty=lv_label_create(body);lv_label_set_text(empty,"Операций пока нет");lv_obj_set_style_text_color(empty,gmColor(HorizonTheme::current().textDim),LV_PART_MAIN);}refreshStatus();
 }
 

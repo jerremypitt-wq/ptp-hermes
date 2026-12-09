@@ -89,7 +89,7 @@ class FlashWorker(DeviceWorker):
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
                  pkgdir=None, selected=(), write_layout=False, rank_permissions=None,
-                 manual_boot=False, wallet_enabled=None):
+                 manual_boot=False, wallet_enabled=None, wallet_currency=None):
         super().__init__(q)
         self.manifest = manifest
         self.port_choice = port_choice
@@ -102,6 +102,7 @@ class FlashWorker(DeviceWorker):
         self.rank_permissions = tuple(rank_permissions) if rank_permissions is not None else None
         self.manual_boot = bool(manual_boot)
         self.wallet_enabled = None if wallet_enabled is None else bool(wallet_enabled)
+        self.wallet_currency = wallet_currency
 
     def error_text(self, error):
         return str(error) if self.manifest.get("kind") == "map-data" else \
@@ -229,7 +230,7 @@ class FlashWorker(DeviceWorker):
                 )
         if self.wallet_enabled is not None:
             self.q.put(("stage", "Применение параметра кошелька профиля..."))
-            if not apply_wallet_enabled(port, self.wallet_enabled, timeout=15.0):
+            if not apply_wallet_enabled(port, self.wallet_enabled, timeout=15.0, currency_label=self.wallet_currency):
                 return False, "Прошивка установлена, но параметр кошелька профиля не подтверждён. Повтори применение профиля."
         self.q.put(("progress", 100))
         return True, "ГОТОВО: прошивка и параметры игрового профиля установлены."
@@ -763,6 +764,7 @@ class App(tk.Tk):
                 row=row, column=1, sticky="ew", pady=8)
             var.trace_add("write", lambda *_args: self._refresh_profile_preview())
         self.profile_wallet_enabled_var = tk.BooleanVar(value=False)
+        self.profile_wallet_currency_var = tk.StringVar(value="КР")
         ttk.Checkbutton(
             profile_tab, text="Включить модуль «Кошелёк» в этом игровом профиле",
             variable=self.profile_wallet_enabled_var,
@@ -777,7 +779,10 @@ class App(tk.Tk):
             profile_tab,
             text="Предпросмотр этой страницы показывает загрузочный экран ПДА: название, подпись и индикатор запуска.",
             style="Muted.TLabel", wraplength=420, justify="left"
-        ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        ).grid(row=7, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        ttk.Label(profile_tab, text="Название валюты").grid(row=6, column=0, sticky="w", pady=8)
+        ttk.Entry(profile_tab, textvariable=self.profile_wallet_currency_var).grid(
+            row=6, column=1, sticky="ew", pady=8)
 
         themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         themes_tab.columnconfigure(0, weight=1)
@@ -1016,6 +1021,7 @@ class App(tk.Tk):
         self.profile_model = copy.deepcopy(profile)
         self.profile_wallet_enabled_var.set(
             bool(profile.get("wallet", {}).get("enabled", False)))
+        self.profile_wallet_currency_var.set(profile.get("wallet", {}).get("currencyLabel", "КР"))
         self.profile_is_builtin = is_builtin
         dossier = self.profile_model.get("dossier", {})
         defaults = dossier.get("defaults", {})
@@ -1852,12 +1858,8 @@ class App(tk.Tk):
         if font_id is None:
             raise ProfileError("Выбран неизвестный шрифт")
         profile["ui"].setdefault("typography", {})["fontFamily"] = font_id
-        wallet = profile.get("wallet", {})
         profile = set_wallet_options(
-            profile,
-            bool(self.profile_wallet_enabled_var.get()),
-            wallet.get("currencyLabel", "КР"),
-            wallet.get("decimalPlaces", 0),
+            profile, bool(self.profile_wallet_enabled_var.get()), self.profile_wallet_currency_var.get(),
         )
         if self.profile_is_builtin:
             base = "custom." + profile["profileId"].removeprefix("builtin.")
@@ -2160,7 +2162,8 @@ class App(tk.Tk):
             selected=(), write_layout=first_install,
             rank_permissions=self._profile_rank_permission_masks(),
             manual_boot=first_install,
-            wallet_enabled=bool(self.profile_model.get("wallet", {}).get("enabled", False)) if self.profile_model else False,
+            wallet_enabled=bool((self.profile_model or {}).get("wallet", {}).get("enabled", False)),
+            wallet_currency=(self.profile_model or {}).get("wallet", {}).get("currencyLabel", "КР"),
         )
         self.worker.start()
 

@@ -66,4 +66,32 @@ int main(){
  assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);
  inbound=msg(Message::StatusQuery,100,200,54);
  assert(b.receive(inbound,100,200,reply)==ProtocolResult::WrongPeer&&!reply.send);
+
+ // If the original FINAL_ACK was lost, receiver recovery sends RECEIPT again.
+ size_t cursor = 0;
+ assert(b.nextRetryPacket(cursor, 200, retry));
+ assert(retry.type == Message::Receipt && retry.receiver == 100);
+ assert(a.receive(retry,200,100,reply)==ProtocolResult::Handled);
+ inbound = reply.packet;
+ assert(b.receive(inbound,100,200,reply)==ProtocolResult::NoResponse);
+ assert(!b.nextRetryPacket(cursor,200,retry));
+ assert(sender.state().balance == 445 && receiver.state().balance == 55);
+
+ // A late PREPARE after rejection cannot leave a permanent incoming reservation.
+ MemSlots se; WalletJournal je(se); JournalStateAdapter de(je); Ledger delayedReceiver(de);
+ assert(bootWallet(je,600,delayedReceiver)==BootResult::Ready);
+ Protocol delayedProtocol(delayedReceiver);
+ inbound = msg(Message::Prepare,500,600,25);
+ assert(delayedProtocol.receive(inbound,500,600,reply)==ProtocolResult::Handled);
+ assert(delayedProtocol.nextRetryPacket(cursor,600,retry));
+ assert(retry.type==Message::Ready);
+ assert(rejectedProtocol.receive(retry,600,500,reply)==ProtocolResult::Handled);
+ assert(reply.packet.type==Message::Reject);
+ inbound = reply.packet;
+ assert(delayedProtocol.receive(inbound,500,600,reply)==ProtocolResult::NoResponse);
+ assert(delayedReceiver.state().entries[0].phase==Phase::Rejected);
+ inbound = msg(Message::Prepare,500,600,25);
+ assert(delayedProtocol.receive(inbound,500,600,reply)==ProtocolResult::Handled);
+ assert(reply.packet.type==Message::Reject);
+ assert(delayedReceiver.state().balance==0);
 }

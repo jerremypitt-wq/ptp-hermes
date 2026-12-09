@@ -39,11 +39,17 @@ class Protocol {
     result=ledger_.acceptPrepare(packet.id,packet.sender,packet.amount);
     if(result==Result::Ok||result==Result::Duplicate) {
      const Entry *entry=findEntry(ledger_.state(),packet.id);
-     response=(entry&&(entry->phase==Phase::Committed||entry->phase==Phase::Settled))
-       ?Message::Receipt:Message::Ready;
+     if (entry->phase == Phase::Rejected) response = Message::Reject;
+     else if (entry->phase == Phase::Committed || entry->phase == Phase::Settled) response = Message::Receipt;
+     else response = Message::Ready;
     }
     break;
    case Message::Ready:
+    if (known->phase == Phase::Rejected) {
+     result = Result::Duplicate;
+     response = Message::Reject;
+     break;
+    }
     result=ledger_.markReady(packet.id);
     if(result==Result::Ok||result==Result::Duplicate) response=Message::Commit;
     break;
@@ -61,7 +67,8 @@ class Protocol {
     break;
    case Message::Reject:
     respond=false;
-    result=ledger_.rejectOutgoing(packet.id,radioFrom);
+    result = known->sender == localNode ? ledger_.rejectOutgoing(packet.id, radioFrom)
+                                      : ledger_.rejectIncoming(packet.id, radioFrom);
     break;
    case Message::StatusQuery: {
     const Entry *entry=findEntry(ledger_.state(),packet.id);
@@ -104,12 +111,32 @@ class Protocol {
   return ProtocolResult::LedgerRejected;
  }
  bool makeRetryPacket(const Entry &entry,uint32_t localNode,WirePacket &out) const noexcept {
-  if(entry.sender!=localNode||!entry.receiver||!entry.amount) return false;
-  if(entry.phase==Phase::Prepared) out.type=Message::Prepare;
-  else if(entry.phase==Phase::Ready) out.type=Message::StatusQuery;
-  else return false;
-  out.id=entry.id;out.sender=localNode;out.receiver=entry.receiver;out.amount=entry.amount;
+  uint32_t peer = 0;
+  if (entry.sender == localNode) {
+   peer = entry.receiver;
+   if (entry.phase == Phase::Prepared) out.type = Message::Prepare;
+   else if (entry.phase == Phase::Ready) out.type = Message::StatusQuery;
+   else return false;
+  } else if (entry.receiver == localNode) {
+   peer = entry.sender;
+   if (entry.phase == Phase::Prepared) out.type = Message::Ready;
+   else if (entry.phase == Phase::Committed) out.type = Message::Receipt;
+   else return false;
+  }
+  if (!peer || !entry.amount) return false;
+  out.id = entry.id;
+  out.sender = localNode;
+  out.receiver = peer;
+  out.amount = entry.amount;
   return true;
+ }
+ bool nextRetryPacket(size_t &cursor, uint32_t localNode, WirePacket &out) const noexcept {
+  for (size_t scanned = 0; scanned < kMaxTransactions; ++scanned) {
+   const size_t index = cursor % kMaxTransactions;
+   cursor = (index + 1) % kMaxTransactions;
+   if (makeRetryPacket(ledger_.state().entries[index], localNode, out)) return true;
+  }
+  return false;
  }
  private:
  Ledger &ledger_;

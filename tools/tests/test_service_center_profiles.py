@@ -163,8 +163,8 @@ class ProfileStoreTests(unittest.TestCase):
  def test_wallet_profile_toggle_and_currency_settings(self):
   disabled=set_wallet_options(self.profile,False)
   self.assertFalse(disabled["wallet"]["enabled"])
-  enabled=set_wallet_options(self.profile,True,"Жетон",2)
-  self.assertEqual(enabled["wallet"],{"enabled":True,"currencyLabel":"Жетон","decimalPlaces":2})
+  enabled=set_wallet_options(self.profile,True,"Жетон",0)
+  self.assertEqual(enabled["wallet"],{"enabled":True,"currencyLabel":"Жетон","decimalPlaces":0})
   # Legacy profile without wallet field remains valid and is interpreted as disabled.
   legacy=json.loads(json.dumps(self.profile)); legacy.pop("wallet",None)
   self.assertEqual(validate_profile(legacy)["profileId"],self.profile["profileId"])
@@ -176,6 +176,8 @@ class ProfileStoreTests(unittest.TestCase):
    bad=json.loads(json.dumps(self.profile)); bad["wallet"]=wallet
    with self.subTest(wallet=wallet), self.assertRaises(ProfileError): validate_profile(bad)
   with self.assertRaises(ProfileError): set_wallet_options(self.profile,1)
+  with self.assertRaises(ProfileError): set_wallet_options(self.profile,True,"Жетон",2)
+  with self.assertRaises(ProfileError): set_wallet_options(self.profile,True,"КР\nwalletEnabled=1")
  def test_schema_state_and_migration_enum_types_are_checked(self):
   for field,value in (("schemaVersion",True),("profileState",[])):
    bad=json.loads(json.dumps(self.profile)); bad[field]=value

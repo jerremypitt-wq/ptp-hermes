@@ -2,6 +2,8 @@
 // ПТК «Горизонт» - палитры и стили.
 #ifdef HORIZON_UI
 
+#include "horizon/HorizonProfileRuntime.h"
+#include <cstring>
 #include "horizon/HorizonTheme.h"
 #include "horizon/HorizonConfig.h"
 #include <initializer_list>
@@ -147,6 +149,13 @@ const lv_font_t *HorizonTheme::fontFor(uint8_t appearance, unsigned size)
 
 const HorizonPalette &HorizonTheme::current(void)
 {
+    const auto *profile = HorizonProfileRuntime::active();
+    if (profile && profile->hasPalette) {
+        static HorizonPalette installed;
+        static_assert(sizeof(installed) == sizeof(profile->palette), "HZDP palette layout mismatch");
+        std::memcpy(&installed, profile->palette, sizeof(installed));
+        return installed;
+    }
     return palette(HorizonConfig::instance().theme);
 }
 

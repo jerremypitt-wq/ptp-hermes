@@ -2,6 +2,7 @@
 // ПТК «Горизонт» - досье персонажа и настройки.
 #ifdef HORIZON_UI
 
+#include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HorizonBoard.h"
 #include "horizon/HorizonBrand.h"
 #include "horizon/HorizonLang.h"
@@ -665,11 +666,11 @@ void HorizonUI::buildDossier(void)
         const char *k;
         const char *v;
     };
-    char groupbuf[48];
-    gsnprintf(groupbuf, sizeof(groupbuf), "%s", kGroups[cfg.group < kGroupCount ? cfg.group : 0]);
+    const auto *installedRank = HorizonProfileRuntime::rankByIndex(cfg.rank);
+    const auto *installedGroup = HorizonProfileRuntime::groupByIndex(cfg.group);
     Field fields[] = {
-        {"Ранг", kRanks[cfg.rank < kRankCount ? cfg.rank : 0]},
-        {"Подразделение", groupbuf},
+        {"Ранг", installedRank ? installedRank->label : kRanks[cfg.rank < kRankCount ? cfg.rank : 0]},
+        {"Подразделение", installedGroup ? installedGroup->label : kGroups[cfg.group < kGroupCount ? cfg.group : 0]},
     };
     for (auto &f : fields) {
         lv_obj_t *row = lv_obj_create(body);
@@ -747,9 +748,10 @@ void HorizonUI::buildDossierEdit(void)
     editRank = lv_dropdown_create(body);
     HorizonTheme::styleField(editRank);
     {
-        char opts[80] = "";
+        char opts[kRankCount * 49 + 1] = "";
         for (uint8_t i = 0; i < kRankCount; i++) {
-            strcat(opts, kRanks[i]);
+            const auto *rank = HorizonProfileRuntime::rankByIndex(i);
+            strcat(opts, rank ? rank->label : kRanks[i]);
             if (i + 1 < kRankCount)
                 strcat(opts, "\n");
         }
@@ -763,9 +765,10 @@ void HorizonUI::buildDossierEdit(void)
     editGroup = lv_dropdown_create(body);
     HorizonTheme::styleField(editGroup);
     {
-        char opts[160] = "";
+        char opts[kGroupCount * 49 + 1] = "";
         for (uint8_t i = 0; i < kGroupCount; i++) {
-            strcat(opts, kGroups[i]);
+            const auto *group = HorizonProfileRuntime::groupByIndex(i);
+            strcat(opts, group ? group->label : kGroups[i]);
             if (i + 1 < kGroupCount)
                 strcat(opts, "\n");
         }

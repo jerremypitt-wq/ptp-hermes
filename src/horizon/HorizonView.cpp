@@ -3,6 +3,7 @@
 #ifdef HORIZON_UI
 
 #include "horizon/HorizonView.h"
+#include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HzDossierProfileMap.h"
 #ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
 #include "horizon/HzPendingTextAuth.h"
@@ -1050,8 +1051,17 @@ void HorizonView::flushDossierBeacon(uint32_t nowMs)
     // canonical stable IDs from the active profile.
     char rankId[HzDossierIdentity::kKeyMax + 1] = {};
     char groupId[HzDossierIdentity::kKeyMax + 1] = {};
-    if (!HzDossierProfileMap::rankKey(cfg.rank, rankId, sizeof(rankId)) ||
-        !HzDossierProfileMap::groupKey(cfg.group, groupId, sizeof(groupId))) {
+    const auto *rank = HorizonProfileRuntime::rankByIndex(cfg.rank);
+    const auto *group = HorizonProfileRuntime::groupByIndex(cfg.group);
+    const bool rankValid = rank
+        ? strlen(rank->id) < sizeof(rankId)
+        : HzDossierProfileMap::rankKey(cfg.rank, rankId, sizeof(rankId));
+    const bool groupValid = group
+        ? strlen(group->id) < sizeof(groupId)
+        : HzDossierProfileMap::groupKey(cfg.group, groupId, sizeof(groupId));
+    if (rank && rankValid) strcpy(rankId, rank->id);
+    if (group && groupValid) strcpy(groupId, group->id);
+    if (!rankValid || !groupValid) {
         dossierBeaconGate.noteAttempt(nowMs, false);
         ILOG_ERROR("Horizon: invalid local dossier profile identity");
         return;

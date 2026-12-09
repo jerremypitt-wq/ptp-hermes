@@ -93,6 +93,8 @@ void HorizonConfig::resetToDefaults(void)
     walletProfileBalance = 0;
     walletProfileOwner = 0;
     walletProfilePending = false;
+    profileSlot = 0xff;
+    profileCrc = 0;
     walletEnabled = false;
     walletAcceptPayments = true;
     walletNotifications = true;
@@ -211,6 +213,15 @@ void HorizonConfig::load(void)
         const char *val = eq + 1;
         if (!strcmp(key, "walletEnabled"))
             walletEnabled = parseInt(val, 0, 0, 1) != 0;
+        else if (!strcmp(key, "portableProfile")) {
+            unsigned slot = 0;
+            unsigned long crc = 0;
+            char extra;
+            if (sscanf(val, "%u,%lx%c", &slot, &crc, &extra) == 2 && slot < 2 && crc <= UINT32_MAX) {
+                profileSlot = static_cast<uint8_t>(slot);
+                profileCrc = static_cast<uint32_t>(crc);
+            }
+        }
         else if (!strcmp(key, "walletProfilePending")) {
             unsigned long long balance = 0;
             unsigned long owner = 0;
@@ -342,6 +353,8 @@ bool HorizonConfig::save(void) const
     }
     HorizonCheckedTextFile::Builder f;
     f.printf("walletEnabled=%u\n", walletEnabled ? 1 : 0);
+    if (profileSlot < 2)
+        f.printf("portableProfile=%u,%08lx\n", profileSlot, static_cast<unsigned long>(profileCrc));
     if (walletProfilePending)
         f.printf("walletProfilePending=%s,%lx,%llu\n", walletProfileOperation,
                  static_cast<unsigned long>(walletProfileOwner),

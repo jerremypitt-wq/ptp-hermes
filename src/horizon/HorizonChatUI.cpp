@@ -5,6 +5,7 @@
 #include "horizon/HorizonBoard.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonStrings.h"
+#include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HzDossierProfileMap.h"
 #include "horizon/HorizonTheme.h"
 #include "horizon/HorizonUI.h"
@@ -943,6 +944,10 @@ void HorizonUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
         const char *groupLabel = knownGroup
             ? kGroups[d->hasStableKeys ? group : (d->group < kGroupCount ? d->group : 0)]
             : "Подразделение другого профиля";
+        if (d->hasStableKeys) {
+            if (const char *label = HorizonProfileRuntime::rankLabel(d->rankId)) rankLabel = label;
+            if (const char *label = HorizonProfileRuntime::groupLabel(d->groupId)) groupLabel = label;
+        }
         gsnprintf(who, sizeof(who), "%s, %s", rankLabel, groupLabel);
         lv_label_set_text(nm, who);
     } else {

@@ -32,6 +32,7 @@ if _TOOLS not in sys.path:
 from service_center.device_service import (  # noqa: E402
     DeviceWorker, apply_profile_settings, probe_device_info, request_rom_download, resolve_serial_port,
 )
+from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, ACCESS_PERMISSION_BITS, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
@@ -248,8 +249,9 @@ class ProfileTransferWorker(DeviceWorker):
             self.port, self.masks, wallet["enabled"], wallet["currencyLabel"],
             starting_balance=wallet["startingBalance"] if wallet["applyStartingBalance"] else None,
             operation_id=self.operation_id,
+            bundle=encode_dossier_bundle(self.profile),
         )
-        return True, f"Права и параметры кошелька профиля «{self.profile['name']}» перенесены."
+        return True, f"Профиль «{self.profile['name']}» записан на ПДА. Перезапусти устройство для обновления экранов."
 
 
 class MapUploadWorker(DeviceWorker):
@@ -749,7 +751,7 @@ class App(tk.Tk):
             source, text="Перенести профиль", style="Primary.TButton", command=self._profile_transfer,
         )
         self.profile_transfer_btn.grid(row=0, column=4, padx=(8, 0))
-        ttk.Label(source, text="На ПДА переносятся права и параметры кошелька.",
+        ttk.Label(source, text="Для обновления экранов после переноса перезапусти ПДА.",
                   style="Muted.TLabel").grid(row=1, column=0, columnspan=5, sticky="w", pady=(8, 0))
 
         editor = ttk.Frame(page, style="Card.TFrame", padding=12)
@@ -1918,6 +1920,7 @@ class App(tk.Tk):
             return
         try:
             profile = self._profile_prepare_for_save()
+            bundle = encode_dossier_bundle(profile)
             port, vid, _ = resolve_serial_port(
                 self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
                 auto_pick, selected_port_vid,
@@ -1933,7 +1936,7 @@ class App(tk.Tk):
         if profile["wallet"]["applyStartingBalance"]:
             from uuid import uuid4
 
-            key = (port, tuple(masks), profile["wallet"])
+            key = (port, tuple(masks), profile["wallet"], bundle)
             previous = getattr(self, "_pending_profile_transfer", None)
             operation_id = previous[1] if previous and previous[0] == key else uuid4().hex
             self._pending_profile_transfer = (key, operation_id)

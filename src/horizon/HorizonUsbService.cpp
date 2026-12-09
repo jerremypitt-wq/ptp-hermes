@@ -3,6 +3,8 @@
 
 #include "horizon/HorizonUsbService.h"
 #include "horizon/HorizonConfig.h"
+#include "horizon/HorizonProfileRuntime.h"
+#include <vector>
 #include <Arduino.h>
 
 #if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
@@ -30,7 +32,57 @@ void writeLine(const char *line)
     serviceUsb.flush();
 }
 
-void applyProfileSettings(const char *arguments, bool replaceBalance = false)
+std::vector<uint8_t> profileUpload;
+size_t profileReceived = 0;
+uint32_t profileUploadCrc = 0;
+
+int hexDigit(char ch)
+{
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    return -1;
+}
+
+void profileBegin(const char *args)
+{
+    unsigned long length = 0, crc = 0;
+    char extra;
+    profileUpload.clear();
+    profileReceived = 0;
+    if (sscanf(args, "%lu %lx%c", &length, &crc, &extra) != 2 ||
+        length < 11 || length > HzDossierProfileBundle::MAX_BYTES || crc > UINT32_MAX) {
+        writeLine("HZSC/1 PROFILE INVALID\n");
+        return;
+    }
+    profileUpload.resize(length);
+    profileUploadCrc = static_cast<uint32_t>(crc);
+    writeLine("HZSC/1 PROFILE OK\n");
+}
+
+void profileChunk(const char *args)
+{
+    const char *separator = strchr(args, ' ');
+    const size_t digits = strspn(args, "0123456789");
+    if (!separator || digits == 0 || digits > 5 || args + digits != separator) {
+        writeLine("HZSC/1 PROFILE INVALID\n");
+        return;
+    }
+    unsigned offset = 0;
+    for (size_t i = 0; i < digits; ++i) offset = offset * 10 + (args[i] - '0');
+    const char *hex = separator + 1;
+    const size_t length = strlen(hex);
+    if (offset != profileReceived || !length || length % 2 ||
+        length / 2 > profileUpload.size() - profileReceived ||
+        strspn(hex, "0123456789abcdef") != length) {
+        writeLine("HZSC/1 PROFILE INVALID\n");
+        return;
+    }
+    for (size_t i = 0; i < length; i += 2)
+        profileUpload[profileReceived++] = static_cast<uint8_t>((hexDigit(hex[i]) << 4) | hexDigit(hex[i + 1]));
+    writeLine("HZSC/1 PROFILE OK\n");
+}
+
+void applyProfileSettings(const char *arguments, bool replaceBalance = false, bool installBundle = false)
 {
 #ifdef HORIZON_PACKET_LINK
     auto &config = HorizonConfig::instance();
@@ -104,6 +156,24 @@ void applyProfileSettings(const char *arguments, bool replaceBalance = false)
                       "HZSC/1 PROFILE WALLET_REJECTED\n");
             return;
         }
+    }
+#endif
+    const auto previousSlot = config.profileSlot;
+    const auto previousCrc = config.profileCrc;
+    if (installBundle) {
+        const uint8_t slot = previousSlot == 0 ? 1 : 0;
+        if (profileUpload.empty() || profileReceived != profileUpload.size() ||
+            !HorizonProfileRuntime::stage(slot, profileUpload.data(), profileReceived, profileUploadCrc)) {
+            writeLine("HZSC/1 PROFILE BUNDLE_ERROR\n");
+            return;
+        }
+        config.profileSlot = slot;
+        config.profileCrc = profileUploadCrc;
+        std::vector<uint8_t>().swap(profileUpload);
+        profileReceived = 0;
+    }
+#ifdef HORIZON_PACKET_LINK
+    if (replaceBalance) {
         strcpy(config.walletProfileOperation, token);
         config.walletProfileBalance = balance;
         config.walletProfileOwner = config.meshNode;
@@ -125,6 +195,8 @@ void applyProfileSettings(const char *arguments, bool replaceBalance = false)
         strcpy(config.walletCurrency, previousCurrency);
         config.walletEnabled = previousEnabled;
         config.walletProfilePending = false;
+        config.profileSlot = previousSlot;
+        config.profileCrc = previousCrc;
         writeLine("HZSC/1 PROFILE SAVE_ERROR\n");
         return;
     }
@@ -145,6 +217,22 @@ void handleCommand(void)
                  servicePanel, serviceVersion,
                  static_cast<unsigned long>(HorizonConfig::instance().meshNode));
         writeLine(response);
+        return;
+    }
+    if (!strncmp(commandLine, "HZSC/1 HZDP_BEGIN ", 18)) {
+        profileBegin(commandLine + 18);
+        return;
+    }
+    if (!strncmp(commandLine, "HZSC/1 HZDP_CHUNK ", 18)) {
+        profileChunk(commandLine + 18);
+        return;
+    }
+    if (!strncmp(commandLine, "HZSC/1 HZDP_COMMIT ", 19)) {
+        const char mode = commandLine[19];
+        if ((mode == '0' || mode == '1') && commandLine[20] == ' ')
+            applyProfileSettings(commandLine + 21, mode == '1', true);
+        else
+            writeLine("HZSC/1 PROFILE INVALID\n");
         return;
     }
     if (!strncmp(commandLine, "HZSC/1 PROFILE_BALANCE ", 23)) {

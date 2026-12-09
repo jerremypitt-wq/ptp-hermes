@@ -68,7 +68,7 @@ class FakeSerial:
             self.lines.append(b"HZSC/1 RIGHTS OK" + CRLF)
         elif data.startswith(b"HZSC/1 WALLET "):
             self.lines.append(b"HZSC/1 WALLET OK" + CRLF)
-        elif data.startswith((b"HZSC/1 PROFILE ", b"HZSC/1 PROFILE_BALANCE ")):
+        elif data.startswith((b"HZSC/1 PROFILE ", b"HZSC/1 PROFILE_BALANCE ", b"HZSC/1 HZDP_")):
             self.lines.append(b"HZSC/1 PROFILE OK" + CRLF)
         return len(data)
 
@@ -134,6 +134,21 @@ class UsbServiceHandshake(unittest.TestCase):
                 "COM8", [0, 0, 3, 15], True, "КР", starting_balance=0, operation_id=token)
         self.assertEqual(FakeSerial.instances[-1].writes,
                          [f"HZSC/1 PROFILE_BALANCE {token} 0 0,0,3,15 1 КР\n".encode()])
+
+    def test_profile_transfer_streams_bundle_in_order_before_balance_commit(self):
+        from service_center.profile_bundle import bundle_crc32
+
+        token = "0123456789abcdef0123456789abcdef"
+        bundle = bytes(range(201))
+        with patch.dict(sys.modules, {"serial": self.module}):
+            device_service.apply_profile_settings(
+                "COM8", [0, 0, 3, 15], True, "КР",
+                starting_balance=0, operation_id=token, bundle=bundle)
+        frames = FakeSerial.instances[-1].writes
+        self.assertEqual(frames[0], f"HZSC/1 HZDP_BEGIN 201 {bundle_crc32(bundle):08x}\n".encode())
+        for frame, offset in zip(frames[1:-1], (0, 100, 200), strict=True):
+            self.assertEqual(frame, f"HZSC/1 HZDP_CHUNK {offset} {bundle[offset:offset+100].hex()}\n".encode())
+        self.assertEqual(frames[-1], f"HZSC/1 HZDP_COMMIT 1 {token} 0 0,0,3,15 1 КР\n".encode())
 
     def test_profile_transfer_surfaces_firmware_storage_failure(self):
         class FailingSerial(FakeSerial):

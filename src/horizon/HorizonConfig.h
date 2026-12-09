@@ -22,6 +22,8 @@ class HorizonConfig
     static constexpr size_t kWalletCurrencyBytes = 65;
     static bool validWalletCurrency(const char *label);
     char walletCurrency[kWalletCurrencyBytes] = "КР";
+    uint8_t profileSlot = 0xff; // no transferred profile
+    uint32_t profileCrc = 0;
     bool walletAcceptPayments = true;
     bool walletNotifications = true;
     // A profile write commits the settings and its pending ledger operation together.

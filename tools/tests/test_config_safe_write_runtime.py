@@ -13,10 +13,25 @@ from test_persisted_files_runtime import FS_STUB
 HARNESS = r'''
 #include "PortduinoFS.h"
 #include "horizon/HorizonConfig.h"
+#include "horizon/HorizonProfileRuntime.h"
 #include <cassert>
 #include <cstring>
 fs::FS PortduinoFS;
 int main() {
+    const uint8_t bundle[] = {PROFILE_VECTOR};
+    const uint32_t crc = HorizonProfileRuntime::checksum(bundle, sizeof(bundle));
+    auto &profileConfig = HorizonConfig::instance();
+    assert(HorizonProfileRuntime::stage(0, bundle, sizeof(bundle), crc));
+    assert(HorizonProfileRuntime::active() == nullptr);
+    profileConfig.profileSlot = 0;
+    profileConfig.profileCrc = crc;
+    assert(HorizonProfileRuntime::active() != nullptr);
+    PortduinoFS.writeLimits["/horizon.profile.b"] = 4;
+    assert(!HorizonProfileRuntime::stage(1, bundle, sizeof(bundle), crc));
+    assert(!HorizonProfileRuntime::stage(1, bundle, sizeof(bundle), crc ^ 1));
+    assert(HorizonProfileRuntime::active() != nullptr);
+    assert(profileConfig.profileSlot == 0);
+    PortduinoFS = fs::FS{};
     HorizonConfig identity;
     std::strcpy(identity.charName, "Персонаж");
     std::strcpy(identity.callsign, "Alpha");
@@ -81,12 +96,15 @@ int main() {
         HorizonConfig reboot;reboot.load();assert(reboot.brightness==99 && reboot.checkPin("1234"));
     }
     PortduinoFS=fs::FS{};HorizonConfig cfg;cfg.resetToDefaults();assert(cfg.save());
+    cfg.profileSlot = 1;
+    cfg.profileCrc = 0xff00ff00u;
     cfg.walletProfilePending = true;
     cfg.walletProfileOwner = 0xfff00000u;
     cfg.walletProfileBalance = INT64_MAX;
     strcpy(cfg.walletProfileOperation, "0123456789abcdef0123456789abcdef");
     assert(cfg.save());
     HorizonConfig interrupted; interrupted.load();
+    assert(interrupted.profileSlot == 1 && interrupted.profileCrc == 0xff00ff00u);
     assert(interrupted.walletProfilePending && interrupted.walletProfileOwner == cfg.walletProfileOwner);
     assert(interrupted.walletProfileBalance == cfg.walletProfileBalance);
     assert(!strcmp(interrupted.walletProfileOperation, cfg.walletProfileOperation));
@@ -108,16 +126,31 @@ class ConfigSafeWrite(unittest.TestCase):
     def test_actual_config_and_time_writers(self):
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
-            (tmp / 'PortduinoFS.h').write_text(FS_STUB)
+            file_methods = """
+    void flush() {}
+    size_t write(const uint8_t *bytes, size_t n) {
+        if (!data) return 0;
+        const size_t count = n < writeLimit ? n : writeLimit;
+        data->append(reinterpret_cast<const char *>(bytes), count);
+        writeLimit -= count;
+        return count;
+    }
+"""
+            (tmp / 'PortduinoFS.h').write_text(FS_STUB.replace('    void close() {}', file_methods + '    void close() {}'))
+            sys.path.insert(0, str(ROOT / 'tools'))
+            from service_center.horizon_profiles import builtin_profiles
+            from service_center.profile_bundle import encode_dossier_bundle
+            bundle = encode_dossier_bundle(builtin_profiles()[0])
             (tmp / 'util').mkdir()
             (tmp / 'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n')
-            (tmp / 'main.cpp').write_text(HARNESS)
+            (tmp / 'main.cpp').write_text(HARNESS.replace('PROFILE_VECTOR', ','.join(map(str, bundle))))
             binary = tmp / 'config'
             flags = ['-std=c++17', '-DARCH_PORTDUINO', '-Wall', '-Wextra', '-Werror']
             if os.getenv('HORIZON_CHAT_SANITIZE') == '1':
                 flags += ['-O1', '-g', '-fno-pie', '-no-pie', '-fsanitize=address,undefined']
             subprocess.run(['g++', *flags, '-I', str(tmp), '-I', str(ROOT / 'src'),
                             str(ROOT / 'src/horizon/HorizonConfig.cpp'),
+                            str(ROOT / 'src/horizon/HorizonProfileRuntime.cpp'),
                             str(ROOT / 'src/horizon/HorizonStrings.cpp'), str(tmp / 'main.cpp'),
                             '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)

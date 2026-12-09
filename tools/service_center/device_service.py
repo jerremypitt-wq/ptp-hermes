@@ -222,7 +222,7 @@ def apply_wallet_enabled(port, enabled, timeout=15.0, *, currency_label=None):
     return False
 
 
-def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *, starting_balance=None, operation_id=None):
+def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *, starting_balance=None, operation_id=None, bundle=None):
     """Apply supported profile settings in one firmware configuration write."""
     import time
     from .horizon_profiles import validate_wallet_currency
@@ -242,19 +242,37 @@ def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *,
             raise ValueError("Недопустимый идентификатор переноса")
         prefix = f"HZSC/1 PROFILE_BALANCE {operation_id} {starting_balance} "
         command = prefix.encode("ascii") + command[len(b"HZSC/1 PROFILE "):]
+    frames = []
+    if bundle is not None:
+        from .profile_bundle import MAX_BUNDLE_BYTES, bundle_crc32
+
+        if not isinstance(bundle, bytes) or not 11 <= len(bundle) <= MAX_BUNDLE_BYTES:
+            raise ValueError("Недопустимый размер профиля HZDP")
+        frames.append(f"HZSC/1 HZDP_BEGIN {len(bundle)} {bundle_crc32(bundle):08x}\n".encode("ascii"))
+        for offset in range(0, len(bundle), 100):
+            chunk = bundle[offset:offset + 100].hex()
+            frames.append(f"HZSC/1 HZDP_CHUNK {offset} {chunk}\n".encode("ascii"))
+        if starting_balance is None:
+            command = b"HZSC/1 HZDP_COMMIT 0 " + command[len(b"HZSC/1 PROFILE "):]
+        else:
+            command = b"HZSC/1 HZDP_COMMIT 1 " + command[len(b"HZSC/1 PROFILE_BALANCE "):]
+    frames.append(command)
+
     link = _open_usb_service_port(port)
     try:
         link.reset_input_buffer()
-        link.write(command)
-        link.flush()
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            response = link.readline().strip()
-            if response == b"HZSC/1 PROFILE OK":
-                return
-            if response.startswith(b"HZSC/1 PROFILE "):
-                detail = response.decode("ascii", errors="replace")
-                raise ValueError(f"ПДА отклонил перенос профиля ({detail})")
-        raise ValueError("ПДА не подтвердил перенос профиля. Проверь USB и версию прошивки.")
+        for frame in frames:
+            link.write(frame)
+            link.flush()
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                response = link.readline().strip()
+                if response == b"HZSC/1 PROFILE OK":
+                    break
+                if response.startswith(b"HZSC/1 PROFILE "):
+                    detail = response.decode("ascii", errors="replace")
+                    raise ValueError(f"ПДА отклонил перенос профиля ({detail})")
+            else:
+                raise ValueError("ПДА не подтвердил перенос профиля. Проверь USB и версию прошивки.")
     finally:
         link.close()

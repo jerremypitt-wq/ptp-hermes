@@ -2,6 +2,7 @@
 // ПТК «Горизонт» - ядро интерфейса: каркас, заставка, меню, тосты, PIN, клавиатура.
 #ifdef HORIZON_UI
 
+#include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HorizonUI.h"
 #include "horizon/HzWalletRuntime.h"
 #include "horizon/HorizonSecurity.h"
@@ -1161,7 +1162,8 @@ void HorizonUI::showBoot(void)
     // статус, версия. Шрифты обоих брендов - латиница + кириллица, поэтому
     // «Hermes» и «Горизонт» набираются одним и тем же начертанием.
     lv_obj_t *name = lv_label_create(box);
-    lv_label_set_text(name, HorizonBrand::title(brand));
+    const auto *installedProfile = HorizonProfileRuntime::active();
+    lv_label_set_text(name, installedProfile ? installedProfile->appTitle : HorizonBrand::title(brand));
     lv_obj_set_style_text_font(name, HorizonTheme::fontHuge(), LV_PART_MAIN);
     lv_obj_set_style_text_color(name, gmColor(p.accent), LV_PART_MAIN);
     lv_obj_set_style_text_letter_space(name, 3, LV_PART_MAIN);
@@ -1170,7 +1172,8 @@ void HorizonUI::showBoot(void)
     // Расшифровка аббревиатуры вместо общего слогана: у каждой стороны она
     // своя, и это ровно та строка, по которой на игре видно, чей планшет.
     lv_obj_t *sub = lv_label_create(box);
-    lv_label_set_text(sub, HorizonBrand::meaning(brand));
+    lv_label_set_text(sub, installedProfile && installedProfile->subtitle[0]
+                               ? installedProfile->subtitle : HorizonBrand::meaning(brand));
     lv_obj_set_style_text_font(sub, HorizonTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(sub, gmColor(p.textDim), LV_PART_MAIN);
 
@@ -1232,7 +1235,9 @@ void HorizonUI::buildLock(void)
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *brand = lv_label_create(box);
-    lv_label_set_text(brand, HorizonBrand::title((HorizonBrand::Id)cfg.brand));
+    const auto *installedProfile = HorizonProfileRuntime::active();
+    lv_label_set_text(brand, installedProfile ? installedProfile->appTitle
+                                              : HorizonBrand::title((HorizonBrand::Id)cfg.brand));
     lv_obj_set_style_text_font(brand, HorizonTheme::fontMedium(), LV_PART_MAIN);
     lv_obj_set_style_text_color(brand, gmColor(p.accent), LV_PART_MAIN);
 
@@ -1286,17 +1291,46 @@ void HorizonUI::buildMenu(void)
     lv_obj_set_style_text_color(tl, gmColor(p.accent), LV_PART_MAIN);
     lv_obj_align(tl, LV_ALIGN_LEFT_MID, m.pad, 0);
 
+    static const char *const labels[] = {
+        "Общий чат", "Подразделение", "Объявления", "Контакты",
+        "Открытые чаты", "Досье", "Настройки", "Карта",
+    };
+    static const char *const sectionIds[] = {
+        "chat.general", "chat.group", "chat.announcements", "contacts",
+        "chats.open", "dossier", "", "maps",
+    };
     struct TileDef {
-        const char *glyph;
+        int action;
         const char *label;
     };
-    // 8 плиток ровно заполняют сетку 4x2 (альбом) и 2x4 (книжная).
-    static const TileDef tiles[8] = {
-        {kGlyphGeneral, "Общий чат"}, {kGlyphGroup, "Подразделение"}, {kGlyphAnnounce, "Объявления"},
-        {kGlyphContacts, "Контакты"}, {kGlyphChats, "Открытые чаты"},
-        {cfg.walletEnabled ? "" : kGlyphDossier, cfg.walletEnabled ? "Кошелёк" : "Досье"},
-        {kGlyphSettings, "Настройки"}, {kGlyphMaps, "Карта"},
-    };
+    TileDef tiles[8];
+    const auto *installedProfile = HorizonProfileRuntime::active();
+    for (int i = 0; i < 8; ++i)
+        tiles[i] = {installedProfile && i != 6 ? -1 : i, labels[i]};
+    if (installedProfile) {
+        size_t slot = 0;
+        for (unsigned position = 0; position < 32; ++position) {
+            for (size_t section = 0; section < installedProfile->menuCount; ++section) {
+                const auto &entry = installedProfile->menu[section];
+                if (entry.position != position) continue;
+                for (int action = 0; action < 8; ++action) {
+                    if (strcmp(entry.id, sectionIds[action]) != 0) continue;
+                    if (slot == 6) ++slot;
+                    if (slot < 8) tiles[slot++] = {action, entry.label};
+                    break;
+                }
+            }
+        }
+        bool dossierVisible = false;
+        for (const auto &tile : tiles) dossierVisible |= tile.action == 5;
+        if (cfg.walletEnabled && !dossierVisible)
+            for (auto &tile : tiles)
+                if (tile.action == -1) {
+                    tile = {5, "Кошелёк"};
+                    break;
+                }
+    }
+    for (auto &badge : menuBadges) badge = nullptr;
 
     // Метрики уже рассчитаны для фактической ориентации:
     // 480x320 -> 4x2, 320x480 -> 2x4. Не транспонировать их повторно:
@@ -1328,6 +1362,8 @@ void HorizonUI::buildMenu(void)
     }
 
     for (int i = 0; i < 8; i++) {
+        const int action = tiles[i].action;
+        if (action < 0) continue;
         int col = i % cols;
         int row = i / cols;
         lv_obj_t *t = lv_btn_create(grid);
@@ -1340,14 +1376,14 @@ void HorizonUI::buildMenu(void)
 
         // Все темы: векторные значки не зависят от набора глифов.
         const int16_t glyphDy = m.compact ? (isPortrait() ? -16 : -12) : -26;
-        lv_obj_t *g = HorizonTheme::icon(t, (i == 5 && cfg.walletEnabled) ? HorizonIcon::Wallet :
-            (i == 6 ? HorizonIcon::Settings : (i == 7 ? HorizonIcon::Maps :
-             (HorizonIcon::Id)(HorizonIcon::GeneralChat + i))),
+        lv_obj_t *g = HorizonTheme::icon(t, (action == 5 && cfg.walletEnabled) ? HorizonIcon::Wallet :
+            (action == 6 ? HorizonIcon::Settings : (action == 7 ? HorizonIcon::Maps :
+             (HorizonIcon::Id)(HorizonIcon::GeneralChat + action))),
                                       m.compact ? 22 : 34, p.accent);
         lv_obj_align(g, LV_ALIGN_CENTER, 0, glyphDy);
 
         lv_obj_t *l = lv_label_create(t);
-        lv_label_set_text(l, tiles[i].label);
+        lv_label_set_text(l, action == 5 && cfg.walletEnabled ? "Кошелёк" : tiles[i].label);
         lv_obj_set_style_text_font(l, m.compact ? HorizonTheme::fontNormal() : HorizonTheme::fontMedium(),
                                    LV_PART_MAIN);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -1362,7 +1398,7 @@ void HorizonUI::buildMenu(void)
         lv_obj_align(l, LV_ALIGN_CENTER, 0, m.compact ? (isPortrait() ? 18 : 14) : 26);
 
         // бейдж непрочитанных (только у чатов)
-        if (i <= 4) {
+        if (action <= 4) {
             lv_obj_t *b = lv_label_create(t);
             lv_obj_set_style_bg_color(b, gmColor(p.accent), LV_PART_MAIN);
             lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
@@ -1372,15 +1408,17 @@ void HorizonUI::buildMenu(void)
             lv_obj_set_style_pad_hor(b, 6, LV_PART_MAIN);
             lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -4, 4);
             lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
-            menuBadges[i] = b;
+            menuBadges[action] = b;
         }
-        lv_obj_set_user_data(t, (void *)(intptr_t)i);
+        lv_obj_set_user_data(t, (void *)(intptr_t)action);
         lv_obj_add_event_cb(t, cbTile, LV_EVENT_CLICKED, this);
     }
 
     // Подпись в меню: «ПТК «Горизонт» v.2.1.0.ZI» / «CFT "Hermes" v.2.1.0.ZI».
     char footer[80];
     HorizonBrand::footer((HorizonBrand::Id)cfg.brand, kFirmwareVersion, footer, sizeof(footer));
+    if (installedProfile)
+        gsnprintf(footer, sizeof(footer), "%s v.%s", installedProfile->appTitle, kFirmwareVersion);
     addFooterHint(scr, footer);
     refreshMenuBadges();
     refreshStatus();
@@ -1821,6 +1859,8 @@ void HorizonUI::formatSender(uint32_t node, char *out, size_t cap)
         const bool knownRank = !d->hasStableKeys || HzDossierProfileMap::rankKnown(d->rankId, rank);
         const char *r = knownRank ? kRanks[d->hasStableKeys ? rank : (d->rank < kRankCount ? d->rank : 0)]
                                   : "Звание другого профиля";
+        if (d->hasStableKeys)
+            if (const char *label = HorizonProfileRuntime::rankLabel(d->rankId)) r = label;
         gsnprintf(out, cap, "%s, %s", d->callsign, r);
     } else {
         gsnprintf(out, cap, "%s", view->displayName(node));

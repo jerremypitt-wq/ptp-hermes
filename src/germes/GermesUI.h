@@ -9,6 +9,7 @@
 #endif
 
 #include "lvgl.h"
+#include "germes/HzWalletRuntime.h"
 #include <functional>
 #include <stdint.h>
 #include <string>
@@ -37,6 +38,7 @@ class GermesUI
     void showContacts(void);
     void showOpenChats(void);
     void showDossier(void);
+    void showWallet(void);
     void showSettings(void);
     void showMaster(void); // раздел мастера (вход по PIN из настроек)
     void askBrand(void);   // пункт «Лого»: выбрать бренд (ПТК «Гермес» / CFT "Hermes")
@@ -63,6 +65,7 @@ class GermesUI
         OPENCHATS,
         DOSSIER,
         DOSSIER_EDIT,
+        WALLET,
         SETTINGS,
         SET_CHANNELS,
         SET_CHANNEL_DETAIL,
@@ -133,6 +136,7 @@ class GermesUI
         TIME,
         SOUND,
         ABOUT,
+        DOSSIER,
         MASTER,
         CHANNELS,
         DEVICE,
@@ -213,6 +217,9 @@ class GermesUI
 
     // --- Открытые чаты ---
     void buildOpenChats(void);
+
+    // --- Кошелёк ---
+    void buildWallet(void);
 
     // --- Досье ---
     void buildDossier(void);

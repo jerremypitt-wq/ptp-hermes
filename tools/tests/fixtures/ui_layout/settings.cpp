@@ -23,7 +23,7 @@ struct HorizonTheme {
     static const lv_font_t *fontNormal(){return &lv_font_montserrat_14;}
 };
 struct ToolView { bool scan=false,trace=false; void stopScan(){scan=false;} void stopTrace(){trace=false;} };
-struct HorizonConfig { bool succeeds=true,silent=false,lockEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t themeColors[2]={3,4}; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static HorizonConfig &instance(){static HorizonConfig c;return c;} };
+struct HorizonConfig { bool succeeds=true,silent=false,lockEnabled=false,walletEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t themeColors[2]={3,4}; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static HorizonConfig &instance(){static HorizonConfig c;return c;} };
 struct HorizonBrand { enum class Id { A }; static const char *title(Id){return "brand";} };
 constexpr uint8_t kThemeCount=4;
 struct HorizonSound { enum {MESSAGE}; int plays=0; static HorizonSound &instance(){static HorizonSound s;return s;} void stop(){} void play(int){++plays;} };
@@ -81,6 +81,9 @@ public:
     }
     int pins=0;void askPin(const char *,std::function<void()> cb){++pins;cb();} void askBrand(){} void showMenu(){}
     void build(){ auto *b=setBody(); lv_label_set_text(lv_label_create(b),"settings body"); }
+    bool dossierReturnToSettings=false;
+    void buildDossier(){build();}
+    void showDossier(){clearScreen(Screen::DOSSIER);buildDossier();}
     void buildSettings(){showSettings();}
     void buildSetDisplay(){build();} void buildSetTime(){build();} void buildSetSound(){build();}
     void buildSetAbout(){build();} void buildSetMaster(){build();} void buildSetLanguage(){build();}

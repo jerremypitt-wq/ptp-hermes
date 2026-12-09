@@ -39,12 +39,20 @@ def run(app):
         app.withdraw()
         bundled = load_catalog()  # hash-check firmware resources in the frozen EXE
         panels = {entry["panel"] for entry in bundled}
-        _require(not bundled or panels <= {"35", "50"},
+        _require(not getattr(__import__("sys"), "frozen", False) or panels == {"35", "50"},
+                 "frozen Service Center must embed both 3.5-inch and 5-inch firmware packages")
+        _require(panels <= {"35", "50"},
                  "embedded catalog contains an unsupported panel target")
         _require(not hasattr(app, "embedded_btn") and not hasattr(app, "browse_btn"),
                  "manual firmware/package pickers must not be present")
-        _require(set(("overview", "firmware", "profiles", "maps")) == set(app.pages),
-                 "the four main Service Center pages were not constructed")
+        _require(set(("overview", "firmware", "profiles", "maps", "diagnostics")) == set(app.pages),
+                 "all five Service Center pages, including diagnostics, must be constructed")
+        _require(set(app.profile_source_combo.cget("values")) >= {
+                     "Встроенный · Гермес", "Встроенный · Горизонт"},
+                 "both built-in Hermes and Horizon profiles must be selectable")
+        _require(app.nav_buttons.get("diagnostics") is not None and
+                 str(app.nav_buttons["diagnostics"].cget("state")) != "disabled",
+                 "diagnostics navigation must be enabled")
         _require("authority" not in app.pages,
                  "obsolete organizer-key and device-grant workflow is still visible")
         app.show_page("firmware")
@@ -82,6 +90,16 @@ def run(app):
                  "one-click firmware controls or simplified USB update mode are incorrect")
         _require(app.flash_btn.cget("text") == "УСТАНОВИТЬ ПРОШИВКУ",
                  "firmware action is not the single install action")
+        app.show_page("diagnostics")
+        _require(app.pages["diagnostics"].winfo_manager() == "grid",
+                 "diagnostics navigation did not activate its page")
+        _require(app.diag_log.winfo_exists() and
+                 app.diag_log.cget("state") == "disabled",
+                 "diagnostic report must be a read-only, selectable text widget")
+        app._diagnostic_append("copy-test")
+        _require("copy-test" in app.diag_log.get("1.0", "end-1c") and
+                 callable(app.copy_diagnostic_log) and callable(app.save_diagnostic_report),
+                 "diagnostic log append/copy/save actions are unavailable")
         app.show_page("overview")
         _require(app.pages["overview"].winfo_manager() == "grid",
                  "overview navigation did not activate its page")

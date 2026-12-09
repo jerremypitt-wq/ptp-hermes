@@ -33,7 +33,7 @@ tracked = [
     for p in subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
     if p
 ]
-tracked = [p for p in tracked if p not in (SCRIPT, WORKFLOW)]
+tracked = [p for p in tracked if p != SCRIPT and not p.as_posix().startswith(".github/workflows/")]
 moves = [(p, Path(replace(p.as_posix()))) for p in tracked]
 moves = [(old, new) for old, new in moves if old != new]
 

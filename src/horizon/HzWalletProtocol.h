@@ -56,9 +56,12 @@ class Protocol {
     if(result==Result::Ok||result==Result::Duplicate) response=Message::FinalAck;
     break;
    case Message::FinalAck:
-   case Message::Reject:
     respond=false;
     result=Result::Duplicate;
+    break;
+   case Message::Reject:
+    respond=false;
+    result=ledger_.rejectOutgoing(packet.id,radioFrom);
     break;
    case Message::StatusQuery: {
     const Entry *entry=findEntry(ledger_.state(),packet.id);

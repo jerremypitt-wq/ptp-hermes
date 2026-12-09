@@ -123,6 +123,16 @@ public:
         State c = state_; c.balance -= e.amount; c.entries[i].phase = Phase::Settled;
         return persist(c);
     }
+    Result rejectOutgoing(const TxId &id, uint32_t peer) noexcept {
+        if (!ready()) return Result::NotReady;
+        int i = find(id); if (i < 0) return Result::NotReady;
+        const Entry &e = state_.entries[i];
+        if (e.sender != state_.owner || e.receiver != peer) return Result::Invalid;
+        if (e.phase == Phase::Rejected) return Result::Duplicate;
+        if (e.phase != Phase::Prepared && e.phase != Phase::Ready) return Result::NotReady;
+        State c = state_; c.entries[i].phase = Phase::Rejected;
+        return persist(c); // release reservation but retain the dedupe record
+    }
 private:
     static bool validId(const TxId &id) noexcept {
         uint8_t v = 0; for (uint8_t b : id.bytes) v |= b; return v != 0;

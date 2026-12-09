@@ -72,6 +72,7 @@ class HorizonWalletRuntime {
 public:
     BootResult open(uint32_t owner) noexcept {
         if (!owner) return result_ = BootResult::NoOwner;
+        if (owner_ == owner && result_ == BootResult::Ready) return result_;
         owner_ = owner;
         return result_ = bootWallet(journal_, owner, ledger_);
     }

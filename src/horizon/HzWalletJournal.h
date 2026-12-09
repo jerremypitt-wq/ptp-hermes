@@ -21,12 +21,19 @@ inline uint32_t crc32(const uint8_t*p,size_t n){
 }
 inline bool validState(const State&s){
  if(!s.owner||s.balance>kMaxBalance)return false;
- uint64_t reserve=0;
+ uint64_t reserve=0, incoming=0;
  for(size_t i=0;i<kMaxTransactions;i++){
   const Entry&e=s.entries[i];if(e.phase==Phase::Empty)continue;
   uint8_t nonzero=0;for(uint8_t b:e.id.bytes)nonzero|=b;
   if(!nonzero||!e.sender||!e.receiver||e.sender==e.receiver||!e.amount||e.amount>kMaxBalance)return false;
   if(e.phase<Phase::Prepared||e.phase>Phase::Rejected)return false;
+  if(e.sender!=s.owner&&e.receiver!=s.owner)return false;
+  if(e.sender==s.owner&&e.phase==Phase::Committed)return false;
+  if(e.receiver==s.owner&&(e.phase==Phase::Ready||e.phase==Phase::Rejected))return false;
+  if(e.receiver==s.owner&&e.phase==Phase::Prepared){
+   if(e.amount>kMaxBalance-s.balance-incoming)return false;
+   incoming+=e.amount;
+  }
   for(size_t j=0;j<i;j++)if(s.entries[j].phase!=Phase::Empty&&sameId(e.id,s.entries[j].id))return false;
   if(e.sender==s.owner&&(e.phase==Phase::Prepared||e.phase==Phase::Ready)){
    if(e.amount>kMaxBalance-reserve)return false;

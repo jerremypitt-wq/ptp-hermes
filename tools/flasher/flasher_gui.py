@@ -20,7 +20,7 @@ import re
 import sys
 import tkinter as tk
 import traceback
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _TOOLS = os.path.dirname(_HERE)
@@ -32,6 +32,7 @@ if _TOOLS not in sys.path:
 from service_center.device_service import (  # noqa: E402
     DeviceWorker, apply_rank_permissions, apply_wallet_enabled, probe_device_info, request_rom_download, resolve_serial_port,
 )
+from service_center import wallet_service
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, ACCESS_PERMISSION_BITS, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
@@ -234,6 +235,22 @@ class FlashWorker(DeviceWorker):
                 return False, "Прошивка установлена, но параметр кошелька профиля не подтверждён. Повтори применение профиля."
         self.q.put(("progress", 100))
         return True, "ГОТОВО: прошивка и параметры игрового профиля установлены."
+
+
+class WalletUsbWorker(DeviceWorker):
+    def __init__(self, events, port, key, value, outbox=None):
+        super().__init__(events)
+        self.port = port
+        self.key = key
+        self.value = value
+        self.outbox = outbox
+
+    def go(self):
+        if self.outbox is None:
+            wallet_service.provision(self.port, self.key, self.value)
+            return True, "Ключ организатора зарегистрирован на ПДА"
+        owner = wallet_service.grant(self.port, self.key, self.value, self.outbox)
+        return True, f"Начисление {self.value} подтверждено ПДА {owner:08X}"
 
 
 class MapUploadWorker(DeviceWorker):
@@ -783,6 +800,13 @@ class App(tk.Tk):
         ttk.Label(profile_tab, text="Название валюты").grid(row=6, column=0, sticky="w", pady=8)
         ttk.Entry(profile_tab, textvariable=self.profile_wallet_currency_var).grid(
             row=6, column=1, sticky="ew", pady=8)
+
+        ttk.Button(profile_tab, text="Зарегистрировать ключ организатора",
+                   command=lambda: self._wallet_usb(provision=True)).grid(
+            row=8, column=0, sticky="w", pady=8)
+        ttk.Button(profile_tab, text="Начислить через USB",
+                   command=lambda: self._wallet_usb(provision=False)).grid(
+            row=8, column=1, sticky="w", pady=8)
 
         themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         themes_tab.columnconfigure(0, weight=1)
@@ -2165,6 +2189,44 @@ class App(tk.Tk):
             wallet_enabled=bool((self.profile_model or {}).get("wallet", {}).get("enabled", False)),
             wallet_currency=(self.profile_model or {}).get("wallet", {}).get("currencyLabel", "КР"),
         )
+        self.worker.start()
+
+    def _wallet_usb(self, provision):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        try:
+            port, vid, _ = resolve_serial_port(self.port_combo.get(), AUTO_PORT,
+                                              flasher.list_serial_ports, auto_pick, selected_port_vid)
+            if vid != 0x303A:
+                raise ValueError("Выберите USB-порт ESP32 ПДА")
+            create = provision and messagebox.askyesno(
+                "Ключ организатора", "Создать новый файл ключа?", parent=self)
+            if create:
+                path = filedialog.asksaveasfilename(parent=self, defaultextension=".pem")
+            else:
+                path = filedialog.askopenfilename(parent=self, filetypes=[("Ключ организатора", "*.pem")])
+            if not path:
+                return
+            password = simpledialog.askstring("Ключ организатора", "Пароль файла ключа", show="*", parent=self)
+            if not password:
+                return
+            key = wallet_service.organizer_key(path, password, create)
+            if provision:
+                value = simpledialog.askstring("Ключ организатора", "Мастерский PIN подключённого ПДА",
+                                               show="*", parent=self)
+            else:
+                value = simpledialog.askinteger("Начисление", "Целая сумма для подключённого ПДА",
+                                                minvalue=1, maxvalue=(1 << 63) - 1, parent=self)
+            if value is None:
+                return
+        except (ValueError, OSError) as error:
+            messagebox.showerror("Кошелёк", str(error), parent=self)
+            return
+
+        outbox = None if provision else os.path.join(self.profile_custom_dir, "..", "wallet-outbox")
+        self._set_busy(True)
+        self.status_var.set("Связь с кошельком ПДА по USB…")
+        self.worker = WalletUsbWorker(self.q, port, key, value, outbox)
         self.worker.start()
 
     def start_map_upload(self, project):

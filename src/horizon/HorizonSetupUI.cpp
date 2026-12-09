@@ -358,7 +358,7 @@ void HorizonUI::buildWallet(void){
  lv_obj_t*h=lv_label_create(body);lv_label_set_text(h,"История операций");lv_obj_set_style_text_color(h,gmColor(HorizonTheme::current().accent),LV_PART_MAIN);
  const HzWallet::State&s=HzWallet::runtime().ledger().state();bool any=false;
  for(size_t i=0;i<HzWallet::kMaxTransactions;i++){const HzWallet::Entry&e=s.entries[i];if(e.phase==HzWallet::Phase::Empty)continue;any=true;lv_obj_t*row=lv_obj_create(body);HorizonTheme::stylePanel(row);lv_obj_set_width(row,lv_pct(100));lv_obj_set_height(row,LV_SIZE_CONTENT);lv_obj_set_style_pad_all(row,8,LV_PART_MAIN);
- char line[160];const char*phase=e.phase==HzWallet::Phase::Prepared?"Ожидает подтверждения":e.phase==HzWallet::Phase::Ready?"Подтверждена":e.phase==HzWallet::Phase::Committed?"Зачислена":e.phase==HzWallet::Phase::Settled?"Завершена":"Отклонена";
+ char line[160];const char*phase=e.phase==HzWallet::Phase::Prepared?"Ожидает подтверждения":e.phase==HzWallet::Phase::Ready?"Подтверждена":e.phase==HzWallet::Phase::Committed?"Зачислена":e.phase==HzWallet::Phase::Settled?"Завершена":e.phase==HzWallet::Phase::Granted?"Начисление":"Отклонена";
  snprintf(line,sizeof(line),"%s · %llu %s · %08lX",phase,(unsigned long long)e.amount,HorizonConfig::instance().walletCurrency,(unsigned long)(e.sender==s.owner?e.receiver:e.sender));lv_obj_t*l=lv_label_create(row);lv_label_set_text(l,line);lv_obj_set_width(l,lv_pct(100));lv_label_set_long_mode(l,LV_LABEL_LONG_WRAP);}
  if(!any){lv_obj_t*empty=lv_label_create(body);lv_label_set_text(empty,"Операций пока нет");lv_obj_set_style_text_color(empty,gmColor(HorizonTheme::current().textDim),LV_PART_MAIN);}refreshStatus();
 }

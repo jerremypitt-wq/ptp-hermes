@@ -30,6 +30,7 @@ class Protocol {
   }
   if (packet.type == Message::ProbeReply) return ProtocolResult::NoResponse;
   const Entry *known=findEntry(ledger_.state(),packet.id);
+  if (known && known->phase == Phase::Granted) return ProtocolResult::WrongPeer;
   if(packet.type!=Message::Prepare) {
    if(!known||known->amount!=packet.amount)
     return ProtocolResult::WrongPeer;

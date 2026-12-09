@@ -24,6 +24,9 @@
 #include "horizon/HorizonStc.h"
 #include "horizon/HorizonUI.h"
 #include "horizon/HzWalletRuntime.h"
+#ifdef HORIZON_PACKET_LINK
+#include "horizon/HorizonUsbService.h"
+#endif
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
 #include <esp_random.h>
 #endif
@@ -254,6 +257,11 @@ void HorizonView::init(IClientBase *client)
     // PacketClient колбэков состояния не шлёт (setNotifyCallback - no-op):
     // внутренний линк жив уже по факту запуска.
     notifyConnected("packet");
+#if defined(HORIZON_PANEL_35)
+    HorizonUsbService::begin(HorizonStrings::kFirmwareVersion, "35");
+#elif defined(HORIZON_PANEL_50)
+    HorizonUsbService::begin(HorizonStrings::kFirmwareVersion, "50");
+#endif
 #endif
     ILOG_INFO("Horizon: init done");
 }
@@ -276,6 +284,9 @@ void HorizonView::task_handler(void)
         announceDossier();
     }
     walletRecoverTick(nowMs);
+#if defined(HORIZON_PACKET_LINK) && (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50))
+    HorizonUsbService::poll();
+#endif
     pollBattery(nowMs);
 }
 

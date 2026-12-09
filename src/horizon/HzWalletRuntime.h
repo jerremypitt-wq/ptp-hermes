@@ -84,6 +84,9 @@ public:
     BootResult result() const noexcept { return result_; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Protocol &protocol() noexcept { return protocol_; }
+    Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
+        return ledger_.creditGrant(id, issuer, amount, economy);
+    }
     Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount) noexcept {
         return ledger_.prepareOutgoing(id, peer, amount);
     }
@@ -118,6 +121,9 @@ public:
     BootResult result() const noexcept { return BootResult::IoError; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Protocol &protocol() noexcept { return protocol_; }
+    Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
+        return ledger_.creditGrant(id, issuer, amount, economy);
+    }
     Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount) noexcept {
         return ledger_.prepareOutgoing(id, peer, amount);
     }

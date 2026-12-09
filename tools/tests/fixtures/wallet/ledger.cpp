@@ -33,4 +33,15 @@ int main() {
  assert(!a.ready()); assert(a.prepareOutgoing(id(4),20,1)==Result::NotReady);
  // Storage uncertainty never changes the in-memory balance or pretends success.
  assert(a.state().balance==750);
+
+ TxId grantId{};
+ grantId.bytes[0] = 0xfe;
+ const uint64_t beforeGrant = b.state().balance;
+ assert(b.creditGrant(grantId, 88, 30, 2) == Result::Invalid);
+ assert(b.creditGrant(grantId, 88, 30, kLegacyEconomy) == Result::Ok);
+ assert(b.state().balance == beforeGrant + 30);
+ assert(b.creditGrant(grantId, 88, 30, kLegacyEconomy) == Result::Duplicate);
+ assert(b.creditGrant(grantId, 88, 31, kLegacyEconomy) == Result::Conflict);
+ assert(b.acceptPrepare(grantId, 88, 30) == Result::Conflict);
+ assert(b.state().balance == beforeGrant + 30);
 }

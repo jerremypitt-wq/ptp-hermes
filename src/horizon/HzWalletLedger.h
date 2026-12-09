@@ -17,7 +17,7 @@ struct TxId { uint8_t bytes[kIdBytes]{}; };
 inline bool sameId(const TxId &a, const TxId &b) {
     return memcmp(a.bytes, b.bytes, kIdBytes) == 0;
 }
-enum class Phase : uint8_t { Empty, Prepared, Ready, Committed, Settled, Rejected };
+enum class Phase : uint8_t { Empty, Prepared, Ready, Committed, Settled, Rejected, Granted };
 struct Entry {
     TxId id{};
     uint32_t sender = 0;
@@ -109,7 +109,8 @@ public:
         if (!validId(id) || !sender || sender == state_.owner || !amount || amount > kMaxBalance)
             return Result::Invalid;
         int i = find(id);
-        if (i >= 0) return match(state_.entries[i], sender, state_.owner, amount)
+        if (i >= 0) return state_.entries[i].phase != Phase::Granted &&
+            match(state_.entries[i], sender, state_.owner, amount)
             ? Result::Duplicate : Result::Conflict;
         if (amount > incomingCapacity()) return Result::Overflow;
         i = freeSlot(); if (i < 0) return Result::Full;
@@ -159,6 +160,23 @@ public:
         if (e.phase != Phase::Prepared) return Result::NotReady;
         State c = state_; c.entries[i].phase = Phase::Rejected;
         return persist(c); // release reservation but retain the dedupe record
+    }
+    Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
+        if (!ready()) return Result::NotReady;
+        if (!validId(id) || !issuer || !amount || economy != state_.economy) return Result::Invalid;
+        int i = find(id);
+        if (i >= 0) {
+            const Entry &existing = state_.entries[i];
+            return existing.phase == Phase::Granted && match(existing, issuer, state_.owner, amount)
+                ? Result::Duplicate : Result::Conflict;
+        }
+        if (amount > incomingCapacity()) return Result::Overflow;
+        i = freeSlot();
+        if (i < 0) return Result::Full;
+        State candidate = state_;
+        candidate.balance += amount;
+        candidate.entries[i] = Entry{id, issuer, state_.owner, amount, Phase::Granted};
+        return persist(candidate);
     }
     Result rejectIncoming(const TxId &id, uint32_t peer) noexcept {
         if (!ready()) return Result::NotReady;

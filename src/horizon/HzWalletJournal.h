@@ -26,9 +26,10 @@ inline bool validState(const State&s){
  for(size_t i=0;i<kMaxTransactions;i++){
   const Entry&e=s.entries[i];if(e.phase==Phase::Empty)continue;
   uint8_t nonzero=0;for(uint8_t b:e.id.bytes)nonzero|=b;
-  if(!nonzero||!e.sender||!e.receiver||e.sender==e.receiver||!e.amount||e.amount>kMaxBalance)return false;
-  if(e.phase<Phase::Prepared||e.phase>Phase::Rejected)return false;
+  if(!nonzero||!e.sender||!e.receiver||(e.sender==e.receiver&&e.phase!=Phase::Granted)||!e.amount||e.amount>kMaxBalance)return false;
+  if(e.phase<Phase::Prepared||e.phase>Phase::Granted)return false;
   if(e.sender!=s.owner&&e.receiver!=s.owner)return false;
+  if(e.phase==Phase::Granted&&e.receiver!=s.owner)return false;
   if(e.sender==s.owner&&e.phase==Phase::Committed)return false;
   if(e.receiver==s.owner&&e.phase==Phase::Ready)return false;
   if(e.receiver==s.owner&&e.phase==Phase::Prepared){

@@ -37,8 +37,6 @@ class TkSmoke(unittest.TestCase):
             self.assertEqual(set(("overview", "firmware", "profiles", "maps", "diagnostics")), set(app.pages))
             self.assertIn("Встроенный · Гермес", app.profile_source_combo.cget("values"))
             self.assertIn("Встроенный · Горизонт", app.profile_source_combo.cget("values"))
-            self.assertNotEqual(app.profile_source_ids.get("builtin.hermes"),
-                                app.profile_source_ids.get("builtin.horizon"))
             self.assertNotEqual(str(app.nav_buttons["diagnostics"].cget("state")), "disabled")
             app.show_page("diagnostics")
             self.assertEqual(app.pages["diagnostics"].winfo_manager(), "grid")

@@ -30,7 +30,7 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    DeviceWorker, apply_rank_permissions, probe_device_info, request_rom_download, resolve_serial_port,
+    DeviceWorker, apply_rank_permissions, apply_wallet_enabled, probe_device_info, request_rom_download, resolve_serial_port,
 )
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
@@ -89,7 +89,7 @@ class FlashWorker(DeviceWorker):
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
                  pkgdir=None, selected=(), write_layout=False, rank_permissions=None,
-                 manual_boot=False):
+                 manual_boot=False, wallet_enabled=None):
         super().__init__(q)
         self.manifest = manifest
         self.port_choice = port_choice
@@ -101,6 +101,7 @@ class FlashWorker(DeviceWorker):
         self.write_layout = write_layout
         self.rank_permissions = tuple(rank_permissions) if rank_permissions is not None else None
         self.manual_boot = bool(manual_boot)
+        self.wallet_enabled = None if wallet_enabled is None else bool(wallet_enabled)
 
     def error_text(self, error):
         return str(error) if self.manifest.get("kind") == "map-data" else \
@@ -226,8 +227,12 @@ class FlashWorker(DeviceWorker):
                     "Прошивка установлена, но не удалось записать матрицу прав профиля. "
                     "Проверь USB-подключение и повтори установку профиля."
                 )
+        if self.wallet_enabled is not None:
+            self.q.put(("stage", "Применение параметра кошелька профиля..."))
+            if not apply_wallet_enabled(port, self.wallet_enabled, timeout=15.0):
+                return False, "Прошивка установлена, но параметр кошелька профиля не подтверждён. Повтори применение профиля."
         self.q.put(("progress", 100))
-        return True, "ГОТОВО: прошивка и права игрового профиля установлены."
+        return True, "ГОТОВО: прошивка и параметры игрового профиля установлены."
 
 
 class MapUploadWorker(DeviceWorker):
@@ -1984,6 +1989,7 @@ class App(tk.Tk):
             selected=(), write_layout=first_install,
             rank_permissions=self._profile_rank_permission_masks(),
             manual_boot=first_install,
+            wallet_enabled=bool(self.profile_model.get("wallet", {}).get("enabled", False)) if self.profile_model else False,
         )
         self.worker.start()
 

@@ -1,10 +1,21 @@
 // Real production palettes, button styles, font selection and icon rasterizer.
 #include "horizon/HorizonTheme.h"
 #include "horizon/HorizonConfig.h"
+#include "horizon/HorizonProfileRuntime.h"
 #include <cassert>
 #include <cstdio>
 #include <vector>
 HorizonConfig &HorizonConfig::instance(){static HorizonConfig c;return c;}
+namespace {
+HzDossierProfileBundle::Bundle profile{};
+bool profileInstalled = false;
+}
+
+const HzDossierProfileBundle::Bundle *HorizonProfileRuntime::active()
+{
+    return profileInstalled ? &profile : nullptr;
+}
+
 bool horizonIconRasterDump(uint8_t, uint8_t *, int);
 int main(int argc,char **argv){
     lv_init();
@@ -47,6 +58,14 @@ int main(int argc,char **argv){
             }
         }
     }
+    profile.hasPalette = true;
+    profile.palette[0] = 0x123456;
+    profile.palette[4] = 0xabcdef;
+    profileInstalled = true;
+    HorizonTheme::styleScreen(screen);
+    assert(lv_color_eq(lv_obj_get_style_bg_color(screen, 0), gmColor(0x123456)));
+    assert(HorizonTheme::current().accent == 0xabcdef);
+    profileInstalled = false;
     // Every palette pair is applied without replacing objects or geometry.
     for(uint8_t old=0;old<10;++old)for(uint8_t next=0;next<10;++next){
         HorizonConfig::instance().theme=old;

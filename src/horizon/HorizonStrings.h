@@ -34,6 +34,8 @@ constexpr uint8_t kRankOfficer = 2; // Офицер и Командир
 constexpr uint8_t kGroupCount = 10;
 extern const char *const kGroups[kGroupCount];
 // Короткие теги подразделений для сети (видны другим планшетам)
+extern const char *const kHorizonGroups[kGroupCount];
+extern const char *const kHorizonGroupTags[kGroupCount];
 extern const char *const kGroupTags[kGroupCount];
 
 // Типы точек карты (порядок = GmPoiType, docs/MAP.md §1.3).

@@ -1056,9 +1056,11 @@ void HorizonView::flushDossierBeacon(uint32_t nowMs)
     const bool rankValid = rank
         ? strlen(rank->id) < sizeof(rankId)
         : HzDossierProfileMap::rankKey(cfg.rank, rankId, sizeof(rankId));
+    const auto builtinCatalog = cfg.legacyHermesGroups ? HzDossierProfileMap::GroupCatalog::Hermes
+                                                       : HzDossierProfileMap::GroupCatalog::Horizon;
     const bool groupValid = group
         ? strlen(group->id) < sizeof(groupId)
-        : HzDossierProfileMap::groupKey(cfg.group, groupId, sizeof(groupId));
+        : HzDossierProfileMap::groupKey(cfg.group, groupId, sizeof(groupId), builtinCatalog);
     if (rank && rankValid) strcpy(rankId, rank->id);
     if (group && groupValid) strcpy(groupId, group->id);
     if (!rankValid || !groupValid) {

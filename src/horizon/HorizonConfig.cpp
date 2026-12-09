@@ -122,6 +122,7 @@ void HorizonConfig::resetToDefaults(void)
     strcpy(callsign, "Новичок");
     rank = 0;
     group = 0;
+    legacyHermesGroups = false;
     for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i)
         rankPermissions[i] = 0;
     if (HorizonStrings::kRankCount > 2)
@@ -199,6 +200,9 @@ void HorizonConfig::load(void)
         ILOG_INFO("Horizon: no config file, using defaults");
         return;
     }
+    // Старые файлы сохраняли только числовой индекс подразделения Hermes.
+    // Явная запись каталога появляется при следующем обычном сохранении.
+    legacyHermesGroups = true;
     char line[160]; // строка FAV с 16 узлами - самая длинная
     while (f.available()) {
         // Не применять префикс повреждённой строки и не трактовать её хвост
@@ -314,6 +318,10 @@ void HorizonConfig::load(void)
             rankPermissions[index] = (uint8_t)parseInt(
                 val, rankPermissions[index], 0, kKnownRankPermissions);
         }
+        else if (!strcmp(key, "builtinDossier")) {
+            if (!strcmp(val, "horizon")) legacyHermesGroups = false;
+            else if (!strcmp(val, "hermes")) legacyHermesGroups = true;
+        }
         else if (!strcmp(key, "group"))
             group = (uint8_t)parseInt(val, 0, 0, (int)HorizonStrings::kGroupCount - 1);
         else if (!strcmp(key, "meshNode")) {
@@ -389,6 +397,7 @@ bool HorizonConfig::save(void) const
     for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i)
         f.printf("rankPerm%u=%u\n", (unsigned)i,
                  (unsigned)(rankPermissions[i] & kKnownRankPermissions));
+    f.printf("builtinDossier=%s\n", legacyHermesGroups ? "hermes" : "horizon");
     f.printf("group=%u\n", group);
     f.printf("meshNode=%08x\n", (unsigned)meshNode);
     f.printf("poiSeq=%u\n", poiSeq);
@@ -473,11 +482,18 @@ void HorizonConfig::setPin(const char *pin)
         memcpy(masterPin, pin, 5);
 }
 
+const char *HorizonConfig::builtinGroupLabel(uint8_t index) const
+{
+    const auto &labels = legacyHermesGroups ? HorizonStrings::kGroups : HorizonStrings::kHorizonGroups;
+    return labels[index < HorizonStrings::kGroupCount ? index : 0];
+}
+
 std::string HorizonConfig::meshLongName(void) const
 {
     // Формат: "Позывной [ТЕГ]", лимит - 24 байта UTF-8 (прошивка обрежет лишнее).
     std::string tag = "[";
-    tag += HorizonStrings::kGroupTags[group < HorizonStrings::kGroupCount ? group : 0];
+    const auto &tags = legacyHermesGroups ? HorizonStrings::kGroupTags : HorizonStrings::kHorizonGroupTags;
+    tag += tags[group < HorizonStrings::kGroupCount ? group : 0];
     tag += "]";
     std::string cs = callsign;
     // Оставляем место под пробел и тег

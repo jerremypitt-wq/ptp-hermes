@@ -25,12 +25,38 @@ int main() {
     assert(HorizonProfileRuntime::active() == nullptr);
     profileConfig.profileSlot = 0;
     profileConfig.profileCrc = crc;
-    assert(HorizonProfileRuntime::active() != nullptr);
+    const auto *installed = HorizonProfileRuntime::active();
+    assert(installed && installed->groupCount == HorizonStrings::kGroupCount);
+    for (uint8_t index = 0; index < HorizonStrings::kGroupCount; ++index) {
+        const auto *group = HorizonProfileRuntime::groupByIndex(index);
+        assert(group);
+        assert(!strcmp(group->label, HorizonStrings::kHorizonGroups[index]));
+        assert(!strcmp(group->tag, HorizonStrings::kHorizonGroupTags[index]));
+    }
     PortduinoFS.writeLimits["/horizon.profile.b"] = 4;
     assert(!HorizonProfileRuntime::stage(1, bundle, sizeof(bundle), crc));
     assert(!HorizonProfileRuntime::stage(1, bundle, sizeof(bundle), crc ^ 1));
     assert(HorizonProfileRuntime::active() != nullptr);
     assert(profileConfig.profileSlot == 0);
+    PortduinoFS = fs::FS{};
+    HorizonConfig factory;
+    factory.load();
+    assert(!factory.legacyHermesGroups);
+    assert(!strcmp(factory.builtinGroupLabel(2), "Свобода"));
+    assert(factory.meshLongName().find("[ОДН]") != std::string::npos);
+    assert(factory.save());
+    HorizonConfig factoryReloaded;
+    factoryReloaded.load();
+    assert(!factoryReloaded.legacyHermesGroups);
+    PortduinoFS.seed("/horizon.cfg", "group=2\nbrand=0\n");
+    HorizonConfig existing;
+    existing.load();
+    assert(existing.group == 2 && existing.legacyHermesGroups);
+    assert(!strcmp(existing.builtinGroupLabel(2), "2-я рота"));
+    assert(existing.meshLongName().find("[2Р]") != std::string::npos);
+    assert(existing.save());
+    existing.load();
+    assert(existing.group == 2 && existing.legacyHermesGroups);
     PortduinoFS = fs::FS{};
     HorizonConfig identity;
     std::strcpy(identity.charName, "Персонаж");
@@ -140,7 +166,9 @@ class ConfigSafeWrite(unittest.TestCase):
             sys.path.insert(0, str(ROOT / 'tools'))
             from service_center.horizon_profiles import builtin_profiles
             from service_center.profile_bundle import encode_dossier_bundle
-            bundle = encode_dossier_bundle(builtin_profiles()[0])
+            horizon = next(profile for profile in builtin_profiles()
+                           if profile["profileId"] == "builtin.horizon")
+            bundle = encode_dossier_bundle(horizon)
             (tmp / 'util').mkdir()
             (tmp / 'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n')
             (tmp / 'main.cpp').write_text(HARNESS.replace('PROFILE_VECTOR', ','.join(map(str, bundle))))

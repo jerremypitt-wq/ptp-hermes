@@ -62,6 +62,12 @@ int main() {
   assert(HzDossierProfileMap::groupIndex("group.hermes.4",localGroup) && localGroup==4);
   localGroup=99;
   assert(!HzDossierProfileMap::groupIndex("group.horizon.4",localGroup));
+  using HzDossierProfileMap::GroupCatalog;
+  assert(HzDossierProfileMap::groupKey(4, groupKey, sizeof(groupKey), GroupCatalog::Horizon));
+  assert(!strcmp(groupKey, "group.horizon.4"));
+  assert(HzDossierProfileMap::groupIndex(groupKey, localGroup, GroupCatalog::Horizon) && localGroup == 4);
+  localGroup = 99;
+  assert(!HzDossierProfileMap::groupIndex("group.hermes.4", localGroup, GroupCatalog::Horizon));
   assert(localGroup==99); // failed resolution does not overwrite caller state
 }
 """

@@ -35,19 +35,22 @@ inline bool rankKey(uint8_t index, char *out, size_t capacity)
     return n > 0 && static_cast<size_t>(n) < capacity;
 }
 
-inline bool groupKey(uint8_t index, char *out, size_t capacity)
+enum class GroupCatalog : uint8_t { Horizon, Hermes };
+
+inline bool groupKey(uint8_t index, char *out, size_t capacity, GroupCatalog catalog = GroupCatalog::Hermes)
 {
     if (!out || capacity == 0 || index >= 10) return false;
-    const int n = snprintf(out, capacity, "group.hermes.%u", (unsigned)index);
+    const char *prefix = catalog == GroupCatalog::Horizon ? "group.horizon" : "group.hermes";
+    const int n = snprintf(out, capacity, "%s.%u", prefix, (unsigned)index);
     return n > 0 && static_cast<size_t>(n) < capacity;
 }
 
-inline bool groupIndex(const char *key, uint8_t &index)
+inline bool groupIndex(const char *key, uint8_t &index, GroupCatalog catalog = GroupCatalog::Hermes)
 {
     if (!key || !HzDossierIdentity::validKey(key, strlen(key))) return false;
     for (uint8_t candidate = 0; candidate < 10; ++candidate) {
-        char expected[sizeof("group.hermes.9")];
-        if (groupKey(candidate, expected, sizeof(expected)) && !strcmp(key, expected)) {
+        char expected[sizeof("group.horizon.9")];
+        if (groupKey(candidate, expected, sizeof(expected), catalog) && !strcmp(key, expected)) {
             index = candidate;
             return true;
         }

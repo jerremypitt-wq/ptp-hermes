@@ -94,6 +94,9 @@ class HorizonConfig
     uint8_t rankPermissions[HorizonStrings::kRankCount] = {};
     bool hasRankPermission(uint8_t rankIndex, uint8_t permission) const;
     uint8_t group = 0; // 0..9
+    bool legacyHermesGroups = false; // старый конфиг хранит индексы каталога Hermes
+    const char *builtinGroupLabel(uint8_t index) const;
+
 
     // --- Свой номер узла (персист: история восстанавливается до линка с радио) ---
     uint32_t meshNode = 0; // 0 - радио ещё не представлялось

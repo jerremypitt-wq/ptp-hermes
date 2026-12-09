@@ -1282,9 +1282,11 @@ void HorizonUI::buildMenu(void)
     lv_obj_t *tl = lv_label_create(title);
     // Титул: «позывной» // подразделение // звание. Ширина фиксирована,
     // длинный позывной уходит в точки, а не под край экрана.
+    const auto *installedGroup = HorizonProfileRuntime::groupByIndex(cfg.group);
+    const auto *installedRank = HorizonProfileRuntime::rankByIndex(cfg.rank);
     lv_label_set_text_fmt(tl, "\"%s\" // %s // %s", cfg.callsign,
-                          kGroups[cfg.group < kGroupCount ? cfg.group : 0],
-                          kRanks[cfg.rank < kRankCount ? cfg.rank : 0]);
+                          installedGroup ? installedGroup->label : cfg.builtinGroupLabel(cfg.group),
+                          installedRank ? installedRank->label : kRanks[cfg.rank < kRankCount ? cfg.rank : 0]);
     lv_obj_set_width(tl, W() - 2 * m.pad);
     lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(tl, m.compact ? HorizonTheme::fontNormal() : HorizonTheme::fontMedium(), LV_PART_MAIN);

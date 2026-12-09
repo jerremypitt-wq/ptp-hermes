@@ -670,7 +670,7 @@ void HorizonUI::buildDossier(void)
     const auto *installedGroup = HorizonProfileRuntime::groupByIndex(cfg.group);
     Field fields[] = {
         {"Ранг", installedRank ? installedRank->label : kRanks[cfg.rank < kRankCount ? cfg.rank : 0]},
-        {"Подразделение", installedGroup ? installedGroup->label : kGroups[cfg.group < kGroupCount ? cfg.group : 0]},
+        {"Подразделение", installedGroup ? installedGroup->label : cfg.builtinGroupLabel(cfg.group)},
     };
     for (auto &f : fields) {
         lv_obj_t *row = lv_obj_create(body);
@@ -768,7 +768,7 @@ void HorizonUI::buildDossierEdit(void)
         char opts[kGroupCount * 49 + 1] = "";
         for (uint8_t i = 0; i < kGroupCount; i++) {
             const auto *group = HorizonProfileRuntime::groupByIndex(i);
-            strcat(opts, group ? group->label : kGroups[i]);
+            strcat(opts, group ? group->label : cfg.builtinGroupLabel(i));
             if (i + 1 < kGroupCount)
                 strcat(opts, "\n");
         }

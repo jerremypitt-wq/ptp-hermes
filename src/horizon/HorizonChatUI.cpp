@@ -946,6 +946,8 @@ void HorizonUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
             : "Подразделение другого профиля";
         if (d->hasStableKeys) {
             if (const char *label = HorizonProfileRuntime::rankLabel(d->rankId)) rankLabel = label;
+            if (HzDossierProfileMap::groupIndex(d->groupId, group, HzDossierProfileMap::GroupCatalog::Horizon))
+                groupLabel = kHorizonGroups[group];
             if (const char *label = HorizonProfileRuntime::groupLabel(d->groupId)) groupLabel = label;
         }
         gsnprintf(who, sizeof(who), "%s, %s", rankLabel, groupLabel);

@@ -130,13 +130,21 @@ def run(app):
         app._profile_apply_rank_permissions()
         _require(app._profile_rank_permission_masks()[3] == 15,
                  "commander rank permissions did not produce the expected firmware mask")
-        _require(len(app.profile_editor_notebook.tabs()) == 5 and
+        _require(len(app.profile_editor_notebook.tabs()) == 6 and
                  app.profile_preview_canvas.winfo_exists(),
                  "Profile Designer tabs or device preview were not constructed")
         _require(set(app.profile_device_combo.cget("values")) ==
                  {"3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная",
                   "7″ · альбомная"},
                  "device-specific preview choices are incomplete")
+        tabs = {app.profile_editor_notebook.tab(tab, "text"): tab
+                for tab in app.profile_editor_notebook.tabs()}
+        for name in ("Параметры профиля", "Разделы", "Кошелёк"):
+            app.profile_editor_notebook.select(tabs[name])
+            app._refresh_profile_preview()
+            _require(not app.profile_preview_frame.winfo_manager(),
+                     f"profile preview must be hidden in {name}")
+        app.profile_editor_notebook.select(tabs["Темы"])
         # Exercise every supported screen geometry through the real Tk canvas.
         for form_factor in ("3.5″ · книжная", "3.5″ · альбомная",
                             "5″ · альбомная", "7″ · альбомная"):
@@ -146,7 +154,7 @@ def run(app):
             _require(bool(app.profile_preview_canvas.find_withtag("device-frame")) and
                      bool(app.profile_preview_canvas.find_withtag("device-screen")),
                      f"device-shaped screen preview failed for {form_factor}")
-        app.profile_editor_notebook.select(1)  # «Темы»: live screen renderer, not dossier preview
+        app.profile_editor_notebook.select(tabs["Темы"])  # «Темы»: live screen renderer, not dossier preview
         app.profile_device_var.set("7″ · альбомная")
         app._profile_device_changed()
         app.update_idletasks()
@@ -160,7 +168,7 @@ def run(app):
         _require("Общий чат" in preview_7 and "Сообщение..." in preview_7,
                  "7-inch preview is missing the tablet chat/input layout")
         app.profile_device_var.set("5″ · альбомная")
-        app.profile_editor_notebook.select(1)
+        app.profile_editor_notebook.select(tabs["Темы"])
         app._refresh_profile_preview()
         app.update_idletasks()
         _require(app._profile_preview_mode() == "themes",
@@ -171,11 +179,11 @@ def run(app):
             if app.profile_preview_canvas.type(item) == "text")
         _require("Общий чат" in preview_text and "Сообщение..." in preview_text,
                  "5-inch preview is missing the actual split chat/input layout")
-        app.profile_editor_notebook.select(3)
+        app.profile_editor_notebook.select(tabs["Права"])
         app.update_idletasks()
         _require(app._profile_preview_mode() == "rights",
                  "rights editor did not select the dossier preview")
-        app.profile_editor_notebook.select(0)
+        app.profile_editor_notebook.select(tabs["Параметры профиля"])
         app.profile_device_var.set("3.5″ · книжная")
         app._profile_add_theme()
         _require(len(app.profile_model["themes"]) >= 2,

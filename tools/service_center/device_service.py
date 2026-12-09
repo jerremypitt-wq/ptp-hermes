@@ -220,3 +220,32 @@ def apply_wallet_enabled(port, enabled, timeout=15.0, *, currency_label=None):
                 except Exception: pass
         time.sleep(0.25)
     return False
+
+
+def apply_profile_settings(port, masks, enabled, currency_label, timeout=4.0):
+    """Apply supported profile settings in one firmware configuration write."""
+    import time
+    from .horizon_profiles import validate_wallet_currency
+
+    values = tuple(masks)
+    if len(values) != 4 or any(type(value) is not int or not 0 <= value <= 15 for value in values):
+        raise ValueError("Для игровых прав нужны четыре маски 0..15")
+    currency = validate_wallet_currency(currency_label).encode("utf-8")
+    fields = ",".join(map(str, values))
+    command = f"HZSC/1 PROFILE {fields} {int(enabled)} ".encode("ascii") + currency + b"\n"
+    link = _open_usb_service_port(port)
+    try:
+        link.reset_input_buffer()
+        link.write(command)
+        link.flush()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            response = link.readline().strip()
+            if response == b"HZSC/1 PROFILE OK":
+                return
+            if response.startswith(b"HZSC/1 PROFILE "):
+                detail = response.decode("ascii", errors="replace")
+                raise ValueError(f"ПДА отклонил перенос профиля ({detail})")
+        raise ValueError("ПДА не подтвердил перенос профиля. Проверь USB и версию прошивки.")
+    finally:
+        link.close()

@@ -30,9 +30,8 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    DeviceWorker, apply_rank_permissions, apply_wallet_enabled, probe_device_info, request_rom_download, resolve_serial_port,
+    DeviceWorker, apply_profile_settings, probe_device_info, request_rom_download, resolve_serial_port,
 )
-from service_center import wallet_service
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, ACCESS_PERMISSION_BITS, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
@@ -89,8 +88,7 @@ class FlashWorker(DeviceWorker):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
     def __init__(self, q, manifest, port_choice, baud_choice, erase_all, skip_fs,
-                 pkgdir=None, selected=(), write_layout=False, rank_permissions=None,
-                 manual_boot=False, wallet_enabled=None, wallet_currency=None):
+                 pkgdir=None, selected=(), write_layout=False, manual_boot=False):
         super().__init__(q)
         self.manifest = manifest
         self.port_choice = port_choice
@@ -100,14 +98,10 @@ class FlashWorker(DeviceWorker):
         self.pkgdir = pkgdir
         self.selected = selected
         self.write_layout = write_layout
-        self.rank_permissions = tuple(rank_permissions) if rank_permissions is not None else None
         self.manual_boot = bool(manual_boot)
-        self.wallet_enabled = None if wallet_enabled is None else bool(wallet_enabled)
-        self.wallet_currency = wallet_currency
 
     def error_text(self, error):
-        return str(error) if self.manifest.get("kind") == "map-data" else \
-            "Внутренняя ошибка (подробности в логе)"
+        return str(error) or type(error).__name__
 
     def go(self):
         m = self.manifest
@@ -222,50 +216,35 @@ class FlashWorker(DeviceWorker):
         if err or code != 0:
             self.fail(flasher.fail_text("Запись не удалась", code, err, buttonless=preentered_download))
             return
-        if self.rank_permissions is not None:
-            self.q.put(("stage", "Применение прав выбранного профиля..."))
-            if not apply_rank_permissions(port, self.rank_permissions, timeout=25.0):
-                return False, (
-                    "Прошивка установлена, но не удалось записать матрицу прав профиля. "
-                    "Проверь USB-подключение и повтори установку профиля."
-                )
-        if self.wallet_enabled is not None:
-            self.q.put(("stage", "Применение параметра кошелька профиля..."))
-            if not apply_wallet_enabled(port, self.wallet_enabled, timeout=15.0, currency_label=self.wallet_currency):
-                return False, "Прошивка установлена, но параметр кошелька профиля не подтверждён. Повтори применение профиля."
         self.q.put(("progress", 100))
-        return True, "ГОТОВО: прошивка и параметры игрового профиля установлены."
+        if port_vid == flasher.VID_ESP_JTAG:
+            self.q.put(("stage", "Проверка запуска Horizon OS по USB…"))
+            try:
+                info = probe_device_info(port, timeout=3.0)
+            except OSError as error:
+                print(f"Проверка USB после записи: {error}")
+                info = None
+            if info:
+                return True, f"Прошивка записана. ПДА ответил по USB · Horizon OS {info['version']}."
+            return True, (
+                "Прошивка записана. Запуск по USB пока не подтверждён. "
+                "Если ПДА остался в загрузчике, отпусти BOOT и нажми RESET, затем обнови «Обзор»."
+            )
+        return True, "Запись прошивки завершена."
 
 
-class WalletUsbWorker(DeviceWorker):
-    def __init__(self, events, port, action, key, value, outbox):
+class ProfileTransferWorker(DeviceWorker):
+    def __init__(self, events, port, profile, masks):
         super().__init__(events)
         self.port = port
-        self.action = action
-        self.key = key
-        self.value = value
-        self.outbox = outbox
+        self.profile = profile
+        self.masks = masks
 
     def go(self):
-        if self.action == "status":
-            owner, economy, balance, reserved, *details = wallet_service.status(self.port)
-            summary = f"ПДА {owner:08X}, экономика {economy:016X}, баланс {balance}, в резерве {reserved}"
-            if len(details) == 2:
-                summary += f", незавершённых переводов: {details[1]}"
-            return True, summary
-        if self.action == "export":
-            (owner, economy, balance, reserved), count = wallet_service.export_history(self.port, self.value)
-            return True, (f"ПДА {owner:08X}, экономика {economy:016X}, баланс {balance}, "
-                          f"в резерве {reserved}. Экспортировано записей: {count}")
-        if self.action == "key":
-            wallet_service.provision(self.port, self.key, self.value)
-            return True, "Ключ организатора зарегистрирован на ПДА"
-        if self.action == "event":
-            economy, carry = self.value
-            owner = wallet_service.begin_event(self.port, self.key, economy, carry, self.outbox)
-            return True, f"Новая экономика {economy:016X} подготовлена на ПДА {owner:08X}"
-        owner = wallet_service.grant(self.port, self.key, self.value, self.outbox)
-        return True, f"Начисление {self.value} подтверждено ПДА {owner:08X}"
+        self.q.put(("stage", "Перенос параметров профиля по USB…"))
+        wallet = self.profile["wallet"]
+        apply_profile_settings(self.port, self.masks, wallet["enabled"], wallet["currencyLabel"])
+        return True, f"Права и параметры кошелька профиля «{self.profile['name']}» перенесены."
 
 
 class MapUploadWorker(DeviceWorker):
@@ -422,6 +401,9 @@ class App(tk.Tk):
                  bg="#18222b", fg="#a6b4bf", font=("Segoe UI", 10),
                  wraplength=420, justify="left").pack(anchor="w")
         self.overview_port = tk.StringVar(value="Порт: проверка...")
+        self.overview_device = tk.StringVar(value="Версия и модель ПДА недоступны")
+        tk.Label(device_card, textvariable=self.overview_device, bg="#18222b", fg="#e7edf3",
+                 font=("Segoe UI", 10), justify="left").pack(anchor="w", pady=(10, 0))
         tk.Label(device_card, textvariable=self.overview_port, bg="#18222b",
                  fg="#d0d9df", font=("Segoe UI", 10)).pack(anchor="w", pady=(22, 0))
         ttk.Button(device_card, text="Обновить список портов",
@@ -756,15 +738,14 @@ class App(tk.Tk):
             "<<ComboboxSelected>>", lambda _event: self._profile_load_selected())
         ttk.Button(source, text="Импорт", command=self._profile_import).grid(
             row=0, column=2, padx=(8, 0))
-        ttk.Button(source, text="Сохранить", style="Primary.TButton",
-                   command=self._profile_save).grid(row=0, column=3, padx=(8, 0))
         ttk.Button(source, text="Экспорт", command=self._profile_export).grid(
-            row=0, column=4, padx=(8, 0))
-        ttk.Label(
-            source,
-            text="Встроенные профили открываются как копии. Изменения сохраняются в пользовательский профиль.",
-            style="Muted.TLabel"
-        ).grid(row=1, column=0, columnspan=5, sticky="w", pady=(7, 0))
+            row=0, column=3, padx=(8, 0))
+        self.profile_transfer_btn = ttk.Button(
+            source, text="Перенести профиль", style="Primary.TButton", command=self._profile_transfer,
+        )
+        self.profile_transfer_btn.grid(row=0, column=4, padx=(8, 0))
+        ttk.Label(source, text="На ПДА переносятся права и параметры кошелька.",
+                  style="Muted.TLabel").grid(row=1, column=0, columnspan=5, sticky="w", pady=(8, 0))
 
         editor = ttk.Frame(page, style="Card.TFrame", padding=12)
         editor.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
@@ -795,40 +776,29 @@ class App(tk.Tk):
             ttk.Entry(profile_tab, textvariable=var).grid(
                 row=row, column=1, sticky="ew", pady=8)
             var.trace_add("write", lambda *_args: self._refresh_profile_preview())
+        wallet_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
+        wallet_tab.columnconfigure(1, weight=1)
+        self.profile_editor_notebook.add(wallet_tab, text="Кошелёк")
         self.profile_wallet_enabled_var = tk.BooleanVar(value=False)
         self.profile_wallet_currency_var = tk.StringVar(value="КР")
+        self.profile_wallet_balance_var = tk.StringVar(value="0")
+        self.profile_wallet_replace_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
-            profile_tab, text="Включить модуль «Кошелёк» в этом игровом профиле",
+            wallet_tab, text="Включить модуль «Кошелёк»",
             variable=self.profile_wallet_enabled_var,
-            command=self._profile_wallet_changed
-        ).grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 0))
-        ttk.Label(
-            profile_tab,
-            text="Переключатель задаёт доступность раздела в профиле. Баланс и начисления не хранятся в профиле и не сбрасываются при его повторной установке.",
-            style="Muted.TLabel", wraplength=420, justify="left"
-        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        ttk.Label(
-            profile_tab,
-            text="Предпросмотр этой страницы показывает загрузочный экран ПДА: название, подпись и индикатор запуска.",
-            style="Muted.TLabel", wraplength=420, justify="left"
-        ).grid(row=7, column=0, columnspan=2, sticky="w", pady=(12, 0))
-        ttk.Label(profile_tab, text="Название валюты").grid(row=6, column=0, sticky="w", pady=8)
-        ttk.Entry(profile_tab, textvariable=self.profile_wallet_currency_var).grid(
-            row=6, column=1, sticky="ew", pady=8)
-
-        ttk.Button(profile_tab, text="Зарегистрировать ключ организатора",
-                   command=lambda: self._wallet_usb("key")).grid(
-            row=8, column=0, sticky="w", pady=8)
-        ttk.Button(profile_tab, text="Начислить через USB",
-                   command=lambda: self._wallet_usb("grant")).grid(
-            row=8, column=1, sticky="w", pady=8)
-
-        ttk.Button(profile_tab, text="Подготовить новое мероприятие",
-                   command=lambda: self._wallet_usb("event")).grid(row=9, column=0, sticky="w", pady=8)
-        ttk.Button(profile_tab, text="Экспортировать историю USB",
-                   command=lambda: self._wallet_usb("export")).grid(row=9, column=1, sticky="w", pady=8)
-        ttk.Button(profile_tab, text="Состояние кошелька USB",
-                   command=lambda: self._wallet_usb("status")).grid(row=10, column=0, sticky="w", pady=8)
+        ).grid(row=0, column=0, columnspan=2, sticky="w")
+        for row, label, variable in (
+            (1, "Название валюты", self.profile_wallet_currency_var),
+            (2, "Стартовый баланс", self.profile_wallet_balance_var),
+        ):
+            ttk.Label(wallet_tab, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=8)
+            ttk.Entry(wallet_tab, textvariable=variable).grid(row=row, column=1, sticky="ew", pady=8)
+        ttk.Checkbutton(
+            wallet_tab, text="Зачислить стартовый баланс", variable=self.profile_wallet_replace_var,
+        ).grid(row=3, column=0, columnspan=2, sticky="w")
+        ttk.Label(wallet_tab, text="При переносе профиля стартовый баланс заменит текущий.",
+                  style="Muted.TLabel", wraplength=420).grid(
+                      row=4, column=0, columnspan=2, sticky="w", pady=8)
 
         themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         themes_tab.columnconfigure(0, weight=1)
@@ -999,6 +969,8 @@ class App(tk.Tk):
         self.profile_dossier_tab.rowconfigure(0, weight=1)
 
         preview = ttk.Frame(page, style="Card.TFrame", padding=12)
+        self.profile_preview_frame = preview
+        self.profile_editor_frame = editor
         preview.grid(row=1, column=1, sticky="nsew")
         preview.columnconfigure(0, weight=1)
         preview.rowconfigure(2, weight=1)
@@ -1053,8 +1025,9 @@ class App(tk.Tk):
         self.profile_source_combo.configure(values=labels)
         selected = next((label for label, (profile, _builtin) in sources.items()
                          if selected_id and profile["profileId"] == selected_id), None)
-        if selected is None and labels:
-            selected = labels[0]
+        if selected is None:
+            selected = next((label for label, (profile, _builtin) in sources.items()
+                             if profile["profileId"] == "builtin.horizon"), labels[0] if labels else None)
         if selected is not None:
             self.profile_source_var.set(selected)
             self._profile_load_selected()
@@ -1067,7 +1040,10 @@ class App(tk.Tk):
         self.profile_model = copy.deepcopy(profile)
         self.profile_wallet_enabled_var.set(
             bool(profile.get("wallet", {}).get("enabled", False)))
-        self.profile_wallet_currency_var.set(profile.get("wallet", {}).get("currencyLabel", "КР"))
+        wallet = profile.get("wallet", {})
+        self.profile_wallet_currency_var.set(wallet.get("currencyLabel", "КР"))
+        self.profile_wallet_balance_var.set(str(wallet.get("startingBalance", 0)))
+        self.profile_wallet_replace_var.set(wallet.get("applyStartingBalance", False))
         self.profile_is_builtin = is_builtin
         dossier = self.profile_model.get("dossier", {})
         defaults = dossier.get("defaults", {})
@@ -1099,23 +1075,6 @@ class App(tk.Tk):
         if hasattr(self, "_profile_dossier_refresh"):
             self._profile_dossier_refresh()
         self._refresh_profile_preview()
-
-    def _profile_wallet_changed(self):
-        if not self.profile_model:
-            return
-        try:
-            wallet = self.profile_model.get("wallet", {})
-            self.profile_model = set_wallet_options(
-                self.profile_model,
-                bool(self.profile_wallet_enabled_var.get()),
-                wallet.get("currencyLabel", "КР"),
-                wallet.get("decimalPlaces", 0),
-            )
-            state = "включён" if self.profile_wallet_enabled_var.get() else "выключен"
-            self.status_var.set(
-                f"Модуль кошелька {state} в профиле. Сохраните профиль для применения.")
-        except ProfileError as error:
-            messagebox.showerror("Кошелёк", str(error), parent=self)
 
     def _profile_open_dossier_editor(self):
         """Show rank/group dictionaries inside the Profile Designer workspace."""
@@ -1264,7 +1223,7 @@ class App(tk.Tk):
             variable.set(key in current)
         self.profile_rights_status_var.set(
             f'Настройки прав для звания «{rank["label"]}». '
-            "Изменения попадут в профиль после применения и сохранения.")
+            "Изменения попадут в профиль после нажатия «Применить».")
 
     def _profile_apply_rank_permissions(self):
         if not self.profile_model:
@@ -1284,7 +1243,7 @@ class App(tk.Tk):
             return
         self.profile_rights_status_var.set(
             f'Для звания «{rank["label"]}» сохранено разрешений: {len(permissions)}. '
-            "Нажми «Сохранить профиль».")
+            "Перенеси профиль на ПДА или экспортируй его в файл.")
         self._refresh_profile_preview()
 
     def _profile_current_theme(self):
@@ -1515,11 +1474,21 @@ class App(tk.Tk):
             "Параметры профиля": "profile",
             "Темы": "themes",
             "Разделы": "sections",
+            "Кошелёк": "wallet",
             "Права": "rights",
         }.get(label, "profile")
 
     def _refresh_profile_preview(self):
         """Draw a pixel-proportional mock of the actual Horizon LVGL screens."""
+        panel = getattr(self, "profile_preview_frame", None)
+        if panel is not None:
+            hidden = self._profile_preview_mode() in {"profile", "sections", "wallet"}
+            if hidden:
+                panel.grid_remove()
+                self.profile_editor_frame.grid_configure(columnspan=2)
+                return
+            self.profile_editor_frame.grid_configure(columnspan=1)
+            panel.grid()
         canvas = getattr(self, "profile_preview_canvas", None)
         if canvas is None or not getattr(self, "profile_model", None):
             return
@@ -1674,38 +1643,6 @@ class App(tk.Tk):
                                tags=("device-screen",))
 
         mode = self._profile_preview_mode()
-        if mode == "profile":
-            # The profile identity page maps to the firmware's startup screen.
-            box(0, 0, logical_w, logical_h, bg)
-            brand = self.profile_brand_var.get() or self.profile_name_var.get() or "ГОРИЗОНТ"
-            subtitle = self.profile_subtitle_var.get() or "ПОЛЕВОЙ ТАКТИЧЕСКИЙ КОМПЛЕКС"
-            txt(logical_w/2, logical_h*.31, brand.upper(), accent,
-                22 if logical_w >= 480 else 17, True, "center")
-            txt(logical_w/2, logical_h*.31+q(28)/scale, subtitle.upper(),
-                dim, 9, False, "center")
-            meaning = "КОНСТРУКТОРСКОЕ БЮРО «ГОРИЗОНТ»"
-            txt(logical_w/2, logical_h*.54, meaning, dim, 8, False,
-                "center", width=logical_w*.78, justify="center")
-            bar_w = min(300 if logical_w >= 480 else 220, logical_w*.68)
-            box((logical_w-bar_w)/2, logical_h*.68, bar_w, 8, panel, border)
-            box((logical_w-bar_w)/2, logical_h*.68, bar_w*.42, 8, accent)
-            txt(logical_w/2, logical_h*.68+18, "ПОДГОТОВКА РАДИОСЕТИ",
-                dim, 8, True, "center")
-            txt(logical_w/2, logical_h-24, "HORIZON OS  ·  ЗАПУСК",
-                dim, 7, False, "center")
-            return
-
-        # Real status strip: time, mesh/network state and battery indicators.
-        status_h = 22 if compact else 26
-        box(0, 0, logical_w, status_h, palette.get("headerBg", panel2), border)
-        txt(8, status_h/2, "◉  ~19:34", text_color, 12 if compact else 16,
-            False, "w")
-        txt(logical_w*.50, status_h/2, "Сеть: 1", text_color,
-            12 if compact else 16, False, "center")
-        txt(logical_w-46, status_h/2, "65%", text_color,
-            12 if compact else 16, False, "e")
-        txt(logical_w-8, status_h/2, "MESH", dim,
-            12 if compact else 16, True, "e")
 
         def menu_screen(y0=status_h):
             pad = 6 if compact else 10
@@ -1874,7 +1811,6 @@ class App(tk.Tk):
                     7 if compact else 10)
             return
 
-        # The Sections page previews the live home screen; Parameters preview boot.
         menu_screen()
 
     def _profile_prepare_for_save(self):
@@ -1904,8 +1840,12 @@ class App(tk.Tk):
         if font_id is None:
             raise ProfileError("Выбран неизвестный шрифт")
         profile["ui"].setdefault("typography", {})["fontFamily"] = font_id
+        balance = self.profile_wallet_balance_var.get().strip()
+        if not re.fullmatch(r"[0-9]{1,19}", balance):
+            raise ProfileError("Стартовый баланс должен быть целым неотрицательным числом")
         profile = set_wallet_options(
             profile, bool(self.profile_wallet_enabled_var.get()), self.profile_wallet_currency_var.get(),
+            starting_balance=int(balance), apply_starting_balance=self.profile_wallet_replace_var.get(),
         )
         if self.profile_is_builtin:
             base = "custom." + profile["profileId"].removeprefix("builtin.")
@@ -1916,27 +1856,6 @@ class App(tk.Tk):
                 suffix += 1
             profile["profileId"] = candidate
         return profile
-
-    def _profile_save(self):
-        try:
-            profile = self._profile_prepare_for_save()
-            path = filedialog.asksaveasfilename(
-                parent=self, title="Сохранить пользовательский профиль",
-                initialdir=self.profile_custom_dir,
-                initialfile=profile["profileId"] + ".json",
-                defaultextension=".json",
-                filetypes=[("Профили JSON", "*.json")])
-            if not path:
-                return
-            os.makedirs(self.profile_custom_dir, exist_ok=True)
-            saved = save_profile(profile, path)
-            self.profile_model = profile
-            self.profile_is_builtin = False
-            self._profile_refresh_sources(profile["profileId"])
-            self.status_var.set(f"Профиль сохранён: {saved}")
-            messagebox.showinfo("Профиль сохранён", f"Профиль записан в файл:\n{saved}", parent=self)
-        except (OSError, ProfileError) as error:
-            messagebox.showerror("Сохранение профиля", str(error), parent=self)
 
     def _profile_import(self):
         package_path = filedialog.askopenfilename(
@@ -1988,6 +1907,26 @@ class App(tk.Tk):
                 if not os.path.exists(profile_json):
                     shutil.rmtree(profile_parent, ignore_errors=True)
             messagebox.showerror("Импорт профиля", str(error), parent=self)
+
+    def _profile_transfer(self):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        try:
+            profile = self._profile_prepare_for_save()
+            if profile["wallet"]["applyStartingBalance"]:
+                raise ProfileError("Перенос с заменой баланса пока недоступен.")
+            port, vid, _ = resolve_serial_port(
+                self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
+                auto_pick, selected_port_vid,
+            )
+            if vid != flasher.VID_ESP_JTAG:
+                raise ValueError("Подключи ПДА к USB J2 и выбери его порт.")
+        except (OSError, ValueError, ProfileError) as error:
+            messagebox.showerror("Перенос профиля", str(error), parent=self)
+            return
+        self._set_busy(True)
+        self.worker = ProfileTransferWorker(self.q, port, profile, self._profile_rank_permission_masks())
+        self.worker.start()
 
     def _profile_export(self):
         try:
@@ -2119,12 +2058,21 @@ class App(tk.Tk):
 
     def _probe_selected_device(self):
         self.device_info = None
+        self.overview_device.set("ПДА не ответил на запрос версии и модели")
         try:
             port, vid, _note = resolve_serial_port(
                 self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
                 auto_pick, selected_port_vid)
             if vid == flasher.VID_ESP_JTAG:
+                self.overview_port.set(f"Порт: {port} · USB J2")
                 self.device_info = probe_device_info(port, timeout=1.2)
+                if self.device_info:
+                    panel = {"35": "3,5″", "50": "5″"}[self.device_info["panel"]]
+                    description = f"CrowPanel Advance {panel} · Horizon OS {self.device_info['version']}"
+                    node = self.device_info.get("node", "")
+                    if re.fullmatch(r"[a-fA-F0-9]{8}", node) and int(node, 16):
+                        description += f"\nУзел радиосети: {node.upper()}"
+                    self.overview_device.set(description)
         except Exception:
             self.device_info = None
         self._select_embedded_firmware()
@@ -2154,6 +2102,7 @@ class App(tk.Tk):
         if not devs:
             self.device_info = None
             self.overview_port.set("Порт: устройство не обнаружено")
+            self.overview_device.set("Версия и модель ПДА недоступны")
             self.status_var.set("Порты: ничего не найдено. Подключи ПДА кабелем USB J2.")
             self._select_embedded_firmware()
         else:
@@ -2206,75 +2155,8 @@ class App(tk.Tk):
             self.q, self.pkg.manifest, self.port_combo.get(), str(self.pkg_baud),
             first_install, not first_install, pkgdir=self.pkg.pkgdir,
             selected=(), write_layout=first_install,
-            rank_permissions=self._profile_rank_permission_masks(),
             manual_boot=first_install,
-            wallet_enabled=bool((self.profile_model or {}).get("wallet", {}).get("enabled", False)),
-            wallet_currency=(self.profile_model or {}).get("wallet", {}).get("currencyLabel", "КР"),
         )
-        self.worker.start()
-
-    def _wallet_usb(self, action):
-        from tkinter import simpledialog
-
-        if self.worker is not None and self.worker.is_alive():
-            return
-        try:
-            port, vid, _ = resolve_serial_port(self.port_combo.get(), AUTO_PORT,
-                                              flasher.list_serial_ports, auto_pick, selected_port_vid)
-            if vid != 0x303A:
-                raise ValueError("Выберите USB-порт ESP32 ПДА")
-            key = None
-            if action not in {"export", "status"}:
-                create = action == "key" and messagebox.askyesno(
-                    "Ключ организатора", "Создать новый файл ключа?", parent=self)
-                if create:
-                    path = filedialog.asksaveasfilename(parent=self, defaultextension=".pem")
-                else:
-                    path = filedialog.askopenfilename(parent=self, filetypes=[("Ключ организатора", "*.pem")])
-                if not path:
-                    return
-                password = simpledialog.askstring("Ключ организатора", "Пароль файла ключа", show="*", parent=self)
-                if not password:
-                    return
-                key = wallet_service.organizer_key(path, password, create)
-
-            if action == "status":
-                value = True
-            elif action == "key":
-                value = simpledialog.askstring("Ключ организатора", "Мастерский PIN подключённого ПДА",
-                                               show="*", parent=self)
-            elif action == "event":
-                text = simpledialog.askstring("Новое мероприятие",
-                                              "Общий идентификатор экономики для всех ПДА (16 шестнадцатеричных цифр)",
-                                              parent=self)
-                if text is None:
-                    return
-                if not re.fullmatch(r"[a-fA-F0-9]{16}", text) or int(text, 16) <= 1:
-                    raise ValueError("Введите новый идентификатор экономики из 16 шестнадцатеричных цифр")
-                carry = messagebox.askyesnocancel(
-                    "Баланс нового мероприятия",
-                    "Перенести текущий баланс?\nДа — перенести. Нет — начать с нуля. История сохранится.",
-                    parent=self,
-                )
-                if carry is None:
-                    return
-                value = (int(text, 16), carry)
-            elif action == "export":
-                value = filedialog.asksaveasfilename(parent=self, defaultextension=".csv",
-                                                     filetypes=[("История кошелька", "*.csv")])
-            else:
-                value = simpledialog.askinteger("Начисление", "Целая сумма для подключённого ПДА",
-                                                minvalue=1, maxvalue=(1 << 63) - 1, parent=self)
-            if value is None or value == "":
-                return
-        except (ValueError, OSError) as error:
-            messagebox.showerror("Кошелёк", str(error), parent=self)
-            return
-
-        outbox = os.path.join(self.profile_custom_dir, "..", "wallet-outbox")
-        self._set_busy(True)
-        self.status_var.set("Связь с кошельком ПДА по USB…")
-        self.worker = WalletUsbWorker(self.q, port, action, key, value, outbox)
         self.worker.start()
 
     def start_map_upload(self, project):
@@ -2334,7 +2216,10 @@ class App(tk.Tk):
                     if ok:
                         self.bar["value"] = 100
                     self._set_busy(False)
+                    finished_worker = self.worker
                     self.worker = None
+                    if ok and isinstance(finished_worker, FlashWorker):
+                        self.refresh_ports()
                     self.status_var.set(msg)
                     self.overview_package.set(msg)
                     self.header_status.configure(
@@ -2356,6 +2241,7 @@ class App(tk.Tk):
             foreground="#e6b86b" if busy else "#69c7a8")
         st = tk.DISABLED if busy else tk.NORMAL
         self.refresh_btn.config(state=st)
+        self.profile_transfer_btn.config(state=st)
         self.port_combo.config(state=tk.DISABLED if busy else "readonly")
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)
         if hasattr(self, "first_install_check"):

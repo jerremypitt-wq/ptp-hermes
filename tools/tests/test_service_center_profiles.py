@@ -164,7 +164,8 @@ class ProfileStoreTests(unittest.TestCase):
   disabled=set_wallet_options(self.profile,False)
   self.assertFalse(disabled["wallet"]["enabled"])
   enabled=set_wallet_options(self.profile,True,"Жетон",0)
-  self.assertEqual(enabled["wallet"],{"enabled":True,"currencyLabel":"Жетон","decimalPlaces":0})
+  self.assertEqual(enabled["wallet"],{"enabled":True,"currencyLabel":"Жетон","decimalPlaces":0,
+                                     "startingBalance":0,"applyStartingBalance":False})
   # Legacy profile without wallet field remains valid and is interpreted as disabled.
   legacy=json.loads(json.dumps(self.profile)); legacy.pop("wallet",None)
   self.assertEqual(validate_profile(legacy)["profileId"],self.profile["profileId"])

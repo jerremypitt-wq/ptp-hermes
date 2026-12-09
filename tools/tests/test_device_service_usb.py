@@ -68,6 +68,8 @@ class FakeSerial:
             self.lines.append(b"HZSC/1 RIGHTS OK" + CRLF)
         elif data.startswith(b"HZSC/1 WALLET "):
             self.lines.append(b"HZSC/1 WALLET OK" + CRLF)
+        elif data.startswith(b"HZSC/1 PROFILE "):
+            self.lines.append(b"HZSC/1 PROFILE OK" + CRLF)
         return len(data)
 
     def flush(self):
@@ -117,6 +119,23 @@ class UsbServiceHandshake(unittest.TestCase):
                 "COM8", True, timeout=0.5, currency_label="Игровой жетон"))
         self.assertEqual(FakeSerial.instances[-1].writes,
                          ["HZSC/1 WALLET 1 Игровой жетон".encode("utf-8") + NL])
+
+    def test_profile_transfer_sends_settings_in_one_request(self):
+        with patch.dict(sys.modules, {"serial": self.module}):
+            device_service.apply_profile_settings("COM8", [0, 0, 3, 15], True, "Игровой жетон")
+        link = FakeSerial.instances[-1]
+        self.assertEqual(link.writes, ["HZSC/1 PROFILE 0,0,3,15 1 Игровой жетон".encode("utf-8") + NL])
+        self.assertTrue(link.closed)
+
+    def test_profile_transfer_surfaces_firmware_storage_failure(self):
+        class FailingSerial(FakeSerial):
+            def write(self, data):
+                self.lines.append(b"HZSC/1 PROFILE SAVE_ERROR" + CRLF)
+                return len(data)
+
+        with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=FailingSerial)}):
+            with self.assertRaisesRegex(ValueError, "SAVE_ERROR"):
+                device_service.apply_profile_settings("COM8", [0, 0, 3, 15], False, "КР")
 
     def test_apply_rank_permissions_rejects_bad_matrix(self):
         with self.assertRaises(ValueError):

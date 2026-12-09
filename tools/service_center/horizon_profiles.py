@@ -248,7 +248,8 @@ def validate_wallet_currency(label: object) -> str:
 
 
 def set_wallet_options(profile: object, enabled: bool, currency_label: str = "КР",
-                      decimal_places: int = 0) -> dict:
+                      decimal_places: int = 0, *, starting_balance: int = 0,
+                      apply_starting_balance: bool = False) -> dict:
     """Set profile wallet visibility/configuration without touching device funds."""
     data = copy.deepcopy(profile)
     if not isinstance(data, dict):
@@ -257,6 +258,8 @@ def set_wallet_options(profile: object, enabled: bool, currency_label: str = "К
         "enabled": enabled,
         "currencyLabel": currency_label,
         "decimalPlaces": decimal_places,
+        "startingBalance": starting_balance,
+        "applyStartingBalance": apply_starting_balance,
     }
     return validate_profile(data)
 def validate_profile(profile: object) -> dict:
@@ -488,7 +491,7 @@ def validate_profile(profile: object) -> dict:
         elif isinstance(value,list):
             for i,child in enumerate(value): scan(child,f"{path}[{i}]",depth+1)
     wallet=profile.get("wallet", {})
-    if not isinstance(wallet,dict) or set(wallet)-{"enabled","currencyLabel","decimalPlaces"}:
+    if not isinstance(wallet,dict) or set(wallet)-{"enabled","currencyLabel","decimalPlaces","startingBalance","applyStartingBalance"}:
         raise ProfileError("Некорректные параметры кошелька профиля")
     enabled=wallet.get("enabled",False)
     currency_label=wallet.get("currencyLabel","КР")
@@ -498,6 +501,11 @@ def validate_profile(profile: object) -> dict:
     validate_wallet_currency(currency_label)
     if type(decimal_places) is not int or decimal_places != 0:
         raise ProfileError("Кошелёк поддерживает только целые суммы")
+    starting_balance = wallet.get("startingBalance", 0)
+    if type(starting_balance) is not int or not 0 <= starting_balance <= (1 << 63) - 1:
+        raise ProfileError("Стартовый баланс должен быть целым числом от 0 до 9223372036854775807")
+    if type(wallet.get("applyStartingBalance", False)) is not bool:
+        raise ProfileError("wallet.applyStartingBalance должен быть boolean")
     scan(profile)
     return copy.deepcopy(profile)
 def load_profile(path: str|Path)->dict:

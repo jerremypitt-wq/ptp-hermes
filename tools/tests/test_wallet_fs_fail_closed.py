@@ -59,7 +59,7 @@ int main() {
         cpp.write_text(source, encoding="utf-8")
         # Runtime's platform include resolves to this empty shim; the fixture
         # deliberately declares its File/LittleFS doubles before including it.
-        (Path(tmp) / "LittleFS.h").write_text("#pragma once\\n", encoding="utf-8")
+        (Path(tmp) / "LittleFS.h").write_text("#pragma once\n", encoding="utf-8")
         command = [
             compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
             "-DARDUINO_ARCH_ESP32", "-DHORIZON_PANEL_35",

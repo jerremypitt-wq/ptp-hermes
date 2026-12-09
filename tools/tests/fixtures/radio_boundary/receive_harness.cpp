@@ -17,7 +17,7 @@
 
 #define ILOG_INFO(...) ((void)0)
 #define ILOG_DEBUG(...) ((void)0)
-#define ILOG_WARN(...) ((void)0)
+#define ILOG_WARN(...) do { if (false) std::printf(__VA_ARGS__); } while (0)
 constexpr size_t messagePayloadSize = 233;
 constexpr int c_max_channels = 8;
 constexpr uint8_t kHzSendOk = 0;

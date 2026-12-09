@@ -24,6 +24,12 @@ on:
       - tools/tests/test_map_editor_handlers.py
       - tools/service_center/**
       - profiles/**
+      - src/horizon/**
+      - fw/**
+      - variants/**
+      - boards/elecrow-adv-s3.json
+      - platformio.ini
+      - tools/build/**
       - .github/workflows/horizon-flasher-windows.yml
   push:
     branches: [main, horizon-os]
@@ -45,6 +51,12 @@ on:
       - tools/tests/test_service_center_profiles.py
       - tools/service_center/**
       - profiles/**
+      - src/horizon/**
+      - fw/**
+      - variants/**
+      - boards/elecrow-adv-s3.json
+      - platformio.ini
+      - tools/build/**
       - .github/workflows/horizon-flasher-windows.yml
   workflow_dispatch:
 
@@ -58,7 +70,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  firmware:
+    name: Firmware package · panel ${{ matrix.panel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        panel: ["35", "50"]
+    env:
+      PYTHONUNBUFFERED: "1"
+      PLATFORMIO_RUN_JOBS: "2"
+      PIP_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
+      UV_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned firmware build tools
+        run: python -m pip install "platformio==6.1.19" "pillow>=10,<13" "click>=8.0.4,<8.4"
+      - name: Pin the pioarduino hybrid-build environment
+        shell: bash
+        run: |
+          python -m venv "$HOME/.platformio/penv"
+          "$HOME/.platformio/penv/bin/python" -m pip install "pioarduino==6.1.19" "click>=8.0.4,<8.4"
+          "$HOME/.platformio/penv/bin/python" -m pip check
+      - name: Verify build targets and packet authentication
+        run: |
+          python tools/tests/test_build_menu.py
+          python tools/tests/test_meshtastic_auth_context.py
+      - name: Build and package selected panel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -u tools/build/build.py --panel "${{ matrix.panel }}"
+          "$HOME/.platformio/penv/bin/python" -m pip check
+          revision=$(git -C firmware-hz rev-parse HEAD)
+          test "$revision" = "8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c"
+          "$HOME/.platformio/penv/bin/python" -m pip check
+          python -u tools/build/package.py --panel "${{ matrix.panel }}"
+          python tools/build/audit_firmware.py --build-dir "firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon"
+          echo "CI package only; not hardware tested." > CI-FIRMWARE-UNTESTED.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HorizonOS-firmware-${{ matrix.panel }}-CI-UNTESTED
+          path: |
+            horizon-*-${{ matrix.panel }}in.zip
+            CI-FIRMWARE-UNTESTED.txt
+            firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/horizon-audit.json
+          if-no-files-found: error
+          retention-days: 7
+
   flasher:
+    needs: firmware
     runs-on: windows-latest
     env:
       PYTHONIOENCODING: utf-8
@@ -69,6 +134,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: HorizonOS-firmware-*-CI-UNTESTED
+          path: release_firmware
+          merge-multiple: true
+      - name: Build and validate the embedded firmware catalog
+        shell: pwsh
+        run: |
+          $packages = Get-ChildItem -Path release_firmware -Filter '*.zip' -File
+          if ($packages.Count -ne 2) {
+            throw "Expected exactly two firmware ZIPs (35 and 50); found $($packages.Count)"
+          }
+          python tools\\flasher\\build_service_center_release.py --packages-dir release_firmware --catalog-dir tools\\flasher\\firmware_catalog
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools\\flasher\\tests\\test_firmware_catalog.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install dependencies
         run: python -m pip install -r tools/flasher/requirements.txt
       - name: Test projects, ZIP updates, safety and real Tk widgets

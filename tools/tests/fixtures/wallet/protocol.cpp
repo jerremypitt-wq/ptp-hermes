@@ -18,13 +18,13 @@ int main(){
  // Test fixture injects organizer-provisioned funds only into a seeded state
  // to exercise transfers; production grants use the separate W5 grant path.
  State funded=sender.state();funded.balance=500;assert(ja.save(funded));assert(sender.load(ja.state()));
- Protocol a(sender),b(receiver);ProtocolReply reply{};
+ Protocol a(sender),b(receiver);ProtocolReply reply{};WirePacket inbound{};
  assert(sender.prepareOutgoing(tx(),200,55)==Result::Ok);
  auto p=msg(Message::Prepare,100,200);assert(b.receive(p,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Ready);
- assert(a.receive(reply.packet,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Commit);
- assert(b.receive(reply.packet,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);
- assert(a.receive(reply.packet,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::FinalAck);
+ inbound=reply.packet;assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Commit);
+ inbound=reply.packet;assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);
+ inbound=reply.packet;assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::FinalAck);
  assert(sender.state().balance==445&&receiver.state().balance==55);
- assert(b.receive(msg(Message::Commit,100,200),100,200,reply)==ProtocolResult::Handled&&receiver.state().balance==55);
- assert(b.receive(msg(Message::Prepare,999,200),100,200,reply)==ProtocolResult::WrongPeer);
+ inbound=msg(Message::Commit,100,200);assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&receiver.state().balance==55);
+ inbound=msg(Message::Prepare,999,200);assert(b.receive(inbound,100,200,reply)==ProtocolResult::WrongPeer);
 }

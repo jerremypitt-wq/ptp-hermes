@@ -1,76 +1,97 @@
 #pragma once
-// W3 state-machine bridge between validated wallet wire packets and durable W2
-// ledger. Caller must verify transport authentication and bind radioFrom to
-// packet.sender before invoking. Responses are sent only after ledger returns.
 #include "germes/HzWalletWire.h"
 namespace HzWallet {
-enum class ProtocolResult:uint8_t{Handled,Malformed,WrongPeer,LedgerRejected,StorageUncertain,NoResponse};
-struct ProtocolReply{bool send=false;WirePacket packet{};};
-inline const Entry* findEntry(const State&s,const TxId&id){
- for(const Entry&e:s.entries)if(e.phase!=Phase::Empty&&sameId(e.id,id))return &e;
+enum class ProtocolResult : uint8_t { Handled, Malformed, WrongPeer, LedgerRejected, StorageUncertain, NoResponse };
+struct ProtocolReply { bool send=false; WirePacket packet{}; };
+inline const Entry *findEntry(const State &state,const TxId &id) {
+ for(const Entry &entry:state.entries) {
+  if(entry.phase!=Phase::Empty&&sameId(entry.id,id)) return &entry;
+ }
  return nullptr;
 }
 class Protocol {
  public:
- explicit Protocol(Ledger&ledger):ledger_(ledger){}
- ProtocolResult receive(const WirePacket&p,uint32_t radioFrom,uint32_t localNode,ProtocolReply&reply)noexcept{
+ explicit Protocol(Ledger &ledger):ledger_(ledger) {}
+ ProtocolResult receive(const WirePacket &packet,uint32_t radioFrom,uint32_t localNode,ProtocolReply &reply) noexcept {
   reply=ProtocolReply{};
-  if(!radioFrom||!localNode||p.sender!=radioFrom||p.receiver!=localNode||p.sender==p.receiver)
+  if(!radioFrom||!localNode||packet.sender!=radioFrom||packet.receiver!=localNode||packet.sender==packet.receiver)
    return ProtocolResult::WrongPeer;
-  const Entry*known=findEntry(ledger_.state(),p.id);
-  // Every phase after PREPARE is bound to the previously persisted peer and
-  // exact amount. A radio-authenticated but unrelated node cannot advance it.
-  if(p.type!=Message::Prepare){
-   if(!known||(p.type!=Message::StatusQuery&&known->amount!=p.amount))return ProtocolResult::WrongPeer;
-   if((p.type==Message::Ready||p.type==Message::Receipt)&&
-      (known->sender!=localNode||known->receiver!=radioFrom))return ProtocolResult::WrongPeer;
-   if((p.type==Message::Commit||p.type==Message::FinalAck)&&
-      (known->receiver!=localNode||known->sender!=radioFrom))return ProtocolResult::WrongPeer;
-   if(p.type==Message::StatusQuery&&known->sender!=radioFrom&&known->receiver!=radioFrom)
-      return ProtocolResult::WrongPeer;
+  const Entry *known=findEntry(ledger_.state(),packet.id);
+  if(packet.type!=Message::Prepare) {
+   if(!known||(packet.type!=Message::StatusQuery&&known->amount!=packet.amount))
+    return ProtocolResult::WrongPeer;
+   if((packet.type==Message::Ready||packet.type==Message::Receipt)&&
+      (known->sender!=localNode||known->receiver!=radioFrom))
+    return ProtocolResult::WrongPeer;
+   if((packet.type==Message::Commit||packet.type==Message::FinalAck)&&
+      (known->receiver!=localNode||known->sender!=radioFrom))
+    return ProtocolResult::WrongPeer;
+   if(packet.type==Message::StatusQuery&&known->sender!=radioFrom&&known->receiver!=radioFrom)
+    return ProtocolResult::WrongPeer;
+   if(packet.type==Message::Reject&&known->sender!=radioFrom&&known->receiver!=radioFrom)
+    return ProtocolResult::WrongPeer;
   }
-  Result r=Result::Invalid;Message response=Message::Reject;bool respond=true;
-  switch(p.type){
+  Result result=Result::Invalid;
+  Message response=Message::Reject;
+  bool respond=true;
+  switch(packet.type) {
    case Message::Prepare:
-    r=ledger_.acceptPrepare(p.id,p.sender,p.amount);
-    if(r==Result::Ok||r==Result::Duplicate){
-     const Entry*e=findEntry(ledger_.state(),p.id);
-     response=(e&&(e->phase==Phase::Committed||e->phase==Phase::Settled))?Message::Receipt:Message::Ready;
-    }break;
-   case Message::Ready:
-    r=ledger_.markReady(p.id);
-    if(r==Result::Ok||r==Result::Duplicate){response=Message::Commit;}break;
-   case Message::Commit:
-    r=ledger_.acceptCommit(p.id);
-    if(r==Result::Ok||r==Result::Duplicate){response=Message::Receipt;}break;
-   case Message::Receipt:
-    r=ledger_.settleReceipt(p.id);
-    if(r==Result::Ok||r==Result::Duplicate){response=Message::FinalAck;}break;
-   case Message::FinalAck:
-    respond=false;r=Result::Duplicate;break;
-   case Message::StatusQuery:{
-    const Entry*e=findEntry(ledger_.state(),p.id);
-    if(!e){r=Result::NotReady;break;}
-    if(e->sender==localNode){
-     response=(e->phase==Phase::Settled)?Message::FinalAck:Message::Commit;
-    }else{
-     response=(e->phase==Phase::Committed||e->phase==Phase::Settled)?Message::Receipt:Message::Ready;
+    result=ledger_.acceptPrepare(packet.id,packet.sender,packet.amount);
+    if(result==Result::Ok||result==Result::Duplicate) {
+     const Entry *entry=findEntry(ledger_.state(),packet.id);
+     response=(entry&&(entry->phase==Phase::Committed||entry->phase==Phase::Settled))
+       ?Message::Receipt:Message::Ready;
     }
-    r=Result::Ok;break;
+    break;
+   case Message::Ready:
+    result=ledger_.markReady(packet.id);
+    if(result==Result::Ok||result==Result::Duplicate) response=Message::Commit;
+    break;
+   case Message::Commit:
+    result=ledger_.acceptCommit(packet.id);
+    if(result==Result::Ok||result==Result::Duplicate) response=Message::Receipt;
+    break;
+   case Message::Receipt:
+    result=ledger_.settleReceipt(packet.id);
+    if(result==Result::Ok||result==Result::Duplicate) response=Message::FinalAck;
+    break;
+   case Message::FinalAck:
+   case Message::Reject:
+    respond=false;
+    result=Result::Duplicate;
+    break;
+   case Message::StatusQuery: {
+    const Entry *entry=findEntry(ledger_.state(),packet.id);
+    if(!entry) { result=Result::NotReady; break; }
+    if(entry->sender==localNode)
+     response=entry->phase==Phase::Settled?Message::FinalAck:Message::Commit;
+    else
+     response=(entry->phase==Phase::Committed||entry->phase==Phase::Settled)
+       ?Message::Receipt:Message::Ready;
+    result=Result::Ok;
+    break;
    }
-   case Message::Reject:respond=false;r=Result::Duplicate;break;
-   default:return ProtocolResult::Malformed;
+   default:
+    return ProtocolResult::Malformed;
   }
-  if(r==Result::StorageUncertain||!ledger_.ready())return ProtocolResult::StorageUncertain;
-  if(r!=Result::Ok&&r!=Result::Duplicate){
-   if(!respond)return ProtocolResult::LedgerRejected;
+  if(result==Result::StorageUncertain||!ledger_.ready()) return ProtocolResult::StorageUncertain;
+  if(result!=Result::Ok&&result!=Result::Duplicate) {
+   if(!respond) return ProtocolResult::LedgerRejected;
    response=Message::Reject;
   }
-  if(respond){
-   reply.packet.type=response;reply.packet.id=p.id;reply.packet.sender=localNode;reply.packet.receiver=radioFrom;reply.packet.amount=known?known->amount:p.amount;reply.send=true;
+  if(respond) {
+   reply.packet.type=response;
+   reply.packet.id=packet.id;
+   reply.packet.sender=localNode;
+   reply.packet.receiver=radioFrom;
+   reply.packet.amount=known?known->amount:packet.amount;
+   reply.send=true;
   }
-  return (r==Result::Ok||r==Result::Duplicate)?(reply.send?ProtocolResult::Handled:ProtocolResult::NoResponse):ProtocolResult::LedgerRejected;
+  if(result==Result::Ok||result==Result::Duplicate)
+   return reply.send?ProtocolResult::Handled:ProtocolResult::NoResponse;
+  return ProtocolResult::LedgerRejected;
  }
- private:Ledger&ledger_;
+ private:
+ Ledger &ledger_;
 };
 }

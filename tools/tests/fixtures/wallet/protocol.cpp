@@ -20,6 +20,9 @@ int main(){
  State funded=sender.state();funded.balance=500;assert(ja.save(funded));assert(sender.load(ja.state()));
  Protocol a(sender),b(receiver);ProtocolReply reply{};WirePacket inbound{};
  assert(sender.prepareOutgoing(tx(),200,55)==Result::Ok);
+ inbound=msg(Message::Ready,777,100);assert(a.receive(inbound,777,100,reply)==ProtocolResult::WrongPeer);
+ inbound=msg(Message::Ready,200,100,56);assert(a.receive(inbound,200,100,reply)==ProtocolResult::WrongPeer);
+ assert(sender.state().entries[0].phase==Phase::Prepared);
  auto p=msg(Message::Prepare,100,200);assert(b.receive(p,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Ready);
  inbound=reply.packet;assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Commit);
  inbound=reply.packet;assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);

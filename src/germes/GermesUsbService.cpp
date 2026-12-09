@@ -54,6 +54,12 @@ void handleCommand(void)
         writeLine(config.save() ? "HZSC/1 RIGHTS OK\n" : "HZSC/1 RIGHTS SAVE_ERROR\n");
         return;
     }
+    if (!strncmp(commandLine, "HZSC/1 WALLET ", 14)) {
+        const char *value = commandLine + 14;
+        if (strcmp(value, "0") && strcmp(value, "1")) { writeLine("HZSC/1 WALLET ERROR\n"); return; }
+        GermesConfig &config = GermesConfig::instance(); config.walletEnabled = value[0] == '1';
+        writeLine(config.save() ? "HZSC/1 WALLET OK\n" : "HZSC/1 WALLET SAVE_ERROR\n"); return;
+    }
     if (!strcmp(commandLine, "HZSC/1 BOOT")) {
         // Ответ должен уйти до перезапуска, иначе ПК не успеет закрыть COM-порт.
         writeLine("HZSC/1 READY\n");

@@ -1,9 +1,23 @@
-#include "horizon/HzWalletLedger.h"
+#include "horizon/HzWalletJournal.h"
+#include <array>
 #include <assert.h>
 #include <string.h>
 using namespace HzWallet;
 struct Store : DurableState {
  State disk{}; bool fail=false;
+ std::vector<std::array<uint8_t, kArchiveBytes>> history;
+ ArchiveRead readArchive(uint32_t owner, uint32_t index, Entry &entry) const noexcept override {
+   if (index >= history.size()) return ArchiveRead::Missing;
+   return decodeArchive(owner, index, history[index].data(), entry)
+       ? ArchiveRead::Found : ArchiveRead::Fault;
+ }
+ ArchiveWrite archive(uint32_t owner, uint32_t index, const Entry &entry) noexcept override {
+   if (index > history.size()) return ArchiveWrite::Fault;
+   if (index == history.size()) history.emplace_back();
+   encodeArchive(owner, index, entry, history[index].data());
+   return ArchiveWrite::Durable;
+ }
+ bool canArchive(uint32_t) const noexcept override { return true; }
  Write commit(const State &s) noexcept override {
    if(fail) return Write::Indeterminate;
    disk=s; return Write::Durable;
@@ -44,4 +58,17 @@ int main() {
  assert(b.creditGrant(grantId, 88, 31, kLegacyEconomy) == Result::Conflict);
  assert(b.acceptPrepare(grantId, 88, 30) == Result::Conflict);
  assert(b.state().balance == beforeGrant + 30);
+
+ const auto reset = id(40);
+ assert(b.replaceProfileBalance(reset, 0) == Result::NotReady);
+ assert(b.acknowledgeIncoming(t) == Result::Ok);
+ assert(b.replaceProfileBalance(reset, 0) == Result::Ok);
+ assert(b.state().balance == 0 && b.state().archived == 1);
+ assert(b.state().economy == kLegacyEconomy);
+ assert(b.creditGrant(id(41), 88, 17, kLegacyEconomy) == Result::Ok);
+ Ledger resumed(bStore);
+ assert(resumed.load(bStore.disk));
+ assert(resumed.replaceProfileBalance(reset, 0) == Result::Duplicate);
+ assert(resumed.replaceProfileBalance(reset, 1) == Result::Conflict);
+ assert(resumed.state().balance == 17);
 }

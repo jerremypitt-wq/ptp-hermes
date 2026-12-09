@@ -28,7 +28,7 @@ struct TxId { uint8_t bytes[kIdBytes]{}; };
 inline bool sameId(const TxId &a, const TxId &b) {
     return memcmp(a.bytes, b.bytes, kIdBytes) == 0;
 }
-enum class Phase : uint8_t { Empty, Prepared, Ready, Committed, Settled, Rejected, Granted, EventReset, EventCarry };
+enum class Phase : uint8_t { Empty, Prepared, Ready, Committed, Settled, Rejected, Granted, EventReset, EventCarry, ProfileBalance };
 struct Entry {
     TxId id{};
     uint32_t sender = 0;
@@ -41,7 +41,7 @@ inline bool eventMarker(Phase phase) noexcept {
     return phase == Phase::EventReset || phase == Phase::EventCarry;
 }
 inline bool terminal(Phase phase) noexcept {
-    return phase == Phase::Settled || phase == Phase::Rejected || phase == Phase::Granted || eventMarker(phase);
+    return phase == Phase::Settled || phase == Phase::Rejected || phase == Phase::Granted || eventMarker(phase) || phase == Phase::ProfileBalance;
 }
 struct State {
     uint32_t owner = 0;
@@ -228,6 +228,28 @@ public:
                 ? Result::Duplicate : Result::Conflict;
         if (amount > incomingCapacity()) return Result::Overflow;
         return insert(Entry{id, issuer, state_.owner, amount, Phase::Granted}, amount);
+    }
+    Result replaceProfileBalance(const TxId &id, uint64_t amount) noexcept {
+        if (!ready()) return Result::NotReady;
+        if (!validId(id) || amount > kMaxBalance) return Result::Invalid;
+        if (find(id) >= 0) return Result::Conflict;
+        Entry existing{};
+        const auto previous = archivedEntry(id, existing);
+        if (previous == ArchiveRead::Fault) return Result::StorageUncertain;
+        if (previous == ArchiveRead::Found)
+            return existing.phase == Phase::ProfileBalance && existing.amount == amount
+                ? Result::Duplicate : Result::Conflict;
+        for (const Entry &entry : state_.entries)
+            if (entry.phase != Phase::Empty && !terminal(entry.phase)) return Result::NotReady;
+        if (!canAddHistory()) return Result::Full;
+        State candidate = state_;
+        const Entry marker{id, state_.owner, state_.owner, amount, Phase::ProfileBalance, state_.economy};
+        const auto written = store_.archive(state_.owner, candidate.archived, marker);
+        if (written == ArchiveWrite::Full) return Result::Full;
+        if (written != ArchiveWrite::Durable) return Result::StorageUncertain;
+        ++candidate.archived;
+        candidate.balance = amount;
+        return persist(std::move(candidate));
     }
     Result beginEvent(const TxId &id, uint32_t issuer, uint64_t economy, bool carry) noexcept {
         if (!ready()) return Result::NotReady;

@@ -58,10 +58,12 @@ inline bool decodeArchive(uint32_t owner, uint32_t index, const uint8_t *bytes, 
  decoded.economy = legacy ? kLegacyEconomy : get64(bytes+45);
  uint8_t idBits = 0;
  for (uint8_t b : decoded.id.bytes) idBits |= b;
- const bool administrative = decoded.phase == Phase::Granted || eventMarker(decoded.phase);
+ const bool profileBalance = decoded.phase == Phase::ProfileBalance;
+ const bool administrative = decoded.phase == Phase::Granted || eventMarker(decoded.phase) || profileBalance;
  if (!terminal(decoded.phase) || !idBits || !decoded.sender || !decoded.receiver || !decoded.economy ||
-     (!eventMarker(decoded.phase) && !decoded.amount) || decoded.amount > kMaxBalance ||
+     (!profileBalance && !eventMarker(decoded.phase) && !decoded.amount) || decoded.amount > kMaxBalance ||
      (administrative && decoded.receiver != owner) ||
+     (profileBalance && (legacy || decoded.sender != owner)) ||
      (!administrative && decoded.sender == decoded.receiver) ||
      (decoded.sender != owner && decoded.receiver != owner)) return false;
  entry = decoded;

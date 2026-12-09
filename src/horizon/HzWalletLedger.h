@@ -96,7 +96,13 @@ public:
         int i = find(id);
         if (i >= 0) return match(state_.entries[i], sender, state_.owner, amount)
             ? Result::Duplicate : Result::Conflict;
-        if (amount > kMaxBalance - state_.balance) return Result::Overflow;
+        uint64_t capacity = kMaxBalance - state_.balance;
+        for (const auto &pending : state_.entries) {
+            if (pending.receiver != state_.owner || pending.phase != Phase::Prepared) continue;
+            if (pending.amount > capacity) return Result::Overflow;
+            capacity -= pending.amount;
+        }
+        if (amount > capacity) return Result::Overflow;
         i = freeSlot(); if (i < 0) return Result::Full;
         State c = state_; c.entries[i] = Entry{id, sender, state_.owner, amount, Phase::Prepared};
         return persist(c); // PREPARED only; credit is on COMMIT
@@ -121,6 +127,16 @@ public:
         if (e.phase == Phase::Settled) return Result::Duplicate;
         if (e.phase != Phase::Ready || e.amount > state_.balance) return Result::NotReady;
         State c = state_; c.balance -= e.amount; c.entries[i].phase = Phase::Settled;
+        return persist(c);
+    }
+    Result acknowledgeIncoming(const TxId &id) noexcept {
+        if (!ready()) return Result::NotReady;
+        int i = find(id); if (i < 0) return Result::NotReady;
+        const Entry &e = state_.entries[i];
+        if (e.receiver != state_.owner) return Result::Invalid;
+        if (e.phase == Phase::Settled) return Result::Duplicate;
+        if (e.phase != Phase::Committed) return Result::NotReady;
+        State c = state_; c.entries[i].phase = Phase::Settled;
         return persist(c);
     }
     Result rejectOutgoing(const TxId &id, uint32_t peer) noexcept {

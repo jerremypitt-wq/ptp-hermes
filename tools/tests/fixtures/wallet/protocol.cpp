@@ -41,6 +41,23 @@ int main(){
  assert(pendingProtocol.receive(inbound,400,300,reply)==ProtocolResult::NoResponse&&!reply.send);
  assert(pendingSender.state().entries[0].phase==Phase::Prepared);
  assert(pendingSender.state().balance==100);
+ WirePacket retry{};
+ assert(pendingProtocol.makeRetryPacket(pendingSender.state().entries[0],300,retry));
+ assert(retry.type==Message::Prepare&&retry.receiver==400&&retry.amount==20);
+ assert(pendingSender.markReady(tx())==Result::Ok);
+ assert(pendingProtocol.makeRetryPacket(pendingSender.state().entries[0],300,retry));
+ assert(retry.type==Message::StatusQuery);
+
+ // Authenticated peer rejection releases the outgoing reservation durably.
+ MemSlots sd;WalletJournal jd(sd);JournalStateAdapter dd(jd);Ledger rejectedSender(dd);
+ assert(bootWallet(jd,500,rejectedSender)==BootResult::Ready);
+ State rejectedFunded=rejectedSender.state();rejectedFunded.balance=100;assert(jd.save(rejectedFunded));assert(rejectedSender.load(jd.state()));
+ assert(rejectedSender.prepareOutgoing(tx(),600,25)==Result::Ok);
+ Protocol rejectedProtocol(rejectedSender);
+ inbound=msg(Message::Reject,600,500,25);
+ assert(rejectedProtocol.receive(inbound,600,500,reply)==ProtocolResult::NoResponse);
+ assert(rejectedSender.state().entries[0].phase==Phase::Rejected);
+ assert(rejectedSender.available()==100);
 
  // Receiver status query replays READY/RECEIPT from durable phase, amount-bound.
  inbound=msg(Message::StatusQuery,100,200,55);

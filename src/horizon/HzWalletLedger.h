@@ -14,7 +14,7 @@ static constexpr size_t kLegacyTransactions = 32;
 static constexpr size_t kWalletQuotaBytes = 128 * 1024;
 static constexpr size_t kArchiveChargeBytes = 57;
 static constexpr size_t kSnapshotEntryBytes = 33;
-static constexpr size_t kSnapshotOverheadBytes = 44;
+static constexpr size_t kSnapshotOverheadBytes = 52;
 
 inline bool fitsWalletQuota(size_t activeSlots, uint32_t archived) noexcept {
     // Two rollback generations and the in-progress replacement may coexist.
@@ -49,6 +49,7 @@ struct State {
     uint64_t sequence = 0;
     uint64_t economy = kLegacyEconomy;
     uint32_t archived = 0;
+    uint64_t device = 0;
     std::vector<Entry> entries = std::vector<Entry>(kLegacyTransactions);
 };
 enum class Write : uint8_t { Durable, Indeterminate };

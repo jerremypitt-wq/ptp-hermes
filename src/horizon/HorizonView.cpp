@@ -1214,10 +1214,18 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
         return true;
     }
 
+    const auto &ledger = HzWallet::runtime().ledger();
+    const uint64_t previousBalance = ledger.state().balance;
     HzWallet::ProtocolReply reply{};
     const HzWallet::ProtocolResult result =
         HzWallet::runtime().protocol().receive(packet, payload.from, ownNode, reply,
                                                walletConfig.walletAcceptPayments);
+    if (ui && walletConfig.walletNotifications && result == HzWallet::ProtocolResult::Handled &&
+        ledger.state().balance != previousBalance) {
+        const bool received = ledger.state().balance > previousBalance;
+        ui->toast(received ? "Получено %llu %s" : "Переведено %llu %s",
+                  (unsigned long long)packet.amount, walletConfig.walletCurrency);
+    }
     if (reply.send) {
         uint8_t bytes[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};
         size_t used = 0;

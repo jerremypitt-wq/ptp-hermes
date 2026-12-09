@@ -50,6 +50,8 @@ jobs:
             tools.tests.test_chat_contrast
           python tools/tests/test_dossier_identity_wire.py
           python tools/tests/test_device_service_usb.py
+          python -m unittest tools.tests.test_wallet_usb_service
+          python tools/tests/run_native.py
 
   firmware:
     needs: host-tests

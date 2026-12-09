@@ -12,6 +12,9 @@
 #else
 #define HZ_WALLET_HAS_FILESYSTEM 0
 #endif
+#if defined(HORIZON_PACKET_LINK) && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+#include <esp_mac.h>
+#endif
 #include <stdio.h>
 #include <string.h>
 namespace HzWallet {
@@ -130,8 +133,15 @@ public:
     BootResult open(uint32_t owner) noexcept {
         if (!owner) return result_ = BootResult::NoOwner;
         if (owner_ == owner && result_ == BootResult::Ready && ledger_.ready()) return result_;
+        uint64_t device = 0;
+#if defined(HORIZON_PACKET_LINK) && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+        uint8_t mac[6] = {};
+        if (esp_efuse_mac_get_default(mac) != ESP_OK) return result_ = BootResult::IoError;
+        for (const uint8_t byte : mac) device = (device << 8) | byte;
+        if (!device) return result_ = BootResult::NoOwner;
+#endif
         owner_ = owner;
-        return result_ = bootWallet(journal_, owner, ledger_);
+        return result_ = bootWallet(journal_, owner, ledger_, device);
     }
     BootResult result() const noexcept { return result_; }
     const Ledger &ledger() const noexcept { return ledger_; }

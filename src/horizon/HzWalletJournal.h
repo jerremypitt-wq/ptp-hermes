@@ -7,10 +7,10 @@
 
 namespace HzWallet {
 static constexpr uint32_t kJournalMagic = UINT32_C(0x31575A48); // HZW1 LE
-static constexpr uint16_t kJournalVersion = 4;
+static constexpr uint16_t kJournalVersion = 5;
 static constexpr size_t kLegacySnapshotBytes = 28 + kLegacyTransactions * 33 + 4;
 static constexpr size_t kEconomySnapshotBytes = kLegacySnapshotBytes + 8;
-static constexpr size_t kSnapshotBytes = kEconomySnapshotBytes + 4;
+static constexpr size_t kSnapshotBytes = kEconomySnapshotBytes + 12;
 static constexpr size_t kLegacyArchiveBytes = 49;
 static constexpr size_t kArchiveBytes = 57;
 static constexpr size_t kArchiveQuotaBytes = kWalletQuotaBytes;
@@ -100,7 +100,8 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  put16(out+6,uint16_t(s.entries.size()));put32(out+8,s.owner);put64(out+12,s.balance);put64(out+20,s.sequence);
  put64(out+28,s.economy);
  put32(out+36,s.archived);
- size_t pos=40;
+ put64(out+40,s.device);
+ size_t pos=48;
  for(const Entry&e:s.entries){
   out[pos++]=uint8_t(e.phase);memcpy(out+pos,e.id.bytes,kIdBytes);pos+=kIdBytes;
   put32(out+pos,e.sender);pos+=4;put32(out+pos,e.receiver);pos+=4;put64(out+pos,e.amount);pos+=8;
@@ -113,14 +114,15 @@ inline bool decodeSnapshot(const uint8_t*in,size_t n,State&out){
  const uint16_t version = get16(in+4);
  const size_t count = get16(in+6);
  if (version < 1 || version > kJournalVersion || count < kLegacyTransactions ||
-     (version < kJournalVersion && count != kLegacyTransactions)) return false;
- const size_t overhead = version == 1 ? 32 : (version == 2 ? 40 : kSnapshotOverheadBytes);
+     (version < 4 && count != kLegacyTransactions)) return false;
+ const size_t overhead = version == 1 ? 32 : (version == 2 ? 40 : (version < 5 ? 44 : kSnapshotOverheadBytes));
  if (n != overhead + count * kSnapshotEntryBytes || get32(in+n-4) != crc32(in,n-4)) return false;
  State s{};s.owner=get32(in+8);s.balance=get64(in+12);s.sequence=get64(in+20);
  s.economy = version == 1 ? kLegacyEconomy : get64(in+28);
  s.archived = version >= 3 ? get32(in+36) : 0;
+ s.device = version >= 5 ? get64(in+40) : 0;
  s.entries.resize(count);
- size_t pos = version == 1 ? 28 : (version == 2 ? 36 : 40);
+ size_t pos = overhead - 4;
  for(Entry&e:s.entries){
   e.phase=Phase(in[pos++]);memcpy(e.id.bytes,in+pos,kIdBytes);pos+=kIdBytes;
   e.sender=get32(in+pos);pos+=4;e.receiver=get32(in+pos);pos+=4;e.amount=get64(in+pos);pos+=8;
@@ -160,9 +162,9 @@ public:
   active_=(!vb||(va&&sa>sb))?0:1;status_=Status::Ready;return status_;
  }
  // Explicit first initialization only; never use as a recovery/reset command.
- bool initialize(uint32_t owner,uint64_t initialBalance)noexcept{
+ bool initialize(uint32_t owner,uint64_t initialBalance,uint64_t device=0)noexcept{
   if(status_!=Status::Uninitialized||!owner||initialBalance>kMaxBalance)return false;
-  State s{};s.owner=owner;s.balance=initialBalance;s.sequence=1;
+  State s{};s.owner=owner;s.balance=initialBalance;s.sequence=1;s.device=device;
   uint8_t bytes[kSnapshotBytes];size_t n=0;if(!encodeSnapshot(s,bytes,sizeof(bytes),n))return false;
   if(slots_.replace(0,bytes,n)!=WalletSlots::Write::Durable)return fail(Status::Uncertain),false;
   state_=s;active_=0;status_=Status::Ready;return true;
@@ -171,7 +173,7 @@ public:
  const State&state()const noexcept{return state_;}
  Status status()const noexcept{return status_;}
  bool save(const State&candidate)noexcept{
-  if(status_!=Status::Ready||candidate.owner!=state_.owner||state_.sequence==UINT64_MAX)return false;
+  if(status_!=Status::Ready||candidate.owner!=state_.owner||(state_.device&&candidate.device!=state_.device)||state_.sequence==UINT64_MAX)return false;
   State next=candidate;next.sequence=state_.sequence+1;
   std::vector<uint8_t> bytes(kSnapshotOverheadBytes + next.entries.size() * kSnapshotEntryBytes);
   size_t n=0;if(!encodeSnapshot(next,bytes.data(),bytes.size(),n))return false;

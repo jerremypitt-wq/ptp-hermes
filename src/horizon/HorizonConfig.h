@@ -23,6 +23,7 @@ class HorizonConfig
     static bool validWalletCurrency(const char *label);
     char walletCurrency[kWalletCurrencyBytes] = "КР";
     bool walletAcceptPayments = true;
+    bool walletNotifications = true;
     bool walletEnabled = false; // profile feature flag; independent of ledger state
 
     // --- Каналы чатов (индексы 0..7) ---

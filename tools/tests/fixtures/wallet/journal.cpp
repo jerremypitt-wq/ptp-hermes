@@ -92,7 +92,7 @@ int main() {
  assert(encodeSnapshot(afterRestart.state(),current,sizeof(current),used));
  memcpy(legacyFs.bytes[0],current,28);
  put16(legacyFs.bytes[0]+4,1);
- memcpy(legacyFs.bytes[0]+28,current+40,kLegacySnapshotBytes-32);
+ memcpy(legacyFs.bytes[0]+28,current+48,kLegacySnapshotBytes-32);
  put32(legacyFs.bytes[0]+kLegacySnapshotBytes-4,
        crc32(legacyFs.bytes[0],kLegacySnapshotBytes-4));
  legacyFs.present[0]=true;
@@ -192,4 +192,8 @@ int main() {
  assert(allPending.acceptCommit(tx(40))==Result::Ok);
  assert(allPending.acceptCommit(tx(40))==Result::Duplicate);
  assert(allPending.state().balance==1);
+
+ assert(bootWallet(resetJournal,100,resetLedger,0x123456789abcu)==BootResult::Ready);
+ assert(resetLedger.state().device==0x123456789abcu && resetLedger.state().economy==43);
+ assert(bootWallet(resetJournal,100,resetLedger,0x123456789abdu)==BootResult::OwnerMismatch);
 }

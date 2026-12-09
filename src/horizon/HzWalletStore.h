@@ -22,12 +22,12 @@ class JournalStateAdapter final:public DurableState{
  private:WalletJournal&journal_;
 };
 enum class BootResult:uint8_t{Ready,NoOwner,IoError,Corrupt,Uncertain,OwnerMismatch,InitFailed,InvalidSnapshot};
-inline BootResult bootWallet(WalletJournal&journal,uint32_t localNode,Ledger&ledger)noexcept{
+inline BootResult bootWallet(WalletJournal&journal,uint32_t localNode,Ledger&ledger,uint64_t device=0)noexcept{
  if(!localNode)return BootResult::NoOwner;
  auto status=journal.open();
  if(status==WalletJournal::Status::Uninitialized){
   // Profile install cannot seed funds. First initialization always zero.
-  if(!journal.initialize(localNode,0))return BootResult::InitFailed;
+  if(!journal.initialize(localNode,0,device))return BootResult::InitFailed;
  }else if(status!=WalletJournal::Status::Ready){
   switch(status){
    case WalletJournal::Status::IoError:return BootResult::IoError;
@@ -36,7 +36,13 @@ inline BootResult bootWallet(WalletJournal&journal,uint32_t localNode,Ledger&led
    default:return BootResult::InvalidSnapshot;
   }
  }
- if(journal.state().owner!=localNode)return BootResult::OwnerMismatch;
+ if (journal.state().owner != localNode ||
+     (journal.state().device && journal.state().device != device)) return BootResult::OwnerMismatch;
+ if (device && !journal.state().device) {
+  State bound = journal.state();
+  bound.device = device;
+  if (!journal.save(bound)) return BootResult::Uncertain;
+ }
  return ledger.load(journal.state())?BootResult::Ready:BootResult::InvalidSnapshot;
 }
 }

@@ -91,6 +91,7 @@ void HorizonConfig::resetToDefaults(void)
 {
     walletEnabled = false;
     walletAcceptPayments = true;
+    walletNotifications = true;
     strcpy(walletCurrency, "КР");
     generalCh = 0;
     groupCh = 1;
@@ -208,6 +209,8 @@ void HorizonConfig::load(void)
             walletEnabled = parseInt(val, 0, 0, 1) != 0;
         else if (!strcmp(key, "walletAcceptPayments"))
             walletAcceptPayments = parseInt(val, 1, 0, 1) != 0;
+        else if (!strcmp(key, "walletNotifications"))
+            walletNotifications = parseInt(val, 1, 0, 1) != 0;
         else if (!strcmp(key, "walletCurrency")) {
             if (validWalletCurrency(val))
                 strcpy(walletCurrency, val);
@@ -324,6 +327,7 @@ bool HorizonConfig::save(void) const
     f.printf("walletEnabled=%u\n", walletEnabled ? 1 : 0);
     f.printf("walletCurrency=%s\n", walletCurrency);
     f.printf("walletAcceptPayments=%u\n", walletAcceptPayments ? 1 : 0);
+    f.printf("walletNotifications=%u\n", walletNotifications ? 1 : 0);
     f.printf("generalCh=%u\n", generalCh);
     f.printf("groupCh=%u\n", groupCh);
     f.printf("announceCh=%u\n", announceCh);

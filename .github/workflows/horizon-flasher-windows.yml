@@ -176,6 +176,8 @@ jobs:
             'tools/tests/test_build_menu.py',
             'tools/tests/test_build_bat_windows.py'
           )
+          python -m unittest tools.tests.test_wallet_usb_service
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($test in $tests) {
             $output = & python $test 2>&1
             $code = $LASTEXITCODE

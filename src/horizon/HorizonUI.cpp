@@ -1664,6 +1664,12 @@ void HorizonUI::tick(void)
         mapSyncFormRows();
     if (current == Screen::MAP)
         mapPulseTick(now);
+    if (current == Screen::WALLET && walletAvailableLabel && walletReservedLabel &&
+        HzWallet::runtime().ledger().ready() &&
+        walletDisplaySequence != HzWallet::runtime().ledger().state().sequence) {
+        updateWalletBalance();
+        updateWalletHistory();
+    }
 
     if (current == Screen::BOOT) {
         if (bootBar && lv_obj_is_valid(bootBar)) {

@@ -302,58 +302,90 @@ void HorizonUI::cbRow(lv_event_t *e)
 
 // ---------------- досье ----------------
 
-void HorizonUI::showWallet(void){if(!HorizonConfig::instance().walletEnabled){showMenu();return;}buildWallet();}
-void HorizonUI::buildWallet(void){
- clearScreen(Screen::WALLET);addStatusBar(scr);addNavHeader(scr,"Кошелёк","Личный игровой счёт");
- lv_obj_t*body=lv_obj_create(scr);const int16_t y=gStatusH()+gHeaderH()+2;lv_obj_set_pos(body,0,y);lv_obj_set_size(body,lv_pct(100),H()-y-2);
- lv_obj_set_style_bg_opa(body,LV_OPA_TRANSP,LV_PART_MAIN);lv_obj_set_style_border_width(body,0,LV_PART_MAIN);lv_obj_set_style_pad_all(body,10,LV_PART_MAIN);
- lv_obj_set_flex_flow(body,LV_FLEX_FLOW_COLUMN);lv_obj_set_style_pad_row(body,8,LV_PART_MAIN);
- const HzWallet::BootResult status=HzWallet::runtime().open(HorizonConfig::instance().meshNode);const char*error=nullptr;
- switch(status){case HzWallet::BootResult::Ready:break;case HzWallet::BootResult::NoOwner:error="Ожидается идентификатор устройства";break;
- case HzWallet::BootResult::IoError:error="Ошибка чтения хранилища кошелька";break;case HzWallet::BootResult::Corrupt:error="Хранилище повреждено. Операции заблокированы";break;
- case HzWallet::BootResult::Uncertain:error="Не подтверждена запись. Кошелёк заблокирован";break;case HzWallet::BootResult::OwnerMismatch:error="Кошелёк принадлежит другому устройству";break;
- default:error="Хранилище кошелька недоступно";break;}
- lv_obj_t*card=lv_obj_create(body);HorizonTheme::stylePanel(card);lv_obj_set_width(card,lv_pct(100));lv_obj_set_height(card,LV_SIZE_CONTENT);lv_obj_set_style_pad_all(card,14,LV_PART_MAIN);lv_obj_set_flex_flow(card,LV_FLEX_FLOW_COLUMN);
- lv_obj_t*cap=lv_label_create(card);lv_label_set_text(cap,"ДОСТУПНЫЙ БАЛАНС");lv_obj_set_style_text_color(cap,gmColor(HorizonTheme::current().textDim),LV_PART_MAIN);
- lv_obj_t*amount=lv_label_create(card);if(status==HzWallet::BootResult::Ready){char v[90];snprintf(v,sizeof(v),"%llu %s",(unsigned long long)HzWallet::runtime().ledger().available(),HorizonConfig::instance().walletCurrency);lv_label_set_text(amount,v);lv_obj_set_style_text_font(amount,HorizonTheme::fontBig(),LV_PART_MAIN);}
- else{lv_label_set_text(amount,"—");lv_obj_set_style_text_color(amount,gmColor(HorizonTheme::current().danger),LV_PART_MAIN);}
- if(error){lv_obj_t*e=lv_label_create(body);lv_label_set_text(e,error);lv_obj_set_width(e,lv_pct(100));lv_label_set_long_mode(e,LV_LABEL_LONG_WRAP);lv_obj_set_style_text_color(e,gmColor(HorizonTheme::current().danger),LV_PART_MAIN);refreshStatus();return;}
-    const auto &wallet = HzWallet::runtime().ledger();
-    char reserved[128];
-    snprintf(reserved, sizeof(reserved), "В резерве: %llu %s",
-             (unsigned long long)wallet.reserved(), HorizonConfig::instance().walletCurrency);
-    lv_obj_t *reservedLabel = lv_label_create(card);
-    lv_label_set_text(reservedLabel, reserved);
-    lv_obj_set_width(reservedLabel, lv_pct(100));
+void HorizonUI::showWallet()
+{
+    if (!HorizonConfig::instance().walletEnabled) {
+        showMenu();
+        return;
+    }
+    buildWallet();
+}
+
+void HorizonUI::buildWallet()
+{
+    clearScreen(Screen::WALLET);
+    walletAvailableLabel = walletReservedLabel = nullptr;
+    addStatusBar(scr);
+    addNavHeader(scr, "Кошелёк", "Личный игровой счёт");
+
+    auto *body = lv_obj_create(scr);
+    const int16_t top = gStatusH() + gHeaderH() + 2;
+    lv_obj_set_pos(body, 0, top);
+    lv_obj_set_size(body, lv_pct(100), H() - top - 2);
+    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(body, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(body, 8, LV_PART_MAIN);
+    const auto status = HzWallet::runtime().open(HorizonConfig::instance().meshNode);
+    const char *error = nullptr;
+    switch (status) {
+    case HzWallet::BootResult::Ready: break;
+    case HzWallet::BootResult::NoOwner: error = "Ожидается идентификатор устройства"; break;
+    case HzWallet::BootResult::IoError: error = "Ошибка чтения хранилища кошелька"; break;
+    case HzWallet::BootResult::Corrupt: error = "Хранилище повреждено. Операции заблокированы"; break;
+    case HzWallet::BootResult::Uncertain: error = "Не подтверждена запись. Кошелёк заблокирован"; break;
+    case HzWallet::BootResult::OwnerMismatch: error = "Кошелёк принадлежит другому устройству"; break;
+    default: error = "Хранилище кошелька недоступно"; break;
+    }
+    if (error) {
+        auto *label = lv_label_create(body);
+        lv_label_set_text(label, error);
+        lv_obj_set_width(label, lv_pct(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_color(label, gmColor(HorizonTheme::current().danger), LV_PART_MAIN);
+        refreshStatus();
+        return;
+    }
+
+    auto *card = lv_obj_create(body);
+    HorizonTheme::stylePanel(card);
+    lv_obj_set_width(card, lv_pct(100));
+    lv_obj_set_height(card, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(card, 14, LV_PART_MAIN);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    auto *caption = lv_label_create(card);
+    lv_label_set_text(caption, "Доступный баланс");
+    lv_obj_set_style_text_color(caption, gmColor(HorizonTheme::current().textDim), LV_PART_MAIN);
+    walletAvailableLabel = lv_label_create(card);
+    lv_obj_set_width(walletAvailableLabel, lv_pct(100));
+    lv_label_set_long_mode(walletAvailableLabel, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(walletAvailableLabel, HorizonTheme::fontBig(), LV_PART_MAIN);
+    walletReservedLabel = lv_label_create(card);
+    lv_obj_set_width(walletReservedLabel, lv_pct(100));
+    lv_label_set_long_mode(walletReservedLabel, LV_LABEL_LONG_WRAP);
+    updateWalletBalance();
     buildWalletTransfer(body);
 
-    auto &config = HorizonConfig::instance();
-    lv_obj_t *acceptRow = lv_obj_create(body);
-    HorizonTheme::stylePanel(acceptRow);
-    lv_obj_set_width(acceptRow, lv_pct(100));
-    lv_obj_set_height(acceptRow, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(acceptRow, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(acceptRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *acceptLabel = lv_label_create(acceptRow);
-    lv_label_set_text(acceptLabel, "Принимать платежи");
-    lv_obj_t *acceptSwitch = lv_switch_create(acceptRow);
-    if (config.walletAcceptPayments)
-        lv_obj_add_state(acceptSwitch, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(acceptSwitch, [](lv_event_t *event) {
-        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
-        auto *control = static_cast<lv_obj_t *>(lv_event_get_current_target(event));
-        auto &cfg = HorizonConfig::instance();
-        const bool previous = cfg.walletAcceptPayments;
-        cfg.walletAcceptPayments = lv_obj_has_state(control, LV_STATE_CHECKED);
-        if (!cfg.save()) {
-            cfg.walletAcceptPayments = previous;
-            if (previous)
-                lv_obj_add_state(control, LV_STATE_CHECKED);
-            else
-                lv_obj_remove_state(control, LV_STATE_CHECKED);
-            self->toast("Ошибка сохранения настроек кошелька");
-        }
-    }, LV_EVENT_VALUE_CHANGED, this);
+    const auto addToggle = [&](const char *name, bool enabled, lv_event_cb_t callback) {
+        auto *row = lv_obj_create(body);
+        HorizonTheme::stylePanel(row);
+        lv_obj_set_width(row, lv_pct(100));
+        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_label_set_text(lv_label_create(row), name);
+        auto *control = lv_switch_create(row);
+        if (enabled) lv_obj_add_state(control, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(control, callback, LV_EVENT_VALUE_CHANGED, this);
+    };
+    const auto &cfg = HorizonConfig::instance();
+    addToggle("Принимать платежи", cfg.walletAcceptPayments, [](lv_event_t *event) {
+        static_cast<HorizonUI *>(lv_event_get_user_data(event))->saveWalletToggle(event, false);
+    });
+    addToggle("Уведомления о переводах", cfg.walletNotifications, [](lv_event_t *event) {
+        static_cast<HorizonUI *>(lv_event_get_user_data(event))->saveWalletToggle(event, true);
+    });
 
     auto *historyTitle = lv_label_create(body);
     lv_label_set_text(historyTitle, "История операций");
@@ -389,6 +421,32 @@ void HorizonUI::buildWallet(void){
     walletHistoryOffset = 0;
     updateWalletHistory();
     refreshStatus();
+}
+
+void HorizonUI::saveWalletToggle(lv_event_t *event, bool notifications)
+{
+    auto *control = static_cast<lv_obj_t *>(lv_event_get_current_target(event));
+    auto &cfg = HorizonConfig::instance();
+    bool &option = notifications ? cfg.walletNotifications : cfg.walletAcceptPayments;
+    const bool previous = option;
+    option = lv_obj_has_state(control, LV_STATE_CHECKED);
+    if (cfg.save()) return;
+    option = previous;
+    if (previous) lv_obj_add_state(control, LV_STATE_CHECKED);
+    else lv_obj_remove_state(control, LV_STATE_CHECKED);
+    toast("Ошибка сохранения настроек кошелька");
+}
+
+void HorizonUI::updateWalletBalance()
+{
+    const auto &ledger = HzWallet::runtime().ledger();
+    const auto &cfg = HorizonConfig::instance();
+    char text[128];
+    snprintf(text, sizeof(text), "%llu %s", (unsigned long long)ledger.available(), cfg.walletCurrency);
+    lv_label_set_text(walletAvailableLabel, text);
+    snprintf(text, sizeof(text), "В резерве: %llu %s", (unsigned long long)ledger.reserved(), cfg.walletCurrency);
+    lv_label_set_text(walletReservedLabel, text);
+    walletDisplaySequence = ledger.state().sequence;
 }
 
 void HorizonUI::updateWalletHistory()

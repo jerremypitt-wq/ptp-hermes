@@ -10,7 +10,7 @@
 #include <vector>
 
 #define ILOG_INFO(...) ((void)0)
-#define ILOG_WARN(...) ((void)0)
+#define ILOG_WARN(...) do { if (false) std::printf(__VA_ARGS__); } while (0)
 #define HZ_NO_LINK "no link"
 constexpr int c_max_channels = 8;
 constexpr uint32_t kTimeSyncMinEpoch = 1704067200;

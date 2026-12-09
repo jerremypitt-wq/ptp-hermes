@@ -19,6 +19,11 @@ int main(){
  // to exercise transfers; production grants use the separate W5 grant path.
  State funded=sender.state();funded.balance=500;assert(ja.save(funded));assert(sender.load(ja.state()));
  Protocol a(sender),b(receiver);ProtocolReply reply{};WirePacket inbound{};
+ inbound=msg(Message::Probe,100,200,0);
+ assert(b.receive(inbound,100,200,reply,false)==ProtocolResult::NoResponse&&!reply.send);
+ assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled);
+ assert(reply.packet.type==Message::ProbeReply&&reply.packet.receiver==100&&sameId(reply.packet.id,inbound.id));
+ assert(receiver.state().balance==0&&receiver.state().entries[0].phase==Phase::Empty);
  assert(sender.prepareOutgoing(tx(),200,55)==Result::Ok);
  inbound=msg(Message::Ready,777,100);assert(a.receive(inbound,777,100,reply)==ProtocolResult::WrongPeer);
  inbound=msg(Message::Ready,200,100,56);assert(a.receive(inbound,200,100,reply)==ProtocolResult::WrongPeer);

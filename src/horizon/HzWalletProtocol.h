@@ -12,10 +12,22 @@ inline const Entry *findEntry(const State &state,const TxId &id) {
 class Protocol {
  public:
  explicit Protocol(Ledger &ledger):ledger_(ledger) {}
- ProtocolResult receive(const WirePacket &packet,uint32_t radioFrom,uint32_t localNode,ProtocolReply &reply) noexcept {
+ ProtocolResult receive(const WirePacket &packet,uint32_t radioFrom,uint32_t localNode,ProtocolReply &reply,
+                        bool acceptNewPayments = true) noexcept {
   reply=ProtocolReply{};
   if(!radioFrom||!localNode||packet.sender!=radioFrom||packet.receiver!=localNode||packet.sender==packet.receiver)
    return ProtocolResult::WrongPeer;
+  if (!ledger_.ready() || ledger_.state().owner != localNode) return ProtocolResult::StorageUncertain;
+  if (packet.type == Message::Probe) {
+   if (!acceptNewPayments || !ledger_.canReceiveNewPayment()) return ProtocolResult::NoResponse;
+   reply.packet = packet;
+   reply.packet.type = Message::ProbeReply;
+   reply.packet.sender = localNode;
+   reply.packet.receiver = radioFrom;
+   reply.send = true;
+   return ProtocolResult::Handled;
+  }
+  if (packet.type == Message::ProbeReply) return ProtocolResult::NoResponse;
   const Entry *known=findEntry(ledger_.state(),packet.id);
   if(packet.type!=Message::Prepare) {
    if(!known||known->amount!=packet.amount)
@@ -36,7 +48,9 @@ class Protocol {
   bool respond=true;
   switch(packet.type) {
    case Message::Prepare:
-    result=ledger_.acceptPrepare(packet.id,packet.sender,packet.amount);
+    result = (known || acceptNewPayments)
+        ? ledger_.acceptPrepare(packet.id,packet.sender,packet.amount)
+        : Result::NotReady;
     if(result==Result::Ok||result==Result::Duplicate) {
      const Entry *entry=findEntry(ledger_.state(),packet.id);
      if (entry->phase == Phase::Rejected) response = Message::Reject;

@@ -1108,6 +1108,7 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
 
     HzWallet::WirePacket packet{};
     if (!HzWallet::decodeWire(payload.bytes, payload.size, packet)) return false;
+    const auto &walletConfig = HorizonConfig::instance();
     const HzWallet::BootResult boot = HzWallet::runtime().open(ownNode);
     if (boot != HzWallet::BootResult::Ready) {
         ILOG_WARN("Horizon wallet: reject packet; ledger boot state=%u", (unsigned)boot);
@@ -1116,7 +1117,8 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
 
     HzWallet::ProtocolReply reply{};
     const HzWallet::ProtocolResult result =
-        HzWallet::runtime().protocol().receive(packet, payload.from, ownNode, reply);
+        HzWallet::runtime().protocol().receive(packet, payload.from, ownNode, reply,
+                                               walletConfig.walletAcceptPayments);
     if (reply.send) {
         uint8_t bytes[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};
         size_t used = 0;

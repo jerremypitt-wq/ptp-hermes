@@ -65,6 +65,19 @@ public:
         const uint64_t r = reserved();
         return r > state_.balance ? 0 : state_.balance - r;
     }
+    bool canReceiveNewPayment() const noexcept {
+        return incomingCapacity() > 0 && freeSlot() >= 0;
+    }
+    uint64_t incomingCapacity() const noexcept {
+        if (!ready()) return 0;
+        uint64_t capacity = kMaxBalance - state_.balance;
+        for (const auto &pending : state_.entries) {
+            if (pending.receiver != state_.owner || pending.phase != Phase::Prepared) continue;
+            if (pending.amount > capacity) return 0;
+            capacity -= pending.amount;
+        }
+        return capacity;
+    }
     Result prepareOutgoing(const TxId &id, uint32_t receiver, uint64_t amount) noexcept {
         if (!ready()) return Result::NotReady;
         if (!validId(id) || !receiver || receiver == state_.owner || !amount || amount > kMaxBalance)
@@ -96,13 +109,7 @@ public:
         int i = find(id);
         if (i >= 0) return match(state_.entries[i], sender, state_.owner, amount)
             ? Result::Duplicate : Result::Conflict;
-        uint64_t capacity = kMaxBalance - state_.balance;
-        for (const auto &pending : state_.entries) {
-            if (pending.receiver != state_.owner || pending.phase != Phase::Prepared) continue;
-            if (pending.amount > capacity) return Result::Overflow;
-            capacity -= pending.amount;
-        }
-        if (amount > capacity) return Result::Overflow;
+        if (amount > incomingCapacity()) return Result::Overflow;
         i = freeSlot(); if (i < 0) return Result::Full;
         State c = state_; c.entries[i] = Entry{id, sender, state_.owner, amount, Phase::Prepared};
         return persist(c); // PREPARED only; credit is on COMMIT

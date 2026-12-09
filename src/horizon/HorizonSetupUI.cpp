@@ -316,6 +316,34 @@ void HorizonUI::buildWallet(void){
  lv_obj_t*amount=lv_label_create(card);if(status==HzWallet::BootResult::Ready){char v[90];snprintf(v,sizeof(v),"%llu %s",(unsigned long long)HzWallet::runtime().ledger().available(),HorizonConfig::instance().walletCurrency);lv_label_set_text(amount,v);lv_obj_set_style_text_font(amount,HorizonTheme::fontBig(),LV_PART_MAIN);}
  else{lv_label_set_text(amount,"—");lv_obj_set_style_text_color(amount,gmColor(HorizonTheme::current().danger),LV_PART_MAIN);}
  if(error){lv_obj_t*e=lv_label_create(body);lv_label_set_text(e,error);lv_obj_set_width(e,lv_pct(100));lv_label_set_long_mode(e,LV_LABEL_LONG_WRAP);lv_obj_set_style_text_color(e,gmColor(HorizonTheme::current().danger),LV_PART_MAIN);refreshStatus();return;}
+    auto &config = HorizonConfig::instance();
+    lv_obj_t *acceptRow = lv_obj_create(body);
+    HorizonTheme::stylePanel(acceptRow);
+    lv_obj_set_width(acceptRow, lv_pct(100));
+    lv_obj_set_height(acceptRow, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(acceptRow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(acceptRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *acceptLabel = lv_label_create(acceptRow);
+    lv_label_set_text(acceptLabel, "Принимать платежи");
+    lv_obj_t *acceptSwitch = lv_switch_create(acceptRow);
+    if (config.walletAcceptPayments)
+        lv_obj_add_state(acceptSwitch, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(acceptSwitch, [](lv_event_t *event) {
+        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+        auto *control = static_cast<lv_obj_t *>(lv_event_get_current_target(event));
+        auto &cfg = HorizonConfig::instance();
+        const bool previous = cfg.walletAcceptPayments;
+        cfg.walletAcceptPayments = lv_obj_has_state(control, LV_STATE_CHECKED);
+        if (!cfg.save()) {
+            cfg.walletAcceptPayments = previous;
+            if (previous)
+                lv_obj_add_state(control, LV_STATE_CHECKED);
+            else
+                lv_obj_remove_state(control, LV_STATE_CHECKED);
+            self->toast("Ошибка сохранения настроек кошелька");
+        }
+    }, LV_EVENT_VALUE_CHANGED, this);
+
  lv_obj_t*h=lv_label_create(body);lv_label_set_text(h,"История операций");lv_obj_set_style_text_color(h,gmColor(HorizonTheme::current().accent),LV_PART_MAIN);
  const HzWallet::State&s=HzWallet::runtime().ledger().state();bool any=false;
  for(size_t i=0;i<HzWallet::kMaxTransactions;i++){const HzWallet::Entry&e=s.entries[i];if(e.phase==HzWallet::Phase::Empty)continue;any=true;lv_obj_t*row=lv_obj_create(body);HorizonTheme::stylePanel(row);lv_obj_set_width(row,lv_pct(100));lv_obj_set_height(row,LV_SIZE_CONTENT);lv_obj_set_style_pad_all(row,8,LV_PART_MAIN);

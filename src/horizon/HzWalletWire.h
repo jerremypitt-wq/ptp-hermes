@@ -8,7 +8,7 @@
 namespace HzWallet {
 static constexpr uint8_t kWireVersion=1;
 static constexpr size_t kWireBytes=38;
-enum class Message:uint8_t { Prepare=1,Ready=2,Commit=3,Receipt=4,FinalAck=5,Reject=6,StatusQuery=7 };
+enum class Message:uint8_t { Prepare=1,Ready=2,Commit=3,Receipt=4,FinalAck=5,Reject=6,StatusQuery=7, Probe=8, ProbeReply=9 };
 struct WirePacket { Message type=Message::Prepare; TxId id{}; uint32_t sender=0,receiver=0; uint64_t amount=0; };
 inline uint32_t wireCrc(const uint8_t *data,size_t size) {
  uint32_t crc=UINT32_MAX;
@@ -29,7 +29,11 @@ inline uint64_t wireGet64(const uint8_t *p) {
  return value;
 }
 inline bool validMessage(uint8_t type) {
- return type>=uint8_t(Message::Prepare)&&type<=uint8_t(Message::StatusQuery);
+ return type>=uint8_t(Message::Prepare)&&type<=uint8_t(Message::ProbeReply);
+}
+inline bool validWireAmount(Message type, uint64_t amount) {
+ if (type == Message::Probe || type == Message::ProbeReply) return amount == 0;
+ return amount && amount <= kMaxBalance;
 }
 inline bool encodeWire(const WirePacket &packet,uint8_t *out,size_t capacity,size_t &used) {
  used=0;
@@ -37,7 +41,7 @@ inline bool encodeWire(const WirePacket &packet,uint8_t *out,size_t capacity,siz
  for(uint8_t byte:packet.id.bytes) idBits|=byte;
  if(!out||capacity<kWireBytes||!validMessage(uint8_t(packet.type))||!idBits||
     !packet.sender||!packet.receiver||packet.sender==packet.receiver) return false;
- if(!packet.amount||packet.amount>kMaxBalance) return false;
+ if(!validWireAmount(packet.type, packet.amount)) return false;
  out[0]=kWireVersion;
  out[1]=uint8_t(packet.type);
  memcpy(out+2,packet.id.bytes,16);
@@ -60,7 +64,7 @@ inline bool decodeWire(const uint8_t *in,size_t size,WirePacket &out) {
  uint8_t idBits=0;
  for(uint8_t byte:packet.id.bytes) idBits|=byte;
  if(!idBits||!packet.sender||!packet.receiver||packet.sender==packet.receiver||
-    (!packet.amount||packet.amount>kMaxBalance)) return false;
+    !validWireAmount(packet.type, packet.amount)) return false;
  out=packet;
  return true;
 }

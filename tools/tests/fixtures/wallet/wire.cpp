@@ -10,4 +10,7 @@ int main(){WirePacket p{};p.type=Message::Prepare;p.id.bytes[0]=4;p.sender=11;p.
  p.amount=1;assert(encodeWire(p,b,sizeof(b),n));b[25]=0; b[26]=0;b[27]=0;b[28]=0;b[29]=0;b[30]=0;b[31]=0;b[32]=0;b[33]=0; // zero the encoded amount
  // Recompute CRC so the semantic amount check, not CRC, rejects the frame.
  wirePut32(b+34,wireCrc(b,34));assert(!decodeWire(b,n,q));
+ p.type=Message::Probe;p.amount=0;assert(encodeWire(p,b,sizeof(b),n));
+ assert(decodeWire(b,n,q)&&q.type==Message::Probe&&q.amount==0);
+ p.type=Message::ProbeReply;p.amount=1;assert(!encodeWire(p,b,sizeof(b),n));
 }

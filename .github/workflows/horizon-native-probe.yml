@@ -16,8 +16,6 @@ on:
       - src/horizon/HzSx1262RadioLibRx.*
       - src/horizon/HzNativeRxCompileProbe.cpp
       - native/**
-      - native-app/**
-      - variants/elecrow-adv-70/config.h
       - boards/elecrow-adv-s3.json
       - .github/workflows/horizon-native-probe.yml
   push:
@@ -73,17 +71,3 @@ jobs:
           test -f native/.pio/build/native-sx1262-rx-compile/firmware.elf
           echo 'Build-only diagnostics. No Hermes UI, Meshtastic, running radio, keys or storage. Not deployment images.'
 
-  native-app:
-    name: Independent CrowPanel 7 app (UNTESTED RF bring-up)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: python -m pip install 'platformio==6.1.19'
-      - name: Compile independent screen and SX1262 runtime
-        run: python -m platformio run -d native-app -e horizon-native-70
-      - name: State scope
-        run: echo 'Independent application build only. Fixed test frames, NO PRIVATE CHAT, no hardware test, no deployment package.'

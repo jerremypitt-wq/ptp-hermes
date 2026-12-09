@@ -20,6 +20,7 @@ SUITES = (
     ('test_wallet_wire_runtime.py', 'GERMES_WALLET_WIRE_SANITIZE'),
     ('test_wallet_ux_runtime.py', 'GERMES_WALLET_UX_SANITIZE'),
     ('test_wallet_grant_runtime.py', 'GERMES_WALLET_GRANT_SANITIZE'),
+    ('test_wallet_protocol_runtime.py', 'GERMES_WALLET_PROTOCOL_SANITIZE'),
 )
 
 

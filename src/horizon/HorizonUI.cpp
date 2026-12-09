@@ -1544,6 +1544,14 @@ void HorizonUI::cbBack(lv_event_t *e)
     case Screen::DOSSIER_EDIT:
         self->showDossier();
         break;
+    case Screen::DOSSIER:
+        if (self->dossierReturnToSettings) {
+            self->dossierReturnToSettings = false;
+            self->showSettings();
+        } else {
+            self->showMenu();
+        }
+        break;
     case Screen::MAP_FORM:
         self->showMap();
         break;

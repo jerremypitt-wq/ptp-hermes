@@ -292,6 +292,7 @@ class HorizonUI
     lv_obj_t *setDetailName = nullptr;
     lv_obj_t *setDetailKey = nullptr;
     bool displayDirty = false;
+    bool dossierReturnToSettings = false; // 3.5-inch Settings -> Dossier back-stack
     // Каналы: были ли реальные изменения имени/ключа на радио с момента
     // последнего вопроса про перезагрузку (спрашиваем только на выходе).
     bool channelsDirty = false;

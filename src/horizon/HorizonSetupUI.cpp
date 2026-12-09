@@ -978,6 +978,7 @@ void HorizonUI::settingsOpen(SetSel sel)
             return;
         case SetSel::DOSSIER:
             if (!HorizonConfig::instance().walletEnabled) { showDossier(); return; }
+            dossierReturnToSettings = !setTwoPane();
             openSetScreen(SetSel::DOSSIER, "Досье", "Персонаж игрока");
             buildDossier();
             return;

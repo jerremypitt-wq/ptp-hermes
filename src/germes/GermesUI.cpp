@@ -1284,7 +1284,8 @@ void GermesUI::buildMenu(void)
     // 8 плиток ровно заполняют сетку 4x2 (альбом) и 2x4 (книжная).
     static const TileDef tiles[8] = {
         {kGlyphGeneral, "Общий чат"}, {kGlyphGroup, "Подразделение"}, {kGlyphAnnounce, "Объявления"},
-        {kGlyphContacts, "Контакты"}, {kGlyphChats, "Открытые чаты"}, {kGlyphDossier, "Досье"},
+        {kGlyphContacts, "Контакты"}, {kGlyphChats, "Открытые чаты"},
+        {cfg.walletEnabled ? "" : kGlyphDossier, cfg.walletEnabled ? "Кошелёк" : "Досье"},
         {kGlyphSettings, "Настройки"}, {kGlyphMaps, "Карта"},
     };
 
@@ -1330,7 +1331,9 @@ void GermesUI::buildMenu(void)
 
         // Все темы: векторные значки не зависят от набора глифов.
         const int16_t glyphDy = m.compact ? (isPortrait() ? -16 : -12) : -26;
-        lv_obj_t *g = GermesTheme::icon(t, (GermesIcon::Id)(GermesIcon::GeneralChat + i),
+        lv_obj_t *g = GermesTheme::icon(t, (i == 5 && cfg.walletEnabled) ? GermesIcon::Wallet :
+            (i == 6 ? GermesIcon::Settings : (i == 7 ? GermesIcon::Maps :
+             (GermesIcon::Id)(GermesIcon::GeneralChat + i))),
                                       m.compact ? 22 : 34, p.accent);
         lv_obj_align(g, LV_ALIGN_CENTER, 0, glyphDy);
 
@@ -1428,7 +1431,8 @@ void GermesUI::cbTile(lv_event_t *e)
         self->showOpenChats();
         break;
     case 5:
-        self->showDossier();
+        if (cfg.walletEnabled) self->showWallet();
+        else self->showDossier();
         break;
     case 6:
         self->showSettings(); // вход свободный, под PIN только раздел «Мастер»

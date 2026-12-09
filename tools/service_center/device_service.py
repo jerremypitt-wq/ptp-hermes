@@ -189,3 +189,29 @@ def apply_rank_permissions(port, masks, timeout=25.0):
     if last_error:
         return False
     return False
+
+
+def apply_wallet_enabled(port, enabled, timeout=15.0):
+    """Persist profile visibility only; wallet funds and journal are untouched."""
+    import time
+    command = b"HZSC/1 WALLET " + (b"1" if enabled else b"0") + bytes([10])
+    deadline = time.monotonic() + max(1.0, float(timeout))
+    while time.monotonic() < deadline:
+        link = None
+        try:
+            link = _open_usb_service_port(port)
+            link.reset_input_buffer()
+            link.write(command); link.flush()
+            response_deadline = min(deadline, time.monotonic() + 1.0)
+            while time.monotonic() < response_deadline:
+                line = link.readline().strip()
+                if line == b"HZSC/1 WALLET OK": return True
+                if line.startswith(b"HZSC/1 WALLET "): return False
+        except Exception:
+            pass
+        finally:
+            if link is not None:
+                try: link.close()
+                except Exception: pass
+        time.sleep(0.25)
+    return False

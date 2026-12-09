@@ -19,6 +19,8 @@ class GermesConfig
     static constexpr uint8_t kPermPoiDeleteAny = 1u << 3;
     static constexpr uint8_t kKnownRankPermissions = 0x0F;
 
+    bool walletEnabled = false; // profile feature flag; independent of ledger state
+
     // --- Каналы чатов (индексы 0..7) ---
     uint8_t generalCh = 0;  // общий чат (primary)
     uint8_t groupCh = 1;    // чат подразделения (закрытый)

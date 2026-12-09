@@ -57,7 +57,7 @@ class Protocol {
     break;
    case Message::FinalAck:
     respond=false;
-    result=Result::Duplicate;
+    result=ledger_.acknowledgeIncoming(packet.id);
     break;
    case Message::Reject:
     respond=false;
@@ -85,7 +85,10 @@ class Protocol {
   }
   if(result==Result::StorageUncertain||!ledger_.ready()) return ProtocolResult::StorageUncertain;
   if(result!=Result::Ok&&result!=Result::Duplicate) {
-   if(!respond) return ProtocolResult::LedgerRejected;
+   // Only an initial PREPARE can be refused without implying that
+   // a previously accepted COMMIT did not credit the recipient.
+   if(!respond || packet.type!=Message::Prepare || known)
+    return ProtocolResult::LedgerRejected;
    response=Message::Reject;
   }
   if(respond) {

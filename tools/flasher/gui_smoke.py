@@ -100,6 +100,15 @@ def run(app):
         _require("copy-test" in app.diag_log.get("1.0", "end-1c") and
                  callable(app.copy_diagnostic_log) and callable(app.save_diagnostic_report),
                  "diagnostic log append/copy/save actions are unavailable")
+        app._diagnostic_select_all()
+        _require(bool(app.diag_log.tag_ranges("sel")),
+                 "diagnostic log select-all shortcut does not select report text")
+        app.copy_diagnostic_log()
+        _require("copy-test" in app.clipboard_get(),
+                 "diagnostic log copy action did not place report text on the clipboard")
+        if getattr(__import__("sys"), "frozen", False):
+            _require(app.run_diagnostics(),
+                     "frozen app full diagnostics did not validate its profiles, firmware and ports")
         app.show_page("overview")
         _require(app.pages["overview"].winfo_manager() == "grid",
                  "overview navigation did not activate its page")

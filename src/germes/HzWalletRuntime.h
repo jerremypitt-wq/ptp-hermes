@@ -5,12 +5,17 @@
 #include "germes/HzWalletProtocol.h"
 #if defined(ARCH_PORTDUINO)
 #include "PortduinoFS.h"
-#else
+#define HZ_WALLET_HAS_FILESYSTEM 1
+#elif defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
 #include "LittleFS.h"
+#define HZ_WALLET_HAS_FILESYSTEM 1
+#else
+#define HZ_WALLET_HAS_FILESYSTEM 0
 #endif
 #include <stdio.h>
 #include <string.h>
 namespace HzWallet {
+#if HZ_WALLET_HAS_FILESYSTEM
 class HorizonWalletSlots final : public WalletSlots {
 public:
     Read read(uint8_t slot, uint8_t *dst, size_t cap, size_t &used) noexcept override {

@@ -136,6 +136,12 @@ void buildShape(GermesIcon::Id id, Shape &s)
         s.line(0.32f, 0.46f, 0.68f, 0.46f, 0.07f);
         s.line(0.32f, 0.60f, 0.56f, 0.60f, 0.07f);
         break;
+    case GermesIcon::Wallet: // кошелёк
+        s.rect(0.10f, 0.28f, 0.80f, 0.54f, 0.09f);
+        s.line(0.10f, 0.40f, 0.90f, 0.40f, 0.07f);
+        s.rect(0.60f, 0.48f, 0.24f, 0.18f, 0.07f);
+        s.circle(0.72f, 0.57f, 0.025f, 0.06f, 8);
+        break;
     case GermesIcon::Settings: // шестерня
         s.circle(0.50f, 0.50f, 0.26f, 0.08f);
         s.circle(0.50f, 0.50f, 0.09f, 0.07f, 12);

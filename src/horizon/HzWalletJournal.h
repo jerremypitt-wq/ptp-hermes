@@ -7,13 +7,14 @@
 
 namespace HzWallet {
 static constexpr uint32_t kJournalMagic = UINT32_C(0x31575A48); // HZW1 LE
-static constexpr uint16_t kJournalVersion = 3;
-static constexpr size_t kLegacySnapshotBytes = 28 + kMaxTransactions * 33 + 4;
+static constexpr uint16_t kJournalVersion = 4;
+static constexpr size_t kLegacySnapshotBytes = 28 + kLegacyTransactions * 33 + 4;
 static constexpr size_t kEconomySnapshotBytes = kLegacySnapshotBytes + 8;
 static constexpr size_t kSnapshotBytes = kEconomySnapshotBytes + 4;
 static constexpr size_t kLegacyArchiveBytes = 49;
 static constexpr size_t kArchiveBytes = 57;
-static constexpr size_t kArchiveQuotaBytes = 128 * 1024;
+static constexpr size_t kArchiveQuotaBytes = kWalletQuotaBytes;
+static constexpr size_t kMaxSnapshotBytes = kWalletQuotaBytes / 3;
 static constexpr uint32_t kLegacyArchiveMagic = UINT32_C(0x31415a48);
 static constexpr uint32_t kArchiveMagic = UINT32_C(0x32415a48);
 
@@ -69,7 +70,9 @@ inline bool decodeArchive(uint32_t owner, uint32_t index, const uint8_t *bytes, 
 inline bool validState(const State&s){
  if(!s.owner||!s.economy||s.balance>kMaxBalance|| (s.archived && uint64_t(s.archived) * kLegacyArchiveBytes > kArchiveQuotaBytes))return false;
  uint64_t reserve=0, incoming=0;
- for(size_t i=0;i<kMaxTransactions;i++){
+ if (s.entries.size() < kLegacyTransactions ||
+     s.entries.size() > (kMaxSnapshotBytes - kSnapshotOverheadBytes) / kSnapshotEntryBytes) return false;
+ for(size_t i=0;i<s.entries.size();i++){
   const Entry&e=s.entries[i];if(e.phase==Phase::Empty)continue;
   uint8_t nonzero=0;for(uint8_t b:e.id.bytes)nonzero|=b;
   if(!nonzero||!e.sender||!e.receiver||(e.sender==e.receiver&&e.phase!=Phase::Granted)||!e.amount||e.amount>kMaxBalance)return false;
@@ -91,9 +94,10 @@ inline bool validState(const State&s){
  return reserve<=s.balance;
 }
 inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
- used=0;if(!out||cap<kSnapshotBytes||!validState(s))return false;
- memset(out,0,kSnapshotBytes);put32(out,kJournalMagic);put16(out+4,kJournalVersion);
- put16(out+6,uint16_t(kMaxTransactions));put32(out+8,s.owner);put64(out+12,s.balance);put64(out+20,s.sequence);
+ const size_t size = kSnapshotOverheadBytes + s.entries.size() * kSnapshotEntryBytes;
+ used=0;if(!out||cap<size||!validState(s))return false;
+ memset(out,0,size);put32(out,kJournalMagic);put16(out+4,kJournalVersion);
+ put16(out+6,uint16_t(s.entries.size()));put32(out+8,s.owner);put64(out+12,s.balance);put64(out+20,s.sequence);
  put64(out+28,s.economy);
  put32(out+36,s.archived);
  size_t pos=40;
@@ -101,23 +105,28 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
   out[pos++]=uint8_t(e.phase);memcpy(out+pos,e.id.bytes,kIdBytes);pos+=kIdBytes;
   put32(out+pos,e.sender);pos+=4;put32(out+pos,e.receiver);pos+=4;put64(out+pos,e.amount);pos+=8;
  }
- put32(out+pos,crc32(out,pos));used=pos+4;return used==kSnapshotBytes;
+ put32(out+pos,crc32(out,pos));used=pos+4;return used==size;
 }
 inline bool decodeSnapshot(const uint8_t*in,size_t n,State&out){
- if (!in || (n != kSnapshotBytes && n != kEconomySnapshotBytes && n != kLegacySnapshotBytes)) return false;
- const uint16_t version = n == kSnapshotBytes ? kJournalVersion : (n == kEconomySnapshotBytes ? 2 : 1);
- if (get32(in) != kJournalMagic || get16(in+4) != version ||
-     get16(in+6) != kMaxTransactions || get32(in+n-4) != crc32(in,n-4)) return false;
+ if (!in || n < kLegacySnapshotBytes || n > kMaxSnapshotBytes || get32(in) != kJournalMagic)
+  return false;
+ const uint16_t version = get16(in+4);
+ const size_t count = get16(in+6);
+ if (version < 1 || version > kJournalVersion || count < kLegacyTransactions ||
+     (version < kJournalVersion && count != kLegacyTransactions)) return false;
+ const size_t overhead = version == 1 ? 32 : (version == 2 ? 40 : kSnapshotOverheadBytes);
+ if (n != overhead + count * kSnapshotEntryBytes || get32(in+n-4) != crc32(in,n-4)) return false;
  State s{};s.owner=get32(in+8);s.balance=get64(in+12);s.sequence=get64(in+20);
  s.economy = version == 1 ? kLegacyEconomy : get64(in+28);
  s.archived = version >= 3 ? get32(in+36) : 0;
+ s.entries.resize(count);
  size_t pos = version == 1 ? 28 : (version == 2 ? 36 : 40);
  for(Entry&e:s.entries){
   e.phase=Phase(in[pos++]);memcpy(e.id.bytes,in+pos,kIdBytes);pos+=kIdBytes;
   e.sender=get32(in+pos);pos+=4;e.receiver=get32(in+pos);pos+=4;e.amount=get64(in+pos);pos+=8;
  }
  if(!validState(s))return false;
- out=s;
+ out=std::move(s);
  return true;
 }
 class WalletSlots {
@@ -129,6 +138,7 @@ public:
  virtual Write replace(uint8_t slot,const uint8_t*data,size_t size)noexcept=0;
  virtual ArchiveRead readArchive(uint32_t, uint32_t, Entry &) const noexcept { return ArchiveRead::Fault; }
  virtual bool canArchive(uint32_t) const noexcept { return false; }
+ virtual bool canGrow() const noexcept { return false; }
  virtual ArchiveWrite archive(uint32_t, uint32_t, const Entry &) noexcept { return ArchiveWrite::Full; }
 };
 class WalletJournal {
@@ -143,7 +153,7 @@ public:
   if((ra==WalletSlots::Read::Found&&!va)||(rb==WalletSlots::Read::Found&&!vb))return fail(Status::Corrupt);
   if(!va&&!vb){if(ra==WalletSlots::Read::Missing&&rb==WalletSlots::Read::Missing)return fail(Status::Uninitialized);return fail(Status::Corrupt);}
   if(va&&vb&&sa==sb)return fail(Status::Corrupt);
-  state_=(!vb||(va&&sa>sb))?a:b;
+  state_=(!vb||(va&&sa>sb))?std::move(a):std::move(b);
   Entry last{};
   if (state_.archived && slots_.readArchive(state_.owner,state_.archived-1,last)!=ArchiveRead::Found)
    return fail(Status::Corrupt);
@@ -163,15 +173,23 @@ public:
  bool save(const State&candidate)noexcept{
   if(status_!=Status::Ready||candidate.owner!=state_.owner||state_.sequence==UINT64_MAX)return false;
   State next=candidate;next.sequence=state_.sequence+1;
-  uint8_t bytes[kSnapshotBytes];size_t n=0;if(!encodeSnapshot(next,bytes,sizeof(bytes),n))return false;
+  std::vector<uint8_t> bytes(kSnapshotOverheadBytes + next.entries.size() * kSnapshotEntryBytes);
+  size_t n=0;if(!encodeSnapshot(next,bytes.data(),bytes.size(),n))return false;
   uint8_t target=uint8_t(1-active_);
-  if(slots_.replace(target,bytes,n)!=WalletSlots::Write::Durable)return fail(Status::Uncertain),false;
-  state_=next;active_=target;return true;
+  if(slots_.replace(target,bytes.data(),n)!=WalletSlots::Write::Durable)return fail(Status::Uncertain),false;
+  state_=std::move(next);active_=target;return true;
  }
 private:
  WalletSlots::Read readOne(uint8_t slot,State&out,bool&valid,uint64_t&seq)noexcept{
   uint8_t bytes[kSnapshotBytes];size_t n=0;auto r=slots_.read(slot,bytes,sizeof(bytes),n);
-  if(r==WalletSlots::Read::Found){valid=decodeSnapshot(bytes,n,out);if(valid)seq=out.sequence;}
+  if(r==WalletSlots::Read::Found) {
+   valid=decodeSnapshot(bytes,n,out);
+  } else if (r==WalletSlots::Read::TooLarge && n>sizeof(bytes) && n<=kMaxSnapshotBytes) {
+   std::vector<uint8_t> expanded(n);
+   r=slots_.read(slot,expanded.data(),expanded.size(),n);
+   if (r == WalletSlots::Read::Found) valid=decodeSnapshot(expanded.data(),n,out);
+  }
+  if(valid)seq=out.sequence;
   return r;
  }
  Status fail(Status s)noexcept{state_=State{};status_=s;return s;}

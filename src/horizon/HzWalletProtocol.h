@@ -125,7 +125,7 @@ class Protocol {
    reply.packet.id=packet.id;
    reply.packet.sender=localNode;
    reply.packet.receiver=radioFrom;
-   reply.packet.amount=known?known->amount:packet.amount;
+   reply.packet.amount=packet.amount;
    reply.packet.economy = packet.economy;
    reply.send=true;
   }
@@ -155,9 +155,10 @@ class Protocol {
   return true;
  }
  bool nextRetryPacket(size_t &cursor, uint32_t localNode, WirePacket &out) const noexcept {
-  for (size_t scanned = 0; scanned < kMaxTransactions; ++scanned) {
-   const size_t index = cursor % kMaxTransactions;
-   cursor = (index + 1) % kMaxTransactions;
+  const size_t slots = ledger_.state().entries.size();
+  for (size_t scanned = 0; scanned < slots; ++scanned) {
+   const size_t index = cursor % slots;
+   cursor = (index + 1) % slots;
    if (makeRetryPacket(ledger_.state().entries[index], localNode, out)) return true;
   }
   return false;

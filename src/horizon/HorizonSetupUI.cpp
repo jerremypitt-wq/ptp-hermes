@@ -434,7 +434,7 @@ void HorizonUI::updateWalletHistory()
     };
     const size_t pageEnd = walletHistoryOffset + pageSize;
     size_t index = 0;
-    for (size_t i = HzWallet::kMaxTransactions; i > 0 && index < pageEnd; --i) {
+    for (size_t i = state.entries.size(); i > 0 && index < pageEnd; --i) {
         const auto &entry = state.entries[i - 1];
         if (entry.phase == HzWallet::Phase::Empty) continue;
         if (index >= walletHistoryOffset) {

@@ -15,6 +15,7 @@ class JournalStateAdapter final:public DurableState{
   return journal_.slots().readArchive(owner, index, entry);
  }
  bool canArchive(uint32_t index) const noexcept override { return journal_.slots().canArchive(index); }
+ bool canGrow() const noexcept override { return journal_.slots().canGrow(); }
  ArchiveWrite archive(uint32_t owner, uint32_t index, const Entry &entry) noexcept override {
   return journal_.slots().archive(owner, index, entry);
  }

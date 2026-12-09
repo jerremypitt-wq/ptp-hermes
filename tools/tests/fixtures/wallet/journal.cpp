@@ -119,21 +119,21 @@ int main() {
  JournalStateAdapter quotaAdapter(quotaJournal);
  Ledger quota(quotaAdapter);
  assert(bootWallet(quotaJournal,100,quota)==BootResult::Ready);
- for (size_t i=0;i<kMaxTransactions;++i)
+ for (size_t i=0;i<kLegacyTransactions;++i)
   assert(quota.creditGrant(tx(uint8_t(i+1)),99,1,kLegacyEconomy)==Result::Ok);
  quotaFs.fail=true;
  assert(quota.creditGrant(tx(50),99,1,kLegacyEconomy)==Result::StorageUncertain);
  assert(quotaFs.historyCount==1);
  quotaFs.fail=false;
  assert(bootWallet(quotaJournal,100,quota)==BootResult::Ready);
- assert(quota.state().archived==0 && quota.state().balance==kMaxTransactions);
+ assert(quota.state().archived==0 && quota.state().balance==kLegacyTransactions);
  assert(quota.creditGrant(tx(50),99,1,kLegacyEconomy)==Result::Ok);
  assert(quota.creditGrant(tx(51),99,1,kLegacyEconomy)==Result::Ok);
- assert(quota.state().archived==2 && quota.state().balance==kMaxTransactions+2);
+ assert(quota.state().archived==2 && quota.state().balance==kLegacyTransactions+2);
  assert(bootWallet(quotaJournal,100,quota)==BootResult::Ready);
  assert(quota.creditGrant(tx(1),99,1,kLegacyEconomy)==Result::Duplicate);
  assert(quota.creditGrant(tx(52),99,1,kLegacyEconomy)==Result::Full);
- assert(quota.state().balance==kMaxTransactions+2);
+ assert(quota.state().balance==kLegacyTransactions+2);
  assert(quota.history(0,decoded.entries[0])==ArchiveRead::Found);
  assert(sameId(decoded.entries[0].id,tx(1)));
  quotaFs.history[1][12]^=1;
@@ -164,4 +164,32 @@ int main() {
  Entry marker{};
  assert(resetLedger.history(1,marker)==ArchiveRead::Found);
  assert(marker.phase==Phase::EventReset && marker.economy==43 && marker.amount==70);
+
+ struct VariableSlots final:WalletSlots {
+  std::vector<uint8_t> slots[2];
+  Read read(uint8_t slot, uint8_t *out, size_t cap, size_t &used) noexcept override {
+   used=slots[slot].size();
+   if (!used) return Read::Missing;
+   if (used>cap) return Read::TooLarge;
+   memcpy(out,slots[slot].data(),used);
+   return Read::Found;
+  }
+  Write replace(uint8_t slot, const uint8_t *bytes, size_t size) noexcept override {
+   slots[slot].assign(bytes,bytes+size);
+   return Write::Durable;
+  }
+  bool canGrow() const noexcept override { return true; }
+ };
+ VariableSlots allVariable;
+ WalletJournal allJournal(allVariable);
+ JournalStateAdapter allStore(allJournal);
+ Ledger allPending(allStore);
+ assert(bootWallet(allJournal,100,allPending)==BootResult::Ready);
+ for (size_t i=0;i<kLegacyTransactions+8;++i)
+  assert(allPending.acceptPrepare(tx(uint8_t(i+1)),200,1)==Result::Ok);
+ assert(bootWallet(allJournal,100,allPending)==BootResult::Ready);
+ assert(allPending.state().entries.size()==kLegacyTransactions+8);
+ assert(allPending.acceptCommit(tx(40))==Result::Ok);
+ assert(allPending.acceptCommit(tx(40))==Result::Duplicate);
+ assert(allPending.state().balance==1);
 }

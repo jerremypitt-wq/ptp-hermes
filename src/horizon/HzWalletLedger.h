@@ -2,14 +2,25 @@
 // Horizon wallet transaction core, W2. This is a policy/state-machine seam,
 // NOT yet wired to LittleFS, Meshtastic packets, PIN verification or LVGL.
 // A production backend must commit the complete candidate atomically and durably.
-#include <array>
+#include <utility>
+#include <vector>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 namespace HzWallet {
 static constexpr size_t kIdBytes = 16;
-static constexpr size_t kMaxTransactions = 32; // hot snapshot and legacy slot size
+static constexpr size_t kLegacyTransactions = 32;
+static constexpr size_t kWalletQuotaBytes = 128 * 1024;
+static constexpr size_t kArchiveChargeBytes = 57;
+static constexpr size_t kSnapshotEntryBytes = 33;
+static constexpr size_t kSnapshotOverheadBytes = 44;
+
+inline bool fitsWalletQuota(size_t activeSlots, uint32_t archived) noexcept {
+    // Two rollback generations and the in-progress replacement may coexist.
+    return uint64_t(archived) * kArchiveChargeBytes +
+           3 * (kSnapshotOverheadBytes + uint64_t(activeSlots) * kSnapshotEntryBytes) <= kWalletQuotaBytes;
+}
 static constexpr uint64_t kLegacyEconomy = 1;
 static constexpr uint64_t kMaxBalance = UINT64_C(0x7fffffffffffffff);
 
@@ -38,7 +49,7 @@ struct State {
     uint64_t sequence = 0;
     uint64_t economy = kLegacyEconomy;
     uint32_t archived = 0;
-    Entry entries[kMaxTransactions]{};
+    std::vector<Entry> entries = std::vector<Entry>(kLegacyTransactions);
 };
 enum class Write : uint8_t { Durable, Indeterminate };
 enum class ArchiveRead : uint8_t { Found, Missing, Fault };
@@ -50,6 +61,7 @@ public:
     virtual Write commit(const State &candidate) noexcept = 0;
     virtual ArchiveRead readArchive(uint32_t, uint32_t, Entry &) const noexcept { return ArchiveRead::Fault; }
     virtual bool canArchive(uint32_t) const noexcept { return false; }
+    virtual bool canGrow() const noexcept { return false; }
     virtual ArchiveWrite archive(uint32_t, uint32_t, const Entry &) noexcept { return ArchiveWrite::Full; }
 };
 enum class Result : uint8_t {
@@ -82,7 +94,9 @@ public:
     }
     bool canReceiveNewPayment() const noexcept {
         return incomingCapacity() > 0 &&
-               (freeSlot() >= 0 || (terminalSlot() >= 0 && store_.canArchive(state_.archived)));
+               (freeSlot() >= 0 || (terminalSlot() >= 0
+                   ? canAddHistory()
+                   : store_.canGrow() && fitsWalletQuota(state_.entries.size() + 1, state_.archived)));
     }
     uint64_t incomingCapacity() const noexcept {
         if (!ready()) return 0;
@@ -131,7 +145,7 @@ public:
         if (e.sender != state_.owner) return Result::Invalid;
         if (e.phase == Phase::Ready || e.phase == Phase::Settled) return Result::Duplicate;
         if (e.phase != Phase::Prepared) return Result::NotReady;
-        State c = state_; c.entries[i].phase = Phase::Ready; return persist(c);
+        State c = state_; c.entries[i].phase = Phase::Ready; return persist(std::move(c));
     }
     // Receiver's atomic credit + committed/dedupe record. Duplicate COMMIT
     // returns Duplicate and never adds money twice.
@@ -161,7 +175,7 @@ public:
         if (e.phase != Phase::Prepared || e.amount > kMaxBalance - state_.balance)
             return e.phase != Phase::Prepared ? Result::NotReady : Result::Overflow;
         State c = state_; c.balance += e.amount; c.entries[i].phase = Phase::Committed;
-        return persist(c); // credit and dedupe commit together
+        return persist(std::move(c)); // credit and dedupe commit together
     }
     // Sender receipt: debit and settled marker are one durable operation.
     Result settleReceipt(const TxId &id) noexcept {
@@ -172,7 +186,7 @@ public:
         if (e.phase == Phase::Settled) return Result::Duplicate;
         if (e.phase != Phase::Ready || e.amount > state_.balance) return Result::NotReady;
         State c = state_; c.balance -= e.amount; c.entries[i].phase = Phase::Settled;
-        return persist(c);
+        return persist(std::move(c));
     }
     Result acknowledgeIncoming(const TxId &id) noexcept {
         if (!ready()) return Result::NotReady;
@@ -182,7 +196,7 @@ public:
         if (e.phase == Phase::Settled) return Result::Duplicate;
         if (e.phase != Phase::Committed) return Result::NotReady;
         State c = state_; c.entries[i].phase = Phase::Settled;
-        return persist(c);
+        return persist(std::move(c));
     }
     Result rejectOutgoing(const TxId &id, uint32_t peer) noexcept {
         if (!ready()) return Result::NotReady;
@@ -194,7 +208,7 @@ public:
         // cannot prove that credit did not occur; retain the reservation.
         if (e.phase != Phase::Prepared) return Result::NotReady;
         State c = state_; c.entries[i].phase = Phase::Rejected;
-        return persist(c); // release reservation but retain the dedupe record
+        return persist(std::move(c)); // release reservation but retain the dedupe record
     }
     Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
         if (!ready()) return Result::NotReady;
@@ -236,7 +250,8 @@ public:
             if (history(i, existing) != ArchiveRead::Found) return Result::StorageUncertain;
             if (existing.economy == economy) return Result::Conflict;
         }
-        if (!store_.canArchive(state_.archived + required - 1)) return Result::Full;
+        if (!fitsWalletQuota(state_.entries.size(), state_.archived + required) ||
+            !store_.canArchive(state_.archived + required - 1)) return Result::Full;
         State candidate = state_;
         for (Entry &entry : candidate.entries) {
             if (entry.phase == Phase::Empty) continue;
@@ -250,9 +265,10 @@ public:
         if (store_.archive(state_.owner, candidate.archived, marker) != ArchiveWrite::Durable)
             return Result::StorageUncertain;
         ++candidate.archived;
+        candidate.entries.resize(kLegacyTransactions);
         candidate.economy = economy;
         if (!carry) candidate.balance = 0;
-        return persist(candidate);
+        return persist(std::move(candidate));
     }
     Result rejectIncoming(const TxId &id, uint32_t peer) noexcept {
         if (!ready()) return Result::NotReady;
@@ -264,7 +280,7 @@ public:
         if (entry.phase != Phase::Prepared) return Result::NotReady;
         State candidate = state_;
         candidate.entries[i].phase = Phase::Rejected;
-        return persist(candidate);
+        return persist(std::move(candidate));
     }
 private:
     static bool validId(const TxId &id) noexcept {
@@ -274,45 +290,56 @@ private:
         return e.sender == s && e.receiver == r && e.amount == a;
     }
     int find(const TxId &id) const noexcept {
-        for (size_t i=0;i<kMaxTransactions;++i)
+        for (size_t i=0;i<state_.entries.size();++i)
             if (state_.entries[i].phase != Phase::Empty && sameId(state_.entries[i].id,id))
                 return static_cast<int>(i);
         return -1;
     }
     int freeSlot() const noexcept {
-        for (size_t i=0;i<kMaxTransactions;++i)
+        for (size_t i=0;i<state_.entries.size();++i)
             if (state_.entries[i].phase == Phase::Empty) return static_cast<int>(i);
         return -1;
     }
     int terminalSlot() const noexcept {
-        for (size_t i = 0; i < kMaxTransactions; ++i)
+        for (size_t i = 0; i < state_.entries.size(); ++i)
             if (terminal(state_.entries[i].phase)) return static_cast<int>(i);
         return -1;
+    }
+    bool canAddHistory() const noexcept {
+        return fitsWalletQuota(state_.entries.size(), state_.archived + 1) && store_.canArchive(state_.archived);
     }
     Result insert(const Entry &entry, uint64_t credit = 0) noexcept {
         State candidate = state_;
         int i = freeSlot();
         if (i < 0) {
             i = terminalSlot();
-            if (i < 0 || !store_.canArchive(state_.archived)) return Result::Full;
-            Entry archived = state_.entries[i];
-            archived.economy = state_.economy;
-            const auto result = store_.archive(state_.owner, state_.archived, archived);
-            if (result == ArchiveWrite::Full) return Result::Full;
-            if (result != ArchiveWrite::Durable) return Result::StorageUncertain;
-            ++candidate.archived;
+            if (i >= 0) {
+                if (!canAddHistory()) return Result::Full;
+                Entry archived = state_.entries[i];
+                archived.economy = state_.economy;
+                const auto result = store_.archive(state_.owner, state_.archived, archived);
+                if (result == ArchiveWrite::Full) return Result::Full;
+                if (result != ArchiveWrite::Durable) return Result::StorageUncertain;
+                ++candidate.archived;
+            } else {
+                if (!store_.canGrow() || !fitsWalletQuota(state_.entries.size() + 1, state_.archived))
+                    return Result::Full;
+                i = static_cast<int>(candidate.entries.size());
+                candidate.entries.push_back({});
+            }
         }
         candidate.entries[i] = entry;
         candidate.balance += credit;
-        return persist(candidate);
+        return persist(std::move(candidate));
     }
-    Result persist(const State &candidate) noexcept {
+    Result persist(State next) noexcept {
         if (state_.sequence == UINT64_MAX) { fault_ = true; return Result::StorageUncertain; }
-        State next = candidate; next.sequence = state_.sequence + 1;
+        next.sequence = state_.sequence + 1;
         if (store_.commit(next) != Write::Durable) {
             fault_ = true; return Result::StorageUncertain;
         }
-        state_ = next; return Result::Ok;
+        state_ = std::move(next);
+        return Result::Ok;
     }
     DurableState &store_;
     State state_{};

@@ -45,7 +45,7 @@ public:
         // balance over a transiently unreadable ledger.
         if (!file) return Read::Error;
         const size_t size = (size_t)file.size();
-        if (size > cap) { file.close(); return Read::TooLarge; }
+        if (size > cap) { used = size; file.close(); return Read::TooLarge; }
         const size_t readBytes = file.read(dst, size);
         file.close();
         if (readBytes != size) return Read::Error;
@@ -73,11 +73,14 @@ public:
     }
 
     bool canArchive(uint32_t index) const noexcept override {
-        if (!archiveFits(index)) return false;
+        return archiveFits(index) && canGrow();
+    }
+
+    bool canGrow() const noexcept override {
 #if !defined(ARCH_PORTDUINO)
         // Keep flash space for replacements of both active snapshots, including
         // LittleFS metadata copy-on-write and a temporary record.
-        constexpr size_t reserve = 32 * 1024;
+        constexpr size_t reserve = kMaxSnapshotBytes + 32 * 1024;
         const size_t total = LittleFS.totalBytes();
         const size_t used = LittleFS.usedBytes();
         if (used > total || total - used < reserve) return false;

@@ -12,6 +12,9 @@
 #include <soc/soc.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef HORIZON_PACKET_LINK
+#include "horizon/HzWalletRuntime.h"
+#endif
 
 namespace {
 HWCDC serviceUsb;
@@ -27,8 +30,41 @@ void writeLine(const char *line)
     serviceUsb.flush();
 }
 
-void applyProfileSettings(const char *arguments)
+void applyProfileSettings(const char *arguments, bool replaceBalance = false)
 {
+#ifdef HORIZON_PACKET_LINK
+    auto &config = HorizonConfig::instance();
+    auto &wallet = HzWallet::runtime();
+    if (config.walletProfilePending && wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
+        writeLine("HZSC/1 PROFILE RECOVERY_PENDING\n");
+        return;
+    }
+    char token[33] = {};
+    unsigned long long balance = 0;
+    if (replaceBalance) {
+        const char *separator = strchr(arguments, ' ');
+        if (!separator || separator - arguments != 32 ||
+            strspn(arguments, "0123456789abcdef") != 32) {
+            writeLine("HZSC/1 PROFILE INVALID\n");
+            return;
+        }
+        memcpy(token, arguments, 32);
+        arguments = separator + 1;
+        const size_t digits = strspn(arguments, "0123456789");
+        if (!digits || digits > 19 || arguments[digits] != ' ') {
+            writeLine("HZSC/1 PROFILE INVALID\n");
+            return;
+        }
+        for (size_t i = 0; i < digits; ++i) balance = balance * 10 + (arguments[i] - '0');
+        arguments += digits + 1;
+    }
+#else
+    auto &config = HorizonConfig::instance();
+    if (replaceBalance) {
+        writeLine("HZSC/1 PROFILE UNSUPPORTED\n");
+        return;
+    }
+#endif
     static_assert(HorizonStrings::kRankCount == 4, "HZSC/1 PROFILE expects four ranks");
     unsigned masks[HorizonStrings::kRankCount] = {};
     char enabled = 0;
@@ -47,7 +83,33 @@ void applyProfileSettings(const char *arguments)
         }
     }
 
-    auto &config = HorizonConfig::instance();
+#ifdef HORIZON_PACKET_LINK
+    if (replaceBalance) {
+        if (wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
+            writeLine("HZSC/1 PROFILE WALLET_UNAVAILABLE\n");
+            return;
+        }
+        const auto nibble = [](char digit) { return digit <= '9' ? digit - '0' : digit - 'a' + 10; };
+        HzWallet::TxId id{};
+        for (size_t i = 0; i < sizeof(id.bytes); ++i)
+            id.bytes[i] = static_cast<uint8_t>((nibble(token[2 * i]) << 4) | nibble(token[2 * i + 1]));
+        const auto status = wallet.ledger().checkProfileBalance(id, balance);
+        if (status == HzWallet::Result::Duplicate) {
+            writeLine("HZSC/1 PROFILE OK\n");
+            return;
+        }
+        if (status != HzWallet::Result::Ok) {
+            writeLine(status == HzWallet::Result::NotReady ? "HZSC/1 PROFILE WALLET_BUSY\n" :
+                      status == HzWallet::Result::Full ? "HZSC/1 PROFILE WALLET_FULL\n" :
+                      "HZSC/1 PROFILE WALLET_REJECTED\n");
+            return;
+        }
+        strcpy(config.walletProfileOperation, token);
+        config.walletProfileBalance = balance;
+        config.walletProfileOwner = config.meshNode;
+        config.walletProfilePending = true;
+    }
+#endif
     uint8_t previousMasks[HorizonStrings::kRankCount];
     char previousCurrency[HorizonConfig::kWalletCurrencyBytes];
     memcpy(previousMasks, config.rankPermissions, sizeof(previousMasks));
@@ -62,9 +124,16 @@ void applyProfileSettings(const char *arguments)
         memcpy(config.rankPermissions, previousMasks, sizeof(previousMasks));
         strcpy(config.walletCurrency, previousCurrency);
         config.walletEnabled = previousEnabled;
+        config.walletProfilePending = false;
         writeLine("HZSC/1 PROFILE SAVE_ERROR\n");
         return;
     }
+#ifdef HORIZON_PACKET_LINK
+    if (replaceBalance && wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
+        writeLine("HZSC/1 PROFILE RECOVERY_PENDING\n");
+        return;
+    }
+#endif
     writeLine("HZSC/1 PROFILE OK\n");
 }
 
@@ -76,6 +145,10 @@ void handleCommand(void)
                  servicePanel, serviceVersion,
                  static_cast<unsigned long>(HorizonConfig::instance().meshNode));
         writeLine(response);
+        return;
+    }
+    if (!strncmp(commandLine, "HZSC/1 PROFILE_BALANCE ", 23)) {
+        applyProfileSettings(commandLine + 23, true);
         return;
     }
     if (!strncmp(commandLine, "HZSC/1 PROFILE ", 15)) {

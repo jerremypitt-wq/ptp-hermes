@@ -229,7 +229,7 @@ public:
         if (amount > incomingCapacity()) return Result::Overflow;
         return insert(Entry{id, issuer, state_.owner, amount, Phase::Granted}, amount);
     }
-    Result replaceProfileBalance(const TxId &id, uint64_t amount) noexcept {
+    Result checkProfileBalance(const TxId &id, uint64_t amount) const noexcept {
         if (!ready()) return Result::NotReady;
         if (!validId(id) || amount > kMaxBalance) return Result::Invalid;
         if (find(id) >= 0) return Result::Conflict;
@@ -242,6 +242,11 @@ public:
         for (const Entry &entry : state_.entries)
             if (entry.phase != Phase::Empty && !terminal(entry.phase)) return Result::NotReady;
         if (!canAddHistory()) return Result::Full;
+        return Result::Ok;
+    }
+    Result replaceProfileBalance(const TxId &id, uint64_t amount) noexcept {
+        const auto status = checkProfileBalance(id, amount);
+        if (status != Result::Ok) return status;
         State candidate = state_;
         const Entry marker{id, state_.owner, state_.owner, amount, Phase::ProfileBalance, state_.economy};
         const auto written = store_.archive(state_.owner, candidate.archived, marker);

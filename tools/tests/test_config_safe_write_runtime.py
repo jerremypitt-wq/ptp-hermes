@@ -81,6 +81,19 @@ int main() {
         HorizonConfig reboot;reboot.load();assert(reboot.brightness==99 && reboot.checkPin("1234"));
     }
     PortduinoFS=fs::FS{};HorizonConfig cfg;cfg.resetToDefaults();assert(cfg.save());
+    cfg.walletProfilePending = true;
+    cfg.walletProfileOwner = 0xfff00000u;
+    cfg.walletProfileBalance = INT64_MAX;
+    strcpy(cfg.walletProfileOperation, "0123456789abcdef0123456789abcdef");
+    assert(cfg.save());
+    HorizonConfig interrupted; interrupted.load();
+    assert(interrupted.walletProfilePending && interrupted.walletProfileOwner == cfg.walletProfileOwner);
+    assert(interrupted.walletProfileBalance == cfg.walletProfileBalance);
+    assert(!strcmp(interrupted.walletProfileOperation, cfg.walletProfileOperation));
+    interrupted.walletProfilePending = false;
+    assert(interrupted.save());
+    interrupted.load();
+    assert(!interrupted.walletProfilePending);
     auto before=*PortduinoFS.files.at("/horizon.cfg");
     strcpy(cfg.callsign,"name\nlockEnabled=0");assert(!cfg.save());
     assert(*PortduinoFS.files.at("/horizon.cfg")==before);

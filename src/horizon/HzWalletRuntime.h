@@ -3,6 +3,9 @@
 #ifdef HORIZON_UI
 #include "horizon/HzWalletStore.h"
 #include "horizon/HzWalletProtocol.h"
+#if defined(HORIZON_PACKET_LINK) && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+#include "horizon/HorizonConfig.h"
+#endif
 #if defined(ARCH_PORTDUINO)
 #include "PortduinoFS.h"
 #define HZ_WALLET_HAS_FILESYSTEM 1
@@ -131,6 +134,34 @@ private:
 class HorizonWalletRuntime {
 public:
     BootResult open(uint32_t owner) noexcept {
+        const auto status = openLedger(owner);
+#if defined(HORIZON_PACKET_LINK) && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+        auto &config = HorizonConfig::instance();
+        if (status == BootResult::Ready && config.walletProfilePending) {
+            if (config.walletProfileOwner != owner) return BootResult::IoError;
+            TxId id{};
+            for (size_t i = 0; i < sizeof(id.bytes); ++i) {
+                const auto top = config.walletProfileOperation[2 * i];
+                const auto bottom = config.walletProfileOperation[2 * i + 1];
+                id.bytes[i] = static_cast<uint8_t>((hexDigit(top) << 4) | hexDigit(bottom));
+            }
+            const auto result = ledger_.replaceProfileBalance(id, config.walletProfileBalance);
+            if (result != Result::Ok && result != Result::Duplicate) return BootResult::IoError;
+            config.walletProfilePending = false;
+            if (!config.save()) {
+                config.walletProfilePending = true;
+                return BootResult::IoError;
+            }
+        }
+#endif
+        return status;
+    }
+
+private:
+    static unsigned hexDigit(char digit) noexcept {
+        return digit <= '9' ? digit - '0' : digit - 'a' + 10;
+    }
+    BootResult openLedger(uint32_t owner) noexcept {
         if (!owner) return result_ = BootResult::NoOwner;
         if (owner_ == owner && result_ == BootResult::Ready && ledger_.ready()) return result_;
         uint64_t device = 0;
@@ -143,6 +174,7 @@ public:
         owner_ = owner;
         return result_ = bootWallet(journal_, owner, ledger_, device);
     }
+public:
     BootResult result() const noexcept { return result_; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Protocol &protocol() noexcept { return protocol_; }

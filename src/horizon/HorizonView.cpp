@@ -283,6 +283,12 @@ void HorizonView::task_handler(void)
         lastPeriodicBeaconMs = nowMs;
         announceDossier();
     }
+    const auto &walletConfig = HorizonConfig::instance();
+    if (walletConfig.walletProfilePending && ownNode == walletConfig.walletProfileOwner &&
+        (!lastWalletRetryMs || nowMs - lastWalletRetryMs >= 5000)) {
+        lastWalletRetryMs = nowMs;
+        HzWallet::runtime().open(ownNode);
+    }
     walletRecoverTick(nowMs);
 #if defined(HORIZON_PACKET_LINK) && (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50))
     HorizonUsbService::poll();

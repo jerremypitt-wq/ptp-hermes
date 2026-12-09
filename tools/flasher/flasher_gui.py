@@ -234,16 +234,21 @@ class FlashWorker(DeviceWorker):
 
 
 class ProfileTransferWorker(DeviceWorker):
-    def __init__(self, events, port, profile, masks):
+    def __init__(self, events, port, profile, masks, operation_id=None):
         super().__init__(events)
         self.port = port
         self.profile = profile
         self.masks = masks
+        self.operation_id = operation_id
 
     def go(self):
         self.q.put(("stage", "Перенос параметров профиля по USB…"))
         wallet = self.profile["wallet"]
-        apply_profile_settings(self.port, self.masks, wallet["enabled"], wallet["currencyLabel"])
+        apply_profile_settings(
+            self.port, self.masks, wallet["enabled"], wallet["currencyLabel"],
+            starting_balance=wallet["startingBalance"] if wallet["applyStartingBalance"] else None,
+            operation_id=self.operation_id,
+        )
         return True, f"Права и параметры кошелька профиля «{self.profile['name']}» перенесены."
 
 
@@ -1913,8 +1918,6 @@ class App(tk.Tk):
             return
         try:
             profile = self._profile_prepare_for_save()
-            if profile["wallet"]["applyStartingBalance"]:
-                raise ProfileError("Перенос с заменой баланса пока недоступен.")
             port, vid, _ = resolve_serial_port(
                 self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
                 auto_pick, selected_port_vid,
@@ -1925,7 +1928,16 @@ class App(tk.Tk):
             messagebox.showerror("Перенос профиля", str(error), parent=self)
             return
         self._set_busy(True)
-        self.worker = ProfileTransferWorker(self.q, port, profile, self._profile_rank_permission_masks())
+        masks = self._profile_rank_permission_masks()
+        operation_id = None
+        if profile["wallet"]["applyStartingBalance"]:
+            from uuid import uuid4
+
+            key = (port, tuple(masks), profile["wallet"])
+            previous = getattr(self, "_pending_profile_transfer", None)
+            operation_id = previous[1] if previous and previous[0] == key else uuid4().hex
+            self._pending_profile_transfer = (key, operation_id)
+        self.worker = ProfileTransferWorker(self.q, port, profile, masks, operation_id)
         self.worker.start()
 
     def _profile_export(self):
@@ -2218,6 +2230,8 @@ class App(tk.Tk):
                     self._set_busy(False)
                     finished_worker = self.worker
                     self.worker = None
+                    if ok and isinstance(finished_worker, ProfileTransferWorker) and finished_worker.operation_id:
+                        self._pending_profile_transfer = None
                     if ok and isinstance(finished_worker, FlashWorker):
                         self.refresh_ports()
                     self.status_var.set(msg)

@@ -24,6 +24,11 @@ class HorizonConfig
     char walletCurrency[kWalletCurrencyBytes] = "КР";
     bool walletAcceptPayments = true;
     bool walletNotifications = true;
+    // A profile write commits the settings and its pending ledger operation together.
+    char walletProfileOperation[33] = {};
+    uint64_t walletProfileBalance = 0;
+    uint32_t walletProfileOwner = 0;
+    bool walletProfilePending = false;
     bool walletEnabled = false; // profile feature flag; independent of ledger state
 
     // --- Каналы чатов (индексы 0..7) ---

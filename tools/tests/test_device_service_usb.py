@@ -68,7 +68,7 @@ class FakeSerial:
             self.lines.append(b"HZSC/1 RIGHTS OK" + CRLF)
         elif data.startswith(b"HZSC/1 WALLET "):
             self.lines.append(b"HZSC/1 WALLET OK" + CRLF)
-        elif data.startswith(b"HZSC/1 PROFILE "):
+        elif data.startswith((b"HZSC/1 PROFILE ", b"HZSC/1 PROFILE_BALANCE ")):
             self.lines.append(b"HZSC/1 PROFILE OK" + CRLF)
         return len(data)
 
@@ -126,6 +126,14 @@ class UsbServiceHandshake(unittest.TestCase):
         link = FakeSerial.instances[-1]
         self.assertEqual(link.writes, ["HZSC/1 PROFILE 0,0,3,15 1 Игровой жетон".encode("utf-8") + NL])
         self.assertTrue(link.closed)
+
+    def test_profile_transfer_encodes_zero_as_a_balance_replacement(self):
+        token = "0123456789abcdef0123456789abcdef"
+        with patch.dict(sys.modules, {"serial": self.module}):
+            device_service.apply_profile_settings(
+                "COM8", [0, 0, 3, 15], True, "КР", starting_balance=0, operation_id=token)
+        self.assertEqual(FakeSerial.instances[-1].writes,
+                         [f"HZSC/1 PROFILE_BALANCE {token} 0 0,0,3,15 1 КР\n".encode()])
 
     def test_profile_transfer_surfaces_firmware_storage_failure(self):
         class FailingSerial(FakeSerial):

@@ -222,7 +222,7 @@ def apply_wallet_enabled(port, enabled, timeout=15.0, *, currency_label=None):
     return False
 
 
-def apply_profile_settings(port, masks, enabled, currency_label, timeout=4.0):
+def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *, starting_balance=None, operation_id=None):
     """Apply supported profile settings in one firmware configuration write."""
     import time
     from .horizon_profiles import validate_wallet_currency
@@ -233,6 +233,15 @@ def apply_profile_settings(port, masks, enabled, currency_label, timeout=4.0):
     currency = validate_wallet_currency(currency_label).encode("utf-8")
     fields = ",".join(map(str, values))
     command = f"HZSC/1 PROFILE {fields} {int(enabled)} ".encode("ascii") + currency + b"\n"
+    if starting_balance is not None:
+        import re
+
+        if type(starting_balance) is not int or not 0 <= starting_balance <= (1 << 63) - 1:
+            raise ValueError("Недопустимый стартовый баланс")
+        if not isinstance(operation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", operation_id):
+            raise ValueError("Недопустимый идентификатор переноса")
+        prefix = f"HZSC/1 PROFILE_BALANCE {operation_id} {starting_balance} "
+        command = prefix.encode("ascii") + command[len(b"HZSC/1 PROFILE "):]
     link = _open_usb_service_port(port)
     try:
         link.reset_input_buffer()

@@ -39,7 +39,11 @@ class IHzRadioTx
     // закрытой сети обязан отдельно проверять доверие и не допускать downgrade.
     virtual HzTxResult sendDirectText(uint32_t peer, const HzTextOptions &options, const char *text) = 0;
     virtual HzTxResult sendPrivatePayload(uint32_t peer, uint8_t channel, uint8_t hopLimit,
-                                          const uint8_t *payload, size_t size) = 0;
+                                          const uint8_t *payload, size_t size)
+    {
+        (void)peer; (void)channel; (void)hopLimit; (void)payload; (void)size;
+        return HzTxResult::Rejected;
+    }
 
     // true означает только принятие нижним уровнем, не доставку получателям.
     virtual bool broadcastTime(uint8_t channel, uint8_t hopLimit, uint32_t epoch) = 0;

@@ -398,6 +398,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void handlePoiDelete(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify);
     void purgePoiRx(uint32_t now); // выкинуть несобранные старше таймаута
     bool handleTimeSync(const meshtastic_MeshPacket &p); // адаптер PRIVATE_APP, true = съеден
+    void walletRecoverTick(uint32_t nowMs); // восстановление незавершённых переводов по радио
     bool handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len); // GMT1
     uint32_t lastMsgRewriteMs = 0; // троттлинг перезаписи лога после ACK
     HzDossierBeaconGate dossierBeaconGate;

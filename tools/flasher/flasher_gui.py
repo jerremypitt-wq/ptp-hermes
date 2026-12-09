@@ -331,6 +331,7 @@ class App(tk.Tk):
             ("firmware", "▣   Прошивка"),
             ("profiles", "◈   Профили"),
             ("maps", "⌖   Карты"),
+            ("diagnostics", "◌   Диагностика"),
         ]
         for key, label in nav_items:
             button = ttk.Button(rail, text=label, style="Nav.TButton",
@@ -338,8 +339,6 @@ class App(tk.Tk):
             button.pack(fill=tk.X, padx=10, pady=3)
             self.nav_buttons[key] = button
         tk.Frame(rail, bg="#293740", height=1).pack(fill=tk.X, padx=16, pady=16)
-        ttk.Button(rail, text="◌   Диагностика", style="Nav.TButton",
-                   state=tk.DISABLED).pack(fill=tk.X, padx=10, pady=3)
         tk.Label(rail, text="HORIZON OS\nСервисная среда", justify=tk.LEFT,
                  bg="#111920", fg="#657783", font=("Segoe UI", 8)).pack(
                      side=tk.BOTTOM, anchor="w", padx=20, pady=20)
@@ -371,6 +370,7 @@ class App(tk.Tk):
         self.pages["firmware"] = ttk.Frame(self.page_host)
         self.pages["profiles"] = ttk.Frame(self.page_host)
         self.pages["maps"] = ttk.Frame(self.page_host)
+        self.pages["diagnostics"] = ttk.Frame(self.page_host)
         for page in self.pages.values():
             page.grid(row=0, column=0, sticky="nsew")
             page.grid_remove()
@@ -497,7 +497,177 @@ class App(tk.Tk):
 
         self._build_profile_page()
         self._build_map_page()
+        self._build_diagnostics_page()
         self.show_page("overview")
+
+    def _build_diagnostics_page(self):
+        page = self.pages["diagnostics"]
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(1, weight=1)
+
+        intro = ttk.Frame(page, style="Card.TFrame", padding=18)
+        intro.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        intro.columnconfigure(0, weight=1)
+        ttk.Label(intro, text="ПРОВЕРКА СИСТЕМЫ И УСТРОЙСТВА",
+                  style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(
+            intro,
+            text=("Диагностика проверяет встроенные прошивки и профили, "
+                  "доступность последовательных портов и среду приложения. "
+                  "Проверки не записывают данные на устройство."),
+            style="Muted.TLabel", wraplength=900, justify=tk.LEFT,
+        ).grid(row=1, column=0, sticky="ew", pady=(6, 12))
+        actions = ttk.Frame(intro)
+        actions.grid(row=2, column=0, sticky="ew")
+        ttk.Button(actions, text="Полная диагностика", style="Primary.TButton",
+                   command=self.run_diagnostics).pack(side=tk.LEFT)
+        ttk.Button(actions, text="Проверить порты",
+                   command=self.diagnostic_scan_ports).pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Button(actions, text="Проверить прошивки",
+                   command=self.diagnostic_check_firmware).pack(side=tk.LEFT, padx=(8, 0))
+        self.diagnostic_status_var = tk.StringVar(value="Диагностика ещё не запускалась")
+        ttk.Label(intro, textvariable=self.diagnostic_status_var,
+                  style="Muted.TLabel").grid(row=3, column=0, sticky="w", pady=(10, 0))
+
+        report = ttk.Frame(page, style="Card.TFrame", padding=14)
+        report.grid(row=1, column=0, sticky="nsew")
+        report.columnconfigure(0, weight=1)
+        report.rowconfigure(1, weight=1)
+        ttk.Label(report, text="ЖУРНАЛ ДИАГНОСТИКИ",
+                  style="Section.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 8))
+        self.diag_log = scrolledtext.ScrolledText(
+            report, wrap=tk.WORD, state=tk.DISABLED, height=18,
+            font=("Consolas", 9), bg="#10171d", fg="#d2dedf",
+            insertbackground="#ffffff", selectbackground="#285b66",
+            selectforeground="#ffffff", relief="flat", padx=12, pady=10,
+        )
+        self.diag_log.grid(row=1, column=0, sticky="nsew")
+        self.diag_log.bind("<Control-a>", self._diagnostic_select_all)
+        self.diag_log.bind("<Control-A>", self._diagnostic_select_all)
+        controls = ttk.Frame(report)
+        controls.grid(row=2, column=0, sticky="e", pady=(8, 0))
+        ttk.Button(controls, text="Копировать весь журнал",
+                   command=self.copy_diagnostic_log).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(controls, text="Сохранить отчёт…",
+                   command=self.save_diagnostic_report).pack(side=tk.LEFT)
+
+    def _diagnostic_append(self, message):
+        self.diag_log.configure(state=tk.NORMAL)
+        self.diag_log.insert(tk.END, str(message).rstrip() + "\\n")
+        self.diag_log.see(tk.END)
+        self.diag_log.configure(state=tk.DISABLED)
+
+    def _diagnostic_clear(self):
+        self.diag_log.configure(state=tk.NORMAL)
+        self.diag_log.delete("1.0", tk.END)
+        self.diag_log.configure(state=tk.DISABLED)
+
+    def _diagnostic_select_all(self, _event=None):
+        self.diag_log.tag_add(tk.SEL, "1.0", tk.END)
+        self.diag_log.mark_set(tk.INSERT, "1.0")
+        self.diag_log.see(tk.INSERT)
+        return "break"
+
+    def copy_diagnostic_log(self):
+        text = self.diag_log.get("1.0", "end-1c")
+        if not text:
+            self.diagnostic_status_var.set("Журнал пуст")
+            return
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update_idletasks()
+        self.diagnostic_status_var.set("Журнал скопирован в буфер обмена")
+
+    def save_diagnostic_report(self):
+        path = filedialog.asksaveasfilename(
+            parent=self, title="Сохранить диагностический отчёт",
+            defaultextension=".txt",
+            filetypes=[("Текстовые файлы", "*.txt"), ("Все файлы", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as stream:
+                stream.write(self.diag_log.get("1.0", "end-1c"))
+            self.diagnostic_status_var.set(f"Отчёт сохранён: {path}")
+        except OSError as error:
+            messagebox.showerror("Диагностика", f"Не удалось сохранить отчёт:\\n{error}",
+                                 parent=self)
+
+    def diagnostic_scan_ports(self):
+        self._diagnostic_append("[ПОРТЫ] Сканирование последовательных портов")
+        try:
+            ports, error = flasher.list_serial_ports()
+            if error:
+                self._diagnostic_append(f"[ОШИБКА] Не удалось получить список портов: {error}")
+                self.diagnostic_status_var.set("Ошибка при проверке портов")
+                return False
+            devices = [port for port in (ports or []) if getattr(port, "device", None)]
+            if not devices:
+                self._diagnostic_append("[ИНФО] Последовательные порты не обнаружены")
+            for port in devices:
+                self._diagnostic_append("[OK] " + flasher.describe(port))
+            self._diagnostic_append(f"[ИТОГ] Найдено портов: {len(devices)}")
+            self.diagnostic_status_var.set(f"Проверка портов завершена · {len(devices)}")
+            return True
+        except Exception as error:
+            self._diagnostic_append(f"[ОШИБКА] Сканирование портов: {error}")
+            self.diagnostic_status_var.set("Ошибка при проверке портов")
+            return False
+
+    def diagnostic_check_firmware(self):
+        self._diagnostic_append("[ПРОШИВКИ] Проверка встроенного каталога и SHA-256")
+        try:
+            entries = load_catalog()
+            panels = {entry.get("panel") for entry in entries}
+            for panel in ("35", "50"):
+                matches = [entry for entry in entries if entry.get("panel") == panel]
+                if matches:
+                    for entry in matches:
+                        self._diagnostic_append(
+                            f"[OK] Панель {panel}: {entry.get('version')} · {entry.get('filename')}")
+                else:
+                    self._diagnostic_append(f"[ОШИБКА] Для панели {panel} нет встроенной сборки")
+            if panels == {"35", "50"}:
+                self._diagnostic_append("[OK] Обе поддерживаемые панели представлены в каталоге")
+                self.diagnostic_status_var.set("Встроенные прошивки проверены · 3.5″ и 5″")
+                return True
+            self._diagnostic_append(f"[ОШИБКА] Набор панелей в каталоге: {sorted(str(x) for x in panels)}")
+            self.diagnostic_status_var.set("Каталог прошивок неполный")
+            return False
+        except (CatalogError, OSError, ValueError) as error:
+            self._diagnostic_append(f"[ОШИБКА] Каталог прошивок: {error}")
+            self.diagnostic_status_var.set("Ошибка каталога прошивок")
+            return False
+
+    def run_diagnostics(self):
+        self._diagnostic_clear()
+        self._diagnostic_append("HORIZON SERVICE CENTER — ДИАГНОСТИЧЕСКИЙ ОТЧЁТ")
+        self._diagnostic_append("Время: " + datetime.now().astimezone().isoformat(timespec="seconds"))
+        self._diagnostic_append(f"ОС: {sys.platform} · Python: {sys.version.split()[0]}")
+        self._diagnostic_append(f"Приложение: {'однофайловый EXE' if getattr(sys, 'frozen', False) else 'исходный запуск'}")
+        failures = 0
+
+        try:
+            profiles = builtin_profiles()
+            profile_ids = {profile["profileId"] for profile in profiles}
+            if not {"builtin.hermes", "builtin.horizon"}.issubset(profile_ids):
+                raise ProfileError("Отсутствует Hermes или Horizon")
+            self._diagnostic_append("[OK] Встроенные профили: " + ", ".join(
+                profile["name"] for profile in profiles))
+        except (OSError, ProfileError, ValueError) as error:
+            failures += 1
+            self._diagnostic_append(f"[ОШИБКА] Встроенные профили: {error}")
+
+        if not self.diagnostic_check_firmware():
+            failures += 1
+        if not self.diagnostic_scan_ports():
+            failures += 1
+        self._diagnostic_append("[ИТОГ] " + (
+            f"Обнаружено проблем: {failures}" if failures else "Критических проблем не обнаружено"))
+        self.diagnostic_status_var.set(
+            "Диагностика завершена · ошибок: " + str(failures))
+        return failures == 0
 
     def _build_map_page(self):
         from map_editor import MapEditor
@@ -520,6 +690,7 @@ class App(tk.Tk):
             "firmware": ("Прошивка", "Установка обновлений, обслуживание прошивки и данных устройства"),
             "profiles": ("Редактор профилей", "Настройка меню, оформления и стартового профиля ПДА"),
             "maps": ("Карты", "Единое рабочее пространство карт, этажей и общих точек"),
+            "diagnostics": ("Диагностика", "Проверка встроенных ресурсов, профилей и USB-подключения"),
         }
         title, subtitle = titles[page]
         self.page_title.configure(text=title)

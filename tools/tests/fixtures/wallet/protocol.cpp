@@ -58,6 +58,8 @@ int main(){
  assert(rejectedProtocol.receive(inbound,600,500,reply)==ProtocolResult::NoResponse);
  assert(rejectedSender.state().entries[0].phase==Phase::Rejected);
  assert(rejectedSender.available()==100);
+ assert(rejectedProtocol.receive(inbound,600,500,reply)==ProtocolResult::NoResponse);
+ assert(rejectedSender.available()==100);
 
  // Receiver status query replays READY/RECEIPT from durable phase, amount-bound.
  inbound=msg(Message::StatusQuery,100,200,55);

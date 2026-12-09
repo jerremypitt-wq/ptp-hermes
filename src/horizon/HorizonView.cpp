@@ -1157,6 +1157,7 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
     probe.type = HzWallet::Message::Probe;
     probe.sender = ownNode;
     probe.receiver = peer;
+    probe.economy = wallet.ledger().state().economy;
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
     esp_fill_random(probe.id.bytes, sizeof(probe.id.bytes));
 #endif
@@ -1184,7 +1185,8 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
     }
 
     if (packet.type == HzWallet::Message::ProbeReply) {
-        if (!HzWallet::matchesProbeReply(packet, walletRequest.id, walletRequest.peer, ownNode, payload.from) ||
+        if (packet.economy != HzWallet::runtime().ledger().state().economy ||
+            !HzWallet::matchesProbeReply(packet, walletRequest.id, walletRequest.peer, ownNode, payload.from) ||
             millis() - walletRequest.startedMs >= kWalletProbeTimeoutMs)
             return true;
         const WalletRequest request = walletRequest;
@@ -1195,7 +1197,7 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
             return true;
         }
         const HzWallet::WirePacket prepare{HzWallet::Message::Prepare, request.id, ownNode,
-                                           request.peer, request.amount};
+                                           request.peer, request.amount, packet.economy};
         queueWalletPacket(prepare, walletConfig.generalCh);
         if (ui) ui->toast("Перевод ожидает подтверждения");
         return true;

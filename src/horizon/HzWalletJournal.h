@@ -7,8 +7,9 @@
 
 namespace HzWallet {
 static constexpr uint32_t kJournalMagic = UINT32_C(0x31575A48); // HZW1 LE
-static constexpr uint16_t kJournalVersion = 1;
-static constexpr size_t kSnapshotBytes = 28 + kMaxTransactions * 33 + 4;
+static constexpr uint16_t kJournalVersion = 2;
+static constexpr size_t kLegacySnapshotBytes = 28 + kMaxTransactions * 33 + 4;
+static constexpr size_t kSnapshotBytes = kLegacySnapshotBytes + 8;
 
 inline void put16(uint8_t *p,uint16_t v){p[0]=uint8_t(v);p[1]=uint8_t(v>>8);}
 inline void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=uint8_t(v>>(8*i));}
@@ -20,7 +21,7 @@ inline uint32_t crc32(const uint8_t*p,size_t n){
  uint32_t c=UINT32_MAX;for(size_t i=0;i<n;i++){c^=p[i];for(unsigned b=0;b<8;b++)c=(c>>1)^((c&1)?UINT32_C(0xedb88320):0);}return c^UINT32_MAX;
 }
 inline bool validState(const State&s){
- if(!s.owner||s.balance>kMaxBalance)return false;
+ if(!s.owner||!s.economy||s.balance>kMaxBalance)return false;
  uint64_t reserve=0, incoming=0;
  for(size_t i=0;i<kMaxTransactions;i++){
   const Entry&e=s.entries[i];if(e.phase==Phase::Empty)continue;
@@ -46,7 +47,8 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  used=0;if(!out||cap<kSnapshotBytes||!validState(s))return false;
  memset(out,0,kSnapshotBytes);put32(out,kJournalMagic);put16(out+4,kJournalVersion);
  put16(out+6,uint16_t(kMaxTransactions));put32(out+8,s.owner);put64(out+12,s.balance);put64(out+20,s.sequence);
- size_t pos=28;
+ put64(out+28,s.economy);
+ size_t pos=36;
  for(const Entry&e:s.entries){
   out[pos++]=uint8_t(e.phase);memcpy(out+pos,e.id.bytes,kIdBytes);pos+=kIdBytes;
   put32(out+pos,e.sender);pos+=4;put32(out+pos,e.receiver);pos+=4;put64(out+pos,e.amount);pos+=8;
@@ -54,10 +56,13 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  put32(out+pos,crc32(out,pos));used=pos+4;return used==kSnapshotBytes;
 }
 inline bool decodeSnapshot(const uint8_t*in,size_t n,State&out){
- if(!in||n!=kSnapshotBytes||get32(in)!=kJournalMagic||get16(in+4)!=kJournalVersion||
-    get16(in+6)!=kMaxTransactions||get32(in+n-4)!=crc32(in,n-4))return false;
+ if (!in || (n != kSnapshotBytes && n != kLegacySnapshotBytes)) return false;
+ const bool legacy = n == kLegacySnapshotBytes;
+ if (get32(in) != kJournalMagic || get16(in+4) != (legacy ? 1 : kJournalVersion) ||
+     get16(in+6) != kMaxTransactions || get32(in+n-4) != crc32(in,n-4)) return false;
  State s{};s.owner=get32(in+8);s.balance=get64(in+12);s.sequence=get64(in+20);
- size_t pos=28;
+ s.economy = legacy ? kLegacyEconomy : get64(in+28);
+ size_t pos = legacy ? 28 : 36;
  for(Entry&e:s.entries){
   e.phase=Phase(in[pos++]);memcpy(e.id.bytes,in+pos,kIdBytes);pos+=kIdBytes;
   e.sender=get32(in+pos);pos+=4;e.receiver=get32(in+pos);pos+=4;e.amount=get64(in+pos);pos+=8;

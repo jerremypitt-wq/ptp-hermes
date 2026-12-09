@@ -24,6 +24,8 @@ int main(){
  assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled);
  assert(reply.packet.type==Message::ProbeReply&&reply.packet.receiver==100&&sameId(reply.packet.id,inbound.id));
  assert(receiver.state().balance==0&&receiver.state().entries[0].phase==Phase::Empty);
+ inbound.economy=42;
+ assert(b.receive(inbound,100,200,reply)==ProtocolResult::WrongPeer&&!reply.send);
  assert(sender.prepareOutgoing(tx(),200,55)==Result::Ok);
  inbound=msg(Message::Ready,777,100);assert(a.receive(inbound,777,100,reply)==ProtocolResult::WrongPeer);
  inbound=msg(Message::Ready,200,100,56);assert(a.receive(inbound,200,100,reply)==ProtocolResult::WrongPeer);

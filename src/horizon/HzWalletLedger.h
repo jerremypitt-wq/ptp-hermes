@@ -10,6 +10,7 @@
 namespace HzWallet {
 static constexpr size_t kIdBytes = 16;
 static constexpr size_t kMaxTransactions = 32; // fail closed; never evict dedupe IDs
+static constexpr uint64_t kLegacyEconomy = 1;
 static constexpr uint64_t kMaxBalance = UINT64_C(0x7fffffffffffffff);
 
 struct TxId { uint8_t bytes[kIdBytes]{}; };
@@ -28,6 +29,7 @@ struct State {
     uint32_t owner = 0;
     uint64_t balance = 0; // includes reserved outgoing until sender receipt
     uint64_t sequence = 0;
+    uint64_t economy = kLegacyEconomy;
     Entry entries[kMaxTransactions]{};
 };
 enum class Write : uint8_t { Durable, Indeterminate };
@@ -47,7 +49,7 @@ public:
     // Caller loads and validates the durable snapshot before construction use.
     // No implicit zero-balance initialization is provided.
     bool load(const State &state) noexcept {
-        if (!state.owner || state.balance > kMaxBalance) return false;
+        if (!state.owner || !state.economy || state.balance > kMaxBalance) return false;
         state_ = state; ready_ = true; fault_ = false; return true;
     }
     bool ready() const noexcept { return ready_ && !fault_; }

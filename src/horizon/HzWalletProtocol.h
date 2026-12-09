@@ -18,6 +18,7 @@ class Protocol {
   if(!radioFrom||!localNode||packet.sender!=radioFrom||packet.receiver!=localNode||packet.sender==packet.receiver)
    return ProtocolResult::WrongPeer;
   if (!ledger_.ready() || ledger_.state().owner != localNode) return ProtocolResult::StorageUncertain;
+  if (packet.economy != ledger_.state().economy) return ProtocolResult::WrongPeer;
   if (packet.type == Message::Probe) {
    if (!acceptNewPayments || !ledger_.canReceiveNewPayment()) return ProtocolResult::NoResponse;
    reply.packet = packet;
@@ -118,6 +119,7 @@ class Protocol {
    reply.packet.sender=localNode;
    reply.packet.receiver=radioFrom;
    reply.packet.amount=known?known->amount:packet.amount;
+   reply.packet.economy = packet.economy;
    reply.send=true;
   }
   if(result==Result::Ok||result==Result::Duplicate)
@@ -142,6 +144,7 @@ class Protocol {
   out.sender = localNode;
   out.receiver = peer;
   out.amount = entry.amount;
+  out.economy = ledger_.state().economy;
   return true;
  }
  bool nextRetryPacket(size_t &cursor, uint32_t localNode, WirePacket &out) const noexcept {

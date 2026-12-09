@@ -72,4 +72,31 @@ int main() {
  next.balance++;
  assert(!receiverRestart.save(next)&&receiverRestart.status()==WalletJournal::Status::Uncertain);
  assert(receiverRestart.state().owner==0);
+
+ // Load a v1 slot while preserving pending transfers and upgrade on first write.
+ MemSlots legacyFs;
+ uint8_t current[kSnapshotBytes]{};
+ assert(encodeSnapshot(afterRestart.state(),current,sizeof(current),used));
+ memcpy(legacyFs.bytes[0],current,28);
+ put16(legacyFs.bytes[0]+4,1);
+ memcpy(legacyFs.bytes[0]+28,current+36,kLegacySnapshotBytes-32);
+ put32(legacyFs.bytes[0]+kLegacySnapshotBytes-4,
+       crc32(legacyFs.bytes[0],kLegacySnapshotBytes-4));
+ legacyFs.present[0]=true;
+ legacyFs.sizes[0]=kLegacySnapshotBytes;
+ WalletJournal legacy(legacyFs);
+ assert(legacy.open()==WalletJournal::Status::Ready);
+ assert(legacy.state().economy==kLegacyEconomy && legacy.state().balance==500);
+ assert(legacy.state().entries[0].phase==Phase::Prepared && sameId(legacy.state().entries[0].id,tx(1)));
+ Adapter migrationAdapter(legacy);
+ Ledger migrated(migrationAdapter);
+ assert(migrated.load(legacy.state())&&migrated.reserved()==120);
+ legacyFs.fail=true;
+ assert(migrated.markReady(tx(1))==Result::StorageUncertain);
+ assert(legacy.open()==WalletJournal::Status::Ready && legacy.state().sequence==2);
+ legacyFs.fail=false;
+ assert(migrated.load(legacy.state())&&migrated.markReady(tx(1))==Result::Ok);
+ assert(legacyFs.sizes[0]==kLegacySnapshotBytes && legacyFs.sizes[1]==kSnapshotBytes);
+ assert(legacy.open()==WalletJournal::Status::Ready && legacy.state().sequence==3);
+ assert(legacy.state().balance==500 && legacy.state().entries[0].phase==Phase::Ready);
 }

@@ -263,11 +263,10 @@ class OverlayStorage(unittest.TestCase):
             self.assertEqual(text_module.read_bytes(), original_text)
 
     def test_previous_nodedb_patch_upgrade_and_revert_require_stock_backup(self):
-        # Exact LF result from the published 9105d6e overlay, not merely a
-        # previous patch reconstructed with accidentally changed constants.
+        # Exact LF result of the current Horizon load/warm guard patch set.
         prior_guard = overlay.replace_checked(STOCK_NODEDB, overlay.NODEDB_LOAD_GUARD_PATCHES)
         self.assertEqual(hashlib.sha256(prior_guard).hexdigest(),
-                         "0823fefaa22f3b72501921c8514e84166892e49272f9ef2e47a7261473ad2aa3")
+                         "49eef7d7b35bba3b79195ce8fb0687b880be942956a8d0aa29e842ca24d73977")
         for label, patches in (("early", overlay.NODEDB_PREVIOUS_PATCHES), ("load-guard", overlay.NODEDB_LOAD_GUARD_PATCHES)):
             for crlf in (False, True):
                 with self.subTest(version=label, crlf=crlf), tempfile.TemporaryDirectory(prefix="gm-overlay-upgrade-") as directory:

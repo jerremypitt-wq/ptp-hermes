@@ -135,6 +135,32 @@ BUZZ_PATCHES = ((b'void playTones(const ToneDuration *tone_durations, int size)\
     (void)size;
     return;
 #endif''', 1),)
+CHANNELS_SHA256 = "beccffcbb50e42c5075697d5522303a75357dfa7d64b80197c301b313df881f0"
+CHANNELS_PATCHES = (
+    (b'    strncpy(channelSettings.name, "", sizeof(channelSettings.name));',
+     b'''    strncpy(channelSettings.name, "", sizeof(channelSettings.name));
+#if defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50)
+    constexpr const char *names[] = {"GENERAL", "GROUP", "INFO"};
+    if (chIndex < sizeof(names) / sizeof(*names))
+        strncpy(channelSettings.name, names[chIndex], sizeof(channelSettings.name) - 1);
+    // Explicit USERPREFS_CHANNEL_n values below still take precedence.
+#endif''', 1),
+    (b'''#else
+    initDefaultChannel(0);
+#endif
+}
+
+void Channels::onConfigChanged()''',
+     b'''#elif defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50)
+    for (ChannelIndex index = 0; index < 3; ++index)
+        initDefaultChannel(index);
+#else
+    initDefaultChannel(0);
+#endif
+}
+
+void Channels::onConfigChanged()''', 1),
+)
 MOTION_SHA256 = "be5a357fe039b79f80fbc58b7c4f7446cd7ad282888fd31a086027c131665ff4"
 MOTION_PATCHES = ((b'#include "MotionSensor.h"',
                    b'#include "MotionSensor.h"\n#include "mesh/NodeDB.h" // config must not depend on optional telemetry includes', 1),)
@@ -1318,6 +1344,10 @@ def main():
     radio_items = ([prepare_managed(radio_variant, RADIO_VARIANT_SHA256, RADIO_VARIANT_PATCHES, revert=args.revert, previous=(PREVIOUS_RADIO_VARIANT_PATCHES, RADIO_FACTORY_V1_PATCHES))]
                    if os.path.exists(radio_variant) else [])
 
+    channels_cpp = os.path.join(fw, "src", "mesh", "Channels.cpp")
+    channel_items = ([prepare_managed(channels_cpp, CHANNELS_SHA256, CHANNELS_PATCHES, revert=args.revert)]
+                     if os.path.exists(channels_cpp) else [])
+
     buzz_cpp = os.path.join(fw, "src", "buzz", "buzz.cpp")
     buzz_items = ([prepare_managed(buzz_cpp, BUZZ_SHA256, BUZZ_PATCHES, revert=args.revert)]
                   if os.path.exists(buzz_cpp) else [])
@@ -1364,7 +1394,7 @@ def main():
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
         text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
-        for item in ui_items + rgb_items + motion_items + radio_items + buzz_items:
+        for item in ui_items + rgb_items + motion_items + radio_items + buzz_items + channel_items:
             revert_managed(item, args.dry_run)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
@@ -1419,7 +1449,7 @@ def main():
 
     for item in rgb_items:
         revert_managed(item, args.dry_run)
-    for item in ui_items + motion_items + radio_items + buzz_items:
+    for item in ui_items + motion_items + radio_items + buzz_items + channel_items:
         apply_managed(item, args.dry_run)
 
     total = 0

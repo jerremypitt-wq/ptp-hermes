@@ -672,7 +672,9 @@ class App(tk.Tk):
         radio.columnconfigure(2, weight=1)
         for column, title in enumerate(("Раздел", "Канал", "Имя в эфире", "Ключ")):
             ttk.Label(radio, text=title).grid(row=0, column=column, sticky="w", padx=4)
-        for index, label in enumerate(("Общий чат", "Группировка", "Объявления")):
+        for index, (label, default_name) in enumerate((
+            ("Общий чат", "GENERAL"), ("Группировка", "GROUP"), ("Объявления", "INFO")
+        )):
             row = index + 1
             slot = tk.StringVar(value=str(index))
             air_name = tk.StringVar()
@@ -683,6 +685,8 @@ class App(tk.Tk):
             ttk.Combobox(radio, textvariable=slot, state="readonly", width=4,
                          values=tuple(range(0 if index == 0 else 1, 8))).grid(row=row, column=1, padx=4)
             ttk.Entry(radio, textvariable=air_name).grid(row=row, column=2, sticky="ew", padx=4)
+            ttk.Label(radio, text=f"По умолчанию: {default_name}", style="Muted.TLabel").grid(
+                row=row, column=4, sticky="w", padx=4)
             ttk.Combobox(radio, textvariable=key, state="readonly", values=CHANNEL_KEYS).grid(
                 row=row, column=3, sticky="ew", padx=4)
         ports = ttk.Frame(card)

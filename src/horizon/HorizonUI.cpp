@@ -890,6 +890,8 @@ void HorizonUI::kbdShow(lv_obj_t *ta)
     if (ta && kbdTarget != ta) {
         kbdCaps = false;
         kbdShift = (ta == editName || ta == editCall || ta == chatInput) && !lv_textarea_get_text(ta)[0];
+        if (kbdShift && kbdLayout == 2)
+            kbdLayout = kbdPrevAlpha;
     }
     kbdTarget = ta;
     if (kbd && lv_obj_is_valid(kbd)) {

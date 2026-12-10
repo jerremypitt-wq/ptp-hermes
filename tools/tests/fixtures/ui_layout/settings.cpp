@@ -2,6 +2,7 @@
 #include <lvgl.h>
 #include <cassert>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include "horizon/HorizonSecurity.h"
 static uint32_t nowMs(){return 100;}
@@ -10,11 +11,19 @@ static bool twoPane=true;
 // @METRICS_FN@
 namespace HorizonBoard { using Metrics = ::Metrics; static Metrics metrics=metricsFor(800,480); const Metrics &ui() { return metrics; } }
 static int gStatusH(){return HorizonBoard::ui().statusH;} static int gHeaderH(){return HorizonBoard::ui().headerH;}
+static int gPad(){return HorizonBoard::ui().pad;}
 static int gInputH(){return HorizonBoard::ui().inputH;}
 static lv_color_t gmColor(uint32_t c){return lv_color_hex(c);}
-struct HorizonPalette { uint32_t panel2=0x202830,border=0x405060,text=0xffffff; };
+struct HorizonPalette { uint32_t panel2=0x202830,border=0x405060,text=0xffffff,ok=0x40ff60; };
+namespace HorizonIcon { enum Id { Battery, Radio }; }
 struct HorizonTheme {
     static const HorizonPalette &current(){ static HorizonPalette p;return p; }
+    static void styleHeader(lv_obj_t *){}
+    static lv_obj_t *icon(lv_obj_t *parent,HorizonIcon::Id,int size,uint32_t) {
+        auto *icon=lv_obj_create(parent);
+        lv_obj_set_size(icon,size,size);
+        return icon;
+    }
     static void styleKeyboard(lv_obj_t *){}
     static void styleList(lv_obj_t *o) { lv_obj_set_style_pad_all(o,0,0); lv_obj_set_style_border_width(o,0,0); }
     static void styleButton(lv_obj_t *,bool) {}
@@ -38,7 +47,7 @@ public:
 // @ENUMS@
     int width=800,height=480; int W(){return width;} int H(){return height;}
     bool isPortrait(){return height>width;}
-    Screen current=Screen::SETTINGS; bool chatIsChannel=false,kbdCaps=false,kbdShift=false; int kbdLayout=0;
+    Screen current=Screen::SETTINGS; bool chatIsChannel=false,kbdCaps=false,kbdShift=false; int kbdLayout=0,kbdPrevAlpha=1;
     lv_obj_t *chatList=nullptr,*chatInput=nullptr,*editName=nullptr,*editCall=nullptr;
     int16_t chatPaneX() const; void kbdShow(lv_obj_t *); void kbdHide();
     void kbdSetLayout(int){}
@@ -67,7 +76,12 @@ public:
         setNav=setPane=setContent=setBackRow=setApplyBtn=nullptr;
         setBrightness=setTheme=setTimeout=setOrientation=nullptr;toolNav=toolPane=nullptr;
     }
-    void addStatusBar(lv_obj_t *){} void addNavHeader(lv_obj_t *,const char *,const char *){}
+    lv_obj_t *stTime=nullptr,*stOnline=nullptr,*stUnread=nullptr,*stBattIcon=nullptr;
+    lv_obj_t *stLinkIcon=nullptr,*stBatt=nullptr,*stLink=nullptr;
+    lv_obj_t *addStatusBar(lv_obj_t *);
+    const char *testBattery = "73%";
+    void refreshStatus() { lv_label_set_text(stBatt, testBattery); lv_label_set_text(stLink, "MESH"); }
+    void addNavHeader(lv_obj_t *,const char *,const char *){}
     int redraws=0,toasts=0;
     void toast(const char *){++toasts;}
     static void cbThemeChanged(lv_event_t *);
@@ -104,6 +118,19 @@ int main(){
     lv_display_t *display=lv_display_create(800,480);
     HorizonUI ui; ui.scr=lv_screen_active();
     lv_obj_set_style_pad_all(ui.scr,0,0);
+    auto *status = ui.addStatusBar(ui.scr);
+    lv_obj_update_layout(ui.scr);
+    auto *batteryGroup = lv_obj_get_parent(ui.stBatt);
+    assert(lv_obj_get_parent(ui.stBattIcon) == batteryGroup);
+    assert(lv_obj_get_height(batteryGroup) >= lv_obj_get_height(ui.stBattIcon));
+    assert(lv_obj_get_height(batteryGroup) >= lv_obj_get_height(ui.stBatt));
+    assert(!strcmp(lv_label_get_text(ui.stBatt), "73%"));
+    ui.testBattery = "--%";
+    ui.refreshStatus();
+    lv_obj_update_layout(ui.scr);
+    assert(lv_obj_get_height(batteryGroup) > 0 && !strcmp(lv_label_get_text(ui.stBatt), "--%"));
+    lv_obj_delete(status);
+
     ui.setNavBuild();
     for(unsigned i=0;i<1000;++i){
         for(auto sel:{HorizonUI::SetSel::DISPLAY_SETTINGS,HorizonUI::SetSel::TIME,HorizonUI::SetSel::SOUND,HorizonUI::SetSel::MASTER}){
@@ -263,8 +290,9 @@ int main(){
                 assert(lv_obj_get_width(ui.chatList)==ui.width-x);
             }
             ui.chatInput = lv_textarea_create(ui.scr);
+            ui.kbdLayout = 2;
             ui.kbdShow(ui.chatInput);
-            assert(ui.kbdShift);
+            assert(ui.kbdShift && ui.kbdLayout == ui.kbdPrevAlpha);
             lv_textarea_set_text(ui.chatInput, "Draft");
             ui.kbdHide();
             ui.kbdShow(ui.chatInput);

@@ -22,6 +22,6 @@ source = source.replace('// @METRICS_FN@', metrics_fn)
 helpers=s[s.index('static uint8_t displayThemeCount()'):s.index('void HorizonUI::buildSettings')].split('static const char *displayThemeName', 1)[0]
 source=source.replace('// @METHODS@',items+'\n'+helpers+'\n'+'\n'.join(method(n) for n in ('cbSetNav','showMaster','setNavBuild','setNavSelect','setBody','addSetBackRow','settingsOpen','cbThemeChanged','cbSoundSet','cbSoundToggle','screenFor','cbLockToggle','cbLockTimeout')))
 source += '\n'.join(method(n,(ROOT/'src/horizon/HorizonToolsUI.cpp').read_text()) for n in ('beginToolScreen','ensureToolNav'))
-source += '\n'.join(method(n,(ROOT/'src/horizon/HorizonUI.cpp').read_text()) for n in ('kbdShow','kbdHide'))
+source += '\n'.join(method(n,(ROOT/'src/horizon/HorizonUI.cpp').read_text()) for n in ('kbdShow','kbdHide','addStatusBar'))
 source += method('chatPaneX',(ROOT/'src/horizon/HorizonChatUI.cpp').read_text())
 Path(sys.argv[1]).write_text(source)

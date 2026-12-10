@@ -232,4 +232,22 @@ int main(){
  inbound=reply.packet;assert(a.receive(inbound,201,101,reply)==ProtocolResult::Handled);
  inbound=reply.packet;assert(b.receive(inbound,101,201,reply)==ProtocolResult::NoResponse);
  assert(sender.state().balance==senderBalance-9 && receiver.state().balance==9);
+
+ // Complete another transfer on the same pair with a fresh probe ID.
+ TxId repeat{}; repeat.bytes[0]=0xfe;
+ assert(sender.prepareOutgoing(repeat,201,4,{},true)==Result::Ok);
+ inbound=msg(Message::Probe,101,201,0);
+ inbound.id=repeat;
+ assert(b.receive(inbound,101,201,reply)==ProtocolResult::Handled);
+ assert(matchesProbeReply(reply.packet,repeat,201,101,201,false));
+ assert(!matchesProbeReply(reply.packet,moved,201,101,201,false));
+ assert(sender.confirmProbe(repeat)==Result::Ok);
+ inbound=msg(Message::Prepare,101,201,4);
+ inbound.id=repeat;
+ assert(b.receive(inbound,101,201,reply)==ProtocolResult::Handled);
+ inbound=reply.packet;assert(a.receive(inbound,201,101,reply)==ProtocolResult::Handled);
+ inbound=reply.packet;assert(b.receive(inbound,101,201,reply)==ProtocolResult::Handled);
+ inbound=reply.packet;assert(a.receive(inbound,201,101,reply)==ProtocolResult::Handled);
+ inbound=reply.packet;assert(b.receive(inbound,101,201,reply)==ProtocolResult::NoResponse);
+ assert(sender.state().balance==senderBalance-13 && receiver.state().balance==13);
 }

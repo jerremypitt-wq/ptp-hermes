@@ -1224,7 +1224,7 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
     const auto &ledger = HzWallet::runtime().ledger();
     const uint64_t previousBalance = ledger.state().balance;
     const uint32_t now = getActTime();
-    const uint32_t completedAt = !timeUncertain() && now >= kTimeSyncMinEpoch && now < kTimeSyncMaxEpoch ? now : 0;
+    const uint32_t completedAt = !timeUncertain() && now > 1000000 ? now : 0;
     HzWallet::ProtocolReply reply{};
     const HzWallet::ProtocolResult result =
         HzWallet::runtime().protocol().receive(packet, payload.from, ownNode, reply,

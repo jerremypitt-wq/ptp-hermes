@@ -136,6 +136,12 @@ int main(){
     saveOk=false;HorizonUI::cbSetApplyChannelDetail(&event);
     assert(cfg.groupCh==1 && !view.refreshes && !view.channels && !ui.channelsDirty);
     saveOk=true;HorizonUI::cbSetApplyChannelDetail(&event);assert(cfg.groupCh==3 && view.refreshes==1 && view.channels==1);
+#if defined(HORIZON_PANEL_35)
+    assert(cfg.orientation == 1); // factory default is portrait
+#else
+    assert(cfg.orientation == 0);
+#endif
+    cfg.orientation = 0; // simulate an existing landscape setting before exercising rollback
     Object timeout,orientation;timeout.value=2;orientation.value=1;ui.setTimeout=&timeout;ui.setOrientation=&orientation;
     event.target=&timeout;
     saveOk=false;int changes=view.driver.changes;HorizonUI::cbSetApplyDisplay(&event);

@@ -22,6 +22,7 @@ class MapEditor(tk.Frame):
         self.dirty = False
         self.busy = False
         self.on_upload = on_upload
+        self.on_upload_zip = on_upload_zip
         self.scale = 0.75
         self.photo = None
         self.source = None
@@ -47,8 +48,8 @@ class MapEditor(tk.Frame):
         self.upload_btn = ttk.Button(bar, text="ЗАЛИТЬ КАРТЫ И ТОЧКИ НА ПДА", command=self.upload)
         self.upload_btn.pack(side=tk.RIGHT, padx=3)
         self.upload_zip_btn = None
-        if on_upload_zip:
-            self.upload_zip_btn = ttk.Button(bar, text="Загрузить ZIP данных…", command=on_upload_zip)
+        if self.on_upload_zip:
+            self.upload_zip_btn = ttk.Button(bar, text="Загрузить ZIP данных…", command=self.on_upload_zip)
             self.upload_zip_btn.pack(side=tk.RIGHT, padx=3)
 
         maps = ttk.Frame(self, padding=(8, 0, 8, 4))

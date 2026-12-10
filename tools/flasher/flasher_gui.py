@@ -10,6 +10,7 @@
 порт, журнал, очередь событий и базовый поток операций устройства.
 """
 import copy
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import faulthandler
 import hashlib
@@ -130,12 +131,34 @@ def map_transport(manifest, port, baud, vid, info=None):
     return info, transport
 
 
+@contextmanager
+def map_write_session(transport, port, expected):
+    try:
+        with transport.session():
+            try:
+                yield
+            except data_update.MapPatchRejected:
+                try:
+                    transport.restart_without_write()
+                except (OSError, RuntimeError) as reset_error:
+                    print(f"Перезапуск после отказа подготовки: {reset_error}")
+                raise
+    except data_update.MapPatchRejected as error:
+        # Probe only after the ROM loader has released the selected COM.
+        try:
+            running = probe_restarted_device(port, expected["panel"], expected)
+        except (OSError, ValueError):
+            running = None
+        status = "Запуск прежней прошивки подтверждён." if running else "Запуск прежней прошивки не подтверждён."
+        raise data_update.MapPatchRejected(f"{error} {status}") from error
+
+
 def upload_map_data(events, manifest, directory, selected, port, baud, vid):
     data_update.validate_manifest(manifest, directory)
     data_update.check_package_fits(manifest, directory)
-    _, transport = map_transport(manifest, port, baud, vid)
+    info, transport = map_transport(manifest, port, baud, vid)
     events.put(("progress", "marquee"))
-    with transport.session():
+    with map_write_session(transport, port, info):
         return data_update.update_device(
             manifest, directory, selected, port, baud,
             progress=lambda text: events.put(("stage", text)),
@@ -332,7 +355,7 @@ class MapUploadWorker(DeviceWorker):
         self.project.panel = info["panel"]
         self.project.validate()
         _, transport = map_transport({"chip": "esp32s3"}, self.port, self.baud, self.vid_hint, info)
-        with transport.session():
+        with map_write_session(transport, self.port, info):
             backup = editor_data.upload_project(
                 self.project, self.port, self.baud,
                 progress=lambda text: self.q.put(("stage", text)),

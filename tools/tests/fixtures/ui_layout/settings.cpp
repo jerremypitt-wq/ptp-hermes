@@ -252,7 +252,6 @@ int main(){
             assert(x==(ui.width==800 ? 240:0));
             for(int repeat=0;repeat<20;++repeat){
                 ui.kbdShow(nullptr);lv_obj_update_layout(ui.scr);
-                assert(lv_obj_get_x(ui.kbd)==x);
                 assert(lv_obj_get_x(ui.kbd)==0 && lv_obj_get_width(ui.kbd)==ui.width);
                 assert(lv_obj_get_y(ui.kbd)>=0);
                 assert(lv_obj_get_y(ui.kbd)+lv_obj_get_height(ui.kbd)==ui.height-gInputH());

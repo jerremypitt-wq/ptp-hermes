@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -139,6 +140,17 @@ class MapEditorTests(unittest.TestCase):
             self.assertEqual([name for name, _ in calls],
                              ["read-flash", "read-flash", "read-flash", "write-flash", "read-flash"])
             self.assertEqual(calls[1][1][calls[1][1].index("--before") + 1], "no-reset")
+            before_failed_upload = bytes(flash)
+            calls.clear()
+            with tempfile.TemporaryDirectory() as tmp, patch.object(
+                data_update, "patch_image", side_effect=ValueError("недостаточно места")
+            ):
+                with self.assertRaisesRegex(data_update.MapPatchRejected, "Запись не начата"):
+                    editor_data.upload_project(editor_data.MapProject(blank_jpg(), [sample_point()]),
+                                               "COM8", 921600, backup_dir=tmp)
+                self.assertEqual(next(Path(tmp).glob("*.bin")).read_bytes(), before_failed_upload)
+            self.assertEqual(bytes(flash), before_failed_upload)
+            self.assertTrue(calls and all(name == "read-flash" for name, _ in calls))
             checkfs, _ = data_update.mount_existing(bytes(flash), SIZE)
             try:
                 for name, body in (("/gmmap/my.csv", b"my points"),

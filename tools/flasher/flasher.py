@@ -15,6 +15,7 @@ import os
 from pathlib import PurePosixPath, PureWindowsPath
 import sys
 import tempfile
+import time
 
 from partition_table import BLOCK, find_data_partition, read_partition_table
 
@@ -570,7 +571,17 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
           f"--after {base[base.index('--after') + 1]}")
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
         path = os.path.join(tmp, "device-partitions.bin")
-        code, err = execute(base + ["read-flash", "0x8000", "0x1000", path])
+        read_command = base + ["read-flash", "0x8000", "0x1000", path]
+        code, err = execute(read_command)
+        if preentered_download and port_vid == VID_ESP_JTAG:
+            for delay in (0.25, 0.5):
+                if "write timeout" not in str(err).casefold():
+                    break
+                print("USB J2 ещё не готов после перехода в ROM. Повторяю только чтение таблицы.")
+                time.sleep(delay)
+                if os.path.exists(path):
+                    os.unlink(path)
+                code, err = execute(read_command)
         if err or code != 0:
             raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err,
                                  buttonless=preentered_download) +

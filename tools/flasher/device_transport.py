@@ -37,6 +37,13 @@ class EspToolTransport:
                 self._loader._port.close()
                 self._loader = None
 
+    def restart_without_write(self):
+        if self._loader is not None:
+            from esptool import reset_chip
+            reset_chip(self._loader, "watchdog-reset")
+        else:
+            self.run_checked(self.argv(after="watchdog-reset") + ["flash-id"], "Перезапуск ПДА")
+
     def run(self, argv):
         argv = list(argv)
         if not self.keep_uart_session:

@@ -603,6 +603,52 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("write-flash", write)
         self.assertEqual(write[write.index("--baud") + 1], "921600")
 
+    def test_native_rom_preflight_retries_only_the_read_after_write_timeout(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        calls = []
+
+        def run(argv):
+            calls.append(argv)
+            if len(calls) <= 2:
+                return None, "esptool: Write timeout"
+            return self.mock_esptool(argv)
+
+        with patch.object(flasher.time, "sleep"), patch.object(flasher, "run_esptool", side_effect=run):
+            self.assertEqual(flasher.program_firmware(manifest, "COM6", 921600, True,
+                                                    port_vid=flasher.VID_ESP_JTAG,
+                                                    preentered_download=True), (0, None))
+        self.assertEqual(len(calls), 4)
+        self.assertTrue(all("read-flash" in argv and "--erase-all" not in argv for argv in calls[:3]))
+        self.assertTrue(all(argv[argv.index("--before") + 1] == "no-reset" for argv in calls))
+        self.assertIn("write-flash", calls[-1])
+
+        with patch.object(flasher.time, "sleep"), patch.object(
+            flasher, "run_esptool", return_value=(None, "esptool: Write timeout")
+        ) as failed:
+            with self.assertRaisesRegex(RuntimeError, "запись запрещена"):
+                flasher.program_firmware(manifest, "COM6", 921600, True,
+                                         port_vid=flasher.VID_ESP_JTAG, preentered_download=True)
+        self.assertEqual(failed.call_count, 3)
+        self.assertTrue(all("read-flash" in call.args[0] for call in failed.call_args_list))
+
+    def test_map_patch_rejection_restarts_only_when_no_flash_write_was_attempted(self):
+        transport = Mock()
+        from contextlib import nullcontext
+        transport.session.return_value = nullcontext()
+        info = {"panel": "35", "node": "same"}
+        with patch.object(flasher_gui, "probe_restarted_device", return_value=info) as probe:
+            with self.assertRaisesRegex(flasher_gui.data_update.MapPatchRejected, "Запуск прежней прошивки подтверждён"):
+                with flasher_gui.map_write_session(transport, "COM6", info):
+                    raise flasher_gui.data_update.MapPatchRejected("недостаточно места")
+        transport.restart_without_write.assert_called_once_with()
+        probe.assert_called_once_with("COM6", "35", info)
+        transport.reset_mock()
+        with self.assertRaisesRegex(RuntimeError, "неопределённая запись"):
+            with flasher_gui.map_write_session(transport, "COM6", info):
+                raise RuntimeError("неопределённая запись")
+        transport.restart_without_write.assert_not_called()
+
     def test_serial_noise_still_refuses_write_and_erase(self):
         self.read_error = "Serial data stream stopped: Possible serial noise or corruption."
         result, output = self.cli("--baud", "921600")

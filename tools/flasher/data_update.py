@@ -20,6 +20,11 @@ from device_transport import EspToolTransport
 from partition_table import BLOCK, read_data_partition
 
 MIN_FREE_BLOCKS = 16  # 64 KiB для метаданных и дальнейшей работы ПДА
+
+
+class MapPatchRejected(RuntimeError):
+    """The backup is durable and no flash write has been attempted."""
+
 MAX_TABS = 4
 MAX_POINTS = 50
 # Публичная константа для старого редактора однокарточных проектов.
@@ -417,6 +422,9 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
             if progress:
                 progress("Обновление файлов в копии ФС...")
             patched.write_bytes(patch_image(original.read_bytes(), size, pkgdir, selected, manifest=m))
+        except Exception as e:
+            raise MapPatchRejected(f"{e}. Запись не начата. Резервная копия: {backup}.") from e
+        try:
             if progress:
                 progress("Запись только раздела данных...")
             _esptool(stay + ["write-flash", hex(offset), str(patched)], "Запись ФС", transport)

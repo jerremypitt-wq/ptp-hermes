@@ -126,7 +126,9 @@ def run_worker(_runner=fake_run, **kw):
     q = queue.Queue()
     flasher.run_esptool = _runner
     w = gui.FlashWorker(q, MANY, **kw)
-    with patch.object(gui, "request_rom_download", return_value=True):
+    with patch.object(gui, "request_rom_download", return_value=True), patch.object(
+        gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}
+    ):
         w.start()
         w.join(timeout=30)
     assert not w.is_alive(), "worker hung"

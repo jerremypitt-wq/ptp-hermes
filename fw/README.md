@@ -307,11 +307,10 @@ ESP_ERR_INVALID_STATE. Поэтому тест «нет влияния бесш�
 Это не MESHTASTIC_MINIMIZE_BUILD: PKI, Admin, сообщения, позиции и базовая
 DeviceTelemetry остаются. На RGB отключён штатный I2C-сканер Meshtastic,
 но GT911/STC/RTC Hermes работают через LGFX; MicroSD не поддерживается в
-радиопрофиле общего слота. Для профиля 3.5″ MAX17048 на J13 включён
-безусловно в firmware target header (и продублирован build flag в
-`fw/horizon_envs.ini`); сборка не должна молча исключать его из бинарника.
-На 5″/7″ датчик остаётся опциональным и включается через
-`HORIZON_EXTERNAL_MAX17048=1`.
+радиопрофиле общего слота. Драйвер внешнего MAX17048 на J13 включён для
+3,5″ и 5″ в firmware target header и `fw/horizon_envs.ini`. При отсутствии
+датчика обе панели продолжают запуск. На 7″ драйвер остаётся опцией
+`HORIZON_EXTERNAL_MAX17048=1`. См. [подключение и диагностику](../docs/MAX17048.md).
 Архитектура, список исключений, риски и проверка ELF:
 [docs/FIRMWARE_ARCHITECTURE.md](../docs/FIRMWARE_ARCHITECTURE.md).
 Прямая сборка старого базового upstream-env не равна этому профилю.

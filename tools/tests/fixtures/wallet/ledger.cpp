@@ -5,16 +5,18 @@
 using namespace HzWallet;
 struct Store : DurableState {
  State disk{}; bool fail=false;
- std::vector<std::array<uint8_t, kArchiveBytes>> history;
+ std::vector<std::vector<uint8_t>> history;
  ArchiveRead readArchive(uint32_t owner, uint32_t index, Entry &entry) const noexcept override {
    if (index >= history.size()) return ArchiveRead::Missing;
-   return decodeArchive(owner, index, history[index].data(), entry)
+   return decodeArchive(owner, index, history[index].data(), entry, history[index].size())
        ? ArchiveRead::Found : ArchiveRead::Fault;
  }
  ArchiveWrite archive(uint32_t owner, uint32_t index, const Entry &entry) noexcept override {
    if (index > history.size()) return ArchiveWrite::Fault;
    if (index == history.size()) history.emplace_back();
-   encodeArchive(owner, index, entry, history[index].data());
+   auto &record = history[index];
+   record.resize(kArchiveBytes);
+   record.resize(encodeArchive(owner, index, entry, record.data()));
    return ArchiveWrite::Durable;
  }
  bool canArchive(uint32_t) const noexcept override { return true; }

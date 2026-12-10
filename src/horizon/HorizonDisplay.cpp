@@ -39,6 +39,7 @@
 #include "horizon/HorizonBacklight.h"
 #include "horizon/HorizonI2cBus.h"
 #include "horizon/HorizonWakeGate.h"
+#include "horizon/HorizonTouchTap.h"
 #include "graphics/driver/LGFXDriver.h"
 #include "util/ILog.h"
 
@@ -105,6 +106,7 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
         if (this->touch) {
             lv_indev_set_user_data(this->touch, this);
             lv_indev_set_read_cb(this->touch, readWakeTouch);
+            touchTap.attach(this->touch);
             // Гейт требует повторного опроса после отпускания: на одном IRQ
             // GT911 подтверждение через 40 мс может больше не прийти.
             lv_indev_set_mode(this->touch, LV_INDEV_MODE_TIMER);
@@ -186,6 +188,7 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
             }
             data->state = LV_INDEV_STATE_RELEASED;
             data->point = self->lastTouch;
+            self->touchTap.sample(indev, *data, false);
             return;
         }
         if (self->wakeSession) {
@@ -193,6 +196,7 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
             // когда отпустят ВСЕ пальцы.
             data->state = LV_INDEV_STATE_RELEASED;
             data->point = self->lastTouch;
+            self->touchTap.sample(indev, *data, false);
             if (count == 0) {
                 self->wakeSession = false;
                 self->wakeGate.reset();
@@ -203,9 +207,11 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
         if (count)
             self->lastTouch = {(lv_coord_t)points[0].x, (lv_coord_t)points[0].y};
         data->point = self->lastTouch;
+        self->touchTap.sample(indev, *data, count == 1);
     }
 
     HorizonWakeGate wakeGate;
+    HorizonTouchTap touchTap;
     lv_point_t lastTouch = {0, 0};
     bool wakeSession = false;
 

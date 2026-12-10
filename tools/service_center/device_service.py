@@ -9,6 +9,10 @@ import threading
 import traceback
 
 
+class ServiceRejected(ValueError):
+    """A device-originated refusal or an unconfirmed USB service operation."""
+
+
 class QueueWriter:
     """File-like stdout/stderr sink that forwards text to the GUI queue."""
 
@@ -48,6 +52,18 @@ def resolve_serial_port(choice, auto_value, list_ports, auto_pick, parse_vid):
     return port, parse_vid(choice), ""
 
 
+def enter_uart_download(port, expected_panel, *, probe=None, request=None):
+    """Use a confirmed running firmware, or ask for an explicit manual ROM entry."""
+    info = (probe or probe_device_info)(port, timeout=1.5)
+    if not info:
+        raise ValueError("ПДА не ответил по USB-C. Для пустой платы или старой прошивки войди через BOOT+RESET и выбери ручной режим.")
+    if info["panel"] != expected_panel:
+        raise ValueError("ПДА сообщил другую модель панели. Запись запрещена.")
+    if not (request or request_rom_download)(port):
+        raise ValueError("ПДА не подтвердил переход в загрузчик через USB-C.")
+    return True
+
+
 class DeviceWorker(threading.Thread):
     """Common worker lifecycle for one exclusive device operation."""
 
@@ -72,6 +88,8 @@ class DeviceWorker(threading.Thread):
         sys.stdout = sys.stderr = QueueWriter(self.events)
         try:
             result = self.go()
+        except ServiceRejected as error:
+            result = (False, self.error_text(error))
         except Exception as error:  # noqa: BLE001 - all operation failures reach the UI
             self.events.put(("log", traceback.format_exc()))
             result = (False, self.error_text(error))
@@ -87,7 +105,7 @@ class DeviceWorker(threading.Thread):
 
 
 def _open_usb_service_port(port):
-    """Open native USB Serial/JTAG without toggling DTR/RTS reset lines."""
+    """Open the Horizon service on native USB or UART0 without a bootloader reset."""
     import serial
 
     link = serial.Serial()
@@ -248,12 +266,19 @@ def _send_service_frames(port, frames, reply_group, timeout):
                 details = {
                     "CATALOG_MISMATCH": "Звание или группировка отсутствует в профиле ПДА.",
                     "USE_DEVICE": "Баланс изменяется через раздел «Устройство».",
+                    "RADIO_NOT_READY": "Каналы радио ещё не загружены на ПДА.",
+                    "RADIO_REJECTED": "Радиомодуль отклонил запись канала.",
+                    "RADIO_UNCONFIRMED": "ПДА не подтвердил сохранение всех каналов. Проверь их перед повторной записью.",
                     "WALLET_BUSY": "На ПДА есть незавершённый перевод. Дождись его завершения.",
+                    "WALLET_NO_ID": "Радиомодуль ещё не сообщил идентификатор ПДА. Дождись запуска и повтори.",
+                    "WALLET_OWNER_MISMATCH": "Принадлежность кошелька этому ПДА не подтверждена. Сохрани данные и журнал диагностики для проверки техником. Без суммы можно применить данные персонажа.",
+                    "WALLET_STORAGE_ERROR": "ПДА не подтвердил доступ к хранилищу кошелька. Сохрани данные и открой «Диагностику» для проверки ошибки.",
+                    "WALLET_UNAVAILABLE": "Кошелёк на ПДА недоступен. Проверь сообщение на его экране. Без суммы можно применить данные персонажа.",
                     "RECOVERY_PENDING": "ПДА ещё завершает предыдущую запись баланса.",
                 }
-                raise ValueError(details.get(reason, f"ПДА отклонил операцию ({reason})."))
+                raise ServiceRejected(details.get(reason, f"ПДА отклонил операцию ({reason})."))
             else:
-                raise ValueError("ПДА не подтвердил операцию. Проверь USB и версию прошивки.")
+                raise ServiceRejected("ПДА не подтвердил операцию. Проверь USB и версию прошивки.")
         return 0
     finally:
         link.close()
@@ -293,7 +318,11 @@ def _device_text(text, label, *, allow_empty=False):
     return encoded.hex() or "-"
 
 
-def device_configuration_command(callsign, name, rank_id, group_id, channels, *, balance=None, operation_id=None):
+CHANNEL_KEYS = ("Без ключа", "Default", *(f"Simple{i}" for i in range(1, 11)),
+                "Не менять (текущий)")
+
+
+def device_configuration_command(callsign, name, rank_id, group_id, channels, *, balance=None, operation_id=None, radio=None):
     """Serialize a confirmed character setup for the currently installed catalog."""
     import re
 
@@ -313,7 +342,20 @@ def device_configuration_command(callsign, name, rank_id, group_id, channels, *,
     call = _device_text(callsign, "Позывной")
     character = _device_text(name, "Имя персонажа", allow_empty=True)
     mapping = ",".join(map(str, channels))
-    return f"HZSC/1 DEVICE_COMMIT {rank_id} {group_id} {mapping} {call} {character} {token} {amount}\n".encode("ascii")
+    fields = [rank_id, group_id, mapping, call, character, token, amount]
+    if radio is not None:
+        if len(set(channels)) != 3 or 0 in channels[1:]:
+            raise ValueError("Выбери разные каналы. Канал 0 доступен только для общего чата.")
+        if len(radio) != 3:
+            raise ValueError("Нужны настройки трёх радиоканалов.")
+        for name, key in radio:
+            encoded = _device_text(name, "Имя канала", allow_empty=True)
+            if encoded != "-" and len(encoded) > 22:
+                raise ValueError("Имя канала в эфире должно занимать до 11 байт UTF-8.")
+            if key is not None and (type(key) is not int or not 0 <= key <= 11):
+                raise ValueError("Выбери ключ канала.")
+            fields.append(f"{'-' if key is None else key}:{encoded}")
+    return ("HZSC/1 DEVICE_COMMIT " + " ".join(fields) + "\n").encode("ascii")
 
 
 def apply_device_configuration(port, command, timeout=8.0):

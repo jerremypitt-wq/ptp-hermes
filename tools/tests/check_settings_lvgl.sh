@@ -13,6 +13,11 @@ cmake -S "$work/lvgl" -B "$work/cmake" \
   -DCONFIG_LV_BUILD_DEMOS=OFF -DCONFIG_LV_BUILD_EXAMPLES=OFF \
   -DCMAKE_C_FLAGS='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined' >/dev/null
 cmake --build "$work/cmake" --target lvgl -j 4 >/dev/null
+# Replay tap, drift, swipe and inertial stopping through the real LVGL input path.
+"${CXX:-g++}" -std=c++17 -O1 -g -fno-pie -no-pie -fsanitize=address,undefined \
+  -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" -I "$ROOT/src" \
+  "$ROOT/tools/tests/fixtures/ui_layout/touch_tap.cpp" "$work/cmake/lib/liblvgl.a" -lm -o "$work/touch-tap"
+ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/touch-tap"
 # Generated Matrix fonts must match the real LVGL ABI, not a fake struct.
 for font in "$ROOT"/src/horizon/fonts/ui_font_matrix_*.c "$ROOT"/src/horizon/fonts/ui_font_gm_*.c; do
   "${CC:-gcc}" -std=c99 -Werror -fsyntax-only \

@@ -3,26 +3,44 @@
 
 #include "horizon/HorizonUsbService.h"
 #include "horizon/HorizonConfig.h"
+#include "horizon/HorizonStrings.h"
 #include "horizon/HzDossierProfileMap.h"
 #include "horizon/HzWalletDecimal.h"
 #include "horizon/HorizonProfileRuntime.h"
+#include <array>
+#include <string>
 #include <vector>
 #include <Arduino.h>
 
-#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
+#if defined(HORIZON_PANEL_50) || (defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1)
+#ifdef HORIZON_PANEL_50
+#include <HardwareSerial.h>
+#else
 #include <HWCDC.h>
+#endif
 #include <esp_system.h>
 #include <soc/rtc_cntl_reg.h>
 #include <soc/soc.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef HORIZON_PACKET_LINK
 #include "horizon/HzWalletRuntime.h"
+#include "horizon/HorizonView.h"
+#include "mesh/NodeDB.h"
+#if defined(HORIZON_PANEL_50)
+#include "SerialConsole.h"
+#include <freertos/FreeRTOS.h>
+#endif
 #endif
 
 namespace {
+#ifdef HORIZON_PANEL_50
+HardwareSerial &serviceUsb = Serial0;
+#else
 HWCDC serviceUsb;
-char commandLine[384];
+#endif
+char commandLine[512];
 bool discardCommand = false;
 size_t commandLength = 0;
 constexpr unsigned profileRestartDelayMs = 3000;
@@ -36,6 +54,64 @@ void writeLine(const char *line)
     serviceUsb.write(reinterpret_cast<const uint8_t *>(line), strlen(line));
     serviceUsb.flush();
 }
+
+#if defined(HORIZON_PANEL_50) && defined(HORIZON_PACKET_LINK)
+// UART0 has one writer. The console keeps its native USB destination and
+// mirrors complete lines to a bounded buffer for UART diagnostic requests.
+class UartLogMirror final : public Print {
+public:
+    static constexpr size_t lineSize = 192;
+
+    size_t write(uint8_t byte) override
+    {
+        Serial.write(byte);
+        portENTER_CRITICAL(&mutex_);
+        if (byte == '\n') {
+            if (used_) {
+                partial_[used_] = '\0';
+                memcpy(lines_[next_], partial_, used_ + 1);
+                next_ = (next_ + 1) % lineCount;
+                if (count_ < lineCount) ++count_;
+                used_ = 0;
+            }
+        } else if ((byte >= 32 || byte == 27) && used_ + 1 < lineSize) {
+            partial_[used_++] = static_cast<char>(byte);
+        }
+        portEXIT_CRITICAL(&mutex_);
+        return 1;
+    }
+
+    bool take(char (&line)[lineSize])
+    {
+        portENTER_CRITICAL(&mutex_);
+        const bool available = count_ != 0;
+        if (available) {
+            memcpy(line, lines_[(next_ + lineCount - count_) % lineCount], lineSize);
+            --count_;
+        }
+        portEXIT_CRITICAL(&mutex_);
+        return available;
+    }
+
+private:
+    static constexpr size_t lineCount = 16;
+    portMUX_TYPE mutex_ = portMUX_INITIALIZER_UNLOCKED;
+    char partial_[lineSize]{};
+    char lines_[lineCount][lineSize]{};
+    size_t used_ = 0, next_ = 0, count_ = 0;
+};
+
+UartLogMirror uartLog;
+
+void sendNextLogLine()
+{
+    char line[UartLogMirror::lineSize];
+    char frame[sizeof(line) + 16];
+    if (serviceUsb.availableForWrite() < static_cast<int>(sizeof(frame)) || !uartLog.take(line)) return;
+    const int size = snprintf(frame, sizeof(frame), "HZSC/1 LOG %s\n", line);
+    if (size > 0) serviceUsb.write(reinterpret_cast<const uint8_t *>(frame), static_cast<size_t>(size));
+}
+#endif
 
 std::vector<uint8_t> profileUpload;
 size_t profileReceived = 0;
@@ -98,7 +174,8 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
 {
     auto &config = HorizonConfig::instance();
 #ifdef HORIZON_PACKET_LINK
-    if (config.walletProfilePending && HzWallet::runtime().open(config.meshNode) != HzWallet::BootResult::Ready) {
+    if (config.walletProfilePending &&
+        HzWallet::runtime().open(serviceView ? serviceView->getMyNodeNum() : 0) != HzWallet::BootResult::Ready) {
         writeLine("HZSC/1 PROFILE RECOVERY_PENDING\n");
         return;
     }
@@ -200,15 +277,57 @@ bool resolveDeviceCatalog(const char *rankKey, const char *groupKey, uint8_t &ra
            HzDossierProfileMap::groupIndex(groupKey, group, catalog);
 }
 
+#ifdef HORIZON_PACKET_LINK
+HorizonView *serviceView = nullptr;
+struct RadioChange {
+    uint8_t slot = 0;
+    uint8_t key = 0xff;
+    char name[12]{};
+    bool change = false;
+};
+std::array<RadioChange, 3> pendingChannels{};
+std::string pendingDeviceSettings;
+uint32_t radioDeadline = 0, radioCheckAt = 0;
+
+bool decodeRadioChange(const char *token, uint8_t slot, RadioChange &change)
+{
+    const char *separator = strchr(token, ':');
+    if (!separator || separator - token > 2 || separator == token) return false;
+    change.slot = slot;
+    if (separator - token != 1 || token[0] != '-') {
+        if (strspn(token, "0123456789") != static_cast<size_t>(separator - token)) return false;
+        const unsigned key = strtoul(token, nullptr, 10);
+        if (key >= HorizonStrings::kSimpleKeyCount) return false;
+        change.key = static_cast<uint8_t>(key);
+    }
+    char name[40]{};
+    if (!decodeDeviceText(separator + 1, name, true) || strlen(name) >= sizeof(change.name))
+        return false;
+    strcpy(change.name, name);
+    change.change = change.key != 0xff || change.name[0] != 0;
+    return true;
+}
+
+bool radioChangeMatches(const meshtastic_Channel &channel, const RadioChange &change)
+{
+    if (!channel.has_settings || channel.role == meshtastic_Channel_Role_DISABLED ||
+        (change.name[0] && strcmp(channel.settings.name, change.name) != 0))
+        return false;
+    if (change.key == 0xff) return true;
+    if (!change.key) return channel.settings.psk.size == 0;
+    return channel.settings.psk.size == 1 && channel.settings.psk.bytes[0] == change.key;
+}
+#endif
+
 void applyDeviceSettings(const char *arguments)
 {
     char rankKey[64] = {}, groupKey[64] = {}, callHex[79] = {}, nameHex[79] = {}, token[33] = {}, amount[21] = {};
     unsigned general = 0, groupChannel = 0, announcements = 0;
-    char extra;
+    int parsedLength = 0;
     uint8_t rank = 0, group = 0;
     char callsign[40], characterName[40];
-    if (sscanf(arguments, "%63s %63s %u,%u,%u %78s %78s %32s %20s%c", rankKey, groupKey,
-               &general, &groupChannel, &announcements, callHex, nameHex, token, amount, &extra) != 9 ||
+    if (sscanf(arguments, "%63s %63s %u,%u,%u %78s %78s %32s %20s%n", rankKey, groupKey,
+               &general, &groupChannel, &announcements, callHex, nameHex, token, amount, &parsedLength) != 9 ||
         general > 7 || groupChannel > 7 || announcements > 7 ||
         !decodeDeviceText(callHex, callsign, false) || !decodeDeviceText(nameHex, characterName, true)) {
         writeLine("HZSC/1 DEVICE INVALID\n");
@@ -223,8 +342,9 @@ void applyDeviceSettings(const char *arguments)
     const bool replaceBalance = strcmp(amount, "-") != 0;
 #ifdef HORIZON_PACKET_LINK
     uint64_t balance = 0;
+    const uint32_t localNode = serviceView ? serviceView->getMyNodeNum() : 0;
     auto &wallet = HzWallet::runtime();
-    if (config.walletProfilePending && wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
+    if (config.walletProfilePending && wallet.open(localNode) != HzWallet::BootResult::Ready) {
         writeLine("HZSC/1 DEVICE RECOVERY_PENDING\n");
         return;
     }
@@ -234,8 +354,11 @@ void applyDeviceSettings(const char *arguments)
             writeLine("HZSC/1 DEVICE INVALID\n");
             return;
         }
-        if (wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
-            writeLine("HZSC/1 DEVICE WALLET_UNAVAILABLE\n");
+        const auto opened = wallet.open(localNode);
+        if (opened != HzWallet::BootResult::Ready) {
+            writeLine(opened == HzWallet::BootResult::OwnerMismatch ? "HZSC/1 DEVICE WALLET_OWNER_MISMATCH\n" :
+                      opened == HzWallet::BootResult::NoOwner ? "HZSC/1 DEVICE WALLET_NO_ID\n" :
+                      "HZSC/1 DEVICE WALLET_STORAGE_ERROR\n");
             return;
         }
         HzWallet::TxId id{};
@@ -259,6 +382,52 @@ void applyDeviceSettings(const char *arguments)
         return;
     }
 #endif
+    if (arguments[parsedLength]) {
+#ifdef HORIZON_PACKET_LINK
+        const char *radio = arguments + parsedLength;
+        char tokens[3][27]{};
+        int end = 0;
+        const std::array<unsigned, 3> slots{general, groupChannel, announcements};
+        std::array<RadioChange, 3> changes{};
+        if (*radio != ' ' || sscanf(radio, " %26s %26s %26s%n", tokens[0], tokens[1], tokens[2], &end) != 3 ||
+            radio[end] || !groupChannel || !announcements || general == groupChannel ||
+            general == announcements || groupChannel == announcements) {
+            writeLine("HZSC/1 DEVICE INVALID\n");
+            return;
+        }
+        bool changesNeeded = false;
+        for (size_t i = 0; i < changes.size(); ++i) {
+            auto &change = changes[i];
+            if (!decodeRadioChange(tokens[i], slots[i], change)) {
+                writeLine("HZSC/1 DEVICE INVALID\n");
+                return;
+            }
+            if (!change.change) continue;
+            const auto *channel = serviceView ? serviceView->radioChannel(change.slot) : nullptr;
+            if (!channel) {
+                writeLine("HZSC/1 DEVICE RADIO_NOT_READY\n");
+                return;
+            }
+            changesNeeded = true;
+        }
+        if (changesNeeded) {
+            for (const auto &change : changes)
+                if (change.change && !serviceView->applyChannelSettings(
+                        change.slot, change.name[0] ? change.name : nullptr, change.key)) {
+                    writeLine("HZSC/1 DEVICE RADIO_REJECTED\n");
+                    return;
+                }
+            pendingChannels = changes;
+            pendingDeviceSettings.assign(arguments, parsedLength);
+            radioCheckAt = millis() + 150;
+            radioDeadline = millis() + 4000;
+            return;
+        }
+#else
+        writeLine("HZSC/1 DEVICE RADIO_NOT_READY\n");
+        return;
+#endif
+    }
     const uint8_t previousRank = config.rank, previousGroup = config.group;
     const uint8_t previousGeneral = config.generalCh, previousGroupChannel = config.groupCh;
     const uint8_t previousAnnouncements = config.announceCh;
@@ -276,7 +445,7 @@ void applyDeviceSettings(const char *arguments)
     if (replaceBalance) {
         strcpy(config.walletProfileOperation, token);
         config.walletProfileBalance = balance;
-        config.walletProfileOwner = config.meshNode;
+        config.walletProfileOwner = wallet.ledger().state().owner;
         config.walletProfilePending = true;
     }
 #endif
@@ -293,7 +462,7 @@ void applyDeviceSettings(const char *arguments)
         return;
     }
 #ifdef HORIZON_PACKET_LINK
-    if (replaceBalance && wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
+    if (replaceBalance && wallet.open(localNode) != HzWallet::BootResult::Ready) {
         writeLine("HZSC/1 DEVICE RECOVERY_PENDING\n");
         return;
     }
@@ -301,8 +470,41 @@ void applyDeviceSettings(const char *arguments)
     scheduleRestart("HZSC/1 DEVICE OK RESTART 3\n");
 }
 
+#ifdef HORIZON_PACKET_LINK
+void pollDeviceChannels()
+{
+    const auto now = millis();
+    if (pendingDeviceSettings.empty() || static_cast<int32_t>(now - radioCheckAt) < 0) return;
+    radioCheckAt = now + 150;
+    meshtastic_ChannelFile saved{};
+    bool confirmed = nodeDB && nodeDB->loadProto(channelFileName, meshtastic_ChannelFile_size, sizeof(saved),
+                                                &meshtastic_ChannelFile_msg, &saved) == LoadFileResult::LOAD_SUCCESS;
+    for (const auto &change : pendingChannels)
+        if (change.change)
+            confirmed = confirmed && change.slot < saved.channels_count &&
+                        radioChangeMatches(saved.channels[change.slot], change);
+    if (confirmed) {
+        const auto base = std::move(pendingDeviceSettings);
+        pendingDeviceSettings.clear();
+        applyDeviceSettings(base.c_str());
+    } else if (static_cast<int32_t>(now - radioDeadline) >= 0) {
+        pendingDeviceSettings.clear();
+        writeLine("HZSC/1 DEVICE RADIO_UNCONFIRMED\n");
+    }
+}
+#endif
+
 void handleCommand(void)
 {
+#if defined(HORIZON_PANEL_50) && defined(HORIZON_PACKET_LINK)
+    if (!strcmp(commandLine, "HZSC/1 LOG")) {
+        sendNextLogLine();
+        return;
+    }
+#endif
+#ifdef HORIZON_PACKET_LINK
+    if (!pendingDeviceSettings.empty()) return;
+#endif
     if (!strcmp(commandLine, "HZSC/1 INFO")) {
         char response[128];
         snprintf(response, sizeof(response), "HZSC/1 INFO panel=%s version=%s node=%08lx\n",
@@ -396,13 +598,25 @@ void handleCommand(void)
 } // namespace
 
 namespace HorizonUsbService {
-void begin(const char *firmwareVersion, const char *panelId)
+void begin(const char *firmwareVersion, const char *panelId, HorizonView *view)
 {
+#ifdef HORIZON_PACKET_LINK
+    serviceView = view;
+#else
+    (void)view;
+#endif
     serviceVersion = firmwareVersion && *firmwareVersion ? firmwareVersion : "unknown";
     servicePanel = panelId && *panelId ? panelId : "unknown";
     serviceUsb.setRxBufferSize(512);
     serviceUsb.setTxBufferSize(256);
+#ifdef HORIZON_PANEL_50
+    serviceUsb.begin(115200, SERIAL_8N1, 44, 43);
+#ifdef HORIZON_PACKET_LINK
+    if (console) console->setDestination(&uartLog);
+#endif
+#else
     serviceUsb.begin(115200);
+#endif
 }
 
 uint32_t profileRestartSeconds()
@@ -414,6 +628,9 @@ uint32_t profileRestartSeconds()
 
 void poll(void)
 {
+#ifdef HORIZON_PACKET_LINK
+    pollDeviceChannels();
+#endif
     if (profileRestartPending) {
         if (static_cast<int32_t>(millis() - profileRestartAt) >= 0) esp_restart();
         return;
@@ -445,7 +662,7 @@ void poll(void)
 
 #else
 namespace HorizonUsbService {
-void begin(const char *, const char *) {}
+void begin(const char *, const char *, HorizonView *) {}
 void poll(void) {}
 uint32_t profileRestartSeconds() { return 0; }
 }

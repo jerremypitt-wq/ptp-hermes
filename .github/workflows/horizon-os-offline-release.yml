@@ -8,7 +8,7 @@ on:
         required: false
         default: "CI"
   push:
-    branches: [horizon-os]
+    branches: [horizon-os, feat/horizon-wallet-foundation]
     paths:
       - ".github/workflows/horizon-os-offline-release.yml"
 
@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   firmware:
+    if: github.event_name != 'push' || github.ref_name == 'horizon-os' || contains(github.event.head_commit.message, '[horizon build]')
     name: Firmware package · panel ${{ matrix.panel }}
     runs-on: ubuntu-latest
     strategy:
@@ -59,6 +60,12 @@ jobs:
             horizon-*-${{ matrix.panel }}in.zip
             CI-FIRMWARE-UNTESTED.txt
             firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/horizon-audit.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HorizonOS-ELF-${{ matrix.panel }}
+          path: firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/firmware.elf
           if-no-files-found: error
           retention-days: 7
 

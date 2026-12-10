@@ -417,6 +417,8 @@ def validate_profile(profile: object) -> dict:
         raise ProfileError("Некорректное название или ссылка на логотип загрузочного экрана")
     if boot["logoAsset"] is not None and not isinstance(boot["logoAsset"],str):
         raise ProfileError("logoAsset должен быть строкой или null")
+    if "logoEnabled" in boot and type(boot["logoEnabled"]) is not bool:
+        raise ProfileError("Включение логотипа должно быть логическим значением")
     if boot.get("backgroundColor") is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}",str(boot["backgroundColor"])):
         raise ProfileError("Некорректный цвет фона загрузочного экрана")
     network=profile.get("network")

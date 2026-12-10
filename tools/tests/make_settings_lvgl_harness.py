@@ -12,7 +12,7 @@ def method(name, s=s):
 start=s.index('namespace {\nstruct SetItem')
 items=s[start:s.index('} // namespace',start)+len('} // namespace')]
 enums='\n'.join(re.search(r'enum class '+name+r' : uint8_t \{.*?\n    \};',h,re.S).group() for name in ('Screen','SetSel'))
-fields='walletBody setNav setPane setContent setBackRow setApplyBtn kbd kbdMatrix kbdTarget setBrightness setBrightnessVal setTimeout setOrientation setTheme setDetailCh setDetailName setDetailKey setRegion setPreset setHops setRole setTx setVbatScale setVbatInfo timeHVal timeMVal timeDVal timeMoVal timeYVal timeCur pinOld pinNew1 pinNew2'
+fields='walletBody setNav setPane setContent setBackRow setApplyBtn kbd kbdMatrix kbdTarget setBrightness setBrightnessVal setTimeout setOrientation setTheme setDetailCh setDetailName setDetailKey setRegion setPreset setHops setRole setTx setVbatScale setVbatInfo timeHVal timeMVal timeDVal timeMoVal timeYVal timeCur pinOld pinNew1 pinNew2 lockTimeoutControls'
 source=(ROOT/'tools/tests/fixtures/ui_layout/settings.cpp').read_text()
 source=source.replace('// @ENUMS@',enums).replace('// @FIELDS@','\n'.join('lv_obj_t *'+f+'=nullptr;' for f in fields.split()))
 source=source.replace('// @METRICS@',re.search(r'struct Metrics \{.*?\n\};', (ROOT/'src/horizon/HorizonBoard.h').read_text(),re.S).group())

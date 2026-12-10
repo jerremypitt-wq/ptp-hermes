@@ -4,20 +4,23 @@
 #include <string.h>
 using namespace HzWallet;
 struct MemSlots:WalletSlots{
- uint8_t data[2][kSnapshotBytes]{};size_t size[2]{};bool has[2]{};
- Read read(uint8_t i,uint8_t*out,size_t cap,size_t&n)noexcept override{n=0;if(i>1)return Read::Error;if(!has[i])return Read::Missing;if(size[i]>cap)return Read::TooLarge;memcpy(out,data[i],size[i]);n=size[i];return Read::Found;}
- Write replace(uint8_t i,const uint8_t*p,size_t n)noexcept override{if(i>1||n>kSnapshotBytes)return Write::Indeterminate;memcpy(data[i],p,n);size[i]=n;has[i]=true;return Write::Durable;}
- uint8_t history[2][kArchiveBytes]{};
+ static constexpr size_t capacity = kSnapshotBytes + kRadioNodeSnapshotBytes +
+                                    kCommentSnapshotOverhead + kCommentSnapshotRecord;
+ uint8_t data[2][capacity]{};size_t size[2]{};bool has[2]{};
+ Read read(uint8_t i,uint8_t*out,size_t cap,size_t&n)noexcept override{n=0;if(i>1)return Read::Error;if(!has[i])return Read::Missing;if(size[i]>cap){n=size[i];return Read::TooLarge;}memcpy(out,data[i],size[i]);n=size[i];return Read::Found;}
+ Write replace(uint8_t i,const uint8_t*p,size_t n)noexcept override{if(i>1||n>capacity)return Write::Indeterminate;memcpy(data[i],p,n);size[i]=n;has[i]=true;return Write::Durable;}
+ uint8_t history[4][kArchiveBytes]{};
+ size_t historySize[4]{};
  size_t historyCount=0;
- bool canArchive(uint32_t index) const noexcept override { return index < 2; }
+ bool canArchive(uint32_t index) const noexcept override { return index < 4; }
  ArchiveWrite archive(uint32_t owner, uint32_t index, const Entry &entry) noexcept override {
   if (!canArchive(index)) return ArchiveWrite::Full;
-  encodeArchive(owner,index,entry,history[index]);
+  historySize[index]=encodeArchive(owner,index,entry,history[index]);
   if (index >= historyCount) historyCount=index+1;
   return ArchiveWrite::Durable;
  }
  ArchiveRead readArchive(uint32_t owner, uint32_t index, Entry &entry) const noexcept override {
-  return index < historyCount && decodeArchive(owner,index,history[index],entry)
+  return index < historyCount && decodeArchive(owner,index,history[index],entry,historySize[index])
       ? ArchiveRead::Found : ArchiveRead::Fault;
  }
 
@@ -40,11 +43,26 @@ int main(){
  assert(receiver.state().balance==0&&receiver.state().entries[0].phase==Phase::Empty);
  inbound.economy=42;
  assert(b.receive(inbound,100,200,reply)==ProtocolResult::WrongPeer&&!reply.send);
- assert(sender.prepareOutgoing(tx(),200,55)==Result::Ok);
+ inbound=msg(Message::ProbeWithComment,100,200,0);
+ assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled);
+ assert(matchesProbeReply(reply.packet,inbound.id,200,100,200,true));
+ Comment comment{};
+ strcpy(comment.data(),"Оплата");
+ assert(sender.prepareOutgoing(tx(),200,55,comment)==Result::Ok);
  inbound=msg(Message::Ready,777,100);assert(a.receive(inbound,777,100,reply)==ProtocolResult::WrongPeer);
  inbound=msg(Message::Ready,200,100,56);assert(a.receive(inbound,200,100,reply)==ProtocolResult::WrongPeer);
  assert(sender.state().entries[0].phase==Phase::Prepared);
- auto p=msg(Message::Prepare,100,200);assert(b.receive(p,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Ready);
+ WirePacket p{};
+ assert(a.makeRetryPacket(sender.state().entries[0],100,p)&&p.comment==comment);
+ uint8_t bytes[kMaxWireBytes]{};
+ size_t length=0;
+ assert(encodeWire(p,bytes,sizeof(bytes),length)&&length==kMaxWireBytes);
+ assert(decodeWire(bytes,length,inbound)&&inbound.comment==comment);
+ assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Ready);
+ assert(receiver.state().entries[0].comment==comment);
+ inbound.comment[0]='X';
+ ProtocolReply rejected{};
+ assert(b.receive(inbound,100,200,rejected)==ProtocolResult::LedgerRejected&&!rejected.send);
  inbound=reply.packet;assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Commit);
  inbound=reply.packet;assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);
  inbound=reply.packet;assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::FinalAck);
@@ -97,6 +115,15 @@ int main(){
  assert(b.receive(inbound,100,200,reply)==ProtocolResult::NoResponse);
  assert(!b.nextRetryPacket(cursor,200,retry));
  assert(sender.state().balance == 445 && receiver.state().balance == 55);
+ assert(bootWallet(ja,100,sender)==BootResult::Ready&&sender.state().entries[0].comment==comment);
+ assert(bootWallet(jb,200,receiver)==BootResult::Ready&&receiver.state().entries[0].comment==comment);
+ uint8_t archive[kArchiveBytes]{};
+ const Entry &original=receiver.state().entries[0];
+ assert(encodeArchive(200,0,original,archive)==kArchiveBytes);
+ Entry restored{};
+ assert(decodeArchive(200,0,archive,restored,kArchiveBytes)&&restored.comment==comment);
+ archive[53]^=1;
+ assert(!decodeArchive(200,0,archive,restored,kArchiveBytes));
 
  // A late PREPARE after rejection cannot leave a permanent incoming reservation.
  MemSlots se; WalletJournal je(se); JournalStateAdapter de(je); Ledger delayedReceiver(de);
@@ -131,4 +158,44 @@ int main(){
  inbound=reply.packet;
  assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::FinalAck);
  assert(sender.state().balance==senderBalance && receiver.state().balance==receiverBalance);
+
+ // The same two physical PDAs get new radio nodes. Preserve old records and
+ // accept wallet frames only for the confirmed current address.
+ constexpr uint64_t deviceA = 0x123456789abcu, deviceB = 0x123456789abdu;
+ assert(bootWallet(ja,100,sender,deviceA)==BootResult::Ready);
+ assert(bootWallet(jb,200,receiver,deviceB)==BootResult::Ready);
+ assert(bootWallet(ja,101,sender,deviceA)==BootResult::Ready);
+ assert(bootWallet(jb,201,receiver,deviceB)==BootResult::Ready);
+ assert(sender.state().owner==100 && receiver.state().owner==200);
+ assert(sender.setRadioNode(101)==Result::Ok && receiver.setRadioNode(201)==Result::Ok);
+ assert(sender.history(0,restored)==ArchiveRead::Found && restored.sender==100 && restored.comment==comment);
+ assert(receiver.history(0,restored)==ArchiveRead::Found && restored.receiver==200 && restored.comment==comment);
+ inbound=msg(Message::Probe,101,200,0);
+ assert(b.receive(inbound,101,201,reply)==ProtocolResult::WrongPeer);
+ assert(b.receive(inbound,101,200,reply)==ProtocolResult::StorageUncertain);
+ inbound=msg(Message::Probe,101,201,0);
+ assert(b.receive(inbound,101,201,reply)==ProtocolResult::Handled && reply.packet.sender==201);
+ assert(bootWallet(jb,201,receiver,deviceA)==BootResult::OwnerMismatch && !receiver.ready());
+ assert(bootWallet(jb,201,receiver,deviceB)==BootResult::Ready && receiver.state().activeRadioNode()==201);
+ assert(receiver.state().balance==receiverBalance && receiver.state().archived==1);
+ assert(receiver.replaceProfileBalance(tx(),0)==Result::Conflict);
+ TxId resetId{}; resetId.bytes[0]=0xfa;
+ assert(receiver.replaceProfileBalance(resetId,0)==Result::Ok);
+ assert(receiver.replaceProfileBalance(resetId,0)==Result::Duplicate);
+
+ // Do not move an in-flight transfer to a different authenticated address.
+ TxId moved{}; moved.bytes[0]=0xfd;
+ assert(sender.prepareOutgoing(moved,201,9)==Result::Ok);
+ assert(sender.setRadioNode(102)==Result::NotReady);
+ assert(sender.checkProfileBalance(resetId,0)==Result::NotReady);
+ assert(bootWallet(ja,102,sender,deviceA)==BootResult::Ready);
+ assert(sender.state().activeRadioNode()==101 && sender.state().balance==senderBalance);
+ assert(!a.nextRetryPacket(cursor,102,retry) && a.nextRetryPacket(cursor,101,retry));
+ assert(retry.sender==101 && retry.receiver==201 && sameId(retry.id,moved));
+ assert(b.receive(retry,101,201,reply)==ProtocolResult::Handled);
+ inbound=reply.packet;assert(a.receive(inbound,201,101,reply)==ProtocolResult::Handled);
+ inbound=reply.packet;assert(b.receive(inbound,101,201,reply)==ProtocolResult::Handled);
+ inbound=reply.packet;assert(a.receive(inbound,201,101,reply)==ProtocolResult::Handled);
+ inbound=reply.packet;assert(b.receive(inbound,101,201,reply)==ProtocolResult::NoResponse);
+ assert(sender.state().balance==senderBalance-9 && receiver.state().balance==9);
 }

@@ -14,10 +14,12 @@ from datetime import datetime, timedelta, timezone
 import faulthandler
 import hashlib
 import os
+from pathlib import Path
 import queue
 import shutil
 import re
 import sys
+from tempfile import TemporaryDirectory
 import time
 from uuid import uuid4
 import tkinter as tk
@@ -32,10 +34,12 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    DeviceWorker, apply_device_configuration, apply_profile_settings, device_configuration_command, probe_device_info, request_rom_download, resolve_serial_port,
+    CHANNEL_KEYS, DeviceWorker, apply_device_configuration, apply_profile_settings,
+    device_configuration_command, enter_uart_download, probe_device_info, request_rom_download, resolve_serial_port,
 )
 from service_center.usb_diagnostics import UsbLogMonitor, decode_backtraces  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
+from service_center.profile_logo import LOGO_HEIGHT, LOGO_WIDTH, MAX_LOGO_PNG, encode_logo  # noqa: E402
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, ACCESS_PERMISSION_BITS, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
@@ -88,6 +92,53 @@ def selected_port_vid(choice):
     return int(match.group(1), 16) if match else None
 
 
+def service_device(port, vid):
+    if vid not in flasher.VID_PREFERRED:
+        raise ValueError("Выбери порт ПДА. На 3,5″ используется USB J2, на 5″ — USB-C (CH340).")
+    info = probe_device_info(port, timeout=1.5)
+    if not info or (vid in flasher.VID_USB_UART and info["panel"] != "50"):
+        raise ValueError("ПДА не ответил по сервисному порту. Проверь подключение и версию Horizon OS.")
+    return info
+
+
+def map_transport(manifest, port, baud, vid, info=None):
+    info = info or service_device(port, vid)
+    if not request_rom_download(port):
+        raise ValueError("ПДА не подтвердил переход в загрузчик. Данные не записаны.")
+    config = dict(manifest, _reset_modes=("no-reset", "watchdog-reset"))
+    transport = EspToolTransport(flasher, config, port, baud, vid,
+                                 keep_uart_session=vid in flasher.VID_USB_UART)
+    return info, transport
+
+
+def upload_map_data(events, manifest, directory, selected, port, baud, vid):
+    _, transport = map_transport(manifest, port, baud, vid)
+    events.put(("progress", "marquee"))
+    with transport.session():
+        return data_update.update_device(
+            manifest, directory, selected, port, baud,
+            progress=lambda text: events.put(("stage", text)),
+            vid_hint=vid, transport=transport, initial_no_reset=True,
+        )
+
+
+class MapDataWorker(DeviceWorker):
+    def __init__(self, events, filename, port, vid):
+        super().__init__(events)
+        self.filename, self.port, self.vid = filename, port, vid
+
+    def go(self):
+        with zpkg.ZipPackage(self.filename) as package:
+            if not package.ok:
+                raise ValueError(package.error)
+            if package.manifest.get("kind") != "map-data":
+                raise ValueError("Этот ZIP содержит прошивку. Выбери ZIP карт и точек.")
+            backup = upload_map_data(self.q, package.manifest, package.pkgdir, {"map", "points"},
+                                     self.port, 921600, self.vid)
+        self.q.put(("progress", 100))
+        return True, f"Данные карт записаны. Резервная копия: {backup}"
+
+
 class FlashWorker(DeviceWorker):
     """Запись прошивки в фоне. Протокол очереди: log/stage/progress/done."""
 
@@ -127,15 +178,9 @@ class FlashWorker(DeviceWorker):
             return
 
         if m.get("kind") == "map-data":
-            transport = EspToolTransport(flasher, m, port, baud, port_vid)
-            self.q.put(("progress", "marquee"))
-            backup = data_update.update_device(
-                m, self.pkgdir, self.selected, port, baud,
-                progress=lambda text: self.q.put(("stage", text)),
-                vid_hint=port_vid, transport=transport,
-            )
+            backup = upload_map_data(self.q, m, self.pkgdir, self.selected, port, baud, port_vid)
             self.q.put(("progress", 100))
-            return True, "ГОТОВО: карта/точки обновлены без прошивки. " + f"Резервная копия: {backup}"
+            return True, f"Карты и точки обновлены. Резервная копия: {backup}"
 
         if self.erase_all and self.skip_fs:
             self.fail("Полное стирание и сохранение ФС несовместимы")
@@ -157,79 +202,51 @@ class FlashWorker(DeviceWorker):
             if not self.erase_all:
                 self.q.put(("stage", "Проверка таблицы разделов ПДА..."))
                 self.q.put(("progress", "marquee"))
-            # Existing Horizon OS devices must enter ROM download mode through
-            # their native USB Serial/JTAG service command. Never fall back to
-            # DTR/RTS reset pulses: the user must not need BOOT/RESET on updates.
-            preentered_download = bool(self.erase_all or self.manual_boot)
-            if self.manual_boot and not self.erase_all:
-                self.q.put(("log", "Ручной ROM Download Mode: команда перехода пропущена.\\n"))
+            uart_target = m.get("panel") == "50"
+            service_ack = False
+            preentered_download = self.manual_boot or (self.erase_all and not uart_target)
+            if preentered_download:
+                print("Устройство уже в режиме загрузки BOOT/RESET.")
+            elif uart_target:
+                self.q.put(("stage", "ПДА переводится в режим обновления через USB-C…"))
+                service_ack = enter_uart_download(port, "50", probe=probe_device_info, request=request_rom_download)
+                preentered_download = True
             elif not self.erase_all:
                 if port_vid != flasher.VID_ESP_JTAG:
-                    self.fail(
-                        "Для обновления без кнопок подключи ПДА напрямую к USB OTG J2. "
-                        "USB-UART адаптеры и другие разъёмы не поддерживают безопасный "
-                        "автоматический вход в режим прошивки. Для старой версии используй "
-                        "ручной ROM Download Mode."
-                    )
-                    return
-                self.q.put(("log", f"USB VID={port_vid:04X}\\n"))
-                self.q.put(("stage", "ПДА переводится в режим обновления через USB J2..."))
-                try:
-                    preentered_download = request_rom_download(port)
-                except Exception as service_error:
-                    print(f"Сервисный USB-канал не ответил: {service_error}")
-                if not preentered_download:
-                    self.fail(
-                        "ПДА не подтвердило переход в режим обновления. "
-                        "Кнопки не нажимались и обычный сброс не выполнялся. "
-                        "Для первой миграции со старой версии введи плату в ROM Download Mode "
-                        "и отметь соответствующий флажок."
-                    )
-                    return
-                print("ПДА подтвердило автоматический переход в ROM Download Mode.")
-            initial_no_reset = flasher.prepare_firmware(
+                    raise ValueError("Для этой панели выбери USB OTG J2 или ручной режим BOOT/RESET.")
+                self.q.put(("stage", "ПДА переводится в режим обновления через USB J2…"))
+                service_ack = request_rom_download(port)
+                if not service_ack:
+                    raise ValueError("ПДА не подтвердил переход в загрузчик через USB J2.")
+                preentered_download = True
+            def writing():
+                self.q.put(("stage", "Запись прошивки с полным стиранием…" if self.erase_all else "Запись прошивки..."))
+                self.q.put(("progress", 0))
+
+            code, err = flasher.program_firmware(
                 m, port, baud, self.skip_fs, self.write_layout, self.erase_all,
                 port_vid=port_vid, preentered_download=preentered_download,
-                transport_class=EspToolTransport,
+                writing=writing,
             )
-            # Construct the write transport only after preflight fixes reset policy.
-            transport = EspToolTransport(flasher, m, port, baud, port_vid)
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))
             return
 
-        if self.erase_all:
-            self.q.put(("stage", "Стирание всего чипа..."))
-            self.q.put(("progress", "marquee"))
-            code, err = transport.run(
-                transport.argv(after="no-reset") + ["erase-flash"]
-            )
-            if err or code != 0:
-                self.fail(flasher.fail_text("Стирание не удалось", code, err, buttonless=preentered_download))
-                return
-            # erase-flash used --after no-reset and leaves the chip in ROM loader.
-            initial_no_reset = True
-
-        self.q.put(("stage", "Запись прошивки..."))
-        self.q.put(("progress", 0))
-        code, err = transport.run(
-            flasher.build_write_argv(
-                m, port, baud, self.skip_fs, self.write_layout, initial_no_reset
-            )
-        )
         if err or code != 0:
-            self.fail(flasher.fail_text("Запись не удалась", code, err, buttonless=preentered_download))
+            self.fail(flasher.fail_text("Запись не удалась", code, err, buttonless=service_ack))
             return
         self.q.put(("progress", 100))
-        if port_vid == flasher.VID_ESP_JTAG:
+        if port_vid in flasher.VID_PREFERRED:
             self.q.put(("stage", "Проверка запуска Horizon OS по USB…"))
             try:
                 info = probe_device_info(port, timeout=3.0)
             except OSError as error:
                 print(f"Проверка USB после записи: {error}")
                 info = None
-            if info:
+            if info and (not m.get("panel") or info["panel"] == m["panel"]):
                 return True, f"Прошивка записана. ПДА ответил по USB · Horizon OS {info['version']}."
+            if info:
+                return False, "Запись завершена, но по USB ответила другая модель панели. Проверь подключение."
             return True, (
                 "Прошивка записана. Запуск по USB пока не подтверждён. "
                 "Если ПДА остался в загрузчике, отпусти BOOT и нажми RESET, затем обнови «Обзор»."
@@ -284,14 +301,17 @@ class MapUploadWorker(DeviceWorker):
         self.vid_hint = vid_hint
 
     def go(self):
-        self.q.put(("stage", "Подготовка проекта карт..."))
-        backup = editor_data.upload_project(
-            self.project, self.port, self.baud,
-            progress=lambda text: self.q.put(("stage", text)),
-            vid_hint=self.vid_hint,
-            transport=EspToolTransport(flasher, {"chip": "esp32s3"},
-                                       self.port, self.baud, self.vid_hint),
-        )
+        self.q.put(("stage", "Проверка ПДА и проекта карт…"))
+        info = service_device(self.port, self.vid_hint)
+        self.project.panel = info["panel"]
+        self.project.validate()
+        _, transport = map_transport({"chip": "esp32s3"}, self.port, self.baud, self.vid_hint, info)
+        with transport.session():
+            backup = editor_data.upload_project(
+                self.project, self.port, self.baud,
+                progress=lambda text: self.q.put(("stage", text)),
+                vid_hint=self.vid_hint, transport=transport,
+            )
         self.q.put(("progress", 100))
         return True, f"Карты и точки записаны. Резервная копия: {backup}"
 
@@ -505,10 +525,13 @@ class App(tk.Tk):
         self.first_install_var = tk.BooleanVar(value=False)
         self.first_install_check = ttk.Checkbutton(
             connection_card,
-            text="Первичная установка на новое устройство (потребуется BOOT/RESET)",
+            text="Первичная установка с полным стиранием",
             variable=self.first_install_var, command=self._update_firmware_summary)
         self.first_install_check.grid(
             row=3, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        self.boot_mode_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(connection_card, text="ПДА уже в загрузчике (BOOT/RESET)",
+                        variable=self.boot_mode_var).grid(row=4, column=0, columnspan=3, sticky="w")
         options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
         options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         options_card.columnconfigure(0, weight=1)
@@ -578,12 +601,25 @@ class App(tk.Tk):
         ttk.Label(card, text="НАЗНАЧЕНИЕ РАДИОКАНАЛОВ", style="Section.TLabel").grid(
             row=7, column=0, columnspan=2, sticky="w", pady=(16, 0))
         self.device_channels = []
-        for row, label, default in ((8, "Общий чат", 0), (9, "Группировка", 1), (10, "Объявления", 2)):
-            variable = tk.StringVar(value=str(default))
-            self.device_channels.append(variable)
-            ttk.Label(card, text=label).grid(row=row, column=0, sticky="w", pady=4)
-            ttk.Combobox(card, textvariable=variable, state="readonly", values=tuple(range(8))).grid(
-                row=row, column=1, sticky="ew", pady=4)
+        self.device_radio = []
+        radio = ttk.Frame(card)
+        radio.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        radio.columnconfigure(2, weight=1)
+        for column, title in enumerate(("Раздел", "Канал", "Имя в эфире", "Ключ")):
+            ttk.Label(radio, text=title).grid(row=0, column=column, sticky="w", padx=4)
+        for index, label in enumerate(("Общий чат", "Группировка", "Объявления")):
+            row = index + 1
+            slot = tk.StringVar(value=str(index))
+            air_name = tk.StringVar()
+            key = tk.StringVar(value=CHANNEL_KEYS[-1])
+            self.device_channels.append(slot)
+            self.device_radio.append((air_name, key))
+            ttk.Label(radio, text=label).grid(row=row, column=0, sticky="w", padx=4, pady=4)
+            ttk.Combobox(radio, textvariable=slot, state="readonly", width=4,
+                         values=tuple(range(0 if index == 0 else 1, 8))).grid(row=row, column=1, padx=4)
+            ttk.Entry(radio, textvariable=air_name).grid(row=row, column=2, sticky="ew", padx=4)
+            ttk.Combobox(radio, textvariable=key, state="readonly", values=CHANNEL_KEYS).grid(
+                row=row, column=3, sticky="ew", padx=4)
         ports = ttk.Frame(card)
         ports.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         ports.columnconfigure(1, weight=1)
@@ -619,8 +655,8 @@ class App(tk.Tk):
                 self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
                 auto_pick, selected_port_vid,
             )
-            if vid != flasher.VID_ESP_JTAG:
-                raise ValueError("Подключи ПДА к USB J2 и выбери его порт.")
+            self._stop_usb_monitor()
+            service_device(port, vid)
             text = self.device_balance_var.get().strip()
             if text and not re.fullmatch(r"[0-9]{1,19}", text):
                 raise ValueError("Баланс должен быть целым неотрицательным числом.")
@@ -631,10 +667,13 @@ class App(tk.Tk):
                 self.profile_group_ids.get(self.profile_group_var.get(), ""),
                 tuple(int(channel.get()) for channel in self.device_channels),
             )
-            key = (port, values, balance)
+            radio = tuple((name.get().strip(), None if key.get() == CHANNEL_KEYS[-1]
+                           else CHANNEL_KEYS.index(key.get())) for name, key in self.device_radio)
+            key = (port, values, balance, radio)
             previous = getattr(self, "_pending_device_setup", None)
             operation_id = previous[1] if previous and previous[0] == key else uuid4().hex
-            command = device_configuration_command(*values, balance=balance, operation_id=operation_id)
+            command = device_configuration_command(*values, balance=balance,
+                                                   operation_id=operation_id, radio=radio)
         except (OSError, ValueError) as error:
             messagebox.showerror("Настройка устройства", str(error), parent=self)
             return
@@ -642,7 +681,7 @@ class App(tk.Tk):
                           else "Текущий баланс сохранится.")
         if not messagebox.askyesno(
             "Настройка устройства",
-            f"Записать персонажа «{values[0]}» и назначения каналов на ПДА ({port})?\n"
+            f"Записать персонажа «{values[0]}» и настройки каналов на ПДА ({port})?\n"
             f"{balance_action} Устройство перезапустится.",
             icon="warning", parent=self,
         ):
@@ -720,7 +759,7 @@ class App(tk.Tk):
         if self.worker is not None and self.worker.is_alive():
             return
         try:
-            port, _vid, _note = resolve_serial_port(
+            port, vid, _note = resolve_serial_port(
                 self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
                 auto_pick, selected_port_vid,
             )
@@ -729,7 +768,9 @@ class App(tk.Tk):
             return
         self.diagnostic_status_var.set(f"Подключение к {port}…")
         self.usb_monitor_button.configure(text="Остановить чтение")
-        self.usb_monitor = UsbLogMonitor(port, lambda *event: self.q.put(event))
+        self.usb_monitor = UsbLogMonitor(
+            port, lambda *event: self.q.put(event), uart_service=vid in flasher.VID_USB_UART,
+        )
         self.usb_monitor.start()
 
     def _stop_usb_monitor(self):
@@ -876,7 +917,7 @@ class App(tk.Tk):
         page = self.pages["maps"]
         page.columnconfigure(0, weight=1)
         page.rowconfigure(0, weight=1)
-        self.map_editor = MapEditor(page, self.start_map_upload)
+        self.map_editor = MapEditor(page, self.start_map_upload, self.start_map_zip_upload)
         self.map_editor.grid(row=0, column=0, sticky="nsew")
 
     def show_page(self, page):
@@ -966,6 +1007,17 @@ class App(tk.Tk):
             ttk.Entry(profile_tab, textvariable=var).grid(
                 row=row, column=1, sticky="ew", pady=8)
             var.trace_add("write", lambda *_args: self._refresh_profile_preview())
+        self.profile_logo_enabled = tk.BooleanVar()
+        ttk.Checkbutton(profile_tab, text="Показывать логотип при запуске",
+                        variable=self.profile_logo_enabled).grid(row=4, column=0, columnspan=2, sticky="w")
+        logo_actions = ttk.Frame(profile_tab)
+        logo_actions.grid(row=5, column=0, columnspan=2, sticky="w", pady=6)
+        ttk.Button(logo_actions, text="Загрузить PNG…", command=self._profile_pick_logo).pack(side=tk.LEFT)
+        ttk.Button(logo_actions, text="Логотип «Горизонт»", command=self._profile_use_builtin_logo).pack(
+            side=tk.LEFT, padx=(8, 0))
+        self.profile_logo_label = tk.StringVar()
+        ttk.Label(profile_tab, textvariable=self.profile_logo_label, style="Muted.TLabel").grid(
+            row=6, column=0, columnspan=2, sticky="w")
         wallet_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         wallet_tab.columnconfigure(1, weight=1)
         self.profile_editor_notebook.add(wallet_tab, text="Кошелёк")
@@ -1187,6 +1239,14 @@ class App(tk.Tk):
             return
         profile, is_builtin = self.profile_sources[source]
         self.profile_model = copy.deepcopy(profile)
+        boot = profile["boot"]
+        self._profile_asset_source_id = profile["profileId"]
+        self._profile_logo_asset = boot.get("logoAsset")
+        self._profile_logo_png = None
+        profile_id = profile["profileId"]
+        default_logo = profile_id != "builtin.hermes" and not profile_id.startswith("custom.hermes")
+        self.profile_logo_enabled.set(boot.get("logoEnabled", default_logo))
+        self._profile_update_logo_label()
         self.profile_wallet_enabled_var.set(
             bool(profile.get("wallet", {}).get("enabled", False)))
         wallet = profile.get("wallet", {})
@@ -1964,6 +2024,51 @@ class App(tk.Tk):
 
         menu_screen()
 
+    def _profile_update_logo_label(self):
+        filename = next((asset["path"] for asset in self.profile_model.get("assets", [])
+                         if asset["id"] == self._profile_logo_asset), None)
+        source = self._profile_logo_asset if self._profile_logo_png is not None else filename or "Горизонт"
+        self.profile_logo_label.set(f"{source} · прозрачный PNG {LOGO_WIDTH} × {LOGO_HEIGHT}")
+
+    def _profile_pick_logo(self):
+        filename = filedialog.askopenfilename(parent=self, title="Логотип профиля",
+                                              filetypes=[("PNG", "*.png")])
+        if not filename:
+            return
+        try:
+            with open(filename, "rb") as stream:
+                png = stream.read(MAX_LOGO_PNG + 1)
+            encode_logo(png)
+        except (OSError, ProfileError) as error:
+            messagebox.showerror("Логотип", str(error), parent=self)
+            return
+        self._profile_logo_png = png
+        self._profile_logo_asset = Path(filename).name
+        self.profile_logo_enabled.set(True)
+        self._profile_update_logo_label()
+
+    def _profile_use_builtin_logo(self):
+        self._profile_logo_png = None
+        self._profile_logo_asset = None
+        self.profile_logo_enabled.set(True)
+        self._profile_update_logo_label()
+
+    def _profile_logo_bytes(self, profile):
+        boot = profile["boot"]
+        if not boot.get("logoEnabled") or not boot.get("logoAsset"):
+            return None
+        if self._profile_logo_png is not None:
+            return self._profile_logo_png
+        asset = next((asset for asset in profile["assets"] if asset["id"] == boot["logoAsset"]), None)
+        if not asset:
+            raise ProfileError("В профиле отсутствует файл логотипа.")
+        root = Path(self.profile_custom_dir) / self._profile_asset_source_id / "assets"
+        with (root / asset["path"]).open("rb") as stream:
+            png = stream.read(MAX_LOGO_PNG + 1)
+        if asset.get("sha256") and hashlib.sha256(png).hexdigest() != asset["sha256"].lower():
+            raise ProfileError("Файл логотипа изменился после импорта.")
+        return png
+
     def _profile_prepare_for_save(self):
         if not self.profile_model:
             raise ProfileError("Сначала выбери профиль")
@@ -1987,7 +2092,19 @@ class App(tk.Tk):
         branding["appTitle"] = self.profile_brand_var.get().strip() or profile["name"]
         branding["brandName"] = branding["appTitle"]
         branding["subtitle"] = self.profile_subtitle_var.get().strip()
-        profile.setdefault("boot", {})["profileName"] = branding["appTitle"]
+        boot = profile["boot"]
+        boot["profileName"] = branding["appTitle"]
+        boot["logoEnabled"] = self.profile_logo_enabled.get()
+        boot["logoAsset"] = self._profile_logo_asset
+        if self._profile_logo_png is not None:
+            logo_id = "horizon.boot.logo"
+            digest = hashlib.sha256(self._profile_logo_png).hexdigest()
+            profile["assets"] = [asset for asset in profile.get("assets", []) if asset["id"] != logo_id]
+            profile["assets"].append({
+                "id": logo_id, "path": f"horizon-boot-{digest[:12]}.png",
+                "mediaType": "image/png", "sha256": digest,
+            })
+            boot["logoAsset"] = logo_id
         selected_theme_id = self.profile_theme_ids.get(self.profile_theme_var.get())
         profile["ui"]["defaultThemeId"] = selected_theme_id
         profile["ui"]["defaultThemeVariant"] = self.profile_variant_var.get()
@@ -2066,13 +2183,13 @@ class App(tk.Tk):
             return
         try:
             profile = self._profile_prepare_for_save()
-            bundle = encode_dossier_bundle(profile)
+            bundle = encode_dossier_bundle(profile, logo_png=self._profile_logo_bytes(profile))
             port, vid, _ = resolve_serial_port(
                 self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
                 auto_pick, selected_port_vid,
             )
-            if vid != flasher.VID_ESP_JTAG:
-                raise ValueError("Подключи ПДА к USB J2 и выбери его порт.")
+            self._stop_usb_monitor()
+            service_device(port, vid)
         except (OSError, ValueError, ProfileError) as error:
             messagebox.showerror("Перенос профиля", str(error), parent=self)
             return
@@ -2091,8 +2208,17 @@ class App(tk.Tk):
                 filetypes=[("Профиль Horizon", "*.hprofile")])
             if not path:
                 return
-            asset_root = os.path.join(self.profile_custom_dir, profile["profileId"], "assets")
-            exported = export_profile(profile, path, asset_root if profile.get("assets") else None)
+            source = Path(self.profile_custom_dir) / self._profile_asset_source_id / "assets"
+            with TemporaryDirectory(prefix="horizon-profile-export-") as directory:
+                asset_root = Path(directory)
+                for asset in profile.get("assets", []):
+                    destination = asset_root / asset["path"]
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    if self._profile_logo_png is not None and asset["id"] == profile["boot"]["logoAsset"]:
+                        destination.write_bytes(self._profile_logo_png)
+                    else:
+                        shutil.copyfile(source / asset["path"], destination)
+                exported = export_profile(profile, path, asset_root if profile.get("assets") else None)
             self.status_var.set(f"Профиль экспортирован: {exported}")
             messagebox.showinfo("Экспорт профиля", f"Пакет создан:\n{exported}", parent=self)
         except (OSError, ProfileError) as error:
@@ -2197,9 +2323,10 @@ class App(tk.Tk):
             package_line = "В этом Сервисном Центре нет встроенной сборки для выбранной панели."
             self.flash_btn.config(state=tk.DISABLED)
         if self.first_install_var.get():
-            mode_line = "Первичная установка: полное стирание и запись чипа; плата должна быть в ROM Download Mode."
+            mode_line = "Первичная установка полностью стирает чип."
         else:
-            mode_line = "Обновление Horizon OS через USB OTG J2 без BOOT/RESET; NVS и LittleFS сохраняются."
+            link = "USB-C (CH340)" if panel == "50" else "USB OTG J2"
+            mode_line = f"Обновление через {link}. NVS и LittleFS сохраняются."
         self.pkg_info.config(text=(
             f"Профиль: {profile_name}\n"
             f"Целевая панель: {panel_label}\n"
@@ -2217,9 +2344,10 @@ class App(tk.Tk):
             port, vid, _note = resolve_serial_port(
                 self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
                 auto_pick, selected_port_vid)
-            if vid == flasher.VID_ESP_JTAG:
-                self.overview_port.set(f"Порт: {port} · USB J2")
-                self.device_info = probe_device_info(port, timeout=1.2)
+            if vid in flasher.VID_PREFERRED:
+                link = "USB J2" if vid == flasher.VID_ESP_JTAG else "USB-UART"
+                self.overview_port.set(f"Порт: {port} · {link}")
+                self.device_info = service_device(port, vid)
                 if self.device_info:
                     panel = {"35": "3,5″", "50": "5″"}[self.device_info["panel"]]
                     description = f"CrowPanel Advance {panel} · Horizon OS {self.device_info['version']}"
@@ -2257,7 +2385,7 @@ class App(tk.Tk):
             self.device_info = None
             self.overview_port.set("Порт: устройство не обнаружено")
             self.overview_device.set("Версия и модель ПДА недоступны")
-            self.status_var.set("Порты: ничего не найдено. Подключи ПДА кабелем USB J2.")
+            self.status_var.set("Порты: ничего не найдено. Подключи ПДА кабелем USB с передачей данных.")
             self._select_embedded_firmware()
         else:
             self.overview_port.set(f"Порт: найдено {len(devs)} · выбран {self.port_combo.get()}")
@@ -2286,6 +2414,7 @@ class App(tk.Tk):
                 parent=self)
             return
         first_install = self.first_install_var.get()
+        manual_boot = self.boot_mode_var.get() or (first_install and self.pkg.manifest.get("panel") != "50")
         if first_install:
             if not any(item.get("tag") == "fs" for item in self.pkg.manifest.get("parts", [])):
                 messagebox.showerror(
@@ -2297,7 +2426,8 @@ class App(tk.Tk):
                 "Первичная установка",
                 "Это полностью очистит новую плату и запишет загрузчик, таблицу разделов, "
                 "прошивку и файловую систему. На устройстве не должно быть нужных данных. "
-                "Перед нажатием «Установить» вручную введи плату в ROM Download Mode через BOOT/RESET. Продолжить?",
+                + ("Перед установкой введи плату в загрузчик через BOOT/RESET."
+                   if manual_boot else "Сервисный Центр попытается войти в загрузчик через USB-C."),
                 parent=self):
                 return
         self._set_busy(True)
@@ -2309,34 +2439,46 @@ class App(tk.Tk):
             self.q, self.pkg.manifest, self.port_combo.get(), str(self.pkg_baud),
             first_install, not first_install, pkgdir=self.pkg.pkgdir,
             selected=(), write_layout=first_install,
-            manual_boot=first_install,
+            manual_boot=manual_boot,
         )
         self.worker.start()
 
-    def start_map_upload(self, project):
+    def start_map_zip_upload(self):
         if self.worker is not None and self.worker.is_alive():
             return
-        choice = self.port_combo.get()
+        filename = filedialog.askopenfilename(parent=self, title="Пакет карт и точек",
+                                              filetypes=[("ZIP данных", "*.zip")])
+        if not filename or not messagebox.askyesno(
+            "Загрузка данных", "Заменить карты и стартовые точки на подключённом ПДА?",
+            icon="warning", parent=self,
+        ):
+            return
+        self._start_map_worker(lambda port, vid: MapDataWorker(self.q, filename, port, vid))
+
+    def start_map_upload(self, project):
+        self._start_map_worker(lambda port, vid: MapUploadWorker(self.q, project.snapshot(), port, 921600, vid))
+
+    def _start_map_worker(self, create_worker):
+        if self.worker is not None and self.worker.is_alive():
+            return
         try:
             port, port_vid, note = resolve_serial_port(
-                choice, AUTO_PORT, flasher.list_serial_ports,
+                self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
                 auto_pick, selected_port_vid,
             )
+            if port_vid not in flasher.VID_PREFERRED:
+                raise ValueError("Выбери USB-порт ПДА.")
         except ValueError as error:
-            messagebox.showerror("Порт ПДА", str(error), parent=self.map_editor or self)
+            messagebox.showerror("Порт ПДА", str(error), parent=self)
             return
         if note:
             self.log_line(note + "\n")
-        baud = 921600
-        if self.map_editor is not None:
-            self.map_editor.set_busy(True)
         self._set_busy(True)
         self.bar.stop()
         self.bar.config(mode="indeterminate")
         self.bar.start(20)
         self.status_var.set("Подготовка карт и резервного копирования...")
-        self.log_line(f"\n--- Прямая запись проекта карт на {port} ({baud}) ---\n")
-        self.worker = MapUploadWorker(self.q, project.snapshot(), port, baud, port_vid)
+        self.worker = create_worker(port, port_vid)
         self.worker.start()
 
     def poll(self):

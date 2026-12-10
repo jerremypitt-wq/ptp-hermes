@@ -19,6 +19,10 @@ def configure(env):
     expected = "2048" if env["PIOENV"] == "elecrow-adv-50-horizon" else "3072"
     if values != [expected]:
         raise RuntimeError("Horizon: expected exactly one RAM_SIZE=" + expected + ", got " + repr(values))
+    if env["PIOENV"] == "elecrow-adv-50-horizon":
+        # Keep the upstream console on native USB; HZSC owns UART0 on the CH340.
+        flags = re.sub(r"(?<!\S)-D\s*ARDUINO_USB_CDC_ON_BOOT(?:=\S+)?(?=\s|$)", "", flags)
+        flags += "\n-DARDUINO_USB_CDC_ON_BOOT=1"
     env.Replace(BUILD_FLAGS=flags)
     env.GetProjectConfig().set("env:" + env["PIOENV"], "build_flags", flags)
 

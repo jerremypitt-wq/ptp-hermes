@@ -106,7 +106,7 @@ int main(){
     lv_obj_set_style_pad_all(ui.scr,0,0);
     ui.setNavBuild();
     for(unsigned i=0;i<1000;++i){
-        for(auto sel:{HorizonUI::SetSel::DISPLAY_SETTINGS,HorizonUI::SetSel::TIME,HorizonUI::SetSel::LANG,HorizonUI::SetSel::SOUND,HorizonUI::SetSel::MASTER}){
+        for(auto sel:{HorizonUI::SetSel::DISPLAY_SETTINGS,HorizonUI::SetSel::TIME,HorizonUI::SetSel::SOUND,HorizonUI::SetSel::MASTER}){
             ui.settingsOpen(sel);lv_obj_update_layout(ui.scr);
             assert(lv_obj_is_valid(ui.setContent));
             assert(ui.setBackRow==nullptr);

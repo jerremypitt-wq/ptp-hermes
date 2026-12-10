@@ -99,8 +99,8 @@ public:
         char path[32];
         snprintf(path, sizeof(path), "/wallet.log.%08lx", (unsigned long)index);
         uint8_t bytes[kArchiveBytes];
-        encodeArchive(owner, index, entry, bytes);
-        return replaceFile(path, "/wallet.log.tmp", bytes, sizeof(bytes)) ? ArchiveWrite::Durable : ArchiveWrite::Fault;
+        const auto size = encodeArchive(owner, index, entry, bytes);
+        return replaceFile(path, "/wallet.log.tmp", bytes, size) ? ArchiveWrite::Durable : ArchiveWrite::Fault;
     }
 
 private:
@@ -138,7 +138,7 @@ public:
 #if defined(HORIZON_PACKET_LINK) && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
         auto &config = HorizonConfig::instance();
         if (status == BootResult::Ready && config.walletProfilePending) {
-            if (config.walletProfileOwner != owner) return BootResult::IoError;
+            if (config.walletProfileOwner != ledger_.state().owner) return BootResult::OwnerMismatch;
             TxId id{};
             for (size_t i = 0; i < sizeof(id.bytes); ++i) {
                 const auto top = config.walletProfileOperation[2 * i];
@@ -157,12 +157,23 @@ public:
         return status;
     }
 
+    BootResult openRadio(uint32_t node) noexcept {
+        const auto status = open(node);
+        if (status != BootResult::Ready || ledger_.state().activeRadioNode() == node) return status;
+        const auto updated = ledger_.setRadioNode(node);
+        if (updated == Result::Ok) return BootResult::Ready;
+        return updated == Result::NotReady ? BootResult::PendingRadioIdentity : BootResult::IoError;
+    }
+
 private:
     static unsigned hexDigit(char digit) noexcept {
         return digit <= '9' ? digit - '0' : digit - 'a' + 10;
     }
     BootResult openLedger(uint32_t owner) noexcept {
-        if (!owner) return result_ = BootResult::NoOwner;
+        if (!owner || owner == UINT32_MAX) {
+            ledger_.invalidate();
+            return result_ = BootResult::NoOwner;
+        }
         if (owner_ == owner && result_ == BootResult::Ready && ledger_.ready()) return result_;
         uint64_t device = 0;
 #if defined(HORIZON_PACKET_LINK) && (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
@@ -184,8 +195,8 @@ public:
     Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
         return ledger_.creditGrant(id, issuer, amount, economy);
     }
-    Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount) noexcept {
-        return ledger_.prepareOutgoing(id, peer, amount);
+    Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount, const Comment &comment = {}) noexcept {
+        return ledger_.prepareOutgoing(id, peer, amount, comment);
     }
 
 private:
@@ -215,6 +226,7 @@ public:
     BootResult open(uint32_t owner) noexcept {
         return owner ? BootResult::IoError : BootResult::NoOwner;
     }
+    BootResult openRadio(uint32_t node) noexcept { return open(node); }
     BootResult result() const noexcept { return BootResult::IoError; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Protocol &protocol() noexcept { return protocol_; }
@@ -224,8 +236,8 @@ public:
     Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
         return ledger_.creditGrant(id, issuer, amount, economy);
     }
-    Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount) noexcept {
-        return ledger_.prepareOutgoing(id, peer, amount);
+    Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount, const Comment &comment = {}) noexcept {
+        return ledger_.prepareOutgoing(id, peer, amount, comment);
     }
 private:
     HorizonWalletSlots slots_;

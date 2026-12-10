@@ -3,7 +3,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "flasher"))
@@ -89,6 +89,28 @@ class UsbServiceHandshake(unittest.TestCase):
         FakeSerial.instances.clear()
         self.module = types.SimpleNamespace(Serial=FakeSerial)
 
+    def test_uart_download_requires_verified_panel(self):
+        request = Mock(return_value=True)
+        with self.assertRaisesRegex(ValueError, r"BOOT\+RESET"):
+            device_service.enter_uart_download("COM3", "50", probe=Mock(return_value=None), request=request)
+        with self.assertRaisesRegex(ValueError, "другую модель"):
+            device_service.enter_uart_download("COM3", "50", probe=Mock(return_value={"panel": "35"}), request=request)
+        request.assert_not_called()
+        self.assertTrue(device_service.enter_uart_download(
+            "COM3", "50", probe=Mock(return_value={"panel": "50"}), request=request,
+        ))
+        request.assert_called_once_with("COM3")
+
+    def test_foreign_wallet_refusal_has_actionable_message(self):
+        class WrongOwnerSerial(FakeSerial):
+            def write(self, data):
+                self.lines.append(b"HZSC/1 DEVICE WALLET_OWNER_MISMATCH" + CRLF)
+                return len(data)
+
+        with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=WrongOwnerSerial)}):
+            with self.assertRaisesRegex(device_service.ServiceRejected, "Принадлежность кошелька"):
+                device_service.apply_device_configuration("COM3", b"test")
+
     def test_probe_device_info_uses_usb_service_without_reset_lines(self):
         with patch.dict(sys.modules, {"serial": self.module}):
             info = device_service.probe_device_info("COM8", timeout=0.5)
@@ -138,6 +160,16 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertEqual(FakeSerial.instances[-1].writes, [
             f"HZSC/1 DEVICE_COMMIT rank.0 group.horizon.0 0,3,7 {'Луч'.encode().hex()} - {token} 0\n".encode()
         ])
+
+    def test_device_setup_encodes_air_name_and_presets(self):
+        args = ("ЛУЧ", "", "rank.0", "group.horizon.0", (0, 3, 5))
+        command = device_service.device_configuration_command(
+            *args, radio=(("РАДИО", 11), ("Team", 0), ("", None)))
+        self.assertTrue(command.endswith(f" 11:{'РАДИО'.encode().hex()} 0:5465616d -:-\n".encode()))
+        with self.assertRaises(ValueError):
+            device_service.device_configuration_command(*args, radio=(("РАДИОА", 1), ("", None), ("", None)))
+        with self.assertRaises(ValueError):
+            device_service.device_configuration_command(*args, radio=(("", 12), ("", None), ("", None)))
 
     def test_device_setup_omits_balance_when_unspecified(self):
         command = device_service.device_configuration_command(
@@ -203,6 +235,32 @@ class UsbServiceHandshake(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "write: port busy"):
             transport.run_checked(["write-flash"], "write")
 
+
+    def test_uart_data_transport_reuses_an_open_stub_until_verification(self):
+        from unittest.mock import Mock
+
+        api = Mock()
+        api.global_argv.return_value = ["--before", "no-reset", "--baud", "921600",
+                                        "--after", "watchdog-reset"]
+        api.run_esptool.return_value = (0, None)
+        chip = Mock(CHIP_NAME="ESP32-S3")
+        esptool = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                        run_stub=Mock(return_value=chip), reset_chip=Mock())
+        transport = EspToolTransport(api, {"chip": "esp32s3"}, "COM3", 921600, 0x1A86,
+                                     keep_uart_session=True)
+        with patch.dict(sys.modules, {"esptool": esptool}), transport.session():
+            for operation in ("read-flash", "write-flash", "read-flash"):
+                transport.run_checked(transport.argv() + [operation], operation)
+            esptool.reset_chip.assert_not_called()
+        esptool.detect_chip.assert_called_once_with("COM3", baud=115200, connect_mode="no-reset")
+        chip.change_baud.assert_called_once_with(921600)
+        esptool.reset_chip.assert_called_once_with(chip, "watchdog-reset")
+        chip._port.close.assert_called_once()
+        self.assertEqual(api.run_esptool.call_count, 3)
+        for call in api.run_esptool.call_args_list:
+            self.assertIs(call.kwargs["esp"], chip)
+            self.assertIn("no-reset-stub", call.args[0])
+            self.assertIn("--no-stub", call.args[0])
 
     def test_unknown_device_does_not_claim_bootloader_transition(self):
         class SilentSerial(FakeSerial):

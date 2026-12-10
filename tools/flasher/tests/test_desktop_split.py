@@ -1,5 +1,6 @@
 """Headless checks for the single Service Center desktop app and map upload worker."""
 import ast
+from contextlib import nullcontext
 from pathlib import Path
 import queue
 import sys
@@ -27,7 +28,7 @@ class DesktopIntegration(unittest.TestCase):
         # Map Studio is a permanently embedded page: no launch button, modal
         # window or detached editor entry point in the firmware workspace.
         self.assertNotIn("def open_map_editor", source)
-        self.assertIn('self.map_editor = MapEditor(page, self.start_map_upload)', source)
+        self.assertIn('self.map_editor = MapEditor(page, self.start_map_upload, self.start_map_zip_upload)', source)
         self.assertIn('("maps", "⌖   Карты")', source)
         self.assertIn("def start_map_upload", source)
         map_builder = source.split("    def _build_map_page(", 1)[1].split("\n    def ", 1)[0]
@@ -42,7 +43,7 @@ class DesktopIntegration(unittest.TestCase):
         self.assertIn("class FlashWorker(DeviceWorker)", source)
         self.assertIn("resolve_serial_port", source)
         self.assertIn("vid_hint=self.vid_hint", source)
-        self.assertIn("vid_hint=port_vid", source)
+        self.assertIn("vid_hint=vid, transport=transport", source)
         self.assertIn("Сервисный Центр Горизонт", source)
         editor_source = (APPS / "editor_data.py").read_text(encoding="utf-8")
         data_source = (APPS / "data_update.py").read_text(encoding="utf-8")
@@ -76,29 +77,34 @@ class DesktopIntegration(unittest.TestCase):
     def test_map_upload_worker_success_and_failure(self):
         service_tree = ast.parse((ROOT / "tools/service_center/device_service.py").read_text(encoding="utf-8"))
         service_classes = [node for node in service_tree.body if isinstance(node, ast.ClassDef)
-                           and node.name in ("QueueWriter", "DeviceWorker")]
+                           and node.name in ("ServiceRejected", "QueueWriter", "DeviceWorker")]
         gui_tree = ast.parse((APPS / "flasher_gui.py").read_text(encoding="utf-8"))
-        map_class = [node for node in gui_tree.body if isinstance(node, ast.ClassDef)
-                     and node.name == "MapUploadWorker"]
+        map_class = [node for node in gui_tree.body
+                     if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and
+                     node.name in ("MapUploadWorker", "service_device", "map_transport")]
         transport = SimpleNamespace(upload_project=Mock(return_value="backup.bin"))
-        transport_adapter = Mock(return_value=object())
+        transport_adapter = Mock(return_value=SimpleNamespace(session=nullcontext))
         scope = {
             "threading": threading,
             "sys": sys,
             "traceback": traceback,
             "editor_data": transport,
             "EspToolTransport": transport_adapter,
-            "flasher": SimpleNamespace(),
+            "flasher": SimpleNamespace(VID_PREFERRED=(0x303A, 0x1A86), VID_USB_UART=(0x1A86,)),
+            "probe_device_info": Mock(return_value={"panel": "35"}),
+            "request_rom_download": Mock(return_value=True),
         }
         exec(compile(ast.Module(body=service_classes + map_class, type_ignores=[]),
                      "<actual shared device worker>", "exec"), scope)
         self.assertTrue(issubclass(scope["MapUploadWorker"], scope["DeviceWorker"]))
-        project = object()
+        project = SimpleNamespace(panel="70", validate=Mock())
         events = queue.Queue()
         worker = scope["MapUploadWorker"](events, project, "COM7", 921600, 0x303A)
         worker.start()
         worker.join(timeout=5)
         self.assertFalse(worker.is_alive())
+        self.assertEqual(project.panel, "35")
+        scope["request_rom_download"].assert_called_once_with("COM7")
         self.assertEqual(transport.upload_project.call_args.args, (project, "COM7", 921600))
         self.assertEqual(transport.upload_project.call_args.kwargs["vid_hint"], 0x303A)
         self.assertIs(transport.upload_project.call_args.kwargs["transport"],
@@ -106,12 +112,12 @@ class DesktopIntegration(unittest.TestCase):
         success_events = []
         while not events.empty():
             success_events.append(events.get_nowait())
-        self.assertEqual(success_events[0], ("stage", "Подготовка проекта карт..."))
+        self.assertEqual(success_events[0], ("stage", "Проверка ПДА и проекта карт…"))
         self.assertEqual(success_events[-1], ("done", True, "Карты и точки записаны. Резервная копия: backup.bin"))
 
         events = queue.Queue()
         transport.upload_project.side_effect = ValueError("preflight rejected")
-        worker = scope["MapUploadWorker"](events, project, "COM7", 921600)
+        worker = scope["MapUploadWorker"](events, project, "COM7", 921600, 0x303A)
         worker.start()
         worker.join(timeout=5)
         self.assertFalse(worker.is_alive())
@@ -126,8 +132,8 @@ class DesktopIntegration(unittest.TestCase):
         gui_source = (APPS / "flasher_gui.py").read_text(encoding="utf-8")
         self.assertIn("transport_class=None", flasher_source)
         self.assertIn("transport = transport_class(sys.modules[__name__], m, port, read_baud, port_vid)", flasher_source)
-        self.assertIn("transport_class=EspToolTransport", gui_source)
-        self.assertIn("transport = EspToolTransport(flasher, m, port, baud, port_vid)", gui_source)
+        self.assertIn("keep_uart_session=True", flasher_source)
+        self.assertIn("flasher.program_firmware(", gui_source)
 
     def test_shared_serial_port_resolution(self):
         tree = ast.parse((ROOT / "tools/service_center/device_service.py").read_text(encoding="utf-8"))

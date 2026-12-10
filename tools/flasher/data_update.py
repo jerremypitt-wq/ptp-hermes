@@ -265,9 +265,18 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
     # Иначе обзор от прежней картинки может показывать неверную карту на 1x.
     obsolete = ({map_name(tab, True) for tab in tabs if map_name(tab, True) not in payload}
                 if "map" in selected else set())
-    replaced = {"/gmmap/" + name for name in target_names | obsolete}
     fs, ctx = mount_existing(image, size)
     try:
+        # Only known tabs can be removed, and only during a complete project update.
+        if selected == {"map", "points"} and "tabs.csv" in payload:
+            try:
+                with fs.open("/gmmap/tabs.csv", "rb") as installed:
+                    previous_tabs = parse_tabs(installed.read())
+            except (FileNotFoundError, ValueError):
+                previous_tabs = {}
+            for removed in set(previous_tabs) - set(tabs):
+                obsolete.update((map_name(removed), map_name(removed, True)))
+        replaced = {"/gmmap/" + name for name in target_names | obsolete}
         preserved = snapshot_unselected(fs, replaced)
         fs.makedirs("/gmmap", exist_ok=True)
         # Старый однокарточный редактор не знает про точки других этажей.
@@ -344,7 +353,7 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
         remaining = set(checkfs.listdir("/gmmap"))
         for name in obsolete:
             if name in remaining:
-                raise ValueError(f"устаревший обзор не удалён: {name}")
+                raise ValueError(f"устаревший файл карты не удалён: {name}")
     finally:
         checkfs.unmount()
     return result
@@ -393,7 +402,10 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         _esptool(stay + ["read-flash", hex(offset), hex(size), str(original)], "Чтение ФС", transport)
         if original.stat().st_size != size:
             raise ValueError("ФС прочитана не полностью; запись запрещена")
-        shutil.copyfile(original, backup)
+        with original.open("rb") as source, backup.open("xb") as target:
+            shutil.copyfileobj(source, target)
+            target.flush()
+            os.fsync(target.fileno())
         print(f"Резервная копия данных: {backup}")
         try:
             if progress:

@@ -9,6 +9,7 @@
 #endif
 
 #include "lvgl.h"
+#include "horizon/HzWalletLedger.h"
 #include <functional>
 #include <stdint.h>
 #include <string>
@@ -34,7 +35,7 @@ class HorizonUI
     // Навигация
     void showMenu(void);
     void showProfileRestart(uint32_t seconds);
-    void showChatChannel(uint8_t ch);
+    void showChatChannel(uint8_t ch, int role = -1);
     void showChatDm(uint32_t peer);
     void showContacts(void);
     void showOpenChats(void);
@@ -42,7 +43,6 @@ class HorizonUI
     void showWallet(void);
     void showSettings(void);
     void showMaster(void); // раздел мастера (вход по PIN из настроек)
-    void askBrand(void);   // пункт «Лого»: выбрать бренд (ПТК «Горизонт» / CFT "Hermes")
     void askLanguage(void); // пункт «Язык устройства»: русский / English
     void showMap(void);
     void mapOnNetUpdate(void); // точка прилетела/удалилась: обновить маркеры
@@ -68,12 +68,14 @@ class HorizonUI
         DOSSIER,
         DOSSIER_EDIT,
         WALLET,
+        WALLET_SEND,
+        WALLET_SETTINGS,
+        WALLET_DETAIL,
         SETTINGS,
         SET_CHANNELS,
         SET_CHANNEL_DETAIL,
         SET_DEVICE,
         SET_DISPLAY,
-        SET_LANGUAGE,
         SET_PIN,
         SET_LOCK,
         SET_RESET,
@@ -106,6 +108,8 @@ class HorizonUI
     // --- Каркас экрана ---
     void clearScreen(Screen s);
     lv_obj_t *addStatusBar(lv_obj_t *parent); // тонкая верхняя строка
+    static const char *profileSectionTitle(const char *id, const char *fallback);
+    static const char *chatSectionTitle(int role);
     lv_obj_t *addNavHeader(lv_obj_t *parent, const char *title, const char *sub);
     lv_obj_t *addFooterHint(lv_obj_t *parent, const char *text);
     void refreshStatus(void);
@@ -133,8 +137,6 @@ class HorizonUI
     enum class SetSel : uint8_t {
         NONE = 0,
         DISPLAY_SETTINGS, // Arduino.h defines DISPLAY as a macro
-        BRAND,
-        LANG,
         TIME,
         SOUND,
         ABOUT,
@@ -158,7 +160,7 @@ class HorizonUI
     lv_obj_t *setApplyBtn = nullptr;   // кнопка «Применить» текущего раздела
     uint8_t setChannelKind = 0;        // раздел канала при CHANNEL_DETAIL
     static bool setTwoPane(void);      // двухпанельная раскладка (планшет, альбом)
-    void buildSetLanguage(void);
+    void buildLanguageControl(lv_obj_t *body);
     void setNavBuild(void);            // построить левое меню (один раз на экран)
     static void cbSetNav(lv_event_t *e);
     static void cbSetBack(lv_event_t *e);
@@ -172,6 +174,8 @@ class HorizonUI
     void openSetScreen(SetSel sel, const char *title, const char *sub);
 
     // --- Заставка ---
+    std::vector<uint8_t> bootLogoPixels;
+    lv_image_dsc_t bootLogoImage{};
     void showBoot(void);
     lv_obj_t *bootBar = nullptr;
     lv_obj_t *bootStatus = nullptr;
@@ -184,6 +188,7 @@ class HorizonUI
 
     // --- Чат ---
     bool chatIsChannel = true;
+    int8_t chatRole = -1;
     uint8_t chatCh = 0;
     uint32_t chatPeer = 0;
     int16_t chatPaneX(void) const;
@@ -222,7 +227,11 @@ class HorizonUI
 
     // --- Кошелёк ---
     void buildWallet(void);
-    void buildWalletTransfer(lv_obj_t *body);
+    lv_obj_t *walletScreenBody(Screen screen, const char *title);
+    void buildWalletTransfer();
+    void buildWalletSettings();
+    void buildWalletDetail(const HzWallet::Entry &entry);
+    void setUserPin(std::function<void()> onSaved);
     void updateWalletHistory();
     void updateWalletBalance();
     void saveWalletToggle(lv_event_t *event, bool notifications);
@@ -236,7 +245,8 @@ class HorizonUI
     std::vector<uint32_t> walletPeers;
     lv_obj_t *walletRecipient = nullptr;
     lv_obj_t *walletAmount = nullptr;
-    lv_obj_t *walletPin = nullptr;
+    lv_obj_t *walletComment = nullptr;
+    std::vector<HzWallet::Entry> walletVisibleHistory;
 
     // --- Досье ---
     void buildDossier(void);
@@ -254,6 +264,7 @@ class HorizonUI
     void buildSetDevice(void);
     void buildSetDisplay(void);
     void buildSetPin(void);
+    lv_obj_t *lockTimeoutControls = nullptr;
     void buildSetLock(void); // запор экрана: PIN пользователя и таймаут
     void buildSetReset(void);
     void wipeLocalData(bool full); // сброс локального: конфиг+чаты (+досье при full)
@@ -347,6 +358,7 @@ class HorizonUI
     // --- Карта ---
     GmMapUi *mapUi = nullptr; // состояние (буферы живут между MAP и MAP_FORM)
     void buildMap(void);
+    void buildEmptyMap();
     void buildMapForm(void);
     void mapDropWidgets(void); // занулить указатели виджетов (экрана больше нет)
     void mapCleanup(void);     // освободить буферы и состояние
@@ -380,6 +392,7 @@ class HorizonUI
     std::string pinEntry;
     lv_obj_t *pinDots = nullptr;
     std::function<void(void)> pinOk;
+    std::function<void(const std::string &)> pinVerified;
     // true - принимаем и PIN пользователя (разблокировка); false - только
     // мастер-PIN (досье, сбросы, Мастер). После пяти промахов ввод замирает
     // на 30 с: перебор четырёх цифр иначе занимает минуту.
@@ -389,7 +402,8 @@ class HorizonUI
     uint8_t pinFailures = 0;
     uint32_t pinBlockedUntil = 0;
     std::function<void(std::string)> pinSubmit;
-    void askPin(const char *prompt, std::function<void(void)> onOk, bool allowUser = false);
+    void askPin(const char *prompt, std::function<void(void)> onOk, bool allowUser = false,
+                std::function<void(const std::string &)> onVerified = nullptr);
     void askPinEntry(const char *prompt, std::function<void(std::string)> onSubmit);
     void pinPress(const char *key);
     void pinMaskRefresh(void);
@@ -404,7 +418,7 @@ class HorizonUI
     std::function<void(void)> confirmOk;
     std::function<void(void)> confirmCancel;
     void askConfirm(const char *text, const char *okLabel, std::function<void(void)> onOk,
-                    std::function<void(void)> onCancel = nullptr);
+                    std::function<void(void)> onCancel = nullptr, const char *cancelLabel = "Отмена");
 
     // --- Экранная клавиатура (своя, RU/EN/123) ---
     lv_obj_t *kbd = nullptr;       // панель с матрицей

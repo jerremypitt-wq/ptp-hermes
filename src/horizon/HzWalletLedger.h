@@ -2,6 +2,7 @@
 // Horizon wallet transaction core, W2. This is a policy/state-machine seam,
 // NOT yet wired to LittleFS, Meshtastic packets, PIN verification or LVGL.
 // A production backend must commit the complete candidate atomically and durably.
+#include <array>
 #include <utility>
 #include <vector>
 #include <stddef.h>
@@ -12,17 +13,41 @@ namespace HzWallet {
 static constexpr size_t kIdBytes = 16;
 static constexpr size_t kLegacyTransactions = 32;
 static constexpr size_t kWalletQuotaBytes = 128 * 1024;
+static constexpr size_t kCommentBytes = 64;
+using Comment = std::array<char, kCommentBytes>;
 static constexpr size_t kArchiveChargeBytes = 57;
 static constexpr size_t kSnapshotEntryBytes = 33;
 static constexpr size_t kSnapshotOverheadBytes = 52;
+static constexpr size_t kRadioNodeSnapshotBytes = 4;
+static constexpr size_t kCommentSnapshotOverhead = 4;
+static constexpr size_t kCommentSnapshotRecord = 2 + kCommentBytes;
 
-inline bool fitsWalletQuota(size_t activeSlots, uint32_t archived) noexcept {
-    // Two rollback generations and the in-progress replacement may coexist.
-    return uint64_t(archived) * kArchiveChargeBytes +
-           3 * (kSnapshotOverheadBytes + uint64_t(activeSlots) * kSnapshotEntryBytes) <= kWalletQuotaBytes;
-}
 static constexpr uint64_t kLegacyEconomy = 1;
 static constexpr uint64_t kMaxBalance = UINT64_C(0x7fffffffffffffff);
+
+// A canonical, NUL-terminated UTF-8 field. Reject controls and partial code points.
+inline bool validComment(const Comment &comment) noexcept {
+    size_t i = 0;
+    while (i < comment.size()) {
+        const auto first = uint8_t(comment[i++]);
+        if (!first) {
+            while (i < comment.size())
+                if (comment[i++]) return false;
+            return true;
+        }
+        if (first < 0x20 || first == 0x7f) return false;
+        if (first < 0x80) continue;
+        if (first < 0xc2 || first > 0xf4) return false;
+        const size_t extra = first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
+        if (i + extra >= comment.size()) return false;
+        const auto second = uint8_t(comment[i]);
+        if ((first == 0xe0 && second < 0xa0) || (first == 0xed && second >= 0xa0) ||
+            (first == 0xf0 && second < 0x90) || (first == 0xf4 && second >= 0x90)) return false;
+        for (size_t j = 0; j < extra; ++j)
+            if ((uint8_t(comment[i++]) & 0xc0) != 0x80) return false;
+    }
+    return false;
+}
 
 struct TxId { uint8_t bytes[kIdBytes]{}; };
 inline bool sameId(const TxId &a, const TxId &b) {
@@ -36,6 +61,7 @@ struct Entry {
     uint64_t amount = 0;
     Phase phase = Phase::Empty;
     uint64_t economy = kLegacyEconomy;
+    Comment comment{};
 };
 inline bool eventMarker(Phase phase) noexcept {
     return phase == Phase::EventReset || phase == Phase::EventCarry;
@@ -50,8 +76,34 @@ struct State {
     uint64_t economy = kLegacyEconomy;
     uint32_t archived = 0;
     uint64_t device = 0;
+    // The historical owner keys ledger/archive entries. A confirmed mesh
+    // address may change without changing that owner or the physical device.
+    uint32_t radioNode = 0;
+    uint32_t archivedCommentBytes = 0;
     std::vector<Entry> entries = std::vector<Entry>(kLegacyTransactions);
+
+    uint32_t activeRadioNode() const noexcept { return radioNode ? radioNode : owner; }
+    bool hasPendingTransfers() const noexcept {
+        for (const Entry &entry : entries)
+            if (entry.phase != Phase::Empty && !terminal(entry.phase)) return true;
+        return false;
+    }
 };
+inline size_t snapshotSize(const State &state) noexcept {
+    size_t comments = 0;
+    for (const Entry &entry : state.entries) comments += entry.comment[0] != 0;
+    return kSnapshotOverheadBytes + state.entries.size() * kSnapshotEntryBytes +
+           (state.radioNode ? kRadioNodeSnapshotBytes : 0) +
+           (comments || state.archivedCommentBytes || state.radioNode ? kCommentSnapshotOverhead : 0) +
+           comments * kCommentSnapshotRecord;
+}
+
+inline bool fitsWalletQuota(const State &state, size_t additionalBytes = 0) noexcept {
+    // Two rollback generations and the in-progress replacement may coexist.
+    return uint64_t(state.archived) * kArchiveChargeBytes + state.archivedCommentBytes +
+           3 * snapshotSize(state) + additionalBytes <= kWalletQuotaBytes;
+}
+
 enum class Write : uint8_t { Durable, Indeterminate };
 enum class ArchiveRead : uint8_t { Found, Missing, Fault };
 enum class ArchiveWrite : uint8_t { Durable, Full, Fault };
@@ -79,7 +131,17 @@ public:
         state_ = state; ready_ = true; fault_ = false; return true;
     }
     bool ready() const noexcept { return ready_ && !fault_; }
+    void invalidate() noexcept { ready_ = false; }
     const State &state() const noexcept { return state_; }
+    Result setRadioNode(uint32_t node) noexcept {
+        if (!ready() || !state_.device || !node || node == UINT32_MAX) return Result::Invalid;
+        if (state_.activeRadioNode() == node) return Result::Duplicate;
+        if (state_.hasPendingTransfers()) return Result::NotReady;
+        State candidate = state_;
+        candidate.radioNode = node == state_.owner ? 0 : node;
+        if (!fitsWalletQuota(candidate)) return Result::Full;
+        return persist(std::move(candidate));
+    }
     uint64_t reserved() const noexcept {
         uint64_t total = 0;
         for (const auto &e : state_.entries)
@@ -93,11 +155,16 @@ public:
         const uint64_t r = reserved();
         return r > state_.balance ? 0 : state_.balance - r;
     }
-    bool canReceiveNewPayment() const noexcept {
-        return incomingCapacity() > 0 &&
-               (freeSlot() >= 0 || (terminalSlot() >= 0
-                   ? canAddHistory()
-                   : store_.canGrow() && fitsWalletQuota(state_.entries.size() + 1, state_.archived)));
+    bool canReceiveNewPayment(bool withComment = false) const noexcept {
+        if (!incomingCapacity()) return false;
+        const size_t extra = withComment ? 3 * (kCommentSnapshotRecord + kCommentSnapshotOverhead) : 0;
+        if (freeSlot() >= 0) return !withComment || fitsWalletQuota(state_, extra);
+        const int archived = terminalSlot();
+        if (archived >= 0)
+            return store_.canArchive(state_.archived) &&
+                   fitsWalletQuota(state_, extra + kArchiveChargeBytes +
+                                            (state_.entries[archived].comment[0] ? kCommentBytes : 0));
+        return store_.canGrow() && fitsWalletQuota(state_, extra + 3 * kSnapshotEntryBytes);
     }
     uint64_t incomingCapacity() const noexcept {
         if (!ready()) return 0;
@@ -122,21 +189,22 @@ public:
         if (index >= state_.archived) return ArchiveRead::Missing;
         return store_.readArchive(state_.owner, index, out);
     }
-    Result prepareOutgoing(const TxId &id, uint32_t receiver, uint64_t amount) noexcept {
+    Result prepareOutgoing(const TxId &id, uint32_t receiver, uint64_t amount, const Comment &comment = {}) noexcept {
         if (!ready()) return Result::NotReady;
-        if (!validId(id) || !receiver || receiver == state_.owner || !amount || amount > kMaxBalance)
+        if (!validId(id) || !receiver || receiver == state_.owner || receiver == state_.activeRadioNode() ||
+            !amount || amount > kMaxBalance || !validComment(comment))
             return Result::Invalid;
         int idx = find(id);
-        if (idx >= 0) return match(state_.entries[idx], state_.owner, receiver, amount)
+        if (idx >= 0) return match(state_.entries[idx], state_.owner, receiver, amount) && state_.entries[idx].comment == comment
             ? Result::Duplicate : Result::Conflict;
         Entry archived{};
         const auto old = archivedEntry(id, archived);
         if (old == ArchiveRead::Fault) return Result::StorageUncertain;
         if (old == ArchiveRead::Found)
-            return archived.phase != Phase::Granted && match(archived, state_.owner, receiver, amount)
+            return archived.phase != Phase::Granted && match(archived, state_.owner, receiver, amount) && archived.comment == comment
                 ? Result::Duplicate : Result::Conflict;
         if (amount > available()) return Result::Insufficient;
-        return insert(Entry{id, state_.owner, receiver, amount, Phase::Prepared});
+        return insert(Entry{id, state_.owner, receiver, amount, Phase::Prepared, state_.economy, comment});
     }
     // Called only after a validated PREPARE was durably stored by receiver.
     Result markReady(const TxId &id) noexcept {
@@ -150,22 +218,22 @@ public:
     }
     // Receiver's atomic credit + committed/dedupe record. Duplicate COMMIT
     // returns Duplicate and never adds money twice.
-    Result acceptPrepare(const TxId &id, uint32_t sender, uint64_t amount) noexcept {
+    Result acceptPrepare(const TxId &id, uint32_t sender, uint64_t amount, const Comment &comment = {}) noexcept {
         if (!ready()) return Result::NotReady;
-        if (!validId(id) || !sender || sender == state_.owner || !amount || amount > kMaxBalance)
+        if (!validId(id) || !sender || sender == state_.owner || !amount || amount > kMaxBalance || !validComment(comment))
             return Result::Invalid;
         int i = find(id);
         if (i >= 0) return state_.entries[i].phase != Phase::Granted &&
-            match(state_.entries[i], sender, state_.owner, amount)
+            match(state_.entries[i], sender, state_.owner, amount) && state_.entries[i].comment == comment
             ? Result::Duplicate : Result::Conflict;
         Entry archived{};
         const auto old = archivedEntry(id, archived);
         if (old == ArchiveRead::Fault) return Result::StorageUncertain;
         if (old == ArchiveRead::Found)
-            return archived.phase != Phase::Granted && match(archived, sender, state_.owner, amount)
+            return archived.phase != Phase::Granted && match(archived, sender, state_.owner, amount) && archived.comment == comment
                 ? Result::Duplicate : Result::Conflict;
         if (amount > incomingCapacity()) return Result::Overflow;
-        return insert(Entry{id, sender, state_.owner, amount, Phase::Prepared});
+        return insert(Entry{id, sender, state_.owner, amount, Phase::Prepared, state_.economy, comment});
     }
     Result acceptCommit(const TxId &id) noexcept {
         if (!ready()) return Result::NotReady;
@@ -239,8 +307,7 @@ public:
         if (previous == ArchiveRead::Found)
             return existing.phase == Phase::ProfileBalance && existing.amount == amount
                 ? Result::Duplicate : Result::Conflict;
-        for (const Entry &entry : state_.entries)
-            if (entry.phase != Phase::Empty && !terminal(entry.phase)) return Result::NotReady;
+        if (state_.hasPendingTransfers()) return Result::NotReady;
         if (!canAddHistory()) return Result::Full;
         return Result::Ok;
     }
@@ -278,7 +345,10 @@ public:
             if (history(i, existing) != ArchiveRead::Found) return Result::StorageUncertain;
             if (existing.economy == economy) return Result::Conflict;
         }
-        if (!fitsWalletQuota(state_.entries.size(), state_.archived + required) ||
+        size_t commentCharge = 0;
+        for (const Entry &entry : state_.entries)
+            if (entry.comment[0]) commentCharge += kCommentBytes;
+        if (!fitsWalletQuota(state_, required * kArchiveChargeBytes + commentCharge) ||
             !store_.canArchive(state_.archived + required - 1)) return Result::Full;
         State candidate = state_;
         for (Entry &entry : candidate.entries) {
@@ -287,6 +357,7 @@ public:
             if (store_.archive(state_.owner, candidate.archived, entry) != ArchiveWrite::Durable)
                 return Result::StorageUncertain;
             ++candidate.archived;
+            if (entry.comment[0]) candidate.archivedCommentBytes += kCommentBytes;
             entry = {};
         }
         const Entry marker{id, issuer, state_.owner, state_.balance, change, economy};
@@ -334,30 +405,34 @@ private:
         return -1;
     }
     bool canAddHistory() const noexcept {
-        return fitsWalletQuota(state_.entries.size(), state_.archived + 1) && store_.canArchive(state_.archived);
+        return fitsWalletQuota(state_, kArchiveChargeBytes) && store_.canArchive(state_.archived);
     }
     Result insert(const Entry &entry, uint64_t credit = 0) noexcept {
         State candidate = state_;
         int i = freeSlot();
+        Entry archived{};
         if (i < 0) {
             i = terminalSlot();
             if (i >= 0) {
-                if (!canAddHistory()) return Result::Full;
-                Entry archived = state_.entries[i];
+                if (!store_.canArchive(state_.archived)) return Result::Full;
+                archived = state_.entries[i];
                 archived.economy = state_.economy;
-                const auto result = store_.archive(state_.owner, state_.archived, archived);
-                if (result == ArchiveWrite::Full) return Result::Full;
-                if (result != ArchiveWrite::Durable) return Result::StorageUncertain;
+                if (archived.comment[0]) candidate.archivedCommentBytes += kCommentBytes;
                 ++candidate.archived;
             } else {
-                if (!store_.canGrow() || !fitsWalletQuota(state_.entries.size() + 1, state_.archived))
-                    return Result::Full;
+                if (!store_.canGrow()) return Result::Full;
                 i = static_cast<int>(candidate.entries.size());
                 candidate.entries.push_back({});
             }
         }
         candidate.entries[i] = entry;
         candidate.balance += credit;
+        if (!fitsWalletQuota(candidate)) return Result::Full;
+        if (archived.phase != Phase::Empty) {
+            const auto result = store_.archive(state_.owner, state_.archived, archived);
+            if (result == ArchiveWrite::Full) return Result::Full;
+            if (result != ArchiveWrite::Durable) return Result::StorageUncertain;
+        }
         return persist(std::move(candidate));
     }
     Result persist(State next) noexcept {

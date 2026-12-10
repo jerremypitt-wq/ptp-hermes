@@ -48,6 +48,23 @@ inline void* lv_layer_sys(){return nullptr;}
 inline void lv_obj_invalidate(void*){++invalidations;}
 struct lv_indev_t {};
 struct lv_timer_t {};
+struct lv_obj_t {};
+struct lv_event_t {};
+enum lv_event_code_t {
+    LV_EVENT_SHORT_CLICKED, LV_EVENT_CLICKED, LV_EVENT_RELEASED,
+    LV_EVENT_LONG_PRESSED, LV_EVENT_LONG_PRESSED_REPEAT, LV_EVENT_PRESS_LOST,
+};
+constexpr unsigned LV_OBJ_FLAG_CHECKABLE = 1;
+inline bool lv_obj_has_flag(lv_obj_t *, unsigned) { return false; }
+inline void lv_indev_set_scroll_limit(lv_indev_t *, uint8_t) {}
+inline void lv_indev_add_event_cb(lv_indev_t *, void (*)(lv_event_t *), lv_event_code_t, void *) {}
+inline lv_obj_t *lv_indev_get_scroll_obj(lv_indev_t *) { return nullptr; }
+inline void *lv_event_get_user_data(lv_event_t *) { return nullptr; }
+inline void *lv_event_get_target(lv_event_t *) { return nullptr; }
+inline void *lv_event_get_param(lv_event_t *) { return nullptr; }
+inline lv_event_code_t lv_event_get_code(lv_event_t *) { return LV_EVENT_CLICKED; }
+inline void lv_obj_send_event(lv_obj_t *, lv_event_code_t, void *) {}
+inline void lv_indev_stop_processing(lv_indev_t *) {}
 struct lv_indev_data_t { int state = 0; lv_point_t point = {0, 0}; };
 constexpr int LV_INDEV_STATE_RELEASED = 0, LV_INDEV_STATE_PRESSED = 1;
 constexpr int LV_INDEV_MODE_TIMER = 0, LV_INDEV_MODE_EVENT = 1;
@@ -213,6 +230,7 @@ class WakeDriverHost(unittest.TestCase):
             tmp = Path(directory)
             (tmp / "graphics/driver").mkdir(parents=True)
             (tmp / "graphics/driver/LGFXDriver.h").write_text(DRIVER, encoding="utf-8")
+            (tmp / "lvgl.h").write_text('#pragma once\n#include "graphics/driver/LGFXDriver.h"\n', encoding="utf-8")
             (tmp / "config.h").write_text(CONFIG, encoding="utf-8")
             (tmp / "Arduino.h").write_text(ARDUINO, encoding="utf-8")
             (tmp / "Wire.h").write_text(WIRE, encoding="utf-8")

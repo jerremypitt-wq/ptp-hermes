@@ -42,10 +42,6 @@ const TimeoutEntry kTimeouts[]={{"0",0},{"60",60},{"120",120}};
 const uint8_t kTimeoutCount=3;
 void copyUtf8(char *dst,size_t cap,const char *src){strncpy(dst,src,cap-1);dst[cap-1]=0;}
 }
-namespace HorizonBrand {
-const char *const kNames[] = {"PTK","CFT"};
-const char *title(Id){return "brand";}
-}
 namespace HorizonLang {
 static Lang active=Lang::RU;
 void set(Lang l){active=l;}
@@ -59,7 +55,10 @@ static void lv_dropdown_set_selected(Object *o,int value){o->value=value;}
 static int lv_dropdown_get_selected(Object *o){return o->value;}
 static int lv_slider_get_value(Object *o){return o->value;}
 static const char *lv_textarea_get_text(Object *o){return o->text.c_str();}
-constexpr int LV_STATE_CHECKED=1;
+constexpr int LV_STATE_CHECKED=1, LV_OBJ_FLAG_HIDDEN=2;
+static bool lv_obj_is_valid(Object *o){return o!=nullptr;}
+static void lv_obj_add_flag(Object *o,int){o->value=1;}
+static void lv_obj_remove_flag(Object *o,int){o->value=0;}
 static bool lv_obj_has_state(Object *o,int){return o->checked;}
 static void lv_obj_add_state(Object *o,int){o->checked=true;}
 static void lv_obj_remove_state(Object *o,int){o->checked=false;}
@@ -79,6 +78,7 @@ static int currentKeyIndex(View *,uint8_t){return 0;}
 struct HorizonUI {
     enum class SetSel {LANG,LOCK,CHANNELS,DISPLAY_SETTINGS};
     View *view;explicit HorizonUI(View *v):view(v){}
+    Object *lockTimeoutControls=nullptr;
     Object *editName=nullptr,*editCall=nullptr,*editRank=nullptr,*editGroup=nullptr;
     Object *setDetailCh=nullptr,*setDetailName=nullptr,*setDetailKey=nullptr;
     Object *setBrightness=nullptr,*setTimeout=nullptr,*setOrientation=nullptr,*setTheme=nullptr,*setVbatScale=nullptr;
@@ -90,12 +90,12 @@ struct HorizonUI {
     static bool setTwoPane(){return true;}
     void settingsOpen(SetSel){++opens;}void buildSettings(){++screens;}
     void showSettings(){++screens;}void showMaster(){++screens;}void showDossier(){++screens;}
-    void saveDossier();void askBrand();void askLanguage();
+    void saveDossier();void askLanguage();
     static void cbSetApplyBattery(lv_event_t *);static void cbSetApplyDisplay(lv_event_t *);
     static void cbSetApplyChannelDetail(lv_event_t *);static void cbLockToggle(lv_event_t *);static void cbLockTimeout(lv_event_t *);
 };
 '''
-        names = ('saveDossier', 'askBrand', 'askLanguage', 'cbSetApplyBattery',
+        names = ('saveDossier', 'askLanguage', 'cbSetApplyBattery',
                  'cbSetApplyDisplay', 'cbSetApplyChannelDetail', 'cbLockToggle', 'cbLockTimeout')
         source += '\n'.join(function(setup, 'HorizonUI::' + n) for n in names)
         source += r'''
@@ -121,17 +121,17 @@ int main(){
     ui.confirmed();assert(view.owners==2);
     saveOk=false;ui.askLanguage();ui.confirmed();assert(cfg.lang==0 && HorizonLang::active==HorizonLang::Lang::RU);
     saveOk=true;ui.askLanguage();ui.confirmed();assert(cfg.lang==1 && HorizonLang::active==HorizonLang::Lang::EN);
-    saveOk=false;ui.askBrand();ui.confirmed();assert(cfg.brand==0);
-    saveOk=true;ui.askBrand();ui.confirmed();assert(cfg.brand==1);
     Object scale;scale.value=1100;ui.setVbatScale=&scale;saveOk=false;
     int screens=ui.screens;HorizonUI::cbSetApplyBattery(&event);assert(cfg.vbatScale==1000 && ui.screens==screens);
     saveOk=true;HorizonUI::cbSetApplyBattery(&event);assert(cfg.vbatScale==1100 && ui.screens==screens+1);
     target.value=3;saveOk=false;int opens=ui.opens;
     HorizonUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==300 && ui.opens==opens);
     target.value=3;saveOk=true;HorizonUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==600 && ui.opens==opens);
+    Object lockTimeout;lockTimeout.value=1;ui.lockTimeoutControls=&lockTimeout;
     target.checked=true;saveOk=false;opens=ui.opens;
     HorizonUI::cbLockToggle(&event);assert(!cfg.lockEnabled && !target.checked && ui.opens==opens);
-    target.checked=true;saveOk=true;HorizonUI::cbLockToggle(&event);assert(cfg.lockEnabled && ui.lastTouchMs==100);
+    target.checked=true;saveOk=true;HorizonUI::cbLockToggle(&event);assert(cfg.lockEnabled && ui.lastTouchMs==100 && lockTimeout.value==0);
+    target.checked=false;HorizonUI::cbLockToggle(&event);assert(!cfg.lockEnabled && lockTimeout.value==1);
     Object channel,key;channel.value=3;key.value=0xff;ui.setDetailCh=&channel;ui.setDetailKey=&key;ui.setDetailKind=1;
     saveOk=false;HorizonUI::cbSetApplyChannelDetail(&event);
     assert(cfg.groupCh==1 && !view.refreshes && !view.channels && !ui.channelsDirty);

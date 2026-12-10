@@ -32,7 +32,7 @@ class ArduinoHeaderCompatibility(unittest.TestCase):
                 "#pragma once\n#define DISPLAY 0x1\n#define SERIAL 0x0\n"
                 "#define INPUT 0x01\n#define OUTPUT 0x03\n", encoding="utf-8")
             (tmp / "lvgl.h").write_text(
-                "#pragma once\nstruct lv_obj_t;\nstruct lv_event_t;\n", encoding="utf-8")
+                "#pragma once\nstruct lv_obj_t;\nstruct lv_event_t;\nstruct lv_image_dsc_t {};\n", encoding="utf-8")
             source = tmp / "test.cpp"
             source.write_text(
                 '#include "horizon/HorizonUI.h"\n'

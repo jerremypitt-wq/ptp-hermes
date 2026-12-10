@@ -237,7 +237,10 @@ class MapSetTests(unittest.TestCase):
                 self.assertTrue(rows[1].startswith("B100|") and rows[1].endswith("|3"))
                 self.assertTrue(rows[2].startswith("B101|") and rows[2].endswith("|3"))
                 original = image_with({"/gmmap/my.csv": b"personal", "/gmmap/net.csv": b"received",
-                                       "/gmmap/del.csv": b"B123\n", "/chat/history": b"private"})
+                                       "/gmmap/del.csv": b"B123\n", "/chat/history": b"private",
+                                       "/gmmap/tabs.csv": b"0|Ground\n4|Removed\n",
+                                       "/gmmap/map4.rgb565": b"removed",
+                                       "/gmmap/map4_preview.rgb565": b"removed preview"})
                 patched = data_update.patch_image(original, SIZE, pack.pkgdir, {"map", "points"}, pack.manifest)
                 fs, _ = data_update.mount_existing(patched, SIZE)
                 try:
@@ -245,6 +248,8 @@ class MapSetTests(unittest.TestCase):
                                        ("/gmmap/del.csv", b"B123\n"), ("/chat/history", b"private")):
                         with fs.open(name, "rb") as f:
                             self.assertEqual(f.read(), data)
+                    self.assertNotIn("map4.rgb565", fs.listdir("/gmmap"))
+                    self.assertNotIn("map4_preview.rgb565", fs.listdir("/gmmap"))
                     with fs.open("/gmmap/tabs.csv", "rb") as f:
                         self.assertEqual(data_update.parse_tabs(f.read()), {0: "Земля", 3: "Первый этаж"})
                 finally:

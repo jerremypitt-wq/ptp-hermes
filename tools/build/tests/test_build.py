@@ -409,23 +409,28 @@ except ImportError:
     _has_pil = False
 check("gp-pillow", _has_pil, "нужен Pillow: pip install pillow")
 groot = os.path.join(TMP, "gameroot")
-gdir = os.path.join(groot, "games", build.GAME_PACK)
+gdir = os.path.join(groot, "games", "test-game")
 os.makedirs(gdir, exist_ok=True)
 _Im.new("RGB", (960, 640), (1, 2, 3)).save(os.path.join(gdir, "map.jpg"))
 with open(os.path.join(gdir, "pois.txt"), "w", encoding="utf-8") as f:
     f.write("1. КП, Тест, x10, y20, Командир, Проверка.\n")
 fwdir = os.path.join(groot, "firmware-hz")
 os.makedirs(fwdir, exist_ok=True)
-build.ensure_gamepack(groot, fwdir)
+build.ensure_gamepack(groot, fwdir, source=gdir)
 hz = os.path.join(fwdir, "data", "gmmap")
 # 960x640 - максимальный размер карты (планшет 800x480 + запас на зум).
 check("gp-map", os.path.getsize(os.path.join(hz, "map.rgb565")) == 960 * 640 * 2)
 with open(os.path.join(hz, "pois.csv"), encoding="utf-8") as f:
     check("gp-csv", f.read() == "B001|1|Тест|21|63|Командир|Проверка.\n", f.read()[:60])
 try:
-    build.ensure_gamepack(os.path.join(TMP, "gameroot-nogame"), fwdir)
+    build.ensure_gamepack(os.path.join(TMP, "gameroot-nogame"), fwdir, source="missing")
     check("gp-missing", False, "no Fail raised")
 except build.Fail as e:
     check("gp-missing", "игрового пакета" in str(e), str(e)[:60])
+
+with open(os.path.join(hz, "my.csv"), "wb") as file:
+    file.write(b"personal")
+build.ensure_gamepack(groot, fwdir)
+check("gp-clean-default", set(os.listdir(hz)) == {"my.csv"}, str(os.listdir(hz)))
 
 print(f"\nВСЕГО ПРОШЛО: {len(PASS)}")

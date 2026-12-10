@@ -10,10 +10,11 @@ from .device_service import _open_usb_service_port
 
 
 class UsbLogMonitor(threading.Thread):
-    def __init__(self, port, emit):
+    def __init__(self, port, emit, *, uart_service=False):
         super().__init__(daemon=True)
         self.port = port
         self.emit = emit
+        self.uart_service = uart_service
         self.stopped = threading.Event()
 
     def run(self):
@@ -25,7 +26,13 @@ class UsbLogMonitor(threading.Thread):
                     self.emit("usb_status", f"Чтение журнала · {self.port} · 115200")
                     disconnected = False
                     while not self.stopped.is_set():
-                        chunk = link.read(4096)
+                        if self.uart_service:
+                            link.write(b"HZSC/1 LOG\n")
+                            chunk = link.read_until(size=4096)
+                            if chunk.startswith(b"HZSC/1 LOG "):
+                                chunk = chunk[len(b"HZSC/1 LOG "):]
+                        else:
+                            chunk = link.read(4096)
                         text = decoder.decode(chunk)
                         if text:
                             self.emit("usb_log", text)

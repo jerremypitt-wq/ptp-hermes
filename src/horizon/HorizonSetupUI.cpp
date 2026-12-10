@@ -288,12 +288,6 @@ void HorizonUI::cbRow(lv_event_t *e)
     case 5:
         self->settingsOpen(SetSel::MASTER);
         break;
-    case 6:
-        self->settingsOpen(SetSel::BRAND);
-        break;
-    case 7:
-        self->settingsOpen(SetSel::LANG);
-        break;
     case 8:
         if (HorizonConfig::instance().walletEnabled) self->settingsOpen(SetSel::DOSSIER);
         break;
@@ -313,24 +307,28 @@ void HorizonUI::showWallet()
     buildWallet();
 }
 
-void HorizonUI::buildWallet()
+lv_obj_t *HorizonUI::walletScreenBody(Screen screen, const char *title)
 {
-    clearScreen(Screen::WALLET);
-    walletAvailableLabel = walletReservedLabel = nullptr;
+    clearScreen(screen);
     addStatusBar(scr);
-    addNavHeader(scr, "Кошелёк", "Личный игровой счёт");
-
+    addNavHeader(scr, title, nullptr);
     auto *body = lv_obj_create(scr);
-    walletBody = body;
     const int16_t top = gStatusH() + gHeaderH() + 2;
     lv_obj_set_pos(body, 0, top);
     lv_obj_set_size(body, lv_pct(100), H() - top - 2);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(body, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(body, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(body, 6, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(body, 8, LV_PART_MAIN);
-    const auto status = HzWallet::runtime().open(HorizonConfig::instance().meshNode);
+    refreshStatus();
+    return body;
+}
+
+void HorizonUI::buildWallet()
+{
+    auto *body = walletScreenBody(Screen::WALLET, "Кошелёк");
+    const auto status = HzWallet::runtime().open(view ? view->getMyNodeNum() : 0);
     const char *error = nullptr;
     switch (status) {
     case HzWallet::BootResult::Ready: break;
@@ -368,17 +366,83 @@ void HorizonUI::buildWallet()
     lv_obj_set_width(walletReservedLabel, lv_pct(100));
     lv_label_set_long_mode(walletReservedLabel, LV_LABEL_LONG_WRAP);
     updateWalletBalance();
-    buildWalletTransfer(body);
+    auto *actions = lv_obj_create(body);
+    lv_obj_remove_style_all(actions);
+    lv_obj_set_size(actions, lv_pct(100), 42);
+    lv_obj_set_style_pad_column(actions, 6, LV_PART_MAIN);
+    lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
+    auto *send = lv_btn_create(actions);
+    HorizonTheme::styleButton(send, true);
+    lv_obj_set_height(send, lv_pct(100));
+    lv_obj_set_flex_grow(send, 1);
+    auto *label = lv_label_create(send);
+    lv_label_set_text(label, "Отправить");
+    lv_obj_center(label);
+    lv_obj_add_event_cb(send, [](lv_event_t *e) {
+        static_cast<HorizonUI *>(lv_event_get_user_data(e))->buildWalletTransfer();
+    }, LV_EVENT_CLICKED, this);
+    auto *settings = lv_btn_create(actions);
+    HorizonTheme::styleButton(settings, false);
+    lv_obj_set_size(settings, 42, 42);
+    lv_obj_center(HorizonTheme::icon(settings, HorizonIcon::Settings, 22, HorizonTheme::current().text));
+    lv_obj_add_event_cb(settings, [](lv_event_t *e) {
+        static_cast<HorizonUI *>(lv_event_get_user_data(e))->buildWalletSettings();
+    }, LV_EVENT_CLICKED, this);
 
+    auto *historyTitle = lv_label_create(body);
+    lv_label_set_text(historyTitle, "История операций");
+    lv_obj_set_style_text_color(historyTitle, gmColor(HorizonTheme::current().accent), LV_PART_MAIN);
+    walletHistoryRows = lv_obj_create(body);
+    lv_obj_remove_style_all(walletHistoryRows);
+    lv_obj_set_width(walletHistoryRows, lv_pct(100));
+    lv_obj_set_height(walletHistoryRows, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(walletHistoryRows, LV_FLEX_FLOW_COLUMN);
+    auto *pageControls = lv_obj_create(body);
+    lv_obj_remove_style_all(pageControls);
+    lv_obj_set_width(pageControls, lv_pct(100));
+    lv_obj_set_height(pageControls, 28);
+    lv_obj_set_flex_flow(pageControls, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(pageControls, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    const auto addPageButton = [&](const char *text, lv_event_cb_t callback) {
+        auto *button = lv_btn_create(pageControls);
+        HorizonTheme::styleButton(button, false);
+        lv_obj_set_size(button, 42, 28);
+        lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN);
+        auto *label = lv_label_create(button);
+        lv_label_set_text(label, text);
+        lv_obj_center(label);
+        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, this);
+    };
+    addPageButton("<", [](lv_event_t *event) {
+        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+        if (self->walletHistoryOffset >= 8) self->walletHistoryOffset -= 8;
+        self->updateWalletHistory();
+    });
+    walletHistoryPage = lv_label_create(pageControls);
+    addPageButton(">", [](lv_event_t *event) {
+        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+        self->walletHistoryOffset += 8;
+        self->updateWalletHistory();
+    });
+    updateWalletHistory();
+    refreshStatus();
+}
+
+void HorizonUI::buildWalletSettings()
+{
+    auto *body = walletScreenBody(Screen::WALLET_SETTINGS, "Настройки кошелька");
     const auto addToggle = [&](const char *name, bool enabled, lv_event_cb_t callback) {
         auto *row = lv_obj_create(body);
         HorizonTheme::stylePanel(row);
         lv_obj_set_width(row, lv_pct(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_set_height(row, 34);
+        lv_obj_set_style_pad_all(row, 4, LV_PART_MAIN);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_label_set_text(lv_label_create(row), name);
         auto *control = lv_switch_create(row);
+        lv_obj_set_size(control, 38, 22);
         if (enabled) lv_obj_add_state(control, LV_STATE_CHECKED);
         lv_obj_add_event_cb(control, callback, LV_EVENT_VALUE_CHANGED, this);
     };
@@ -390,40 +454,6 @@ void HorizonUI::buildWallet()
         static_cast<HorizonUI *>(lv_event_get_user_data(event))->saveWalletToggle(event, true);
     });
 
-    auto *historyTitle = lv_label_create(body);
-    lv_label_set_text(historyTitle, "История операций");
-    lv_obj_set_style_text_color(historyTitle, gmColor(HorizonTheme::current().accent), LV_PART_MAIN);
-    walletHistoryRows = lv_obj_create(body);
-    lv_obj_set_width(walletHistoryRows, lv_pct(100));
-    lv_obj_set_height(walletHistoryRows, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(walletHistoryRows, LV_FLEX_FLOW_COLUMN);
-    auto *pageControls = lv_obj_create(body);
-    lv_obj_set_width(pageControls, lv_pct(100));
-    lv_obj_set_height(pageControls, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(pageControls, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(pageControls, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    walletHistoryPage = lv_label_create(pageControls);
-    const auto addPageButton = [&](const char *text, lv_event_cb_t callback) {
-        auto *button = lv_btn_create(pageControls);
-        HorizonTheme::styleButton(button, false);
-        auto *label = lv_label_create(button);
-        lv_label_set_text(label, text);
-        lv_obj_center(label);
-        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, this);
-    };
-    addPageButton("Новее", [](lv_event_t *event) {
-        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
-        if (self->walletHistoryOffset >= 8) self->walletHistoryOffset -= 8;
-        self->updateWalletHistory();
-    });
-    addPageButton("Старее", [](lv_event_t *event) {
-        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
-        self->walletHistoryOffset += 8;
-        self->updateWalletHistory();
-    });
-    walletHistoryOffset = 0;
-    updateWalletHistory();
-    refreshStatus();
 }
 
 void HorizonUI::saveWalletToggle(lv_event_t *event, bool notifications)
@@ -453,6 +483,42 @@ void HorizonUI::updateWalletBalance()
     walletDisplaySequence = ledger.state().sequence;
 }
 
+static const char *walletPhase(HzWallet::Phase phase)
+{
+    switch (phase) {
+    case HzWallet::Phase::Prepared: return "Ожидает подтверждения";
+    case HzWallet::Phase::Ready: return "Подтверждена";
+    case HzWallet::Phase::Committed: return "Зачислена";
+    case HzWallet::Phase::Settled: return "Завершена";
+    case HzWallet::Phase::Granted: return "Начисление";
+    case HzWallet::Phase::ProfileBalance: return "Стартовый баланс";
+    case HzWallet::Phase::EventReset: return "Новое мероприятие с нуля";
+    case HzWallet::Phase::EventCarry: return "Новое мероприятие с переносом";
+    default: return "Отклонена";
+    }
+}
+
+void HorizonUI::buildWalletDetail(const HzWallet::Entry &entry)
+{
+    auto *body = walletScreenBody(Screen::WALLET_DETAIL, "Информация о переводе");
+    lv_label_set_text(lv_label_create(body), walletPhase(entry.phase));
+    char amount[21];
+    lv_label_set_text_fmt(lv_label_create(body), "%s %s", HzWallet::decimalText(entry.amount, amount),
+                         entry.economy == HzWallet::runtime().ledger().state().economy
+                             ? HorizonConfig::instance().walletCurrency : "");
+    if (entry.phase <= HzWallet::Phase::Rejected || entry.phase == HzWallet::Phase::Granted) {
+        lv_label_set_text_fmt(lv_label_create(body), "Отправитель: %08lX", (unsigned long)entry.sender);
+        lv_label_set_text_fmt(lv_label_create(body), "Получатель: %08lX", (unsigned long)entry.receiver);
+    }
+    if (entry.comment[0]) {
+        lv_label_set_text(lv_label_create(body), "Комментарий перевода");
+        auto *comment = lv_label_create(body);
+        lv_obj_set_width(comment, lv_pct(100));
+        lv_label_set_long_mode(comment, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(comment, entry.comment.data());
+    }
+}
+
 void HorizonUI::updateWalletHistory()
 {
     constexpr size_t pageSize = 8;
@@ -469,32 +535,63 @@ void HorizonUI::updateWalletHistory()
              (unsigned)(maxOffset / pageSize + 1));
     lv_label_set_text(walletHistoryPage, page);
     lv_obj_clean(walletHistoryRows);
+    walletVisibleHistory.clear();
     if (!total) {
         lv_label_set_text(lv_label_create(walletHistoryRows), "Операций пока нет");
         return;
     }
     const auto addEntry = [&](const HzWallet::Entry &entry) {
-        const char *phase = "Отклонена";
-        switch (entry.phase) {
-        case HzWallet::Phase::Prepared: phase = "Ожидает подтверждения"; break;
-        case HzWallet::Phase::Ready: phase = "Подтверждена"; break;
-        case HzWallet::Phase::Committed: phase = "Зачислена"; break;
-        case HzWallet::Phase::Settled: phase = "Завершена"; break;
-        case HzWallet::Phase::Granted: phase = "Начисление"; break;
-        case HzWallet::Phase::ProfileBalance: phase = "Стартовый баланс"; break;
-        case HzWallet::Phase::EventReset: phase = "Новое мероприятие с нуля"; break;
-        case HzWallet::Phase::EventCarry: phase = "Новое мероприятие с переносом"; break;
-        default: break;
+        const size_t rowIndex = walletVisibleHistory.size();
+        walletVisibleHistory.push_back(entry);
+        const uint32_t peer = entry.sender == state.owner ? entry.receiver : entry.sender;
+        const bool start = entry.phase == HzWallet::Phase::ProfileBalance;
+        const char *source = start ? "Стартовый баланс" : walletPhase(entry.phase);
+        char node[12];
+        snprintf(node, sizeof(node), "%08lX", (unsigned long)peer);
+        std::string name = gmTr(source);
+        if (!start && peer != state.owner && entry.phase <= HzWallet::Phase::Rejected) {
+            name = node;
+            if (view) view->forEachNode([&](const HzNodeInfo &info) {
+                if (info.id == peer && info.hasContactName) name = info.longName;
+            });
         }
-        char line[160];
-        char amount[21];
-        snprintf(line, sizeof(line), "%s · %s %s · %08lX", gmTr(phase), HzWallet::decimalText(entry.amount, amount),
-                 entry.economy == state.economy ? HorizonConfig::instance().walletCurrency : "",
-                 (unsigned long)(entry.sender == state.owner ? entry.receiver : entry.sender));
-        auto *label = lv_label_create(walletHistoryRows);
-        lv_obj_set_width(label, lv_pct(100));
-        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
-        lv_label_set_text(label, line);
+        const auto &palette = HorizonTheme::current();
+        auto *row = lv_btn_create(walletHistoryRows);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, lv_pct(100), 24);
+        lv_obj_set_style_bg_color(row, gmColor(rowIndex % 2 ? palette.bg : palette.panel), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_color(row, gmColor(palette.textDim), LV_PART_MAIN);
+        lv_obj_set_style_border_opa(row, LV_OPA_50, LV_PART_MAIN);
+        lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
+        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM |
+                                         (rowIndex == 0 ? LV_BORDER_SIDE_TOP : LV_BORDER_SIDE_NONE), LV_PART_MAIN);
+        lv_obj_set_style_text_color(row, gmColor(palette.text), LV_PART_MAIN);
+        lv_obj_set_style_text_font(row, HorizonTheme::fontSmall(), LV_PART_MAIN);
+        auto *from = lv_label_create(row);
+        lv_obj_set_width(from, lv_pct(57));
+        lv_obj_align(from, LV_ALIGN_LEFT_MID, 5, 0);
+        lv_label_set_long_mode(from, LV_LABEL_LONG_DOT);
+        lv_label_set_text(from, name.c_str());
+        auto *amount = lv_label_create(row);
+        char digits[21];
+        lv_label_set_text(amount, HzWallet::decimalText(entry.amount, digits));
+        lv_obj_set_size(amount, lv_pct(40), lv_pct(100));
+        lv_obj_align(amount, LV_ALIGN_RIGHT_MID, 0, 0);
+        lv_obj_set_style_border_side(amount, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
+        lv_obj_set_style_border_width(amount, 1, LV_PART_MAIN);
+        lv_obj_set_style_border_color(amount, gmColor(palette.textDim), LV_PART_MAIN);
+        lv_obj_set_style_border_opa(amount, LV_OPA_50, LV_PART_MAIN);
+        lv_obj_set_style_text_align(amount, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+        lv_obj_set_style_pad_right(amount, 5, LV_PART_MAIN);
+        lv_obj_set_style_pad_top(amount, 3, LV_PART_MAIN);
+        lv_obj_set_user_data(row, reinterpret_cast<void *>(rowIndex));
+        lv_obj_add_event_cb(row, [](lv_event_t *e) {
+            auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(e));
+            const auto index = reinterpret_cast<size_t>(lv_obj_get_user_data(static_cast<lv_obj_t *>(lv_event_get_current_target(e))));
+            if (index < self->walletVisibleHistory.size())
+                self->buildWalletDetail(self->walletVisibleHistory[index]);
+        }, LV_EVENT_CLICKED, this);
     };
     const size_t pageEnd = walletHistoryOffset + pageSize;
     size_t index = 0;
@@ -519,14 +616,17 @@ void HorizonUI::updateWalletHistory()
     }
 }
 
-void HorizonUI::buildWalletTransfer(lv_obj_t *body)
+void HorizonUI::buildWalletTransfer()
 {
     if (!view) return;
+    auto *body = walletScreenBody(Screen::WALLET_SEND, "Отправить");
+    walletBody = body;
     walletPeers.clear();
     std::string recipients = "Выберите получателя";
     const uint32_t owner = HzWallet::runtime().ledger().state().owner;
     view->forEachNode([&](const HzNodeInfo &node) {
-        if (!node.id || node.id == owner || node.id == UINT32_MAX || !node.hasContactName) return;
+        if (!node.id || node.id == owner || node.id == view->getMyNodeNum() ||
+            node.id == UINT32_MAX || !node.hasContactName) return;
         char id[12];
         snprintf(id, sizeof(id), "%08lX", (unsigned long)node.id);
         std::string name = node.longName;
@@ -539,46 +639,68 @@ void HorizonUI::buildWalletTransfer(lv_obj_t *body)
     walletRecipient = lv_dropdown_create(body);
     lv_obj_set_width(walletRecipient, lv_pct(100));
     lv_dropdown_set_options(walletRecipient, recipients.c_str());
-    const auto addNumberField = [&](const char *placeholder, uint32_t maxLength, bool secret) {
-        lv_obj_t *input = lv_textarea_create(body);
+    styleDropdownList(walletRecipient);
+    const auto addField = [&](const char *placeholder, uint32_t maxLength) {
+        auto *input = lv_textarea_create(body);
         HorizonTheme::styleField(input);
-        lv_obj_set_width(input, lv_pct(100));
-        lv_obj_set_height(input, 40);
+        lv_obj_set_size(input, lv_pct(100), 38);
         lv_textarea_set_one_line(input, true);
-        lv_textarea_set_accepted_chars(input, "0123456789");
         lv_textarea_set_max_length(input, maxLength);
-        lv_textarea_set_password_mode(input, secret);
         lv_textarea_set_placeholder_text(input, placeholder);
-        lv_obj_add_event_cb(input, cbInputFocus, LV_EVENT_FOCUSED, this);
+        lv_obj_add_event_cb(input, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
         lv_obj_add_event_cb(input, cbInputFocus, LV_EVENT_DEFOCUSED, this);
         return input;
     };
-    walletAmount = addNumberField("Сумма перевода", 19, false);
-    walletPin = addNumberField("PIN для подтверждения", 8, true);
+    walletAmount = addField("Сумма перевода", 19);
+    lv_textarea_set_accepted_chars(walletAmount, "0123456789");
+    walletComment = addField("Комментарий перевода", HzWallet::kCommentBytes - 1);
     lv_obj_t *send = lv_btn_create(body);
     HorizonTheme::styleButton(send, true);
     lv_obj_set_width(send, lv_pct(100));
     lv_obj_set_height(send, 42);
     lv_obj_t *label = lv_label_create(send);
-    lv_label_set_text(label, "Перевести");
+    lv_label_set_text(label, "Отправить");
     lv_obj_center(label);
     lv_obj_add_event_cb(send, [](lv_event_t *event) {
         auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
         const size_t selected = lv_dropdown_get_selected(self->walletRecipient);
-        const char *text = lv_textarea_get_text(self->walletAmount);
-        char *end = nullptr;
-        errno = 0;
-        const uint64_t amount = strtoull(text, &end, 10);
-        if (!selected || selected > self->walletPeers.size() || !amount || errno || *end) {
-            lv_textarea_set_text(self->walletPin, "");
+        uint64_t amount = 0;
+        if (!selected || selected > self->walletPeers.size() ||
+            !HzWallet::parseDecimal(lv_textarea_get_text(self->walletAmount), amount) ||
+            !amount || amount > HzWallet::kMaxBalance) {
             self->toast("Проверьте получателя и сумму");
             return;
         }
-        const char *status = self->view->requestWalletTransfer(
-            self->walletPeers[selected - 1], amount, lv_textarea_get_text(self->walletPin));
-        lv_textarea_set_text(self->walletPin, "");
+        HzWallet::Comment comment{};
+        const char *text = lv_textarea_get_text(self->walletComment);
+        if (strlen(text) >= comment.size()) {
+            self->toast("Комментарий слишком длинный");
+            return;
+        }
+        memcpy(comment.data(), text, strlen(text));
+        if (!HzWallet::validComment(comment)) {
+            self->toast("Некорректный комментарий");
+            return;
+        }
         self->kbdHide();
-        self->toast("%s", gmTr(status));
+        const auto confirm = [self, peer = self->walletPeers[selected - 1], amount, comment]() {
+            self->askPin("PIN для подтверждения", nullptr, true,
+                         [self, peer, amount, comment](const std::string &pin) {
+                bool queued = false;
+                const char *status = self->view->requestWalletTransfer(peer, amount, pin.c_str(), comment, queued);
+                if (queued) {
+                    self->walletHistoryOffset = 0;
+                    self->showWallet();
+                }
+                self->toast("%s", gmTr(status));
+            });
+        };
+        if (HorizonConfig::instance().userPin[0]) {
+            confirm();
+        } else {
+            self->askConfirm("Установить PIN для переводов?", "Установить PIN",
+                             [self, confirm]() { self->setUserPin(confirm); }, confirm, "Мастер-PIN");
+        }
     }, LV_EVENT_CLICKED, this);
 }
 
@@ -595,7 +717,7 @@ void HorizonUI::showDossier(void)
 void HorizonUI::buildDossier(void)
 {
     const bool inlinePane=setTwoPane()&&current==Screen::SETTINGS&&setContent&&lv_obj_is_valid(setContent);
-    if(!inlinePane){clearScreen(Screen::DOSSIER);addStatusBar(scr);addNavHeader(scr,"Досье","Персонаж игрока");}
+    if(!inlinePane){clearScreen(Screen::DOSSIER);addStatusBar(scr);addNavHeader(scr,profileSectionTitle("dossier","Досье"),"Персонаж игрока");}
     const HorizonPalette &p=HorizonTheme::current();HorizonConfig &cfg=HorizonConfig::instance();
     lv_obj_t *host=inlinePane?setContent:scr;lv_obj_t *body=inlinePane?setBody():lv_obj_create(host);
     if(!inlinePane){lv_obj_set_pos(body,0,gStatusH()+gHeaderH()+2);lv_obj_set_size(body,lv_pct(100),H()-(gStatusH()+gHeaderH()+2)-56);}
@@ -733,7 +855,7 @@ void HorizonUI::buildDossierEdit(void)
     lv_textarea_set_text(editName, cfg.charName[0] ? cfg.charName : cfg.callsign);
     lv_obj_set_width(editName, lv_pct(100));
     lv_obj_set_height(editName, 40);
-    lv_obj_add_event_cb(editName, cbInputFocus, LV_EVENT_FOCUSED, this);
+    lv_obj_add_event_cb(editName, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(editName, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
     sectionLabel(body, "Позывной");
@@ -744,7 +866,7 @@ void HorizonUI::buildDossierEdit(void)
     lv_textarea_set_text(editCall, cfg.callsign);
     lv_obj_set_width(editCall, lv_pct(100));
     lv_obj_set_height(editCall, 40);
-    lv_obj_add_event_cb(editCall, cbInputFocus, LV_EVENT_FOCUSED, this);
+    lv_obj_add_event_cb(editCall, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(editCall, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
     sectionLabel(body, "Ранг");
@@ -906,12 +1028,11 @@ struct SetItem {
 };
 const SetItem kSetItems[] = {
     {HorizonUI::SetSel::DISPLAY_SETTINGS, "Экран и тема"},
-    {HorizonUI::SetSel::LANG, "Язык"},
     {HorizonUI::SetSel::TIME, "Время"},
     {HorizonUI::SetSel::SOUND, "Звук"},
-    {HorizonUI::SetSel::ABOUT, "О приборе"},
     {HorizonUI::SetSel::DOSSIER, "Досье"},
     {HorizonUI::SetSel::MASTER, "Мастер"},
+    {HorizonUI::SetSel::ABOUT, "О приборе"},
 };
 const SetItem kMasterItems[] = {
     {HorizonUI::SetSel::MASTER, "Мастер"},
@@ -1137,8 +1258,6 @@ void HorizonUI::cbSetExit(lv_event_t *e)
 HorizonUI::Screen HorizonUI::screenFor(SetSel sel)
 {
     switch (sel) {
-    case SetSel::LANG:
-        return Screen::SET_LANGUAGE;
     case SetSel::DISPLAY_SETTINGS:
         return Screen::SET_DISPLAY;
     case SetSel::TIME:
@@ -1248,13 +1367,6 @@ void HorizonUI::settingsOpen(SetSel sel)
                               HorizonBrand::title((HorizonBrand::Id)HorizonConfig::instance().brand));
             buildSetAbout();
             return;
-        case SetSel::BRAND:
-            askBrand();
-            return;
-        case SetSel::LANG:
-            openSetScreen(SetSel::LANG, "Язык", "Язык интерфейса и лого");
-            buildSetLanguage();
-            return;
         case SetSel::LOCK:
             if (screenFor(SetSel::LOCK) != Screen::SETTINGS)
                 openSetScreen(SetSel::LOCK, "Блокировка", "PIN и таймаут блокировки");
@@ -1307,9 +1419,6 @@ void HorizonUI::settingsOpen(SetSel sel)
 
     addSetBackRow(); // parent is the NEW content container, never a deleted one
     switch (sel) {
-    case SetSel::LANG:
-        buildSetLanguage();
-        break;
     case SetSel::MASTER:
         buildSetMaster();
         break;
@@ -1393,14 +1502,13 @@ void HorizonUI::buildSettings(void)
         HorizonConfig &cfg = HorizonConfig::instance();
         const auto selectedTheme = HorizonProfileRuntime::active() ? cfg.profileTheme : cfg.theme;
         rowButton(body, "Экран и тема", displayThemeName(selectedTheme), 0);
-        rowButton(body, "Язык", "Язык интерфейса и лого", 7);
         char timesub[16];
         fmtTime(view->getActTime(), timesub, sizeof(timesub));
         rowButton(body, "Время", timesub, 1);
         rowButton(body, "Звук", cfg.silent ? "Бесшумный режим" : "Звук включён", 2);
-        rowButton(body, "О приборе", "Версия и состояние", 3);
         if (cfg.walletEnabled) rowButton(body, "Досье", "Персонаж игрока", 8);
         rowButton(body, "Мастер", "Каналы, радио, сброс (PIN)", 5);
+        rowButton(body, "О приборе", "Версия и состояние", 3);
         return;
     }
 
@@ -1414,9 +1522,8 @@ void HorizonUI::buildSettings(void)
     settingsOpen(SetSel::DISPLAY_SETTINGS);
 }
 
-void HorizonUI::buildSetLanguage(void)
+void HorizonUI::buildLanguageControl(lv_obj_t *body)
 {
-    lv_obj_t *body = setBody();
     sectionLabel(body, "Язык интерфейса");
     lv_obj_t *language = lv_btn_create(body);
     HorizonTheme::styleButton(language, false);
@@ -1428,51 +1535,8 @@ void HorizonUI::buildSetLanguage(void)
     lv_obj_add_event_cb(language, [](lv_event_t *e) {
         static_cast<HorizonUI *>(lv_event_get_user_data(e))->askLanguage();
     }, LV_EVENT_CLICKED, this);
-    sectionLabel(body, "Лого");
-    lv_obj_t *brand = lv_btn_create(body);
-    HorizonTheme::styleButton(brand, false);
-    lv_obj_set_size(brand, lv_pct(100), HorizonBoard::ui().buttonH);
-    label = lv_label_create(brand);
-    lv_label_set_text(label, HorizonBrand::title((HorizonBrand::Id)HorizonConfig::instance().brand));
-    lv_obj_center(label);
-    lv_obj_add_event_cb(brand, [](lv_event_t *e) {
-        static_cast<HorizonUI *>(lv_event_get_user_data(e))->askBrand();
-    }, LV_EVENT_CLICKED, this);
 }
 
-// ---------------- настройки: лого и язык ----------------
-
-// «Лого» - выбор бренда. Переключатель не трогает язык и не требует
-// перезагрузки: название на заставке, подпись в меню и шапка «О приборе»
-// читают бренд при каждой отрисовке.
-void HorizonUI::askBrand(void)
-{
-    HorizonConfig &cfg = HorizonConfig::instance();
-    const HorizonBrand::Id cur = (HorizonBrand::Id)(cfg.brand < (uint8_t)HorizonBrand::Id::COUNT ? cfg.brand : 0);
-    // Подсказка в диалоге: какая сторона за какой бренд отвечает.
-    const char *text = cur == HorizonBrand::Id::CFT
-                           ? "Тёмная сторона: CFT \"Hermes\" (Combat Field Tablet).\nПереключить на ПТК «Горизонт»?"
-                           : "Светлая сторона: ПТК «Горизонт» (полевой тактический комплекс).\nПереключить на CFT \"Hermes\"?";
-    askConfirm(text, HorizonBrand::kNames[(int)(cur == HorizonBrand::Id::CFT ? HorizonBrand::Id::PTK : HorizonBrand::Id::CFT)],
-               [this, cur]() {
-                   HorizonConfig &c = HorizonConfig::instance();
-                   const uint8_t previous = c.brand;
-                   c.brand = (cur == HorizonBrand::Id::CFT) ? 0 : 1;
-                   if (!c.save()) {
-                       c.brand = previous;
-                       toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
-                       return;
-                   }
-                   toast("Лого: %s", HorizonBrand::title((HorizonBrand::Id)HorizonConfig::instance().brand));
-                   buildSettings();
-                   settingsOpen(SetSel::LANG);
-               },
-               [this]() { buildSettings(); settingsOpen(SetSel::LANG); });
-}
-
-// «Язык устройства» - выбор языка интерфейса. Применяется сразу: все экраны
-// строятся заново, а сохранённое значение подхватывается при следующем
-// старте (HorizonView::instance применяет язык до заставки).
 void HorizonUI::askLanguage(void)
 {
     HorizonConfig &cfg = HorizonConfig::instance();
@@ -1496,9 +1560,8 @@ void HorizonUI::askLanguage(void)
                    HorizonLang::set((HorizonLang::Lang)c.lang);
                    toast(toEn ? "Language: English" : "Язык: русский");
                    buildSettings();
-                   settingsOpen(SetSel::LANG);
-               },
-               [this]() { buildSettings(); settingsOpen(SetSel::LANG); });
+                   settingsOpen(SetSel::DISPLAY_SETTINGS);
+               });
 }
 
 // ---------------- настройки: раздел мастера ----------------
@@ -1949,7 +2012,7 @@ void HorizonUI::buildSetChannelDetail(void)
     }
     lv_obj_set_width(setDetailName, lv_pct(100));
     lv_obj_set_height(setDetailName, 40);
-    lv_obj_add_event_cb(setDetailName, cbInputFocus, LV_EVENT_FOCUSED, this);
+    lv_obj_add_event_cb(setDetailName, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(setDetailName, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
     sectionLabel(body, "Ключ канала");
@@ -2241,6 +2304,8 @@ void HorizonUI::buildSetDisplay(void)
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+
+    buildLanguageControl(body);
 
     sectionLabel(body, "Яркость экрана");
 #if defined(HORIZON_PANEL_50) && !defined(HORIZON_STC_PWM_DIMMING)
@@ -2619,7 +2684,7 @@ void HorizonUI::buildSetPin(void)
     lv_textarea_set_accepted_chars(pinOld, "0123456789");
     lv_obj_set_width(pinOld, lv_pct(100));
     lv_obj_set_height(pinOld, 40);
-    lv_obj_add_event_cb(pinOld, cbInputFocus, LV_EVENT_FOCUSED, this);
+    lv_obj_add_event_cb(pinOld, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(pinOld, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
     sectionLabel(body, "Новый PIN (4 цифры)");
@@ -2631,7 +2696,7 @@ void HorizonUI::buildSetPin(void)
     lv_textarea_set_accepted_chars(pinNew1, "0123456789");
     lv_obj_set_width(pinNew1, lv_pct(100));
     lv_obj_set_height(pinNew1, 40);
-    lv_obj_add_event_cb(pinNew1, cbInputFocus, LV_EVENT_FOCUSED, this);
+    lv_obj_add_event_cb(pinNew1, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(pinNew1, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
     sectionLabel(body, "Новый PIN ещё раз");
@@ -2643,7 +2708,7 @@ void HorizonUI::buildSetPin(void)
     lv_textarea_set_accepted_chars(pinNew2, "0123456789");
     lv_obj_set_width(pinNew2, lv_pct(100));
     lv_obj_set_height(pinNew2, 40);
-    lv_obj_add_event_cb(pinNew2, cbInputFocus, LV_EVENT_FOCUSED, this);
+    lv_obj_add_event_cb(pinNew2, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(pinNew2, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
     // Мастер-PIN не запирает ничего сам по себе: он открывает Мастер,
@@ -2724,13 +2789,11 @@ void HorizonUI::buildSetLock(void)
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
 
     HorizonConfig &cfg = HorizonConfig::instance();
-    const HorizonPalette &p = HorizonTheme::current();
 
-    sectionLabel(body, "Блокировка экрана");
     lv_obj_t *row = lv_obj_create(body);
     HorizonTheme::stylePanel(row);
     lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, 52);
+    lv_obj_set_height(row, 38);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(row, 8, LV_PART_MAIN);
@@ -2742,11 +2805,14 @@ void HorizonUI::buildSetLock(void)
         lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, cbLockToggle, LV_EVENT_VALUE_CHANGED, this);
 
-    // Таймаут запора - отдельно от таймаута подсветки: экран гаснет сам,
-    // а запирать его раньше, чем он погас, неудобно в поле.
-    sectionLabel(body, "Задержка блокировки");
+    lockTimeoutControls = lv_obj_create(body);
+    lv_obj_remove_style_all(lockTimeoutControls);
+    lv_obj_set_size(lockTimeoutControls, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(lockTimeoutControls, LV_FLEX_FLOW_COLUMN);
+    if (!cfg.lockEnabled) lv_obj_add_flag(lockTimeoutControls, LV_OBJ_FLAG_HIDDEN);
+    sectionLabel(lockTimeoutControls, "Таймаут блокировки");
     static const uint16_t kSteps[] = {60, 120, 300, 600, 1800};
-    lv_obj_t *timeout = lv_dropdown_create(body);
+    lv_obj_t *timeout = lv_dropdown_create(lockTimeoutControls);
     HorizonTheme::styleField(timeout);
     lv_obj_set_width(timeout, lv_pct(100));
     lv_dropdown_set_options(timeout, "1 мин\n2 мин\n5 мин\n10 мин\n30 мин");
@@ -2756,27 +2822,12 @@ void HorizonUI::buildSetLock(void)
     lv_obj_add_event_cb(timeout, cbLockTimeout, LV_EVENT_VALUE_CHANGED, this);
 
     sectionLabel(body, "PIN пользователя");
-    // PIN пользователя короче мастер-PIN: его вводят по десять раз в день,
-    // поэтому ровно 4 цифры. Мастер-PIN разблокирует тоже - на случай, если
-    // пользовательский забыт, а прибор нужно открыть.
-    lv_obj_t *pinRow = lv_obj_create(body);
-    HorizonTheme::stylePanel(pinRow);
-    lv_obj_set_width(pinRow, lv_pct(100));
-    lv_obj_set_height(pinRow, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(pinRow, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(pinRow, 8, LV_PART_MAIN);
-    lv_obj_remove_flag(pinRow, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *pinState = lv_label_create(pinRow);
-    lv_label_set_text(pinState, cfg.userPin[0] ? "Задан (4 цифры)" : "Не задан - запирает мастер-PIN");
-    lv_obj_set_style_text_font(pinState, HorizonTheme::fontSmall(), LV_PART_MAIN);
-    lv_obj_set_style_text_color(pinState, gmColor(p.textDim), LV_PART_MAIN);
-
     lv_obj_t *setBtn = lv_btn_create(body);
     HorizonTheme::styleButton(setBtn, true);
     lv_obj_set_width(setBtn, lv_pct(100));
     lv_obj_set_height(setBtn, 44);
     lv_obj_t *sl = lv_label_create(setBtn);
-    lv_label_set_text(sl, cfg.userPin[0] ? "Сменить PIN пользователя" : "Задать PIN пользователя");
+    lv_label_set_text(sl, cfg.userPin[0] ? "Поменять PIN" : "Установить PIN");
     lv_obj_center(sl);
     lv_obj_add_event_cb(setBtn, cbLockSetPin, LV_EVENT_CLICKED, this);
 
@@ -2786,19 +2837,11 @@ void HorizonUI::buildSetLock(void)
         lv_obj_set_width(clearBtn, lv_pct(100));
         lv_obj_set_height(clearBtn, 44);
         lv_obj_t *cl = lv_label_create(clearBtn);
-        lv_label_set_text(cl, "Убрать PIN пользователя");
+        lv_label_set_text(cl, "Удалить PIN");
         lv_obj_center(cl);
         lv_obj_add_event_cb(clearBtn, cbLockClearPin, LV_EVENT_CLICKED, this);
     }
 
-    lv_obj_t *hint = lv_label_create(body);
-    lv_label_set_text(hint,
-                      "PIN закрывает интерфейс, но не шифрует файлы на приборе.\n"
-                      "Мастер-PIN снимает блокировку. Пять промахов подряд - пауза 30 с.");
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(hint, lv_pct(100));
-    lv_obj_set_style_text_font(hint, HorizonTheme::fontSmall(), LV_PART_MAIN);
-    lv_obj_set_style_text_color(hint, gmColor(p.textDim), LV_PART_MAIN);
 }
 
 void HorizonUI::cbLockToggle(lv_event_t *e)
@@ -2821,7 +2864,10 @@ void HorizonUI::cbLockToggle(lv_event_t *e)
         return;
     }
     self->lastTouchMs = nowMs();
-    self->toast(on ? "Блокировка включена" : "Блокировка выключена");
+    if (self->lockTimeoutControls && lv_obj_is_valid(self->lockTimeoutControls)) {
+        if (on) lv_obj_remove_flag(self->lockTimeoutControls, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(self->lockTimeoutControls, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 void HorizonUI::cbLockTimeout(lv_event_t *e)
@@ -2845,30 +2891,36 @@ void HorizonUI::cbLockTimeout(lv_event_t *e)
     // Не пересоздавать панель при выборе таймаута.
 }
 
-void HorizonUI::cbLockSetPin(lv_event_t *e)
+void HorizonUI::setUserPin(std::function<void()> onSaved)
 {
-    HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
-    // Сначала мастер-PIN: сменить запорный PIN можно только зная мастерский,
-    // иначе чужой человек с прибором в руках просто переставил бы свой.
-    self->askPin("Мастер-PIN:", [self]() {
-        self->askPinEntry("Новый PIN пользователя (4 цифры):", [self](std::string value) {
+    const auto enterPin = [this, onSaved]() {
+        askPinEntry("Новый PIN пользователя (4 цифры):", [this, onSaved](std::string value) {
             HorizonConfig &cfg = HorizonConfig::instance();
             char previous[sizeof(cfg.userPin)];
             memcpy(previous, cfg.userPin, sizeof(previous));
-            const bool wasEnabled = cfg.lockEnabled;
             cfg.setUserPin(value.c_str());
-            cfg.lockEnabled = true; // задал PIN - значит, хочет запирать
             if (!cfg.save()) {
                 memcpy(cfg.userPin, previous, sizeof(previous));
-                cfg.lockEnabled = wasEnabled;
-                self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+                toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
                 return;
             }
-            self->lastTouchMs = nowMs();
-            self->toast("PIN пользователя задан");
-            self->settingsOpen(SetSel::LOCK);
+            lastTouchMs = nowMs();
+            if (onSaved) onSaved();
         });
-    });
+    };
+    const auto &cfg = HorizonConfig::instance();
+    if (cfg.masterPin[0])
+        askPin("Мастер-PIN:", enterPin);
+    else if (cfg.userPin[0])
+        askPin("PIN:", enterPin, true);
+    else
+        enterPin();
+}
+
+void HorizonUI::cbLockSetPin(lv_event_t *e)
+{
+    auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(e));
+    self->setUserPin([self]() { self->settingsOpen(SetSel::LOCK); });
 }
 
 void HorizonUI::cbLockClearPin(lv_event_t *e)

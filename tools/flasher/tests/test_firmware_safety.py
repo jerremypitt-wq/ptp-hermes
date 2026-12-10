@@ -15,7 +15,7 @@ import tempfile
 import types
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 HERE = Path(__file__).resolve().parents[1]
@@ -84,7 +84,7 @@ class FirmwareSafety(unittest.TestCase):
     def save(self):
         (self.root / "flash.json").write_text(json.dumps(self.spec), encoding="utf-8")
 
-    def mock_esptool(self, argv):
+    def mock_esptool(self, argv, esp=None):
         self.calls.append(list(argv))
         if "read-flash" in argv:
             if self.read_error:
@@ -187,7 +187,7 @@ class FirmwareSafety(unittest.TestCase):
             events.append(q.get_nowait())
         done = next(item for item in events if item[0] == "done")
         self.assertFalse(done[1])
-        self.assertIn("не подтвердило переход", done[2])
+        self.assertIn("не подтвердил переход", done[2])
 
     def test_running_device_update_rejects_non_native_usb_without_reset(self):
         manifest, error = flasher.load_manifest(self.root)
@@ -608,12 +608,10 @@ class FirmwareSafety(unittest.TestCase):
         self.device_table = b"\xff" * 0x1000  # new, unformatted device
         result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 0, output)
-        self.assertEqual(len(self.calls), 2)
-        self.assertIn("erase-flash", self.calls[0])
-        self.assertEqual(self.calls[0][self.calls[0].index("--after") + 1], "no-reset")
-        self.assertIn("write-flash", self.calls[1])
-        self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
-        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("--erase-all", self.calls[0])
+        self.assertIn("write-flash", self.calls[0])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[0]))
 
     def test_gui_worker_preflights_then_writes_without_fs(self):
         manifest, error = flasher.load_manifest(self.root)
@@ -672,10 +670,49 @@ class FirmwareSafety(unittest.TestCase):
         while not q.empty():
             events.append(q.get_nowait())
         self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
-        self.assertEqual(len(self.calls), 2)
-        self.assertIn("erase-flash", self.calls[0])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("--erase-all", self.calls[0])
+        self.assertIn("write-flash", self.calls[0])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[0]))
+
+    def test_5_inch_ch340_factory_flash_uses_one_connection(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        manifest["panel"] = "50"
+        events = queue.Queue()
+        worker = flasher_gui.FlashWorker(
+            events, manifest, "COM3 [1A86:7522] USB-SERIAL CH340K", "921600",
+            True, False, write_layout=True, manual_boot=True,
+        )
+        with patch.object(flasher_gui, "probe_device_info", return_value={"panel": "50", "version": "2.9.8"}):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("--erase-all", self.calls[0])
+        self.assertIn("write-flash", self.calls[0])
+        self.assertEqual(self.calls[0][self.calls[0].index("--before") + 1], "no-reset")
+        self.assertEqual(self.calls[0][self.calls[0].index("--after") + 1], "watchdog-reset")
+
+    def test_5_inch_update_keeps_partition_read_and_write_in_one_stub(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        manifest["panel"] = "50"
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        esptool = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                        run_stub=Mock(return_value=chip), reset_chip=Mock())
+        with patch.dict(sys.modules, {"esptool": esptool}):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool) as run:
+                status = flasher.program_firmware(manifest, "COM3", 921600, True,
+                                                  port_vid=0x1A86, preentered_download=True)
+        self.assertEqual(status, (0, None))
+        esptool.detect_chip.assert_called_once_with("COM3", baud=115200, connect_mode="no-reset")
+        esptool.reset_chip.assert_called_once_with(chip, "watchdog-reset")
+        self.assertIn("read-flash", self.calls[0])
         self.assertIn("write-flash", self.calls[1])
-        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertFalse(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertEqual([call.kwargs["esp"] for call in run.call_args_list], [chip, chip])
 
     def test_gui_worker_refuses_mismatch_with_fs_replacement(self):
         manifest, error = flasher.load_manifest(self.root)

@@ -8,8 +8,13 @@
 namespace HzDossierProfileBundle {
 static const uint8_t VERSION = 5;
 static const uint8_t LEGACY_VERSION = 4;
+static const uint8_t LOGO_VERSION = 6;
+static constexpr uint16_t LogoWidth = 113;
+static constexpr uint16_t LogoHeight = 132;
+static constexpr size_t LogoBytes = 256 * 4 + LogoWidth * LogoHeight;
+enum class LogoMode : uint8_t { Legacy, Hidden, Horizon, Custom };
 static const uint8_t MAX_THEMES = 64;
-static const size_t MAX_BYTES = 12288;
+static const size_t MAX_BYTES = 12288 + 1 + LogoBytes;
 static const uint8_t MAX_RANKS = 64;
 static const uint8_t MAX_GROUPS = 15;
 
@@ -53,6 +58,8 @@ struct Bundle {
     uint8_t defaultRankIndex;
     uint8_t defaultGroupIndex;
     bool hasPalette;
+    LogoMode logoMode;
+    uint16_t logoOffset;
     uint8_t themeCount;
     Theme themes[MAX_THEMES];
     char paletteThemeId[64];
@@ -136,7 +143,7 @@ inline bool menuIconValid(const uint8_t *data, size_t length)
 inline bool parse(const uint8_t *data, size_t length, Bundle &out)
 {
     if (!data || length < 11 || length > MAX_BYTES) return false;
-    if (memcmp(data, "HZDP", 4) != 0 || (data[4] != VERSION && data[4] != LEGACY_VERSION)) return false;
+    if (memcmp(data, "HZDP", 4) != 0 || (data[4] != VERSION && data[4] != LEGACY_VERSION && data[4] != LOGO_VERSION)) return false;
     const uint8_t rankCount = data[5];
     const uint8_t groupCount = data[6];
     const uint8_t profileLength = data[7];
@@ -278,7 +285,7 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         offset += group.tagLength;
         if (group.legacyIndex == out.defaultGroupIndex) defaultGroupFound = true;
     }
-    if (data[4] == VERSION) {
+    if (data[4] >= VERSION) {
         if (offset >= length || !data[offset] || data[offset] > MAX_THEMES) return false;
         out.themeCount = data[offset++];
         for (size_t t = 0; t < out.themeCount; ++t) {
@@ -295,6 +302,17 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
                         (static_cast<uint32_t>(data[offset + 1]) << 8) | data[offset + 2];
                 offset += 3;
             }
+        }
+    }
+    if (offset > 12288) return false;
+    if (data[4] == LOGO_VERSION) {
+        if (offset >= length || data[offset] < uint8_t(LogoMode::Hidden) ||
+            data[offset] > uint8_t(LogoMode::Custom)) return false;
+        out.logoMode = static_cast<LogoMode>(data[offset++]);
+        if (out.logoMode == LogoMode::Custom) {
+            if (length - offset != LogoBytes) return false;
+            out.logoOffset = static_cast<uint16_t>(offset);
+            offset += LogoBytes;
         }
     }
     if (offset != length || !defaultRankFound || !defaultGroupFound) return false;

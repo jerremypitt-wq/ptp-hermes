@@ -8,15 +8,16 @@ struct MemSlots final:WalletSlots {
  bool present[2]{};
  bool fail=false;
  uint8_t history[2][kArchiveBytes]{};
+ size_t historySize[2]{};
  size_t historyCount=0;
  ArchiveRead readArchive(uint32_t owner, uint32_t index, Entry &entry) const noexcept override {
-  return index < historyCount && decodeArchive(owner,index,history[index],entry)
+  return index < historyCount && decodeArchive(owner,index,history[index],entry,historySize[index])
       ? ArchiveRead::Found : ArchiveRead::Fault;
  }
  bool canArchive(uint32_t index) const noexcept override { return index < 2; }
  ArchiveWrite archive(uint32_t owner, uint32_t index, const Entry &entry) noexcept override {
   if (!canArchive(index)) return ArchiveWrite::Full;
-  encodeArchive(owner,index,entry,history[index]);
+  historySize[index]=encodeArchive(owner,index,entry,history[index]);
   if (index >= historyCount) historyCount=index+1;
   return ArchiveWrite::Durable;
  }
@@ -196,4 +197,18 @@ int main() {
  assert(bootWallet(resetJournal,100,resetLedger,0x123456789abcu)==BootResult::Ready);
  assert(resetLedger.state().device==0x123456789abcu && resetLedger.state().economy==43);
  assert(bootWallet(resetJournal,100,resetLedger,0x123456789abdu)==BootResult::OwnerMismatch);
+ assert(!resetLedger.ready());
+ assert(bootWallet(allJournal,101,allPending,0x123456789abcu)==BootResult::OwnerMismatch);
+ assert(!allPending.ready()); // A legacy journal has no proof for a new node.
+
+ VariableSlots foreign;
+ WalletJournal firstDevice(foreign);
+ assert(firstDevice.open()==WalletJournal::Status::Uninitialized);
+ assert(firstDevice.initialize(100,50,0x123456789abcu));
+ State mixed=firstDevice.state();
+ mixed.sequence++;
+ mixed.device=0x123456789abdu;
+ foreign.slots[1].resize(snapshotSize(mixed));
+ assert(encodeSnapshot(mixed,foreign.slots[1].data(),foreign.slots[1].size(),used));
+ assert(firstDevice.open()==WalletJournal::Status::Corrupt);
 }

@@ -3,6 +3,7 @@
 
 #include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HorizonConfig.h"
+#include <vector>
 #if defined(ARCH_PORTDUINO)
 #include "PortduinoFS.h"
 static auto &profileFs = PortduinoFS;
@@ -15,20 +16,25 @@ namespace HorizonProfileRuntime {
 namespace {
 constexpr const char *paths[] = {"/horizon.profile.a", "/horizon.profile.b"};
 HzDossierProfileBundle::Bundle profile;
-uint8_t readBuffer[HzDossierProfileBundle::MAX_BYTES];
+
 uint8_t loadedSlot = 0xff;
 uint32_t loadedCrc = 0;
 bool valid = false;
 
-size_t readSlot(uint8_t slot)
+bool verifySlot(uint8_t slot, const uint8_t *expected, size_t length)
 {
     auto file = profileFs.open(paths[slot], "r");
-    if (!file) return 0;
-    const size_t size = file.size();
-    const bool read = size <= sizeof(readBuffer) && file.read(readBuffer, size) == size;
-    file.close();
-    return read ? size : 0;
+    if (!file || file.size() != length) return false;
+    uint8_t buffer[128];
+    while (length) {
+        const size_t count = length < sizeof(buffer) ? length : sizeof(buffer);
+        if (file.read(buffer, count) != count || memcmp(expected, buffer, count) != 0) return false;
+        expected += count;
+        length -= count;
+    }
+    return true;
 }
+
 }
 
 uint32_t checksum(const uint8_t *bytes, size_t length)
@@ -44,7 +50,7 @@ uint32_t checksum(const uint8_t *bytes, size_t length)
 
 bool stage(uint8_t slot, const uint8_t *bytes, size_t length, uint32_t crc)
 {
-    if (slot >= 2 || length > sizeof(readBuffer) || checksum(bytes, length) != crc)
+    if (slot >= 2 || length > HzDossierProfileBundle::MAX_BYTES || checksum(bytes, length) != crc)
         return false;
     // Validate before touching flash. The active slot remains available on failure.
     static HzDossierProfileBundle::Bundle candidate;
@@ -54,7 +60,7 @@ bool stage(uint8_t slot, const uint8_t *bytes, size_t length, uint32_t crc)
     const bool written = file.write(bytes, length) == length;
     file.flush();
     file.close();
-    return written && readSlot(slot) == length && memcmp(bytes, readBuffer, length) == 0;
+    return written && verifySlot(slot, bytes, length);
 }
 
 const HzDossierProfileBundle::Bundle *active()
@@ -65,11 +71,26 @@ const HzDossierProfileBundle::Bundle *active()
     if (slot != loadedSlot || config.profileCrc != loadedCrc) {
         loadedSlot = slot;
         loadedCrc = config.profileCrc;
-        const size_t length = readSlot(slot);
-        valid = length && checksum(readBuffer, length) == loadedCrc &&
-                HzDossierProfileBundle::parse(readBuffer, length, profile);
+        valid = false;
+        auto file = profileFs.open(paths[slot], "r");
+        const size_t length = file ? file.size() : 0;
+        if (length && length <= HzDossierProfileBundle::MAX_BYTES) {
+            std::vector<uint8_t> bytes(length);
+            valid = file.read(bytes.data(), length) == length &&
+                    checksum(bytes.data(), length) == loadedCrc &&
+                    HzDossierProfileBundle::parse(bytes.data(), length, profile);
+        }
     }
     return valid ? &profile : nullptr;
+}
+
+bool readLogo(uint8_t *pixels)
+{
+    const auto *bundle = active();
+    if (!pixels || !bundle || bundle->logoMode != HzDossierProfileBundle::LogoMode::Custom) return false;
+    auto file = profileFs.open(paths[loadedSlot], "r");
+    return file && file.seek(bundle->logoOffset) &&
+           file.read(pixels, HzDossierProfileBundle::LogoBytes) == HzDossierProfileBundle::LogoBytes;
 }
 
 const HzDossierProfileBundle::Rank *rankByIndex(uint8_t index)

@@ -8,6 +8,7 @@
 #include "horizon/HorizonSecurity.h"
 #include "horizon/HorizonBoard.h"
 #include "horizon/HorizonPanelCtrl.h"
+#include "horizon/HorizonLogo.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonDisplay.h"
 #include "horizon/HorizonBrand.h"
@@ -91,6 +92,10 @@ void HorizonUI::clearScreen(Screen s)
     kbd = nullptr;
     kbdMatrix = nullptr;
     kbdTarget = nullptr;
+    lockTimeoutControls = nullptr;
+    walletBody = walletAvailableLabel = walletReservedLabel = nullptr;
+    walletHistoryRows = walletHistoryPage = nullptr;
+    walletRecipient = walletAmount = walletComment = nullptr;
     stTime = stOnline = stUnread = stBatt = stLink = nullptr;
     bootBar = nullptr;
     bootStatus = nullptr;
@@ -145,6 +150,10 @@ void HorizonUI::clearScreen(Screen s)
     lv_scr_load(scr);
     if (old)
         lv_obj_delete(old);
+    if (!bootLogoPixels.empty()) {
+        lv_image_cache_drop(&bootLogoImage);
+        std::vector<uint8_t>().swap(bootLogoPixels);
+    }
     // Только теперь LVGL больше не может обратиться к изображению карты.
     if (cleanupMap)
         mapCleanup();
@@ -524,14 +533,17 @@ void HorizonUI::closeModal(void)
     }
     pinDots = nullptr;
     pinOk = nullptr;
+    pinVerified = nullptr;
     confirmOk = nullptr;
 }
 
-void HorizonUI::askPin(const char *prompt, std::function<void(void)> onOk, bool allowUser)
+void HorizonUI::askPin(const char *prompt, std::function<void(void)> onOk, bool allowUser,
+                       std::function<void(const std::string &)> onVerified)
 {
     closeModal();
     pinEntry.clear();
-    pinOk = onOk;
+    pinOk = std::move(onOk);
+    pinVerified = std::move(onVerified);
     pinAllowUser = allowUser;
     pinSubmitMode = false;
     pinSubmit = nullptr;
@@ -685,10 +697,12 @@ void HorizonUI::pinPress(const char *key)
             pinFailures = 0;
             lastTouchMs = nowMs(); // успешный ввод PIN - это действие, а не простой
             auto cb = pinOk;
+            auto verified = pinVerified;
+            std::string value = verified ? pinEntry : std::string{};
             pinEntry.clear();
             closeModal();
-            if (cb)
-                cb();
+            if (verified) verified(value);
+            if (cb) cb();
             return;
         }
         pinEntry.clear();
@@ -724,7 +738,7 @@ void HorizonUI::cbPinBtn(lv_event_t *e)
 }
 
 void HorizonUI::askConfirm(const char *text, const char *okLabel, std::function<void(void)> onOk,
-                    std::function<void(void)> onCancel)
+                    std::function<void(void)> onCancel, const char *cancelLabel)
 {
     closeModal();
     confirmOk = onOk;
@@ -766,7 +780,7 @@ void HorizonUI::askConfirm(const char *text, const char *okLabel, std::function<
     HorizonTheme::styleButton(cancel, false);
     lv_obj_set_size(cancel, 110, 40);
     lv_obj_t *cl = lv_label_create(cancel);
-    lv_label_set_text(cl, "Отмена");
+    lv_label_set_text(cl, cancelLabel);
     lv_obj_center(cl);
     lv_obj_add_event_cb(cancel, cbConfirmCancel, LV_EVENT_CLICKED, this);
 
@@ -904,7 +918,7 @@ void HorizonUI::kbdShow(lv_obj_t *ta)
         lv_obj_set_pos(chatList, chatPaneX(), top);
         lv_obj_set_size(chatList, W() - chatPaneX(), H() - top - gInputH() - kh - 4);
     }
-    if (current == Screen::WALLET && walletBody && lv_obj_is_valid(walletBody)) {
+    if (current == Screen::WALLET_SEND && walletBody && lv_obj_is_valid(walletBody)) {
         lv_obj_update_layout(kbd);
         const int16_t top = gStatusH() + gHeaderH() + 2;
         lv_obj_set_height(walletBody, H() - top - lv_obj_get_height(kbd) - 2);
@@ -923,7 +937,7 @@ void HorizonUI::kbdHide(void)
         lv_obj_set_pos(chatList, chatPaneX(), top);
         lv_obj_set_size(chatList, W() - chatPaneX(), H() - top - gInputH() - 4);
     }
-    if (current == Screen::WALLET && walletBody && lv_obj_is_valid(walletBody))
+    if (current == Screen::WALLET_SEND && walletBody && lv_obj_is_valid(walletBody))
         lv_obj_set_height(walletBody, H() - gStatusH() - gHeaderH() - 4);
 }
 
@@ -1148,21 +1162,34 @@ void HorizonUI::showBoot(void)
     lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(box, 6, LV_PART_MAIN);
 
-    // Логотипа нет намеренно: титульный экран - только название бренда
-    // крупным жирным шрифтом. Эмблема на 132 px всё равно читалась хуже
-    // подписи, а A8-маска тянула за собой генератор и 15 КБ в прошивке.
-
-    // Название - от выбранного бренда (пункт «Лого»): у тёмной стороны
-    // CFT "Hermes", у светлой - ПТК «Горизонт». Титульный экран - одно из
-    // трёх мест, где бренд вообще виден (ещё подпись в меню и «О приборе»).
-    const HorizonBrand::Id brand = (HorizonBrand::Id)HorizonConfig::instance().brand;
-    // Титул: «ПТК «Горизонт»» / «CFT "Hermes"» - самым крупным шрифтом темы
-    // (40 px на планшете, 20 px на 3.5") в акценте, с разрядкой. Всё
-    // остальное на заставке мельче и вторично: расшифровка, полоса,
-    // статус, версия. Шрифты обоих брендов - латиница + кириллица, поэтому
-    // «Hermes» и «Горизонт» набираются одним и тем же начертанием.
-    lv_obj_t *name = lv_label_create(box);
+    const auto brand = static_cast<HorizonBrand::Id>(HorizonConfig::instance().brand);
     const auto *installedProfile = HorizonProfileRuntime::active();
+    using HzDossierProfileBundle::LogoMode;
+    const auto logoMode = installedProfile ? installedProfile->logoMode : LogoMode::Legacy;
+    if (logoMode == LogoMode::Horizon || (logoMode == LogoMode::Legacy &&
+        (installedProfile ? strcmp(installedProfile->profileId, "builtin.hermes") != 0 &&
+                           strncmp(installedProfile->profileId, "custom.hermes", 13) != 0 :
+                            brand == HorizonBrand::Id::PTK))) {
+        auto *logo = lv_image_create(box);
+        lv_image_set_src(logo, &hzLogo);
+        lv_obj_set_style_image_recolor(logo, gmColor(p.accent), LV_PART_MAIN);
+        lv_obj_set_style_image_recolor_opa(logo, LV_OPA_COVER, LV_PART_MAIN);
+    } else if (logoMode == LogoMode::Custom) {
+        using namespace HzDossierProfileBundle;
+        bootLogoPixels.resize(LogoBytes);
+        if (HorizonProfileRuntime::readLogo(bootLogoPixels.data())) {
+            bootLogoImage.header.magic = LV_IMAGE_HEADER_MAGIC;
+            bootLogoImage.header.cf = LV_COLOR_FORMAT_I8;
+            bootLogoImage.header.w = LogoWidth;
+            bootLogoImage.header.h = LogoHeight;
+            bootLogoImage.header.stride = LogoWidth;
+            bootLogoImage.data = bootLogoPixels.data();
+            bootLogoImage.data_size = bootLogoPixels.size();
+            lv_image_set_src(lv_image_create(box), &bootLogoImage);
+        }
+    }
+
+    auto *name = lv_label_create(box);
     lv_label_set_text(name, installedProfile ? installedProfile->appTitle : HorizonBrand::title(brand));
     lv_obj_set_style_text_font(name, HorizonTheme::fontHuge(), LV_PART_MAIN);
     lv_obj_set_style_text_color(name, gmColor(p.accent), LV_PART_MAIN);
@@ -1260,6 +1287,24 @@ void HorizonUI::buildLock(void)
 void HorizonUI::showMenu(void)
 {
     buildMenu();
+}
+
+const char *HorizonUI::profileSectionTitle(const char *id, const char *fallback)
+{
+    if (const auto *profile = HorizonProfileRuntime::active())
+        for (size_t i = 0; i < profile->menuCount; ++i)
+            if (strcmp(profile->menu[i].id, id) == 0) return profile->menu[i].label;
+    return fallback;
+}
+
+const char *HorizonUI::chatSectionTitle(int role)
+{
+    switch (role) {
+    case 0: return profileSectionTitle("chat.general", "Общий чат");
+    case 1: return profileSectionTitle("chat.group", "Подразделение");
+    case 2: return profileSectionTitle("chat.announcements", "Объявления");
+    default: return "Канал";
+    }
 }
 
 void HorizonUI::buildMenu(void)
@@ -1465,13 +1510,13 @@ void HorizonUI::cbTile(lv_event_t *e)
     HorizonConfig &cfg = HorizonConfig::instance();
     switch (id) {
     case 0:
-        self->showChatChannel(cfg.generalCh);
+        self->showChatChannel(cfg.generalCh, 0);
         break;
     case 1:
-        self->showChatChannel(cfg.groupCh);
+        self->showChatChannel(cfg.groupCh, 1);
         break;
     case 2:
-        self->showChatChannel(cfg.announceCh);
+        self->showChatChannel(cfg.announceCh, 2);
         break;
     case 3:
         self->showContacts();
@@ -1532,6 +1577,11 @@ void HorizonUI::cbBack(lv_event_t *e)
         return;
     }
     switch (self->current) {
+    case Screen::WALLET_SEND:
+    case Screen::WALLET_SETTINGS:
+    case Screen::WALLET_DETAIL:
+        self->showWallet();
+        break;
     case Screen::SET_CHANNEL_DETAIL:
         self->buildSetChannels();
         break;
@@ -1583,7 +1633,6 @@ void HorizonUI::cbBack(lv_event_t *e)
         break;
     case Screen::SET_MASTER:
     case Screen::SET_DISPLAY:
-    case Screen::SET_LANGUAGE:
     case Screen::SET_ABOUT:
     case Screen::SET_TIME:
     case Screen::SET_SOUND:

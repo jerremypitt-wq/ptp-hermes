@@ -116,10 +116,6 @@ def fake_run(argv):
         with open(argv[-1], "wb") as f:
             f.write(DEVICE_TABLE)
         return 0, None
-    if "erase-flash" in argv:
-        print("Erasing flash (this may take a while)...")
-        print("Chip erase completed successfully")
-        return 0, None
     print("Writing at 0x00010000... ( 42 %)")
     print("Writing at 0x00020000... (100 %)")
     print("Hash of data verified.")
@@ -160,8 +156,8 @@ check("worker-baud-default", "--baud" in calls[0]
 calls.clear()
 out = run_worker(port_choice="COM9", baud_choice="460800", erase_all=True, skip_fs=False,
                  write_layout=True)
-check("worker-erase-calls", len(calls) == 2 and "erase-flash" in calls[0]
-      and "write-flash" in calls[1], str([c[-2:] for c in calls]))
+check("worker-erase-calls", len(calls) == 1 and "--erase-all" in calls[0]
+      and "write-flash" in calls[0], str([c[-2:] for c in calls]))
 check("worker-erase-baud", calls[0][calls[0].index("--baud") + 1] == "460800")
 
 calls.clear()
@@ -189,7 +185,7 @@ out = run_worker(fake_noconnect, port_choice="COM9 [303A:1001] USB Serial/JTAG",
                  skip_fs=True)
 dones = [r for k, *r in out if k == "done"]
 check("worker-fail-hint", dones and dones[0][0] is False
-      and "USB OTG J2" in dones[0][1] and "BOOT/RESET не нужны" in dones[0][1], str(dones))
+      and "подтвердил переход в загрузчик" in dones[0][1], str(dones))
 
 
 def fake_busy(argv):

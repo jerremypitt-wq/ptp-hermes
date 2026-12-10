@@ -17,34 +17,36 @@ class Protocol {
   reply=ProtocolReply{};
   if(!radioFrom||!localNode||packet.sender!=radioFrom||packet.receiver!=localNode||packet.sender==packet.receiver)
    return ProtocolResult::WrongPeer;
-  if (!ledger_.ready() || ledger_.state().owner != localNode) return ProtocolResult::StorageUncertain;
+  if (!ledger_.ready() || ledger_.state().activeRadioNode() != localNode) return ProtocolResult::StorageUncertain;
+  const uint32_t owner = ledger_.state().owner;
+  if (radioFrom == owner) return ProtocolResult::WrongPeer;
   if (packet.economy != ledger_.state().economy) return ProtocolResult::WrongPeer;
-  if (packet.type == Message::Probe) {
-   if (!acceptNewPayments || !ledger_.canReceiveNewPayment()) return ProtocolResult::NoResponse;
+  if (packet.type == Message::Probe || packet.type == Message::ProbeWithComment) {
+   if (!acceptNewPayments || !ledger_.canReceiveNewPayment(packet.type == Message::ProbeWithComment)) return ProtocolResult::NoResponse;
    reply.packet = packet;
-   reply.packet.type = Message::ProbeReply;
+   reply.packet.type = packet.type == Message::Probe ? Message::ProbeReply : Message::ProbeWithCommentReply;
    reply.packet.sender = localNode;
    reply.packet.receiver = radioFrom;
    reply.send = true;
    return ProtocolResult::Handled;
   }
-  if (packet.type == Message::ProbeReply) return ProtocolResult::NoResponse;
+  if (packet.type == Message::ProbeReply || packet.type == Message::ProbeWithCommentReply) return ProtocolResult::NoResponse;
   const Entry *known=findEntry(ledger_.state(),packet.id);
   Entry archived{};
   if (!known) {
    const auto result = ledger_.archivedEntry(packet.id, archived);
    if (result == ArchiveRead::Fault) return ProtocolResult::StorageUncertain;
-   if (result == ArchiveRead::Found) return answerArchived(archived, packet, reply);
+   if (result == ArchiveRead::Found) return answerArchived(archived, owner, packet, reply);
   }
   if (known && known->phase == Phase::Granted) return ProtocolResult::WrongPeer;
   if(packet.type!=Message::Prepare) {
    if(!known||known->amount!=packet.amount)
     return ProtocolResult::WrongPeer;
    if((packet.type==Message::Ready||packet.type==Message::Receipt)&&
-      (known->sender!=localNode||known->receiver!=radioFrom))
+      (known->sender!=owner||known->receiver!=radioFrom))
     return ProtocolResult::WrongPeer;
    if((packet.type==Message::Commit||packet.type==Message::FinalAck)&&
-      (known->receiver!=localNode||known->sender!=radioFrom))
+      (known->receiver!=owner||known->sender!=radioFrom))
     return ProtocolResult::WrongPeer;
    if(packet.type==Message::StatusQuery&&known->sender!=radioFrom&&known->receiver!=radioFrom)
     return ProtocolResult::WrongPeer;
@@ -57,7 +59,7 @@ class Protocol {
   switch(packet.type) {
    case Message::Prepare:
     result = (known || acceptNewPayments)
-        ? ledger_.acceptPrepare(packet.id,packet.sender,packet.amount)
+        ? ledger_.acceptPrepare(packet.id,packet.sender,packet.amount,packet.comment)
         : Result::NotReady;
     if(result==Result::Ok||result==Result::Duplicate) {
      const Entry *entry=findEntry(ledger_.state(),packet.id);
@@ -89,13 +91,13 @@ class Protocol {
     break;
    case Message::Reject:
     respond=false;
-    result = known->sender == localNode ? ledger_.rejectOutgoing(packet.id, radioFrom)
+    result = known->sender == owner ? ledger_.rejectOutgoing(packet.id, radioFrom)
                                       : ledger_.rejectIncoming(packet.id, radioFrom);
     break;
    case Message::StatusQuery: {
     const Entry *entry=findEntry(ledger_.state(),packet.id);
     if(!entry) { result=Result::NotReady; break; }
-    if(entry->sender==localNode) {
+    if(entry->sender==owner) {
      if(entry->phase==Phase::Settled) response=Message::FinalAck;
      else if(entry->phase==Phase::Ready) response=Message::Commit;
      else if(entry->phase==Phase::Rejected) response=Message::Reject;
@@ -134,24 +136,27 @@ class Protocol {
   return ProtocolResult::LedgerRejected;
  }
  bool makeRetryPacket(const Entry &entry,uint32_t localNode,WirePacket &out) const noexcept {
+  if (!ledger_.ready() || ledger_.state().activeRadioNode() != localNode) return false;
+  const uint32_t owner = ledger_.state().owner;
   uint32_t peer = 0;
-  if (entry.sender == localNode) {
+  if (entry.sender == owner) {
    peer = entry.receiver;
    if (entry.phase == Phase::Prepared) out.type = Message::Prepare;
    else if (entry.phase == Phase::Ready) out.type = Message::StatusQuery;
    else return false;
-  } else if (entry.receiver == localNode) {
+  } else if (entry.receiver == owner) {
    peer = entry.sender;
    if (entry.phase == Phase::Prepared) out.type = Message::Ready;
    else if (entry.phase == Phase::Committed) out.type = Message::Receipt;
    else return false;
   }
-  if (!peer || !entry.amount) return false;
+  if (!peer || peer == localNode || peer == owner || !entry.amount) return false;
   out.id = entry.id;
   out.sender = localNode;
   out.receiver = peer;
   out.amount = entry.amount;
   out.economy = ledger_.state().economy;
+  out.comment = out.type == Message::Prepare ? entry.comment : Comment{};
   return true;
  }
  bool nextRetryPacket(size_t &cursor, uint32_t localNode, WirePacket &out) const noexcept {
@@ -164,12 +169,13 @@ class Protocol {
   return false;
  }
  private:
- static ProtocolResult answerArchived(const Entry &entry, const WirePacket &packet,
+ static ProtocolResult answerArchived(const Entry &entry, uint32_t owner, const WirePacket &packet,
                                       ProtocolReply &reply) noexcept {
-  const bool outgoing = entry.sender == packet.receiver && entry.receiver == packet.sender;
-  const bool incoming = entry.receiver == packet.receiver && entry.sender == packet.sender;
+  const bool outgoing = entry.sender == owner && entry.receiver == packet.sender;
+  const bool incoming = entry.receiver == owner && entry.sender == packet.sender;
   if ((!outgoing && !incoming) || entry.amount != packet.amount || entry.economy != packet.economy ||
-      entry.phase == Phase::Granted || eventMarker(entry.phase))
+      entry.phase == Phase::Granted || eventMarker(entry.phase) ||
+      (packet.type == Message::Prepare && entry.comment != packet.comment))
    return ProtocolResult::WrongPeer;
   Message response = Message::Reject;
   if (outgoing) {

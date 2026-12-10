@@ -635,6 +635,15 @@ void HorizonUI::showMap(void)
     buildMap();
 }
 
+void HorizonUI::buildEmptyMap()
+{
+    clearScreen(Screen::MAP);
+    addStatusBar(scr);
+    addNavHeader(scr, profileSectionTitle("maps", "Карта"), nullptr);
+    addFooterHint(scr, "Загрузите карту из Сервисного Центра");
+    refreshStatus();
+}
+
 void HorizonUI::buildMap(void)
 {
     GmMapStore &st = view->getMapStore();
@@ -650,7 +659,11 @@ void HorizonUI::buildMap(void)
     // Пока не трогать ориентацию: ошибка файла не должна мигать экраном.
     if (!m->mapReady) {
         File mf = mapFs.open(mapPath, "r");
-        size_t bytes = mf ? mf.size() : 0;
+        if (!mf) {
+            buildEmptyMap();
+            return;
+        }
+        size_t bytes = mf.size();
         if (mf)
             mf.close();
         for (int unit = kMinMapUnit; unit <= kMaxMapUnit; unit++) {
@@ -823,6 +836,17 @@ void HorizonUI::buildMap(void)
     lv_obj_set_style_text_font(bl, HorizonTheme::fontBig(), LV_PART_MAIN);
     lv_obj_center(bl);
     lv_obj_add_event_cb(back, cbBack, LV_EVENT_CLICKED, this);
+
+    lv_obj_t *title = lv_label_create(box);
+    lv_label_set_text(title, profileSectionTitle("maps", "Карта"));
+    lv_obj_set_width(title, W() - 2 * (ctrlW + ctrlX + mm.gap));
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, lv_color_white(), LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, HorizonTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(title, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(title, LV_OPA_70, LV_PART_MAIN);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, gStatusH() + (mm.compact ? 8 : mm.gap));
 
     lv_obj_t *flt = lv_btn_create(box);
     HorizonTheme::styleButton(flt, true);
@@ -1353,7 +1377,7 @@ void HorizonUI::buildMapForm(void)
         lv_textarea_set_placeholder_text(m->formName, "Например: Бар");
     lv_obj_set_width(m->formName, lv_pct(100));
     lv_obj_set_height(m->formName, 40);
-    lv_obj_add_event_cb(m->formName, cbInputFocus, LV_EVENT_FOCUSED, this);
+    lv_obj_add_event_cb(m->formName, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(m->formName, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
     sectionLabel(body, "Тип");
@@ -1383,7 +1407,7 @@ void HorizonUI::buildMapForm(void)
         lv_textarea_set_placeholder_text(m->formComment, "Что здесь?");
     lv_obj_set_width(m->formComment, lv_pct(100));
     lv_obj_set_height(m->formComment, 64);
-    lv_obj_add_event_cb(m->formComment, cbInputFocus, LV_EVENT_FOCUSED, this);
+    lv_obj_add_event_cb(m->formComment, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(m->formComment, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
     sectionLabel(body, "Видимость");

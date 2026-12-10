@@ -21,7 +21,7 @@ namespace HorizonStrings {
 // Версия прошивки: MAJOR.MINOR.PATCH. Бампить КАЖДЫМ функциональным
 // изменением (MINOR - фича/партия, PATCH - хотфикс), чтобы по экрану «О приборе»,
 // сплэшу и логу было видно, что зашито в устройство.
-constexpr const char *kFirmwareVersion = "2.9.7";
+constexpr const char *kFirmwareVersion = "2.9.8";
 
 // Звания (досье). Порядок = индекс в HorizonConfig::rank.
 constexpr uint8_t kRankCount = 4;

@@ -210,7 +210,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     // подключённым сразу после init), доказательство - пришедший my_info.
     // Без этого индикатор MESH врёт при мёртвой линии панель-радио.
     bool radioConnected(void) const { return connected && ownNode != 0; }
-    const char *requestWalletTransfer(uint32_t peer, uint64_t amount, const char *pin);
+    const char *requestWalletTransfer(uint32_t peer, uint64_t amount, const char *pin, const HzWallet::Comment &comment, bool &queued);
     int myBattery(void) const { return battery; } // -1 - неизвестно
     void pollBattery(uint32_t nowMs);             // опрос делителя (из task_handler)
     int batteryMv(void) const;
@@ -301,7 +301,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void broadcastTimeSync(void); // Мастер: разослать время сети (PRIVATE_APP)
     bool applyOwnerFromDossier(void);
     // simpleKey: 0=без ключа, 1=default, 2..11=simple1..10, 0xFF=не менять
-    void applyChannelSettings(uint8_t idx, const char *name, uint8_t simpleKey);
+    bool applyChannelSettings(uint8_t idx, const char *name, uint8_t simpleKey);
     void applyLoRaConfig(int region, int preset, uint32_t hopLimit, bool txEnabled);
     void applyDeviceRole(int role);
     // Прошивочный зуммер выкл: GPIO8 принадлежит панели (тон - наш).
@@ -412,6 +412,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
         uint32_t peer = 0;
         uint64_t amount = 0;
         uint32_t startedMs = 0;
+        HzWallet::Comment comment{};
     } walletRequest;
     HzWallet::PinGate walletPinGate;
     bool handleWalletPayload(const HzRxPrivatePayload &payload);

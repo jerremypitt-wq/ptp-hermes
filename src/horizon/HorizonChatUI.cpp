@@ -54,9 +54,10 @@ bool convoFailed(const HorizonConvo &c)
 
 // ---------------- чат ----------------
 
-void HorizonUI::showChatChannel(uint8_t ch)
+void HorizonUI::showChatChannel(uint8_t ch, int role)
 {
     chatIsChannel = true;
+    chatRole = role;
     chatCh = ch;
     chatPeer = 0;
     buildChat();
@@ -85,14 +86,13 @@ void HorizonUI::buildChat(void)
     char title[64];
     char sub[80];
     if (chatIsChannel) {
-        const char *kind = "Канал";
-        if (chatCh == cfg.generalCh)
-            kind = "Общий чат";
-        else if (chatCh == cfg.groupCh)
-            kind = "Чат подразделения";
-        else if (chatCh == cfg.announceCh)
-            kind = "Объявления";
-        gsnprintf(title, sizeof(title), "%s", kind);
+        int role = chatRole;
+        if (role < 0) {
+            if (chatCh == cfg.generalCh) role = 0;
+            else if (chatCh == cfg.groupCh) role = 1;
+            else if (chatCh == cfg.announceCh) role = 2;
+        }
+        gsnprintf(title, sizeof(title), "%s", chatSectionTitle(role));
         const char *lock = view->channelIsLocked(chatCh) ? "PSK" : "---";
         gsnprintf(sub, sizeof(sub), "%s · %s", view->channelLabel(chatCh), lock);
     } else {
@@ -141,7 +141,7 @@ void HorizonUI::buildChat(void)
     lv_textarea_set_placeholder_text(chatInput, "Сообщение...");
     lv_obj_set_flex_grow(chatInput, 1);
     lv_obj_set_height(chatInput, 38);
-    lv_obj_add_event_cb(chatInput, cbInputFocus, LV_EVENT_FOCUSED, this);
+    lv_obj_add_event_cb(chatInput, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(chatInput, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
     chatSendBtn = lv_btn_create(bar);
@@ -245,7 +245,7 @@ void HorizonUI::buildChatNav(int16_t top)
         const HorizonIcon::Id ic = (i == 0)   ? HorizonIcon::GeneralChat
                                   : (i == 1) ? HorizonIcon::SquadChat
                                              : HorizonIcon::Announce;
-        entry(view->channelLabel(chans[i]), convoLastText(*c), chatIsChannel && chatCh == chans[i], ic, chans[i],
+        entry(chatSectionTitle(i), convoLastText(*c), chatIsChannel && chatCh == chans[i], ic, chans[i],
               c->unread);
     }
 
@@ -473,9 +473,9 @@ void HorizonUI::cbInputFocus(lv_event_t *e)
     HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
     lv_event_code_t code = lv_event_get_code(e);
     lv_obj_t *ta = (lv_obj_t *)lv_event_get_current_target(e);
-    if (code == LV_EVENT_FOCUSED) {
+    if (code == LV_EVENT_SHORT_CLICKED) {
         self->kbdShow(ta);
-    } else if (code == LV_EVENT_DEFOCUSED) {
+    } else if (code == LV_EVENT_DEFOCUSED && self->kbdTarget == ta) {
         // Тап по самой клавиатуре (панель/клавиши без CLICK_FOCUSABLE)
         // фокус не отбирает, но на всякий случай проверяем: если нажат
         // объект внутри kbd - клавиатуру не прячем, иначе буква потеряется.
@@ -511,7 +511,7 @@ void HorizonUI::buildContacts(void)
 {
     clearScreen(Screen::CONTACTS);
     addStatusBar(scr);
-    addNavHeader(scr, "Контакты", mapPickMode ? "Кому отправить точку" : "На связи (10 мин) · ★ всегда");
+    addNavHeader(scr, profileSectionTitle("contacts", "Контакты"), mapPickMode ? "Кому отправить точку" : "На связи (10 мин) · ★ всегда");
 
     // Четыре фильтра: в узком портрете они переносятся на вторую строку,
     // на планшете кнопки и подписи крупнее, а список остаётся двухпанельным.
@@ -1069,7 +1069,7 @@ void HorizonUI::buildOpenChats(void)
     clearScreen(Screen::OPENCHATS);
     const HorizonPalette &p = HorizonTheme::current();
     addStatusBar(scr);
-    addNavHeader(scr, "Открытые чаты", "История личных сообщений");
+    addNavHeader(scr, profileSectionTitle("chats.open", "Открытые чаты"), "История личных сообщений");
 
     HorizonStore &st = view->getStore();
     auto dms = st.dmList();

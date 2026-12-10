@@ -22,6 +22,11 @@ jobs:
     if: github.event_name != 'push' || github.ref_name == 'horizon-os' || contains(github.event.head_commit.message, '[horizon build]')
     name: Firmware package · panel ${{ matrix.panel }}
     runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
+      PLATFORMIO_RUN_JOBS: "2"
+      PIP_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
+      UV_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
     strategy:
       fail-fast: false
       matrix:
@@ -37,8 +42,7 @@ jobs:
         shell: bash
         run: |
           python -m venv "$HOME/.platformio/penv"
-          "$HOME/.platformio/penv/bin/python" -m pip install "pioarduino==6.1.19"
-          "$HOME/.platformio/penv/bin/python" -m pip install "click>=8.0.4,<8.4"
+          "$HOME/.platformio/penv/bin/python" -m pip install "pioarduino==6.1.19" "click>=8.0.4,<8.4"
           "$HOME/.platformio/penv/bin/python" -m pip check
       - name: Verify target and authorization-context regression tests
         run: |

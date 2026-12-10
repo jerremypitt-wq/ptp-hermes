@@ -12,20 +12,26 @@ namespace HorizonBoard { using Metrics = ::Metrics; static Metrics metrics=metri
 static int gStatusH(){return HorizonBoard::ui().statusH;} static int gHeaderH(){return HorizonBoard::ui().headerH;}
 static int gInputH(){return HorizonBoard::ui().inputH;}
 static lv_color_t gmColor(uint32_t c){return lv_color_hex(c);}
-struct Palette { uint32_t panel2=0x202830,border=0x405060,text=0xffffff; };
+struct HorizonPalette { uint32_t panel2=0x202830,border=0x405060,text=0xffffff; };
 struct HorizonTheme {
-    static const Palette &current(){ static Palette p;return p; }
+    static const HorizonPalette &current(){ static HorizonPalette p;return p; }
     static void styleKeyboard(lv_obj_t *){}
     static void styleList(lv_obj_t *o) { lv_obj_set_style_pad_all(o,0,0); lv_obj_set_style_border_width(o,0,0); }
     static void styleButton(lv_obj_t *,bool) {}
-    static void recolorTree(lv_obj_t *,uint8_t) {}
+    static void recolorTree(lv_obj_t *,const HorizonPalette &,uint8_t) {}
     static const lv_font_t *fontSmall(){return &lv_font_montserrat_14;}
     static const lv_font_t *fontNormal(){return &lv_font_montserrat_14;}
 };
 struct ToolView { bool scan=false,trace=false; void stopScan(){scan=false;} void stopTrace(){trace=false;} };
-struct HorizonConfig { bool succeeds=true,silent=false,lockEnabled=false,walletEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t themeColors[2]={3,4}; uint8_t theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static HorizonConfig &instance(){static HorizonConfig c;return c;} };
+struct HorizonConfig { bool succeeds=true,silent=false,lockEnabled=false,walletEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t profileTheme=0,theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static HorizonConfig &instance(){static HorizonConfig c;return c;} };
 struct HorizonBrand { enum class Id { A }; static const char *title(Id){return "brand";} };
-constexpr uint8_t kThemeCount=4;
+namespace HorizonProfileRuntime {
+struct Bundle { uint8_t themeCount; };
+static Bundle installed{3};
+static bool useInstalled = false;
+static const Bundle *active() { return useInstalled ? &installed : nullptr; }
+}
+
 struct HorizonSound { enum {MESSAGE}; int plays=0; static HorizonSound &instance(){static HorizonSound s;return s;} void stop(){} void play(int){++plays;} };
 class HorizonUI {
 public:
@@ -134,23 +140,17 @@ int main(){
     drain();assert(ui.redraws==redraws);
     assert(lv_dropdown_get_selected(ui.setTimeout)==3);
     assert(lv_dropdown_get_selected(ui.setOrientation)==1);
-    ui.setThemeFamily=lv_dropdown_create(ui.setContent);
-    lv_dropdown_set_options(ui.setThemeFamily,"Hermes\nMatrix");
-    lv_dropdown_set_selected(ui.setThemeFamily,1);
-    lv_obj_add_event_cb(ui.setThemeFamily,HorizonUI::cbThemeChanged,LV_EVENT_VALUE_CHANGED,&ui);
-    auto *sameContent=ui.setContent;
-    lv_dropdown_set_selected(ui.setThemeFamily,0);
-    lv_obj_send_event(ui.setThemeFamily,LV_EVENT_VALUE_CHANGED,nullptr);
-    assert(cfg.theme==8 && lv_dropdown_get_selected(ui.setTheme)==3);
-    lv_dropdown_set_selected(ui.setTheme,1);
-    lv_obj_send_event(ui.setTheme,LV_EVENT_VALUE_CHANGED,nullptr);
-    assert(cfg.theme==6 && cfg.themeColors[0]==1);
-    cfg.succeeds=false;lv_dropdown_set_selected(ui.setThemeFamily,1);
-    lv_obj_send_event(ui.setThemeFamily,LV_EVENT_VALUE_CHANGED,nullptr);
-    assert(cfg.theme==6 && lv_dropdown_get_selected(ui.setThemeFamily)==0);
-    cfg.succeeds=true;lv_dropdown_set_selected(ui.setThemeFamily,1);
-    lv_obj_send_event(ui.setThemeFamily,LV_EVENT_VALUE_CHANGED,nullptr);
-    assert(cfg.theme==2 && cfg.themeColors[1]==2 && ui.setContent==sameContent);
+    auto *sameContent = ui.setContent;
+    HorizonProfileRuntime::useInstalled = true;
+    lv_dropdown_set_selected(ui.setTheme, 1);
+    lv_obj_send_event(ui.setTheme, LV_EVENT_VALUE_CHANGED, nullptr);
+    assert(cfg.theme == 2 && cfg.profileTheme == 1 && ui.setContent == sameContent);
+    cfg.succeeds = false;
+    lv_dropdown_set_selected(ui.setTheme, 2);
+    lv_obj_send_event(ui.setTheme, LV_EVENT_VALUE_CHANGED, nullptr);
+    assert(cfg.profileTheme == 1 && lv_dropdown_get_selected(ui.setTheme) == 1);
+    cfg.succeeds = true;
+    HorizonProfileRuntime::useInstalled = false;
     // Leaving the section before the async call must not pull us back.
     ui.setTheme=lv_dropdown_create(ui.setContent);
     lv_dropdown_set_options(ui.setTheme,"sand\ngraphite\nred\nolive");

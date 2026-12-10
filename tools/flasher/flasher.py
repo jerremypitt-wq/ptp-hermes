@@ -7,6 +7,7 @@
 Запуск - дальше всё само: порт определяется автоматически, прошивка льётся
 по манифесту. Сборка одного .exe для поля: build_exe.bat.
 """
+import re
 import argparse
 import json
 import os
@@ -342,6 +343,17 @@ def _fatal_line(text):
     return None
 
 
+def _verified_write_lost_port_during_reset(argv, output, error):
+    """Recognize Windows USB re-enumeration after all image hashes verified."""
+    if "write-flash" not in argv or "Cannot configure port" not in str(error) or ", 433)" not in str(error):
+        return False
+    if "Hard resetting with a watchdog" not in output:
+        return False
+    images = sum(bool(re.fullmatch(r"0x[0-9a-fA-F]+", value))
+                 for value in argv[argv.index("write-flash") + 1:])
+    return images > 0 and output.count("Hash of data verified.") == images
+
+
 def run_esptool(argv):
     try:
         import esptool
@@ -360,6 +372,10 @@ def run_esptool(argv):
         out = "".join(tee_out.buf) + "".join(tee_err.buf)
         return code, _fatal_line(out) or f"esptool завершён с кодом {code}"
     except Exception as e:
+        output = "".join(tee_out.buf) + "".join(tee_err.buf)
+        if _verified_write_lost_port_during_reset(argv, output, e):
+            print("Все образы проверены. USB-порт отключился во время перезапуска ПДА.")
+            return 0, None
         return None, f"esptool: {e}"
     finally:
         sys.stdout, sys.stderr = old_out, old_err

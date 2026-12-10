@@ -3,6 +3,8 @@
 
 #include "horizon/HorizonUsbService.h"
 #include "horizon/HorizonConfig.h"
+#include "horizon/HzDossierProfileMap.h"
+#include "horizon/HzWalletDecimal.h"
 #include "horizon/HorizonProfileRuntime.h"
 #include <vector>
 #include <Arduino.h>
@@ -20,9 +22,12 @@
 
 namespace {
 HWCDC serviceUsb;
-char commandLine[272];
+char commandLine[384];
 bool discardCommand = false;
 size_t commandLength = 0;
+constexpr unsigned profileRestartDelayMs = 3000;
+bool profileRestartPending = false;
+uint32_t profileRestartAt = 0;
 const char *serviceVersion = "unknown";
 const char *servicePanel = "unknown";
 
@@ -82,38 +87,19 @@ void profileChunk(const char *args)
     writeLine("HZSC/1 PROFILE OK\n");
 }
 
-void applyProfileSettings(const char *arguments, bool replaceBalance = false, bool installBundle = false)
+void scheduleRestart(const char *response)
 {
+    profileRestartPending = true;
+    profileRestartAt = millis() + profileRestartDelayMs;
+    writeLine(response);
+}
+
+void applyProfileSettings(const char *arguments, bool installBundle = false)
+{
+    auto &config = HorizonConfig::instance();
 #ifdef HORIZON_PACKET_LINK
-    auto &config = HorizonConfig::instance();
-    auto &wallet = HzWallet::runtime();
-    if (config.walletProfilePending && wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
+    if (config.walletProfilePending && HzWallet::runtime().open(config.meshNode) != HzWallet::BootResult::Ready) {
         writeLine("HZSC/1 PROFILE RECOVERY_PENDING\n");
-        return;
-    }
-    char token[33] = {};
-    unsigned long long balance = 0;
-    if (replaceBalance) {
-        const char *separator = strchr(arguments, ' ');
-        if (!separator || separator - arguments != 32 ||
-            strspn(arguments, "0123456789abcdef") != 32) {
-            writeLine("HZSC/1 PROFILE INVALID\n");
-            return;
-        }
-        memcpy(token, arguments, 32);
-        arguments = separator + 1;
-        const size_t digits = strspn(arguments, "0123456789");
-        if (!digits || digits > 19 || arguments[digits] != ' ') {
-            writeLine("HZSC/1 PROFILE INVALID\n");
-            return;
-        }
-        for (size_t i = 0; i < digits; ++i) balance = balance * 10 + (arguments[i] - '0');
-        arguments += digits + 1;
-    }
-#else
-    auto &config = HorizonConfig::instance();
-    if (replaceBalance) {
-        writeLine("HZSC/1 PROFILE UNSUPPORTED\n");
         return;
     }
 #endif
@@ -135,31 +121,9 @@ void applyProfileSettings(const char *arguments, bool replaceBalance = false, bo
         }
     }
 
-#ifdef HORIZON_PACKET_LINK
-    if (replaceBalance) {
-        if (wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
-            writeLine("HZSC/1 PROFILE WALLET_UNAVAILABLE\n");
-            return;
-        }
-        const auto nibble = [](char digit) { return digit <= '9' ? digit - '0' : digit - 'a' + 10; };
-        HzWallet::TxId id{};
-        for (size_t i = 0; i < sizeof(id.bytes); ++i)
-            id.bytes[i] = static_cast<uint8_t>((nibble(token[2 * i]) << 4) | nibble(token[2 * i + 1]));
-        const auto status = wallet.ledger().checkProfileBalance(id, balance);
-        if (status == HzWallet::Result::Duplicate) {
-            writeLine("HZSC/1 PROFILE OK\n");
-            return;
-        }
-        if (status != HzWallet::Result::Ok) {
-            writeLine(status == HzWallet::Result::NotReady ? "HZSC/1 PROFILE WALLET_BUSY\n" :
-                      status == HzWallet::Result::Full ? "HZSC/1 PROFILE WALLET_FULL\n" :
-                      "HZSC/1 PROFILE WALLET_REJECTED\n");
-            return;
-        }
-    }
-#endif
     const auto previousSlot = config.profileSlot;
     const auto previousCrc = config.profileCrc;
+    const auto previousProfileTheme = config.profileTheme;
     if (installBundle) {
         const uint8_t slot = previousSlot == 0 ? 1 : 0;
         if (profileUpload.empty() || profileReceived != profileUpload.size() ||
@@ -167,19 +131,12 @@ void applyProfileSettings(const char *arguments, bool replaceBalance = false, bo
             writeLine("HZSC/1 PROFILE BUNDLE_ERROR\n");
             return;
         }
+        config.profileTheme = 0;
         config.profileSlot = slot;
         config.profileCrc = profileUploadCrc;
         std::vector<uint8_t>().swap(profileUpload);
         profileReceived = 0;
     }
-#ifdef HORIZON_PACKET_LINK
-    if (replaceBalance) {
-        strcpy(config.walletProfileOperation, token);
-        config.walletProfileBalance = balance;
-        config.walletProfileOwner = config.meshNode;
-        config.walletProfilePending = true;
-    }
-#endif
     uint8_t previousMasks[HorizonStrings::kRankCount];
     char previousCurrency[HorizonConfig::kWalletCurrencyBytes];
     memcpy(previousMasks, config.rankPermissions, sizeof(previousMasks));
@@ -197,16 +154,151 @@ void applyProfileSettings(const char *arguments, bool replaceBalance = false, bo
         config.walletProfilePending = false;
         config.profileSlot = previousSlot;
         config.profileCrc = previousCrc;
+        config.profileTheme = previousProfileTheme;
         writeLine("HZSC/1 PROFILE SAVE_ERROR\n");
+        return;
+    }
+    if (installBundle) scheduleRestart("HZSC/1 PROFILE OK RESTART 3\n");
+    else writeLine("HZSC/1 PROFILE OK\n");
+}
+
+bool decodeDeviceText(const char *encoded, char (&output)[40], bool allowEmpty)
+{
+    if (!strcmp(encoded, "-")) {
+        output[0] = '\0';
+        return allowEmpty;
+    }
+    const size_t hexLength = strlen(encoded);
+    if (!hexLength || hexLength % 2 || hexLength >= sizeof(output) * 2 ||
+        strspn(encoded, "0123456789abcdef") != hexLength) return false;
+    for (size_t n = 0; n < hexLength; n += 2)
+        output[n / 2] = static_cast<char>((hexDigit(encoded[n]) << 4) | hexDigit(encoded[n + 1]));
+    output[hexLength / 2] = '\0';
+    return HzDossierProfileBundle::utf8(reinterpret_cast<const uint8_t *>(output), hexLength / 2,
+                                      sizeof(output) - 1);
+}
+
+bool resolveDeviceCatalog(const char *rankKey, const char *groupKey, uint8_t &rank, uint8_t &group)
+{
+    if (const auto *profile = HorizonProfileRuntime::active()) {
+        bool haveRank = false, haveGroup = false;
+        for (size_t n = 0; n < profile->rankCount; ++n)
+            if (!strcmp(profile->ranks[n].id, rankKey)) {
+                rank = profile->ranks[n].legacyIndex;
+                haveRank = true;
+            }
+        for (size_t n = 0; n < profile->groupCount; ++n)
+            if (!strcmp(profile->groups[n].id, groupKey)) {
+                group = profile->groups[n].legacyIndex;
+                haveGroup = true;
+            }
+        return haveRank && haveGroup && rank < HorizonStrings::kRankCount && group < HorizonStrings::kGroupCount;
+    }
+    const auto catalog = HorizonConfig::instance().legacyHermesGroups ? HzDossierProfileMap::GroupCatalog::Hermes
+                                                                    : HzDossierProfileMap::GroupCatalog::Horizon;
+    return HzDossierProfileMap::rankKnown(rankKey, rank) &&
+           HzDossierProfileMap::groupIndex(groupKey, group, catalog);
+}
+
+void applyDeviceSettings(const char *arguments)
+{
+    char rankKey[64] = {}, groupKey[64] = {}, callHex[79] = {}, nameHex[79] = {}, token[33] = {}, amount[21] = {};
+    unsigned general = 0, groupChannel = 0, announcements = 0;
+    char extra;
+    uint8_t rank = 0, group = 0;
+    char callsign[40], characterName[40];
+    if (sscanf(arguments, "%63s %63s %u,%u,%u %78s %78s %32s %20s%c", rankKey, groupKey,
+               &general, &groupChannel, &announcements, callHex, nameHex, token, amount, &extra) != 9 ||
+        general > 7 || groupChannel > 7 || announcements > 7 ||
+        !decodeDeviceText(callHex, callsign, false) || !decodeDeviceText(nameHex, characterName, true)) {
+        writeLine("HZSC/1 DEVICE INVALID\n");
+        return;
+    }
+    if (!resolveDeviceCatalog(rankKey, groupKey, rank, group)) {
+        writeLine("HZSC/1 DEVICE CATALOG_MISMATCH\n");
+        return;
+    }
+
+    auto &config = HorizonConfig::instance();
+    const bool replaceBalance = strcmp(amount, "-") != 0;
+#ifdef HORIZON_PACKET_LINK
+    uint64_t balance = 0;
+    auto &wallet = HzWallet::runtime();
+    if (config.walletProfilePending && wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
+        writeLine("HZSC/1 DEVICE RECOVERY_PENDING\n");
+        return;
+    }
+    if (replaceBalance) {
+        if (strlen(token) != 32 || strspn(token, "0123456789abcdef") != 32 ||
+            !HzWallet::parseDecimal(amount, balance) || balance > INT64_MAX) {
+            writeLine("HZSC/1 DEVICE INVALID\n");
+            return;
+        }
+        if (wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
+            writeLine("HZSC/1 DEVICE WALLET_UNAVAILABLE\n");
+            return;
+        }
+        HzWallet::TxId id{};
+        for (size_t i = 0; i < sizeof(id.bytes); ++i)
+            id.bytes[i] = static_cast<uint8_t>((hexDigit(token[2 * i]) << 4) | hexDigit(token[2 * i + 1]));
+        const auto status = wallet.ledger().checkProfileBalance(id, balance);
+        if (status == HzWallet::Result::Duplicate) {
+            scheduleRestart("HZSC/1 DEVICE OK RESTART 3\n");
+            return;
+        }
+        if (status != HzWallet::Result::Ok) {
+            writeLine(status == HzWallet::Result::NotReady ? "HZSC/1 DEVICE WALLET_BUSY\n" :
+                      status == HzWallet::Result::Full ? "HZSC/1 DEVICE WALLET_FULL\n" :
+                      "HZSC/1 DEVICE WALLET_REJECTED\n");
+            return;
+        }
+    }
+#else
+    if (replaceBalance) {
+        writeLine("HZSC/1 DEVICE WALLET_UNAVAILABLE\n");
+        return;
+    }
+#endif
+    const uint8_t previousRank = config.rank, previousGroup = config.group;
+    const uint8_t previousGeneral = config.generalCh, previousGroupChannel = config.groupCh;
+    const uint8_t previousAnnouncements = config.announceCh;
+    char previousCallsign[sizeof(config.callsign)], previousName[sizeof(config.charName)];
+    strcpy(previousCallsign, config.callsign);
+    strcpy(previousName, config.charName);
+    config.rank = rank;
+    config.group = group;
+    config.generalCh = static_cast<uint8_t>(general);
+    config.groupCh = static_cast<uint8_t>(groupChannel);
+    config.announceCh = static_cast<uint8_t>(announcements);
+    strcpy(config.callsign, callsign);
+    strcpy(config.charName, characterName);
+#ifdef HORIZON_PACKET_LINK
+    if (replaceBalance) {
+        strcpy(config.walletProfileOperation, token);
+        config.walletProfileBalance = balance;
+        config.walletProfileOwner = config.meshNode;
+        config.walletProfilePending = true;
+    }
+#endif
+    if (!config.save()) {
+        config.rank = previousRank;
+        config.group = previousGroup;
+        config.generalCh = previousGeneral;
+        config.groupCh = previousGroupChannel;
+        config.announceCh = previousAnnouncements;
+        strcpy(config.callsign, previousCallsign);
+        strcpy(config.charName, previousName);
+        config.walletProfilePending = false;
+        writeLine("HZSC/1 DEVICE SAVE_ERROR\n");
         return;
     }
 #ifdef HORIZON_PACKET_LINK
     if (replaceBalance && wallet.open(config.meshNode) != HzWallet::BootResult::Ready) {
-        writeLine("HZSC/1 PROFILE RECOVERY_PENDING\n");
+        writeLine("HZSC/1 DEVICE RECOVERY_PENDING\n");
         return;
     }
 #endif
-    writeLine("HZSC/1 PROFILE OK\n");
+    scheduleRestart("HZSC/1 DEVICE OK RESTART 3\n");
 }
 
 void handleCommand(void)
@@ -229,14 +321,20 @@ void handleCommand(void)
     }
     if (!strncmp(commandLine, "HZSC/1 HZDP_COMMIT ", 19)) {
         const char mode = commandLine[19];
-        if ((mode == '0' || mode == '1') && commandLine[20] == ' ')
-            applyProfileSettings(commandLine + 21, mode == '1', true);
+        if (mode == '0' && commandLine[20] == ' ')
+            applyProfileSettings(commandLine + 21, true);
+        else if (mode == '1')
+            writeLine("HZSC/1 PROFILE USE_DEVICE\n");
         else
             writeLine("HZSC/1 PROFILE INVALID\n");
         return;
     }
     if (!strncmp(commandLine, "HZSC/1 PROFILE_BALANCE ", 23)) {
-        applyProfileSettings(commandLine + 23, true);
+        writeLine("HZSC/1 PROFILE USE_DEVICE\n");
+        return;
+    }
+    if (!strncmp(commandLine, "HZSC/1 DEVICE_COMMIT ", 21)) {
+        applyDeviceSettings(commandLine + 21);
         return;
     }
     if (!strncmp(commandLine, "HZSC/1 PROFILE ", 15)) {
@@ -307,9 +405,20 @@ void begin(const char *firmwareVersion, const char *panelId)
     serviceUsb.begin(115200);
 }
 
+uint32_t profileRestartSeconds()
+{
+    if (!profileRestartPending) return 0;
+    const auto remaining = static_cast<int32_t>(profileRestartAt - millis());
+    return remaining > 0 ? (remaining + 999) / 1000 : 1;
+}
+
 void poll(void)
 {
-    while (serviceUsb.available() > 0) {
+    if (profileRestartPending) {
+        if (static_cast<int32_t>(millis() - profileRestartAt) >= 0) esp_restart();
+        return;
+    }
+    while (!profileRestartPending && serviceUsb.available() > 0) {
         const int value = serviceUsb.read();
         if (value < 0)
             break;
@@ -338,6 +447,7 @@ void poll(void)
 namespace HorizonUsbService {
 void begin(const char *, const char *) {}
 void poll(void) {}
+uint32_t profileRestartSeconds() { return 0; }
 }
 #endif
 #endif

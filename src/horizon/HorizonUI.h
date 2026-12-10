@@ -33,6 +33,7 @@ class HorizonUI
 
     // Навигация
     void showMenu(void);
+    void showProfileRestart(uint32_t seconds);
     void showChatChannel(uint8_t ch);
     void showChatDm(uint32_t peer);
     void showContacts(void);
@@ -58,6 +59,7 @@ class HorizonUI
   private:
     enum class Screen : uint8_t {
         BOOT,
+        PROFILE_RESTART,
         MENU,
         CHAT,
         CONTACTS,
@@ -298,7 +300,6 @@ class HorizonUI
     lv_obj_t *setTimeout = nullptr;
     lv_obj_t *setOrientation = nullptr;
     lv_obj_t *setTheme = nullptr;
-    lv_obj_t *setThemeFamily = nullptr;
     lv_obj_t *setVbatScale = nullptr;
     lv_obj_t *setVbatInfo = nullptr;
     // Детали канала: 0=общий, 1=групповой, 2=объявления
@@ -446,6 +447,7 @@ class HorizonUI
     uint32_t openRevShown = 0; // ревизия личек, отрисованная в открытых чатах
 
     // статические колбэки LVGL
+    lv_obj_t *profileRestartLabel = nullptr;
     static void cbTile(lv_event_t *e);
     static void cbBack(lv_event_t *e);
     static void cbMasterRow(lv_event_t *e);

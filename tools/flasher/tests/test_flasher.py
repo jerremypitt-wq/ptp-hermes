@@ -30,6 +30,17 @@ tk.Tk = type("Tk", (), {})  # только для class App(tk.Tk) при имп
 sys.modules["tkinter"] = tk
 
 import flasher  # noqa: E402
+reset_disconnect = OSError("Cannot configure port. Original message: OSError(22, 'device gone', None, 433)")
+verified_write = ["write-flash", "0x0", "boot.bin", "0x10000", "app.bin"]
+verified_hash = "Hash of data verified.\n"
+reset_message = "Hard resetting with a watchdog..."
+assert flasher._verified_write_lost_port_during_reset(
+    verified_write, verified_hash * 2 + reset_message, reset_disconnect)
+assert not flasher._verified_write_lost_port_during_reset(
+    verified_write, verified_hash + reset_message, reset_disconnect)
+assert not flasher._verified_write_lost_port_during_reset(
+    verified_write, verified_hash * 2, reset_disconnect)
+
 import flasher_gui as gui  # noqa: E402
 import package as zpkg  # noqa: E402
 

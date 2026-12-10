@@ -260,11 +260,10 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn('{"Батарея", vbsub, 6}', master)
         self.assertIn('case 6:\n        self->settingsOpen(SetSel::BATTERY);', setup)
         self.assertIn('case Screen::SET_BATTERY:\n        self->showMaster();', CORE)
-        # Four distinct dark themes; light and fictional-faction names removed.
-        themes_src = (ROOT / "src/horizon/HorizonStrings.cpp").read_text(encoding="utf-8")
-        for name in ('Жёлтый', 'Белый', 'Красный', 'Стальной', 'Зелёный'):
-            self.assertIn('"' + name + '"', themes_src)
-        self.assertIn('kThemeCount = 5', strings)
+        self.assertIn("displayThemeName(selectedTheme)", setup)
+        self.assertIn("cfg.profileTheme", setup)
+        self.assertNotIn("setThemeFamily", setup)
+        self.assertNotIn('sectionLabel(body, "Цвет")', setup)
         self.assertNotIn('// LIGHT', theme)
         # MAJOR.MINOR.PATCH: 2.0.0 - переезд на планшет и милсим (см. шапку
         # HorizonStrings.h: бампить каждым функциональным изменением).

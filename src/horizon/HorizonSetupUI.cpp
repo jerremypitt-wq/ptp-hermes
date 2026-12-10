@@ -2,6 +2,7 @@
 // ПТК «Горизонт» - досье персонажа и настройки.
 #ifdef HORIZON_UI
 
+#include "horizon/HzWalletDecimal.h"
 #include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HorizonBoard.h"
 #include "horizon/HorizonBrand.h"
@@ -285,8 +286,7 @@ void HorizonUI::cbRow(lv_event_t *e)
         self->settingsOpen(SetSel::ABOUT);
         break;
     case 5:
-        // Вложенный раздел мастера: единственный PIN-гейт в настройках.
-        self->askPin("Мастер-PIN:", [self]() { self->settingsOpen(SetSel::MASTER); });
+        self->settingsOpen(SetSel::MASTER);
         break;
     case 6:
         self->settingsOpen(SetSel::BRAND);
@@ -445,9 +445,10 @@ void HorizonUI::updateWalletBalance()
     const auto &ledger = HzWallet::runtime().ledger();
     const auto &cfg = HorizonConfig::instance();
     char text[128];
-    snprintf(text, sizeof(text), "%llu %s", (unsigned long long)ledger.available(), cfg.walletCurrency);
+    char amount[21];
+    snprintf(text, sizeof(text), "%s %s", HzWallet::decimalText(ledger.available(), amount), cfg.walletCurrency);
     lv_label_set_text(walletAvailableLabel, text);
-    gsnprintf(text, sizeof(text), "В резерве: %llu %s", (unsigned long long)ledger.reserved(), cfg.walletCurrency);
+    gsnprintf(text, sizeof(text), "В резерве: %s %s", HzWallet::decimalText(ledger.reserved(), amount), cfg.walletCurrency);
     lv_label_set_text(walletReservedLabel, text);
     walletDisplaySequence = ledger.state().sequence;
 }
@@ -480,12 +481,14 @@ void HorizonUI::updateWalletHistory()
         case HzWallet::Phase::Committed: phase = "Зачислена"; break;
         case HzWallet::Phase::Settled: phase = "Завершена"; break;
         case HzWallet::Phase::Granted: phase = "Начисление"; break;
+        case HzWallet::Phase::ProfileBalance: phase = "Стартовый баланс"; break;
         case HzWallet::Phase::EventReset: phase = "Новое мероприятие с нуля"; break;
         case HzWallet::Phase::EventCarry: phase = "Новое мероприятие с переносом"; break;
         default: break;
         }
         char line[160];
-        snprintf(line, sizeof(line), "%s · %llu %s · %08lX", gmTr(phase), (unsigned long long)entry.amount,
+        char amount[21];
+        snprintf(line, sizeof(line), "%s · %s %s · %08lX", gmTr(phase), HzWallet::decimalText(entry.amount, amount),
                  entry.economy == state.economy ? HorizonConfig::instance().walletCurrency : "",
                  (unsigned long)(entry.sender == state.owner ? entry.receiver : entry.sender));
         auto *label = lv_label_create(walletHistoryRows);
@@ -1283,7 +1286,7 @@ void HorizonUI::settingsOpen(SetSel sel)
     if (kbd && lv_obj_is_valid(kbd)) lv_obj_delete(kbd);
     kbd = kbdMatrix = kbdTarget = nullptr;
     setContent = setApplyBtn = setBackRow = nullptr;
-    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = setThemeFamily = nullptr;
+    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = nullptr;
     setDetailCh = setDetailName = setDetailKey = nullptr;
     setRegion = setPreset = setHops = setRole = setTx = nullptr;
     setVbatScale = setVbatInfo = nullptr;
@@ -1356,6 +1359,26 @@ void HorizonUI::settingsOpen(SetSel sel)
 
 // Экран настроек: на планшете сразу открывает первый раздел, на 3.5" -
 // прежний список пунктов.
+static uint8_t displayThemeCount()
+{
+    const auto *profile = HorizonProfileRuntime::active();
+    return profile ? (profile->themeCount ? profile->themeCount : 1) : 10;
+}
+
+static const char *displayThemeName(uint8_t index)
+{
+    static const char *const builtinThemes[] = {
+        "Терминал", "Белый терминал", "Красный терминал", "Стальной терминал", "Матрица",
+        "Янтарь", "Светлая", "Красная", "Стальная", "Зелёная",
+    };
+    const auto *profile = HorizonProfileRuntime::active();
+    if (profile) {
+        if (!profile->themeCount) return "Тема профиля";
+        return profile->themes[index < profile->themeCount ? index : 0].name;
+    }
+    return builtinThemes[index < 10 ? index : HorizonStrings::kDefaultTheme];
+}
+
 void HorizonUI::buildSettings(void)
 {
     if (!setTwoPane()) {
@@ -1368,7 +1391,8 @@ void HorizonUI::buildSettings(void)
 #endif
         lv_obj_t *body = setBody();
         HorizonConfig &cfg = HorizonConfig::instance();
-        rowButton(body, "Экран и тема", kThemes[cfg.theme], 0);
+        const auto selectedTheme = HorizonProfileRuntime::active() ? cfg.profileTheme : cfg.theme;
+        rowButton(body, "Экран и тема", displayThemeName(selectedTheme), 0);
         rowButton(body, "Язык", "Язык интерфейса и лого", 7);
         char timesub[16];
         fmtTime(view->getActTime(), timesub, sizeof(timesub));
@@ -2267,26 +2291,17 @@ void HorizonUI::buildSetDisplay(void)
     lv_obj_add_event_cb(setTimeout, cbSetApplyDisplay, LV_EVENT_VALUE_CHANGED, this);
 
     sectionLabel(body, "Тема");
-    setThemeFamily = lv_dropdown_create(body);
-    HorizonTheme::styleField(setThemeFamily);
-    lv_dropdown_set_options(setThemeFamily, "Hermes\nMatrix");
-    lv_dropdown_set_selected(setThemeFamily, cfg.theme < 5 ? 1 : 0);
-    lv_obj_add_event_cb(setThemeFamily, cbThemeChanged, LV_EVENT_VALUE_CHANGED, this);
-    lv_obj_set_width(setThemeFamily, lv_pct(100));
-    styleDropdownList(setThemeFamily);
-    sectionLabel(body, "Цвет");
     setTheme = lv_dropdown_create(body);
     HorizonTheme::styleField(setTheme);
-    {
-        char opts[256] = "";
-        for (uint8_t i = 0; i < kThemeCount; i++) {
-            strcat(opts, kThemes[i]);
-            if (i + 1 < kThemeCount)
-                strcat(opts, "\n");
-        }
-        lv_dropdown_set_options(setTheme, opts);
+    std::string themeOptions;
+    const auto themeCount = displayThemeCount();
+    for (uint8_t i = 0; i < themeCount; ++i) {
+        if (i) themeOptions += '\n';
+        themeOptions += displayThemeName(i);
     }
-    lv_dropdown_set_selected(setTheme, cfg.theme % 5);
+    lv_dropdown_set_options(setTheme, themeOptions.c_str());
+    const uint8_t selectedTheme = HorizonProfileRuntime::active() ? cfg.profileTheme : cfg.theme;
+    lv_dropdown_set_selected(setTheme, selectedTheme < themeCount ? selectedTheme : 0);
     lv_obj_add_event_cb(setTheme, cbThemeChanged, LV_EVENT_VALUE_CHANGED, this);
     lv_obj_set_width(setTheme, lv_pct(100));
     styleDropdownList(setTheme);
@@ -2337,31 +2352,23 @@ void HorizonUI::cbThemeChanged(lv_event_t *e)
     HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
     lv_obj_t *dropdown = (lv_obj_t *)lv_event_get_current_target(e);
     HorizonConfig &cfg = HorizonConfig::instance();
-    const uint8_t previous = cfg.theme;
-    const uint8_t oldColors[2] = {cfg.themeColors[0], cfg.themeColors[1]};
-    const bool familyEvent = dropdown == self->setThemeFamily;
-    const uint8_t oldFamily = previous < 5 ? 1 : 0;
+    const uint8_t previousAppearance = cfg.theme;
+    const HorizonPalette previousPalette = HorizonTheme::current();
+    uint8_t &activeTheme = HorizonProfileRuntime::active() ? cfg.profileTheme : cfg.theme;
+    const uint8_t previous = activeTheme;
     const uint32_t selected = lv_dropdown_get_selected(dropdown);
-    if (selected >= (familyEvent ? 2u : kThemeCount)) return;
-    if ((familyEvent && selected == oldFamily) || (!familyEvent && selected == previous % 5)) return;
-    cfg.themeColors[oldFamily] = previous % 5;
-    const uint8_t family = familyEvent ? (uint8_t)selected : oldFamily;
-    const uint8_t color = familyEvent ? cfg.themeColors[family] : (uint8_t)selected;
-    cfg.theme = color + (family == 0 ? 5 : 0);
-    cfg.themeColors[family] = color;
+    if (selected >= displayThemeCount() || selected == previous) return;
+    activeTheme = static_cast<uint8_t>(selected);
     if (!cfg.save()) {
-        cfg.theme = previous;
-        cfg.themeColors[0] = oldColors[0]; cfg.themeColors[1] = oldColors[1];
-        lv_dropdown_set_selected(dropdown, familyEvent ? oldFamily : previous % 5);
+        activeTheme = previous;
+        lv_dropdown_set_selected(dropdown, previous);
         self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }
-    if (self->setTheme) lv_dropdown_set_selected(self->setTheme, color);
-    self->displayDirty = false; // save also persisted live brightness
-    HorizonTheme::recolorTree(self->scr, previous);
-    // Popup belongs to the dropdown, not necessarily to the screen tree.
-    lv_obj_t *list = lv_dropdown_get_list(dropdown);
-    if (list) HorizonTheme::recolorTree(list, previous);
+    self->displayDirty = false;
+    HorizonTheme::recolorTree(self->scr, previousPalette, previousAppearance);
+    if (auto *list = lv_dropdown_get_list(dropdown))
+        HorizonTheme::recolorTree(list, previousPalette, previousAppearance);
 }
 
 void HorizonUI::cbSetApplyDisplay(lv_event_t *e)

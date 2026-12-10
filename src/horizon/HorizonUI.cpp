@@ -104,7 +104,7 @@ void HorizonUI::clearScreen(Screen s)
     editName = editCall = editRank = editGroup = nullptr;
     setDetailCh = setDetailName = setDetailKey = nullptr;
     setRegion = setPreset = setHops = setRole = setTx = nullptr;
-    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = setThemeFamily = nullptr;
+    setBrightness = setBrightnessVal = setTimeout = setOrientation = setTheme = nullptr;
     setVbatScale = setVbatInfo = nullptr;
     pinOld = pinNew1 = pinNew2 = nullptr;
     // Двухпанельные настройки: виджеты умерли вместе со старым экраном.
@@ -1494,6 +1494,19 @@ void HorizonUI::cbTile(lv_event_t *e)
     }
 }
 
+void HorizonUI::showProfileRestart(uint32_t seconds)
+{
+    if (current != Screen::PROFILE_RESTART) {
+        clearScreen(Screen::PROFILE_RESTART);
+        profileRestartLabel = lv_label_create(scr);
+        lv_obj_set_width(profileRestartLabel, lv_pct(90));
+        lv_obj_set_style_text_align(profileRestartLabel, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_label_set_long_mode(profileRestartLabel, LV_LABEL_LONG_WRAP);
+        lv_obj_center(profileRestartLabel);
+    }
+    lv_label_set_text_fmt(profileRestartLabel, "Данные записаны.\nПерезапуск через %u с", (unsigned)seconds);
+}
+
 void HorizonUI::cbBack(lv_event_t *e)
 {
     HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
@@ -1697,6 +1710,7 @@ void HorizonUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *te
 
 void HorizonUI::tick(void)
 {
+    if (current == Screen::PROFILE_RESTART) return;
     uint32_t now = nowMs();
     if (now - lastTickMs < 200)
         return;

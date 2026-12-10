@@ -86,12 +86,9 @@ int main() {
     for(int appearance=0;appearance<10;++appearance) {
         PortduinoFS=fs::FS{};
         HorizonConfig saved;saved.resetToDefaults();
-        saved.theme=appearance;saved.themeColors[0]=1;saved.themeColors[1]=2;
-        saved.themeColors[appearance<5 ? 1 : 0]=appearance%5;
+        saved.theme=appearance;
         assert(saved.save());
         HorizonConfig loaded;loaded.load();assert(loaded.theme==appearance);
-        assert(loaded.themeColors[0]==saved.themeColors[0]);
-        assert(loaded.themeColors[1]==saved.themeColors[1]);
     }
     PortduinoFS=fs::FS{};
     HorizonConfig initial; initial.resetToDefaults(); initial.setPin("1234");

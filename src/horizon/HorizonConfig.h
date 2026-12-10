@@ -23,6 +23,7 @@ class HorizonConfig
     static bool validWalletCurrency(const char *label);
     char walletCurrency[kWalletCurrencyBytes] = "КР";
     uint8_t profileSlot = 0xff; // no transferred profile
+    uint8_t profileTheme = 0;
     uint32_t profileCrc = 0;
     bool walletAcceptPayments = true;
     bool walletNotifications = true;
@@ -54,9 +55,13 @@ class HorizonConfig
     // --- Экран ---
     uint8_t brightness = 180; // 20..255
     uint16_t timeoutSec = 60; // 0 - никогда
-    uint8_t orientation = 0;  // 0 - альбомная, 1 - книжная (применяется после перезагрузки)
+#if defined(HORIZON_PANEL_35)
+    static constexpr uint8_t kDefaultOrientation = 1;
+#else
+    static constexpr uint8_t kDefaultOrientation = 0;
+#endif
+    uint8_t orientation = kDefaultOrientation;  // 0 - альбомная, 1 - книжная (применяется после перезагрузки)
     uint8_t theme = HorizonStrings::kDefaultTheme; // 0..4 Matrix, 5..9 Hermes; цвет = theme % 5
-    uint8_t themeColors[2] = {3, 4}; // Hermes / Matrix: последний цвет
     // Бренд прибора (пункт «Лого»): 0 - ПТК «Горизонт» (светлая сторона, блок
     // СНГ), 1 - CFT "Hermes" (тёмная сторона, блок НАТО). Меняет только
     // представление (титульный экран, название, подпись в меню) - протокол

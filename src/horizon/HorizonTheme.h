@@ -65,6 +65,7 @@ class HorizonTheme
     static bool isMatrix(void);
     static const lv_font_t *fontFor(uint8_t appearance, unsigned size);
     static void recolorTree(lv_obj_t *root, uint8_t previousTheme);
+    static void recolorTree(lv_obj_t *root, const HorizonPalette &previousPalette, uint8_t previousTheme);
 
     // Применить базовый стиль к экрану/панели/кнопке/полю
     static void styleScreen(lv_obj_t *obj);

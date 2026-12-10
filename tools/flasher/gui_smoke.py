@@ -45,8 +45,8 @@ def run(app):
                  "embedded catalog contains an unsupported panel target")
         _require(not hasattr(app, "embedded_btn") and not hasattr(app, "browse_btn"),
                  "manual firmware/package pickers must not be present")
-        _require(set(("overview", "firmware", "profiles", "maps", "diagnostics")) == set(app.pages),
-                 "all five Service Center pages, including diagnostics, must be constructed")
+        _require(set(("overview", "firmware", "profiles", "device", "maps", "diagnostics")) == set(app.pages),
+                 "Service Center must include device setup and diagnostics")
         _require(set(app.profile_source_combo.cget("values")) >= {
                      "Встроенный · Гермес", "Встроенный · Горизонт"},
                  "both built-in Hermes and Horizon profiles must be selectable")
@@ -203,24 +203,21 @@ def run(app):
                  len(dossier_window._profile_dossier_notebook.tabs()) == 2 and
                  not hasattr(app, "_profile_dossier_editor_window"),
                  "rank/group dossier editor is not embedded in Profile Designer")
-        defaults = app.profile_model["dossier"]["defaults"]
-        _require(app.profile_callsign_var.get() == defaults["callsign"],
-                 "dossier callsign default did not load")
-        _require(app.profile_character_var.get() == defaults["characterName"],
-                 "dossier character name default did not load")
+        app.show_page("device")
+        _require(app.pages["device"].winfo_manager() == "grid" and
+                 app.device_apply_btn.winfo_exists(),
+                 "individual device setup is unavailable")
         app.profile_callsign_var.set("Smoke Ranger")
         app.profile_character_var.set("Test Character")
         app.profile_rank_var.set(list(app.profile_rank_ids)[1])
         app.profile_group_var.set(list(app.profile_group_ids)[1])
+        app.device_balance_var.set("5000")
         edited = app._profile_prepare_for_save()
-        _require(edited["dossier"]["defaults"]["callsign"] == "Smoke Ranger",
-                 "dossier callsign was not included in the saved profile")
-        _require(edited["dossier"]["defaults"]["characterName"] == "Test Character",
-                 "dossier character name was not included in the saved profile")
-        _require(edited["dossier"]["defaults"]["rankId"] == app.profile_rank_ids[app.profile_rank_var.get()],
-                 "dossier rank selection was not included in the saved profile")
-        _require(edited["dossier"]["defaults"]["groupId"] == app.profile_group_ids[app.profile_group_var.get()],
-                 "dossier group selection was not included in the saved profile")
+        _require(not edited["dossier"]["defaults"]["callsign"] and
+                 not edited["dossier"]["defaults"]["characterName"] and
+                 not edited["wallet"]["applyStartingBalance"],
+                 "individual device fields leaked into the exported profile")
+        app.show_page("profiles")
         fixed_section = dict(app.profile_model["ui"]["fixedOsSection"])
         initial_count = len(app.profile_model["ui"]["homeSections"])
         app._profile_add_section()

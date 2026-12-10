@@ -66,7 +66,7 @@ class TkSmoke(unittest.TestCase):
             app.withdraw()
             app.update_idletasks()
             self.assertFalse(hasattr(app, "open_map_editor"))
-            self.assertEqual(set(("overview", "firmware", "profiles", "maps", "diagnostics")), set(app.pages))
+            self.assertEqual(set(("overview", "firmware", "profiles", "device", "maps", "diagnostics")), set(app.pages))
             self.assertIn("Встроенный · Гермес", app.profile_source_combo.cget("values"))
             self.assertIn("Встроенный · Горизонт", app.profile_source_combo.cget("values"))
             self.assertNotEqual(str(app.nav_buttons["diagnostics"].cget("state")), "disabled")

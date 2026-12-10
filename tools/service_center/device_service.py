@@ -222,9 +222,45 @@ def apply_wallet_enabled(port, enabled, timeout=15.0, *, currency_label=None):
     return False
 
 
-def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *, starting_balance=None, operation_id=None, bundle=None):
-    """Apply supported profile settings in one firmware configuration write."""
+def _send_service_frames(port, frames, reply_group, timeout):
     import time
+
+    prefix = f"HZSC/1 {reply_group} ".encode("ascii")
+    link = _open_usb_service_port(port)
+    try:
+        link.reset_input_buffer()
+        for index, frame in enumerate(frames):
+            link.write(frame)
+            link.flush()
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                response = link.readline().strip()
+                if not response.startswith(prefix):
+                    continue
+                status = response[len(prefix):]
+                if status == b"OK":
+                    break
+                if index == len(frames) - 1 and status.startswith(b"OK RESTART "):
+                    seconds = status[len(b"OK RESTART "):]
+                    if seconds.isdigit() and 1 <= int(seconds) <= 30:
+                        return int(seconds)
+                reason = status.decode("ascii", errors="replace")
+                details = {
+                    "CATALOG_MISMATCH": "Звание или группировка отсутствует в профиле ПДА.",
+                    "USE_DEVICE": "Баланс изменяется через раздел «Устройство».",
+                    "WALLET_BUSY": "На ПДА есть незавершённый перевод. Дождись его завершения.",
+                    "RECOVERY_PENDING": "ПДА ещё завершает предыдущую запись баланса.",
+                }
+                raise ValueError(details.get(reason, f"ПДА отклонил операцию ({reason})."))
+            else:
+                raise ValueError("ПДА не подтвердил операцию. Проверь USB и версию прошивки.")
+        return 0
+    finally:
+        link.close()
+
+
+def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *, bundle=None):
+    """Apply the portable profile without changing character, channels or funds."""
     from .horizon_profiles import validate_wallet_currency
 
     values = tuple(masks)
@@ -232,47 +268,53 @@ def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *,
         raise ValueError("Для игровых прав нужны четыре маски 0..15")
     currency = validate_wallet_currency(currency_label).encode("utf-8")
     fields = ",".join(map(str, values))
-    command = f"HZSC/1 PROFILE {fields} {int(enabled)} ".encode("ascii") + currency + b"\n"
-    if starting_balance is not None:
-        import re
+    settings = f"{fields} {int(enabled)} ".encode("ascii") + currency + b"\n"
+    if bundle is None:
+        return _send_service_frames(port, [b"HZSC/1 PROFILE " + settings], "PROFILE", timeout)
 
-        if type(starting_balance) is not int or not 0 <= starting_balance <= (1 << 63) - 1:
-            raise ValueError("Недопустимый стартовый баланс")
+    from .profile_bundle import MAX_BUNDLE_BYTES, bundle_crc32
+
+    if not isinstance(bundle, bytes) or not 11 <= len(bundle) <= MAX_BUNDLE_BYTES:
+        raise ValueError("Недопустимый размер профиля HZDP")
+    frames = [f"HZSC/1 HZDP_BEGIN {len(bundle)} {bundle_crc32(bundle):08x}\n".encode("ascii")]
+    for offset in range(0, len(bundle), 100):
+        chunk = bundle[offset:offset + 100].hex()
+        frames.append(f"HZSC/1 HZDP_CHUNK {offset} {chunk}\n".encode("ascii"))
+    frames.append(b"HZSC/1 HZDP_COMMIT 0 " + settings)
+    return _send_service_frames(port, frames, "PROFILE", timeout)
+
+
+def _device_text(text, label, *, allow_empty=False):
+    if not isinstance(text, str) or any(ord(char) < 32 or ord(char) == 127 for char in text):
+        raise ValueError(f"{label} содержит недопустимые символы.")
+    encoded = text.encode("utf-8")
+    if len(encoded) > 39 or (not allow_empty and not encoded):
+        raise ValueError(f"{label}: допустимо до 39 байт UTF-8.")
+    return encoded.hex() or "-"
+
+
+def device_configuration_command(callsign, name, rank_id, group_id, channels, *, balance=None, operation_id=None):
+    """Serialize a confirmed character setup for the currently installed catalog."""
+    import re
+
+    if any(not isinstance(key, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,62}", key)
+           for key in (rank_id, group_id)):
+        raise ValueError("Выбери звание и группировку.")
+    if len(channels) != 3 or any(type(channel) is not int or not 0 <= channel <= 7 for channel in channels):
+        raise ValueError("Номера каналов должны быть в диапазоне 0–7.")
+    if balance is None:
+        token = amount = "-"
+    else:
+        if type(balance) is not int or not 0 <= balance <= (1 << 63) - 1:
+            raise ValueError("Недопустимый баланс.")
         if not isinstance(operation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", operation_id):
-            raise ValueError("Недопустимый идентификатор переноса")
-        prefix = f"HZSC/1 PROFILE_BALANCE {operation_id} {starting_balance} "
-        command = prefix.encode("ascii") + command[len(b"HZSC/1 PROFILE "):]
-    frames = []
-    if bundle is not None:
-        from .profile_bundle import MAX_BUNDLE_BYTES, bundle_crc32
+            raise ValueError("Недопустимый идентификатор операции.")
+        token, amount = operation_id, str(balance)
+    call = _device_text(callsign, "Позывной")
+    character = _device_text(name, "Имя персонажа", allow_empty=True)
+    mapping = ",".join(map(str, channels))
+    return f"HZSC/1 DEVICE_COMMIT {rank_id} {group_id} {mapping} {call} {character} {token} {amount}\n".encode("ascii")
 
-        if not isinstance(bundle, bytes) or not 11 <= len(bundle) <= MAX_BUNDLE_BYTES:
-            raise ValueError("Недопустимый размер профиля HZDP")
-        frames.append(f"HZSC/1 HZDP_BEGIN {len(bundle)} {bundle_crc32(bundle):08x}\n".encode("ascii"))
-        for offset in range(0, len(bundle), 100):
-            chunk = bundle[offset:offset + 100].hex()
-            frames.append(f"HZSC/1 HZDP_CHUNK {offset} {chunk}\n".encode("ascii"))
-        if starting_balance is None:
-            command = b"HZSC/1 HZDP_COMMIT 0 " + command[len(b"HZSC/1 PROFILE "):]
-        else:
-            command = b"HZSC/1 HZDP_COMMIT 1 " + command[len(b"HZSC/1 PROFILE_BALANCE "):]
-    frames.append(command)
 
-    link = _open_usb_service_port(port)
-    try:
-        link.reset_input_buffer()
-        for frame in frames:
-            link.write(frame)
-            link.flush()
-            deadline = time.monotonic() + timeout
-            while time.monotonic() < deadline:
-                response = link.readline().strip()
-                if response == b"HZSC/1 PROFILE OK":
-                    break
-                if response.startswith(b"HZSC/1 PROFILE "):
-                    detail = response.decode("ascii", errors="replace")
-                    raise ValueError(f"ПДА отклонил перенос профиля ({detail})")
-            else:
-                raise ValueError("ПДА не подтвердил перенос профиля. Проверь USB и версию прошивки.")
-    finally:
-        link.close()
+def apply_device_configuration(port, command, timeout=8.0):
+    return _send_service_frames(port, [command], "DEVICE", timeout)

@@ -18,6 +18,8 @@ import queue
 import shutil
 import re
 import sys
+import time
+from uuid import uuid4
 import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, scrolledtext, ttk
@@ -30,8 +32,9 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    DeviceWorker, apply_profile_settings, probe_device_info, request_rom_download, resolve_serial_port,
+    DeviceWorker, apply_device_configuration, apply_profile_settings, device_configuration_command, probe_device_info, request_rom_download, resolve_serial_port,
 )
+from service_center.usb_diagnostics import UsbLogMonitor, decode_backtraces  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
@@ -235,23 +238,39 @@ class FlashWorker(DeviceWorker):
 
 
 class ProfileTransferWorker(DeviceWorker):
-    def __init__(self, events, port, profile, masks, operation_id=None):
+    def __init__(self, events, port, profile, masks, bundle):
         super().__init__(events)
         self.port = port
         self.profile = profile
         self.masks = masks
-        self.operation_id = operation_id
+        self.bundle = bundle
 
     def go(self):
-        self.q.put(("stage", "Перенос параметров профиля по USB…"))
+        self.q.put(("stage", "Перенос профиля по USB…"))
         wallet = self.profile["wallet"]
-        apply_profile_settings(
-            self.port, self.masks, wallet["enabled"], wallet["currencyLabel"],
-            starting_balance=wallet["startingBalance"] if wallet["applyStartingBalance"] else None,
-            operation_id=self.operation_id,
-            bundle=encode_dossier_bundle(self.profile),
+        restart = apply_profile_settings(
+            self.port, self.masks, wallet["enabled"], wallet["currencyLabel"], bundle=self.bundle,
         )
-        return True, f"Профиль «{self.profile['name']}» записан на ПДА. Перезапусти устройство для обновления экранов."
+        if restart:
+            self.q.put(("profile_restart", restart))
+            time.sleep(restart + 0.25)
+            return True, f"Профиль «{self.profile['name']}» записан. ПДА перезапускается."
+        return True, f"Профиль «{self.profile['name']}» записан. Перезапусти ПДА."
+
+
+class DeviceSetupWorker(DeviceWorker):
+    def __init__(self, events, port, command):
+        super().__init__(events)
+        self.port = port
+        self.command = command
+
+    def go(self):
+        self.q.put(("stage", "Настройка персонажа по USB…"))
+        restart = apply_device_configuration(self.port, self.command)
+        if restart:
+            self.q.put(("profile_restart", restart))
+            time.sleep(restart + 0.25)
+        return True, "Настройки устройства записаны."
 
 
 class MapUploadWorker(DeviceWorker):
@@ -291,6 +310,7 @@ class App(tk.Tk):
         self.pkg = None
         self.pkg_baud = 921600
         self.worker = None
+        self.usb_monitor = None
         self.map_editor = None
         self.device_info = None
         self.write_stage = False
@@ -349,6 +369,7 @@ class App(tk.Tk):
             ("overview", "⌂   Обзор"),
             ("firmware", "▣   Прошивка"),
             ("profiles", "◈   Профили"),
+            ("device", "▤   Устройство"),
             ("maps", "⌖   Карты"),
             ("diagnostics", "◌   Диагностика"),
         ]
@@ -388,6 +409,7 @@ class App(tk.Tk):
         self.pages["overview"] = ttk.Frame(self.page_host)
         self.pages["firmware"] = ttk.Frame(self.page_host)
         self.pages["profiles"] = ttk.Frame(self.page_host)
+        self.pages["device"] = ttk.Frame(self.page_host)
         self.pages["maps"] = ttk.Frame(self.page_host)
         self.pages["diagnostics"] = ttk.Frame(self.page_host)
         for page in self.pages.values():
@@ -517,10 +539,118 @@ class App(tk.Tk):
                                       command=self.save_log)
         self.savelog_btn.grid(row=4, column=0, sticky="e", pady=(8, 0))
 
+        self._build_device_page()
         self._build_profile_page()
         self._build_map_page()
         self._build_diagnostics_page()
         self.show_page("overview")
+
+    def _build_device_page(self):
+        page = self.pages["device"]
+        page.columnconfigure(0, weight=1)
+        card = ttk.Frame(page, style="Card.TFrame", padding=18)
+        card.grid(sticky="ew")
+        card.columnconfigure(1, weight=1)
+        ttk.Label(card, text="ПЕРСОНАЖ", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w")
+        self.profile_callsign_var = tk.StringVar()
+        self.profile_character_var = tk.StringVar()
+        self.profile_rank_var = tk.StringVar()
+        self.profile_group_var = tk.StringVar()
+        self.device_balance_var = tk.StringVar()
+        for row, label, var in (
+            (1, "Позывной", self.profile_callsign_var),
+            (2, "Имя персонажа", self.profile_character_var),
+            (5, "Новый баланс", self.device_balance_var),
+        ):
+            ttk.Label(card, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=6)
+            ttk.Entry(card, textvariable=var).grid(row=row, column=1, sticky="ew", pady=6)
+        for row, label, var, name in (
+            (3, "Звание", self.profile_rank_var, "profile_rank_combo"),
+            (4, "Группировка", self.profile_group_var, "profile_group_combo"),
+        ):
+            ttk.Label(card, text=label).grid(row=row, column=0, sticky="w", pady=6)
+            combo = ttk.Combobox(card, textvariable=var, state="readonly")
+            combo.grid(row=row, column=1, sticky="ew", pady=6)
+            setattr(self, name, combo)
+        ttk.Label(card, text="Пустое поле баланса сохраняет текущую сумму.",
+                  style="Muted.TLabel").grid(row=6, column=1, sticky="w")
+        ttk.Label(card, text="НАЗНАЧЕНИЕ РАДИОКАНАЛОВ", style="Section.TLabel").grid(
+            row=7, column=0, columnspan=2, sticky="w", pady=(16, 0))
+        self.device_channels = []
+        for row, label, default in ((8, "Общий чат", 0), (9, "Группировка", 1), (10, "Объявления", 2)):
+            variable = tk.StringVar(value=str(default))
+            self.device_channels.append(variable)
+            ttk.Label(card, text=label).grid(row=row, column=0, sticky="w", pady=4)
+            ttk.Combobox(card, textvariable=variable, state="readonly", values=tuple(range(8))).grid(
+                row=row, column=1, sticky="ew", pady=4)
+        ports = ttk.Frame(card)
+        ports.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        ports.columnconfigure(1, weight=1)
+        ttk.Label(ports, text="USB / COM-порт").grid(row=0, column=0, padx=(0, 12))
+        self.device_port_combo = ttk.Combobox(ports, state="readonly")
+        self.device_port_combo.grid(row=0, column=1, sticky="ew")
+        self.device_port_combo.bind("<<ComboboxSelected>>", self._device_port_changed)
+        ttk.Button(ports, text="Обновить", command=self._refresh_device_ports).grid(
+            row=0, column=2, padx=(8, 0))
+        self.device_apply_btn = ttk.Button(card, text="Записать настройки устройства…",
+                                           style="Primary.TButton", command=self._device_apply)
+        self.device_apply_btn.grid(row=12, column=1, sticky="e", pady=(14, 0))
+
+    def _device_port_changed(self, _event=None):
+        self.port_combo.set(self.device_port_combo.get())
+        self._probe_selected_device()
+
+    def _refresh_device_ports(self):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        self.refresh_ports()
+        self._sync_device_port()
+
+    def _sync_device_port(self):
+        self.device_port_combo.configure(values=self.port_combo.cget("values"))
+        self.device_port_combo.set(self.port_combo.get())
+
+    def _device_apply(self):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        try:
+            port, vid, _ = resolve_serial_port(
+                self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
+                auto_pick, selected_port_vid,
+            )
+            if vid != flasher.VID_ESP_JTAG:
+                raise ValueError("Подключи ПДА к USB J2 и выбери его порт.")
+            text = self.device_balance_var.get().strip()
+            if text and not re.fullmatch(r"[0-9]{1,19}", text):
+                raise ValueError("Баланс должен быть целым неотрицательным числом.")
+            balance = int(text) if text else None
+            values = (
+                self.profile_callsign_var.get().strip(), self.profile_character_var.get().strip(),
+                self.profile_rank_ids.get(self.profile_rank_var.get(), ""),
+                self.profile_group_ids.get(self.profile_group_var.get(), ""),
+                tuple(int(channel.get()) for channel in self.device_channels),
+            )
+            key = (port, values, balance)
+            previous = getattr(self, "_pending_device_setup", None)
+            operation_id = previous[1] if previous and previous[0] == key else uuid4().hex
+            command = device_configuration_command(*values, balance=balance, operation_id=operation_id)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Настройка устройства", str(error), parent=self)
+            return
+        balance_action = (f"Текущий баланс будет заменён на {balance}." if balance is not None
+                          else "Текущий баланс сохранится.")
+        if not messagebox.askyesno(
+            "Настройка устройства",
+            f"Записать персонажа «{values[0]}» и назначения каналов на ПДА ({port})?\n"
+            f"{balance_action} Устройство перезапустится.",
+            icon="warning", parent=self,
+        ):
+            return
+        self._pending_device_setup = (key, operation_id)
+        self._set_busy(True)
+        self.worker = DeviceSetupWorker(self.q, port, command)
+        self.worker.start()
 
     def _build_diagnostics_page(self):
         page = self.pages["diagnostics"]
@@ -530,23 +660,22 @@ class App(tk.Tk):
         intro = ttk.Frame(page, style="Card.TFrame", padding=18)
         intro.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         intro.columnconfigure(0, weight=1)
-        ttk.Label(intro, text="ПРОВЕРКА СИСТЕМЫ И УСТРОЙСТВА",
+        ttk.Label(intro, text="ЖИВОЙ ЖУРНАЛ ПДА",
                   style="Section.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(
             intro,
-            text=("Диагностика проверяет встроенные прошивки и профили, "
-                  "доступность последовательных портов и среду приложения. "
-                  "Проверки не записывают данные на устройство."),
+            text="Выбери порт ПДА и начни чтение. Журнал можно сохранить или расшифровать по ELF сборки.",
             style="Muted.TLabel", wraplength=900, justify=tk.LEFT,
         ).grid(row=1, column=0, sticky="ew", pady=(6, 12))
         actions = ttk.Frame(intro)
         actions.grid(row=2, column=0, sticky="ew")
-        ttk.Button(actions, text="Полная диагностика", style="Primary.TButton",
-                   command=self.run_diagnostics).pack(side=tk.LEFT)
-        ttk.Button(actions, text="Проверить порты",
-                   command=self.diagnostic_scan_ports).pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Button(actions, text="Проверить прошивки",
-                   command=self.diagnostic_check_firmware).pack(side=tk.LEFT, padx=(8, 0))
+        self.usb_monitor_button = ttk.Button(actions, text="Читать USB", style="Primary.TButton",
+                                             command=self._toggle_usb_monitor)
+        self.usb_monitor_button.pack(side=tk.LEFT)
+        ttk.Button(actions, text="Расшифровать стек…",
+                   command=self._decode_diagnostic_stack).pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Button(actions, text="Проверить Сервисный Центр",
+                   command=self.run_diagnostics).pack(side=tk.LEFT, padx=(8, 0))
         self.diagnostic_status_var = tk.StringVar(value="Диагностика ещё не запускалась")
         ttk.Label(intro, textvariable=self.diagnostic_status_var,
                   style="Muted.TLabel").grid(row=3, column=0, sticky="w", pady=(10, 0))
@@ -574,10 +703,60 @@ class App(tk.Tk):
                    command=self.save_diagnostic_report).pack(side=tk.LEFT)
 
     def _diagnostic_append(self, message):
+        self._diagnostic_write(str(message).rstrip() + "\n")
+
+    def _diagnostic_write(self, chunk):
         self.diag_log.configure(state=tk.NORMAL)
-        self.diag_log.insert(tk.END, str(message).rstrip() + "\n")
+        self.diag_log.insert(tk.END, chunk)
+        if int(self.diag_log.index("end-1c").split(".")[0]) > LOG_LINE_CAP:
+            self.diag_log.delete("1.0", f"{LOG_LINE_CAP // 2}.0")
         self.diag_log.see(tk.END)
         self.diag_log.configure(state=tk.DISABLED)
+
+    def _toggle_usb_monitor(self):
+        if self.usb_monitor is not None:
+            self._stop_usb_monitor()
+            return
+        if self.worker is not None and self.worker.is_alive():
+            return
+        try:
+            port, _vid, _note = resolve_serial_port(
+                self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
+                auto_pick, selected_port_vid,
+            )
+        except ValueError as error:
+            self.diagnostic_status_var.set(str(error))
+            return
+        self.diagnostic_status_var.set(f"Подключение к {port}…")
+        self.usb_monitor_button.configure(text="Остановить чтение")
+        self.usb_monitor = UsbLogMonitor(port, lambda *event: self.q.put(event))
+        self.usb_monitor.start()
+
+    def _stop_usb_monitor(self):
+        if self.usb_monitor is not None:
+            self.usb_monitor.stopped.set()
+            self.usb_monitor.join()
+            self.usb_monitor = None
+            self.usb_monitor_button.configure(text="Читать USB")
+            self.diagnostic_status_var.set("Чтение остановлено")
+
+    def _decode_diagnostic_stack(self):
+        import subprocess
+
+        elf = filedialog.askopenfilename(parent=self, title="ELF установленной прошивки",
+                                         filetypes=[("Файл ELF", "*.elf")])
+        if not elf:
+            return
+        tool = shutil.which("xtensa-esp32s3-elf-addr2line") or shutil.which("xtensa-esp-elf-addr2line")
+        if not tool:
+            tool = filedialog.askopenfilename(parent=self, title="Укажи Xtensa addr2line из компилятора ESP32-S3")
+        if not tool:
+            return
+        try:
+            decoded = decode_backtraces(self.diag_log.get("1.0", "end-1c"), elf, tool)
+            self._diagnostic_append("\n[РАСШИФРОВКА СТЕКА]\n" + decoded)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            messagebox.showerror("Расшифровка стека", str(error), parent=self)
 
     def _diagnostic_clear(self):
         self.diag_log.configure(state=tk.NORMAL)
@@ -663,6 +842,7 @@ class App(tk.Tk):
             return False
 
     def run_diagnostics(self):
+        self._stop_usb_monitor()
         self._diagnostic_clear()
         self._diagnostic_append("HORIZON SERVICE CENTER — ДИАГНОСТИЧЕСКИЙ ОТЧЁТ")
         self._diagnostic_append("Время: " + datetime.now().astimezone().isoformat(timespec="seconds"))
@@ -700,6 +880,8 @@ class App(tk.Tk):
         self.map_editor.grid(row=0, column=0, sticky="nsew")
 
     def show_page(self, page):
+        if page == "device":
+            self._sync_device_port()
         if page not in self.pages:
             return
         for frame in self.pages.values():
@@ -712,7 +894,8 @@ class App(tk.Tk):
             "firmware": ("Прошивка", "Установка обновлений, обслуживание прошивки и данных устройства"),
             "profiles": ("Редактор профилей", "Настройка меню, оформления и стартового профиля ПДА"),
             "maps": ("Карты", "Единое рабочее пространство карт, этажей и общих точек"),
-            "diagnostics": ("Диагностика", "Проверка встроенных ресурсов, профилей и USB-подключения"),
+            "device": ("Устройство", "Досье, баланс и назначения радиоканалов"),
+            "diagnostics": ("Диагностика", "Живой USB-журнал и расшифровка стека"),
         }
         title, subtitle = titles[page]
         self.page_title.configure(text=title)
@@ -751,7 +934,7 @@ class App(tk.Tk):
             source, text="Перенести профиль", style="Primary.TButton", command=self._profile_transfer,
         )
         self.profile_transfer_btn.grid(row=0, column=4, padx=(8, 0))
-        ttk.Label(source, text="Для обновления экранов после переноса перезапусти ПДА.",
+        ttk.Label(source, text="После переноса ПДА перезапустится.",
                   style="Muted.TLabel").grid(row=1, column=0, columnspan=5, sticky="w", pady=(8, 0))
 
         editor = ttk.Frame(page, style="Card.TFrame", padding=12)
@@ -788,24 +971,12 @@ class App(tk.Tk):
         self.profile_editor_notebook.add(wallet_tab, text="Кошелёк")
         self.profile_wallet_enabled_var = tk.BooleanVar(value=False)
         self.profile_wallet_currency_var = tk.StringVar(value="КР")
-        self.profile_wallet_balance_var = tk.StringVar(value="0")
-        self.profile_wallet_replace_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             wallet_tab, text="Включить модуль «Кошелёк»",
             variable=self.profile_wallet_enabled_var,
         ).grid(row=0, column=0, columnspan=2, sticky="w")
-        for row, label, variable in (
-            (1, "Название валюты", self.profile_wallet_currency_var),
-            (2, "Стартовый баланс", self.profile_wallet_balance_var),
-        ):
-            ttk.Label(wallet_tab, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=8)
-            ttk.Entry(wallet_tab, textvariable=variable).grid(row=row, column=1, sticky="ew", pady=8)
-        ttk.Checkbutton(
-            wallet_tab, text="Зачислить стартовый баланс", variable=self.profile_wallet_replace_var,
-        ).grid(row=3, column=0, columnspan=2, sticky="w")
-        ttk.Label(wallet_tab, text="При переносе профиля стартовый баланс заменит текущий.",
-                  style="Muted.TLabel", wraplength=420).grid(
-                      row=4, column=0, columnspan=2, sticky="w", pady=8)
+        ttk.Label(wallet_tab, text="Название валюты").grid(row=1, column=0, sticky="w", padx=(0, 12), pady=8)
+        ttk.Entry(wallet_tab, textvariable=self.profile_wallet_currency_var).grid(row=1, column=1, sticky="ew", pady=8)
 
         themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         themes_tab.columnconfigure(0, weight=1)
@@ -838,14 +1009,6 @@ class App(tk.Tk):
             row=0, column=0, sticky="ew")
         ttk.Button(theme_name_row, text="Переименовать",
                    command=self._profile_rename_theme).grid(row=0, column=1, padx=(7, 0))
-        ttk.Label(themes_tab, text="Вариант оформления").grid(
-            row=5, column=0, sticky="w", pady=(12, 3))
-        self.profile_variant_combo = ttk.Combobox(
-            themes_tab, textvariable=self.profile_variant_var, state="readonly")
-        self.profile_variant_combo.grid(row=6, column=0, sticky="ew")
-        self.profile_variant_combo.bind(
-            "<<ComboboxSelected>>", lambda _event: self._profile_theme_changed())
-
         ttk.Label(themes_tab, text="ПАЛИТРА", style="Section.TLabel").grid(
             row=7, column=0, sticky="w", pady=(18, 8))
         for row, label, key, var in (
@@ -921,28 +1084,6 @@ class App(tk.Tk):
         rights_tab.columnconfigure(1, weight=1)
         rights_tab.columnconfigure(3, weight=1)
         self.profile_editor_notebook.add(rights_tab, text="Права")
-        ttk.Label(rights_tab, text="СТАРТОВОЕ ДОСЬЕ",
-                  style="Section.TLabel").grid(
-            row=0, column=0, columnspan=4, sticky="w", pady=(0, 12))
-        self.profile_callsign_var = tk.StringVar()
-        self.profile_character_var = tk.StringVar()
-        self.profile_rank_var = tk.StringVar()
-        self.profile_group_var = tk.StringVar()
-        ttk.Label(rights_tab, text="Позывной").grid(row=1, column=0, sticky="w", padx=(0, 7), pady=6)
-        ttk.Entry(rights_tab, textvariable=self.profile_callsign_var).grid(
-            row=1, column=1, sticky="ew", pady=6)
-        ttk.Label(rights_tab, text="Персонаж").grid(row=1, column=2, sticky="w", padx=(12, 7), pady=6)
-        ttk.Entry(rights_tab, textvariable=self.profile_character_var).grid(
-            row=1, column=3, sticky="ew", pady=6)
-        ttk.Label(rights_tab, text="Звание").grid(row=2, column=0, sticky="w", padx=(0, 7), pady=6)
-        self.profile_rank_combo = ttk.Combobox(
-            rights_tab, textvariable=self.profile_rank_var, state="readonly")
-        self.profile_rank_combo.grid(row=2, column=1, sticky="ew", pady=6)
-        ttk.Label(rights_tab, text="Подразделение").grid(
-            row=2, column=2, sticky="w", padx=(12, 7), pady=6)
-        self.profile_group_combo = ttk.Combobox(
-            rights_tab, textvariable=self.profile_group_var, state="readonly")
-        self.profile_group_combo.grid(row=2, column=3, sticky="ew", pady=6)
         ttk.Button(rights_tab, text="Справочники званий и подразделений",
                    command=self._profile_open_dossier_editor).grid(
             row=4, column=0, columnspan=4, sticky="ew", pady=(20, 7))
@@ -974,6 +1115,7 @@ class App(tk.Tk):
         self.profile_editor_notebook.add(self.profile_dossier_tab, text="Справочники")
         self.profile_dossier_tab.columnconfigure(0, weight=1)
         self.profile_dossier_tab.rowconfigure(0, weight=1)
+        self.profile_editor_notebook.bind("<<NotebookTabChanged>>", self._profile_tab_changed, add=True)
 
         preview = ttk.Frame(page, style="Card.TFrame", padding=12)
         self.profile_preview_frame = preview
@@ -1049,13 +1191,9 @@ class App(tk.Tk):
             bool(profile.get("wallet", {}).get("enabled", False)))
         wallet = profile.get("wallet", {})
         self.profile_wallet_currency_var.set(wallet.get("currencyLabel", "КР"))
-        self.profile_wallet_balance_var.set(str(wallet.get("startingBalance", 0)))
-        self.profile_wallet_replace_var.set(wallet.get("applyStartingBalance", False))
         self.profile_is_builtin = is_builtin
         dossier = self.profile_model.get("dossier", {})
         defaults = dossier.get("defaults", {})
-        self.profile_callsign_var.set(defaults.get("callsign", ""))
-        self.profile_character_var.set(defaults.get("characterName", ""))
         rank_options = dossier.get("rankOptions", [])
         group_options = dossier.get("groupOptions", [])
         self.profile_rank_ids = {item["label"]: item["id"] for item in rank_options}
@@ -1083,12 +1221,17 @@ class App(tk.Tk):
             self._profile_dossier_refresh()
         self._refresh_profile_preview()
 
+    def _profile_tab_changed(self, _event=None):
+        if self.profile_editor_notebook.select() == str(self.profile_dossier_tab):
+            self._profile_open_dossier_editor()
+
     def _profile_open_dossier_editor(self):
         """Show rank/group dictionaries inside the Profile Designer workspace."""
         if not self.profile_model:
             return
         window = self.profile_dossier_tab
-        self.profile_editor_notebook.select(window)
+        if self.profile_editor_notebook.select() != str(window):
+            self.profile_editor_notebook.select(window)
         if getattr(self, "_profile_dossier_widgets_built", False):
             return
         self._profile_dossier_widgets_built = True
@@ -1182,7 +1325,7 @@ class App(tk.Tk):
                 self.profile_group_var.set(next((label for label, oid in self.profile_group_ids.items()
                                                 if oid == defaults.get("groupId")), ""))
                 self._refresh_profile_preview()
-                self.status_var.set("Справочник изменён; сохраните профиль, чтобы записать изменения.")
+                self.status_var.set("Справочник изменён. Перенеси или экспортируй профиль.")
             except ProfileError as error:
                 messagebox.showerror("Справочник досье", str(error), parent=window)
 
@@ -1253,16 +1396,6 @@ class App(tk.Tk):
             "Перенеси профиль на ПДА или экспортируй его в файл.")
         self._refresh_profile_preview()
 
-    def _profile_current_theme(self):
-        if not self.profile_model:
-            return None, None
-        theme_id = self.profile_theme_ids.get(self.profile_theme_var.get())
-        theme = next((t for t in self.profile_model["themes"] if t["id"] == theme_id), None)
-        if theme is None:
-            return None, None
-        variant = theme.get("variants", {}).get(self.profile_variant_var.get())
-        return theme, variant
-
     def _profile_refresh_theme_controls(self, selected_id=None):
         themes = self.profile_model.get("themes", []) if self.profile_model else []
         self.profile_theme_ids = {item["name"]: item["id"] for item in themes}
@@ -1292,10 +1425,9 @@ class App(tk.Tk):
             return
         self.profile_theme_name_var.set(theme.get("name", ""))
         variants = theme.get("variants", {})
-        self.profile_variant_combo.configure(values=list(variants))
-        if self.profile_variant_var.get() not in variants:
-            selected = self.profile_model.get("ui", {}).get("defaultThemeVariant")
-            self.profile_variant_var.set(selected if selected in variants else next(iter(variants)))
+        selected = self.profile_model.get("ui", {}).get("defaultThemeVariant") if (
+            theme["id"] == self.profile_model["ui"].get("defaultThemeId")) else theme.get("defaultVariant")
+        self.profile_variant_var.set(selected if selected in variants else next(iter(variants)))
         _theme, palette = self._profile_current_theme()
         if palette:
             self.profile_bg_var.set(palette.get("bg", "#10151B"))
@@ -1841,10 +1973,16 @@ class App(tk.Tk):
             raise ProfileError("Название профиля не может быть пустым")
         profile["profileState"] = "draft"
         defaults = profile.setdefault("dossier", {}).setdefault("defaults", {})
-        defaults["callsign"] = self.profile_callsign_var.get().strip()
-        defaults["characterName"] = self.profile_character_var.get().strip()
-        defaults["rankId"] = self.profile_rank_ids.get(self.profile_rank_var.get(), "")
-        defaults["groupId"] = self.profile_group_ids.get(self.profile_group_var.get(), "")
+        # Required by the legacy package schema. Player data lives in Device Setup.
+        defaults["callsign"] = ""
+        defaults["characterName"] = ""
+        defaults["rankId"] = profile["dossier"]["rankOptions"][0]["id"]
+        defaults["groupId"] = profile["dossier"]["groupOptions"][0]["id"]
+        profile["network"] = {
+            "initialSetup": {"regionCode": None, "hopLimit": None, "txEnabled": None, "nodeRoleCode": None},
+            "chatChannelAssignments": {"general": 0, "group": 1, "announcements": 2},
+            "channels": [],
+        }
         branding = profile.setdefault("ui", {}).setdefault("branding", {})
         branding["appTitle"] = self.profile_brand_var.get().strip() or profile["name"]
         branding["brandName"] = branding["appTitle"]
@@ -1859,12 +1997,8 @@ class App(tk.Tk):
         if font_id is None:
             raise ProfileError("Выбран неизвестный шрифт")
         profile["ui"].setdefault("typography", {})["fontFamily"] = font_id
-        balance = self.profile_wallet_balance_var.get().strip()
-        if not re.fullmatch(r"[0-9]{1,19}", balance):
-            raise ProfileError("Стартовый баланс должен быть целым неотрицательным числом")
         profile = set_wallet_options(
             profile, bool(self.profile_wallet_enabled_var.get()), self.profile_wallet_currency_var.get(),
-            starting_balance=int(balance), apply_starting_balance=self.profile_wallet_replace_var.get(),
         )
         if self.profile_is_builtin:
             base = "custom." + profile["profileId"].removeprefix("builtin.")
@@ -1944,15 +2078,7 @@ class App(tk.Tk):
             return
         self._set_busy(True)
         masks = self._profile_rank_permission_masks()
-        operation_id = None
-        if profile["wallet"]["applyStartingBalance"]:
-            from uuid import uuid4
-
-            key = (port, tuple(masks), profile["wallet"], bundle)
-            previous = getattr(self, "_pending_profile_transfer", None)
-            operation_id = previous[1] if previous and previous[0] == key else uuid4().hex
-            self._pending_profile_transfer = (key, operation_id)
-        self.worker = ProfileTransferWorker(self.q, port, profile, masks, operation_id)
+        self.worker = ProfileTransferWorker(self.q, port, profile, masks, bundle)
         self.worker.start()
 
     def _profile_export(self):
@@ -2084,6 +2210,7 @@ class App(tk.Tk):
         self.overview_package.set(f"Профиль: {profile_name} · панель {panel_label}")
 
     def _probe_selected_device(self):
+        self._stop_usb_monitor()
         self.device_info = None
         self.overview_device.set("ПДА не ответил на запрос версии и модели")
         try:
@@ -2236,7 +2363,18 @@ class App(tk.Tk):
                         self.bar.stop()
                         self.bar.config(mode="determinate")
                         self.bar["value"] = v
+                elif kind == "usb_log":
+                    self._diagnostic_write(rest[0])
+                elif kind == "usb_status":
+                    if self.usb_monitor is not None:
+                        self.diagnostic_status_var.set(rest[0])
+                elif kind == "profile_restart":
+                    self._show_profile_restart(rest[0])
                 elif kind == "done":
+                    restart_window = getattr(self, "profile_restart_window", None)
+                    if restart_window:
+                        restart_window.destroy()
+                        self.profile_restart_window = None
                     ok, msg = rest
                     self.bar.stop()
                     self.bar.config(mode="determinate")
@@ -2245,8 +2383,8 @@ class App(tk.Tk):
                     self._set_busy(False)
                     finished_worker = self.worker
                     self.worker = None
-                    if ok and isinstance(finished_worker, ProfileTransferWorker) and finished_worker.operation_id:
-                        self._pending_profile_transfer = None
+                    if ok and isinstance(finished_worker, DeviceSetupWorker):
+                        self._pending_device_setup = None
                     if ok and isinstance(finished_worker, FlashWorker):
                         self.refresh_ports()
                     self.status_var.set(msg)
@@ -2264,13 +2402,41 @@ class App(tk.Tk):
             pass
         self.after(100, self.poll)
 
+    def _show_profile_restart(self, seconds):
+
+        window = tk.Toplevel(self)
+        self.profile_restart_window = window
+        window.title("Перезапуск ПДА")
+        window.transient(self)
+        window.protocol("WM_DELETE_WINDOW", lambda: None)
+        message = ttk.Label(window, padding=24)
+        message.pack()
+        window.grab_set()
+        deadline = time.monotonic() + seconds
+
+        def update():
+            if not window.winfo_exists():
+                return
+            remaining = max(0, int(deadline - time.monotonic() + 0.999))
+            message.configure(text=f"Данные записаны. Перезапуск ПДА через {remaining} с." if remaining
+                              else "ПДА перезапускается…")
+            if remaining:
+                window.after(100, update)
+
+        update()
+
     def _set_busy(self, busy):
+        if busy:
+            self._stop_usb_monitor()
+        self.usb_monitor_button.configure(state=tk.DISABLED if busy else tk.NORMAL)
         self.header_status.configure(
             text="●  ВЫПОЛНЯЕТСЯ ОПЕРАЦИЯ" if busy else "●  ГОТОВ К РАБОТЕ",
             foreground="#e6b86b" if busy else "#69c7a8")
         st = tk.DISABLED if busy else tk.NORMAL
         self.refresh_btn.config(state=st)
         self.profile_transfer_btn.config(state=st)
+        self.device_apply_btn.config(state=st)
+        self.device_port_combo.config(state=tk.DISABLED if busy else "readonly")
         self.port_combo.config(state=tk.DISABLED if busy else "readonly")
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)
         if hasattr(self, "first_install_check"):
@@ -2313,6 +2479,7 @@ class App(tk.Tk):
             return
         if self.map_editor is not None and not self.map_editor.confirm_close():
             return
+        self._stop_usb_monitor()
         self._close_pkg()
         self.destroy()
 

@@ -121,6 +121,13 @@ jobs:
             firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/horizon-audit.json
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HorizonOS-debug-ELF-${{ matrix.panel }}
+          path: firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/firmware*.elf
+          if-no-files-found: error
+          retention-days: 7
+
 
   flasher:
     needs: firmware

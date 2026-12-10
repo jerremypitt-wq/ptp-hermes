@@ -1,4 +1,4 @@
-"""Compact HZDP v4 bundle: dossier catalogs, branding, home navigation and selected theme palette."""
+"""Compact HZDP v5 bundle: dossier catalogs, branding, home navigation and selected theme palette."""
 from __future__ import annotations
 
 import struct
@@ -8,7 +8,8 @@ import zlib
 from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, validate_profile
 
 MAGIC = b"HZDP"
-VERSION = 4
+VERSION = 5
+LEGACY_VERSION = 4
 MAX_RANKS = 64
 MAX_GROUPS = 15
 MAX_BUNDLE_BYTES = 12288
@@ -168,6 +169,20 @@ def encode_dossier_bundle(profile: object) -> bytes:
         out.extend(label)
         out.extend(tag)
 
+    themes = [selected] + [theme for theme in data["themes"] if theme["id"] != selected_id]
+    out.append(len(themes))
+    for theme in themes:
+        name = _utf8(theme["name"], "theme.name", 48)
+        out.append(len(name))
+        out.extend(name)
+        variant = variant_name if theme is selected else theme.get("defaultVariant")
+        colors = theme["variants"].get(variant) or next(iter(theme["variants"].values()))
+        for field in _PALETTE_FIELDS:
+            color = colors.get(field, _PALETTE_FALLBACKS.get(field))
+            if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                raise ProfileError(f"Некорректный цвет темы «{theme['name']}»: {field}")
+            out.extend(bytes.fromhex(color[1:]))
+
     if len(out) > MAX_BUNDLE_BYTES:
         raise ProfileError("Пакет досье превышает допустимый размер")
     return bytes(out)
@@ -198,7 +213,7 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     if len(raw) < _HEADER.size + _DEFAULTS.size or len(raw) > MAX_BUNDLE_BYTES:
         raise ProfileError("Некорректный размер пакета досье")
     magic, version, rank_count, group_count, profile_len, title_len, subtitle_len, menu_count = _HEADER.unpack_from(raw)
-    if magic != MAGIC or version != VERSION:
+    if magic != MAGIC or version not in {LEGACY_VERSION, VERSION}:
         raise ProfileError("Неизвестный формат пакета досье")
     if not 1 <= rank_count <= MAX_RANKS or not 1 <= group_count <= MAX_GROUPS or not 1 <= menu_count <= 32:
         raise ProfileError("Некорректное количество каталогов или разделов меню")
@@ -297,6 +312,25 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         except UnicodeDecodeError as exc:
             raise ProfileError("ID или название подразделения содержит некорректный текст") from exc
         groups.append({"id": option_id, "legacyIndex": index, "label": label, "tag": tag})
+    themes = []
+    if version == VERSION:
+        if offset >= len(raw) or not 1 <= raw[offset] <= 64:
+            raise ProfileError("В пакете отсутствует список тем")
+        theme_count = raw[offset]
+        offset += 1
+        for _ in range(theme_count):
+            if offset >= len(raw):
+                raise ProfileError("Неполная запись темы")
+            name_len = raw[offset]
+            offset += 1
+            if offset + name_len + 48 > len(raw):
+                raise ProfileError("Неполная палитра темы")
+            name = _decode_utf8(raw[offset:offset + name_len], "theme.name", 48)
+            offset += name_len
+            colors = {field: "#" + bytes(raw[offset + n * 3:offset + n * 3 + 3]).hex().upper()
+                      for n, field in enumerate(_PALETTE_FIELDS)}
+            offset += 48
+            themes.append({"name": name, "palette": colors})
     if offset != len(raw):
         raise ProfileError("В пакете досье присутствуют лишние данные")
     if len({item["legacyIndex"] for item in ranks}) != len(ranks) or len({item["id"] for item in ranks}) != len(ranks):
@@ -313,6 +347,7 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         "subtitle": subtitle,
         "defaultRankIndex": default_rank,
         "defaultGroupIndex": default_group,
+        "themes": themes,
         "ranks": ranks,
         "groups": groups,
         "homeSections": menu,

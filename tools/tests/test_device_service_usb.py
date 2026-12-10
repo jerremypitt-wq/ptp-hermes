@@ -68,6 +68,8 @@ class FakeSerial:
             self.lines.append(b"HZSC/1 RIGHTS OK" + CRLF)
         elif data.startswith(b"HZSC/1 WALLET "):
             self.lines.append(b"HZSC/1 WALLET OK" + CRLF)
+        elif data.startswith(b"HZSC/1 DEVICE_COMMIT "):
+            self.lines.append(b"HZSC/1 DEVICE OK RESTART 3" + CRLF)
         elif data.startswith((b"HZSC/1 PROFILE ", b"HZSC/1 PROFILE_BALANCE ", b"HZSC/1 HZDP_")):
             self.lines.append(b"HZSC/1 PROFILE OK" + CRLF)
         return len(data)
@@ -127,28 +129,34 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertEqual(link.writes, ["HZSC/1 PROFILE 0,0,3,15 1 Игровой жетон".encode("utf-8") + NL])
         self.assertTrue(link.closed)
 
-    def test_profile_transfer_encodes_zero_as_a_balance_replacement(self):
+    def test_device_setup_is_separate_and_zero_is_an_explicit_replacement(self):
         token = "0123456789abcdef0123456789abcdef"
+        command = device_service.device_configuration_command(
+            "Луч", "", "rank.0", "group.horizon.0", (0, 3, 7), balance=0, operation_id=token)
         with patch.dict(sys.modules, {"serial": self.module}):
-            device_service.apply_profile_settings(
-                "COM8", [0, 0, 3, 15], True, "КР", starting_balance=0, operation_id=token)
-        self.assertEqual(FakeSerial.instances[-1].writes,
-                         [f"HZSC/1 PROFILE_BALANCE {token} 0 0,0,3,15 1 КР\n".encode()])
+            self.assertEqual(device_service.apply_device_configuration("COM8", command), 3)
+        self.assertEqual(FakeSerial.instances[-1].writes, [
+            f"HZSC/1 DEVICE_COMMIT rank.0 group.horizon.0 0,3,7 {'Луч'.encode().hex()} - {token} 0\n".encode()
+        ])
 
-    def test_profile_transfer_streams_bundle_in_order_before_balance_commit(self):
+    def test_device_setup_omits_balance_when_unspecified(self):
+        command = device_service.device_configuration_command(
+            "Alpha", "Pilot", "rank.0", "group.horizon.0", (0, 1, 2))
+        self.assertTrue(command.endswith(b" - -\n"))
+        with self.assertRaises(ValueError):
+            device_service.device_configuration_command("Alpha", "", "rank.0", "group.horizon.0", (0, 1, 8))
+
+    def test_profile_transfer_streams_bundle_without_device_mutations(self):
         from service_center.profile_bundle import bundle_crc32
 
-        token = "0123456789abcdef0123456789abcdef"
         bundle = bytes(range(201))
         with patch.dict(sys.modules, {"serial": self.module}):
-            device_service.apply_profile_settings(
-                "COM8", [0, 0, 3, 15], True, "КР",
-                starting_balance=0, operation_id=token, bundle=bundle)
+            device_service.apply_profile_settings("COM8", [0, 0, 3, 15], True, "КР", bundle=bundle)
         frames = FakeSerial.instances[-1].writes
         self.assertEqual(frames[0], f"HZSC/1 HZDP_BEGIN 201 {bundle_crc32(bundle):08x}\n".encode())
         for frame, offset in zip(frames[1:-1], (0, 100, 200), strict=True):
             self.assertEqual(frame, f"HZSC/1 HZDP_CHUNK {offset} {bundle[offset:offset+100].hex()}\n".encode())
-        self.assertEqual(frames[-1], f"HZSC/1 HZDP_COMMIT 1 {token} 0 0,0,3,15 1 КР\n".encode())
+        self.assertEqual(frames[-1], "HZSC/1 HZDP_COMMIT 0 0,0,3,15 1 КР\n".encode())
 
     def test_profile_transfer_surfaces_firmware_storage_failure(self):
         class FailingSerial(FakeSerial):
@@ -159,6 +167,24 @@ class UsbServiceHandshake(unittest.TestCase):
         with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=FailingSerial)}):
             with self.assertRaisesRegex(ValueError, "SAVE_ERROR"):
                 device_service.apply_profile_settings("COM8", [0, 0, 3, 15], False, "КР")
+
+    def test_diagnostics_decodes_program_counters_and_rejects_a_foreign_elf(self):
+        import hashlib
+        import tempfile
+        from service_center.usb_diagnostics import decode_backtraces
+
+        with tempfile.TemporaryDirectory() as directory:
+            elf = Path(directory) / "firmware.elf"
+            payload = b"example ELF bytes"
+            elf.write_bytes(payload)
+            sha = hashlib.sha256(payload).hexdigest()[:9]
+            log = f"Backtrace: 0x420751c3:0x3fcc5a50 0x42077325:0x3fcc5b20\nELF file SHA256: {sha}"
+            with patch("service_center.usb_diagnostics.subprocess.run") as run:
+                run.return_value = types.SimpleNamespace(returncode=0, stdout="HorizonUI::updateWalletHistory", stderr="")
+                self.assertIn("updateWalletHistory", decode_backtraces(log, elf, "addr2line"))
+                self.assertEqual(run.call_args.args[0][-2:], ["0x420751c3", "0x42077325"])
+                with self.assertRaisesRegex(ValueError, "SHA256"):
+                    decode_backtraces(log.replace(sha, "000000000"), elf, "addr2line")
 
     def test_apply_rank_permissions_rejects_bad_matrix(self):
         with self.assertRaises(ValueError):

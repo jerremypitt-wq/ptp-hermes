@@ -1,12 +1,14 @@
 #pragma once
 
-// Allocation-free validator for the HZDP v4 dossier, branding, navigation and palette bundle.
+// Allocation-free validator for the HZDP v4/v5 dossier, branding, navigation and palette bundle.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 namespace HzDossierProfileBundle {
-static const uint8_t VERSION = 4;
+static const uint8_t VERSION = 5;
+static const uint8_t LEGACY_VERSION = 4;
+static const uint8_t MAX_THEMES = 64;
 static const size_t MAX_BYTES = 12288;
 static const uint8_t MAX_RANKS = 64;
 static const uint8_t MAX_GROUPS = 15;
@@ -37,6 +39,10 @@ struct MenuSection {
     char label[49];
     char icon[49];
 };
+struct Theme {
+    char name[49];
+    uint32_t palette[16];
+};
 struct Bundle {
     char profileId[97];
     char appTitle[81];
@@ -47,6 +53,8 @@ struct Bundle {
     uint8_t defaultRankIndex;
     uint8_t defaultGroupIndex;
     bool hasPalette;
+    uint8_t themeCount;
+    Theme themes[MAX_THEMES];
     char paletteThemeId[64];
     char paletteVariant[17];
     uint32_t palette[16]; // bg..tileEnd, in HorizonPalette member order
@@ -128,7 +136,7 @@ inline bool menuIconValid(const uint8_t *data, size_t length)
 inline bool parse(const uint8_t *data, size_t length, Bundle &out)
 {
     if (!data || length < 11 || length > MAX_BYTES) return false;
-    if (memcmp(data, "HZDP", 4) != 0 || data[4] != VERSION) return false;
+    if (memcmp(data, "HZDP", 4) != 0 || (data[4] != VERSION && data[4] != LEGACY_VERSION)) return false;
     const uint8_t rankCount = data[5];
     const uint8_t groupCount = data[6];
     const uint8_t profileLength = data[7];
@@ -269,6 +277,25 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         group.tag[group.tagLength] = '\0';
         offset += group.tagLength;
         if (group.legacyIndex == out.defaultGroupIndex) defaultGroupFound = true;
+    }
+    if (data[4] == VERSION) {
+        if (offset >= length || !data[offset] || data[offset] > MAX_THEMES) return false;
+        out.themeCount = data[offset++];
+        for (size_t t = 0; t < out.themeCount; ++t) {
+            if (offset >= length) return false;
+            const size_t nameLength = data[offset++];
+            auto &theme = out.themes[t];
+            if (offset + nameLength + 48 > length ||
+                !utf8(data + offset, nameLength, sizeof(theme.name) - 1)) return false;
+            memcpy(theme.name, data + offset, nameLength);
+            theme.name[nameLength] = '\0';
+            offset += nameLength;
+            for (auto &color : theme.palette) {
+                color = (static_cast<uint32_t>(data[offset]) << 16) |
+                        (static_cast<uint32_t>(data[offset + 1]) << 8) | data[offset + 2];
+                offset += 3;
+            }
+        }
     }
     if (offset != length || !defaultRankFound || !defaultGroupFound) return false;
     return true;

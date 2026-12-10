@@ -2,6 +2,7 @@
 // ПТК «Горизонт» - реализация вида.
 #ifdef HORIZON_UI
 
+#include "horizon/HzWalletDecimal.h"
 #include "horizon/HorizonView.h"
 #include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HzDossierProfileMap.h"
@@ -271,6 +272,13 @@ void HorizonView::task_handler(void)
 {
     MeshtasticView::task_handler();
     HorizonSound::instance().tick();
+#if defined(HORIZON_PACKET_LINK) && (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50))
+    if (const auto seconds = HorizonUsbService::profileRestartSeconds()) {
+        if (ui) ui->showProfileRestart(seconds);
+        HorizonUsbService::poll();
+        return;
+    }
+#endif
     if (ui)
         ui->tick();
     // Маяк при старте и изменении досье ставится в очередь сразу. Если
@@ -1226,8 +1234,9 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
     if (ui && walletConfig.walletNotifications && result == HzWallet::ProtocolResult::Handled &&
         ledger.state().balance != previousBalance) {
         const bool received = ledger.state().balance > previousBalance;
-        ui->toast(received ? "Получено %llu %s" : "Переведено %llu %s",
-                  (unsigned long long)packet.amount, walletConfig.walletCurrency);
+        char amount[21];
+        ui->toast(received ? "Получено %s %s" : "Переведено %s %s",
+                  HzWallet::decimalText(packet.amount, amount), walletConfig.walletCurrency);
     }
     if (reply.send) {
         uint8_t bytes[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};

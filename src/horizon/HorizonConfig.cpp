@@ -2,6 +2,7 @@
 // ПТК «Горизонт» - загрузка/сохранение настроек.
 #ifdef HORIZON_UI
 
+#include "horizon/HzWalletDecimal.h"
 #include "horizon/HorizonBrand.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonCheckedTextFile.h"
@@ -94,6 +95,7 @@ void HorizonConfig::resetToDefaults(void)
     walletProfileOwner = 0;
     walletProfilePending = false;
     profileSlot = 0xff;
+    profileTheme = 0;
     profileCrc = 0;
     walletEnabled = false;
     walletAcceptPayments = true;
@@ -108,10 +110,9 @@ void HorizonConfig::resetToDefaults(void)
     lockTimeoutSec = 300;
     brightness = 180;
     timeoutSec = 60;
-    orientation = 0;
+    orientation = kDefaultOrientation;
     stcFamily = 0;
     theme = HorizonStrings::kDefaultTheme;
-    themeColors[0] = 3; themeColors[1] = 4;
     brand = 0;
     lang = 0;
     silent = false;
@@ -217,6 +218,8 @@ void HorizonConfig::load(void)
         const char *val = eq + 1;
         if (!strcmp(key, "walletEnabled"))
             walletEnabled = parseInt(val, 0, 0, 1) != 0;
+        else if (!strcmp(key, "profileTheme"))
+            profileTheme = (uint8_t)parseInt(val, 0, 0, 63);
         else if (!strcmp(key, "portableProfile")) {
             unsigned slot = 0;
             unsigned long crc = 0;
@@ -227,12 +230,14 @@ void HorizonConfig::load(void)
             }
         }
         else if (!strcmp(key, "walletProfilePending")) {
-            unsigned long long balance = 0;
+            uint64_t balance = 0;
+            char amount[21] = {};
             unsigned long owner = 0;
             char token[33] = {};
             char extra;
-            if (sscanf(val, "%32[0-9a-f],%lx,%llu%c", token, &owner, &balance, &extra) == 3 &&
-                strlen(token) == 32 && owner && owner <= UINT32_MAX && balance <= INT64_MAX) {
+            if (sscanf(val, "%32[0-9a-f],%lx,%20[0-9]%c", token, &owner, amount, &extra) == 3 &&
+                strlen(token) == 32 && owner && owner <= UINT32_MAX &&
+                HzWallet::parseDecimal(amount, balance) && balance <= INT64_MAX) {
                 strcpy(walletProfileOperation, token);
                 walletProfileBalance = balance;
                 walletProfileOwner = static_cast<uint32_t>(owner);
@@ -278,7 +283,7 @@ void HorizonConfig::load(void)
         else if (!strcmp(key, "timeoutSec"))
             timeoutSec = (uint16_t)parseInt(val, 60, 0, 3600);
         else if (!strcmp(key, "orientation"))
-            orientation = (uint8_t)parseInt(val, 0, 0, 1);
+            orientation = (uint8_t)parseInt(val, kDefaultOrientation, 0, 1);
         else if (!strcmp(key, "stcFamily"))
             stcFamily = (uint8_t)parseInt(val, 0, 0, 3);
         else if (!strcmp(key, "theme")) {
@@ -288,10 +293,6 @@ void HorizonConfig::load(void)
         }
         else if (!strcmp(key, "appearance"))
             theme = (uint8_t)parseInt(val, HorizonStrings::kDefaultTheme, 0, 9);
-        else if (!strcmp(key, "hermesColor"))
-            themeColors[0] = (uint8_t)parseInt(val, 3, 0, 4);
-        else if (!strcmp(key, "matrixColor"))
-            themeColors[1] = (uint8_t)parseInt(val, 4, 0, 4);
         // Бренд и язык: ключи brand/lang. Старые конфиги их не знают -
         // тогда остаются значения по умолчанию (ПТК «Горизонт», русский).
         else if (!strcmp(key, "brand"))
@@ -347,7 +348,6 @@ void HorizonConfig::load(void)
         }
     }
     f.close();
-    themeColors[theme < 5 ? 1 : 0] = theme % 5;
     ILOG_INFO("Horizon: config loaded (ch %u/%u/%u, theme %u, orient %u)", generalCh, groupCh, announceCh, theme,
               orientation);
 }
@@ -361,12 +361,16 @@ bool HorizonConfig::save(void) const
     }
     HorizonCheckedTextFile::Builder f;
     f.printf("walletEnabled=%u\n", walletEnabled ? 1 : 0);
-    if (profileSlot < 2)
+    if (profileSlot < 2) {
         f.printf("portableProfile=%u,%08lx\n", profileSlot, static_cast<unsigned long>(profileCrc));
-    if (walletProfilePending)
-        f.printf("walletProfilePending=%s,%lx,%llu\n", walletProfileOperation,
+        f.printf("profileTheme=%u\n", profileTheme);
+    }
+    if (walletProfilePending) {
+        char amount[21];
+        f.printf("walletProfilePending=%s,%lx,%s\n", walletProfileOperation,
                  static_cast<unsigned long>(walletProfileOwner),
-                 static_cast<unsigned long long>(walletProfileBalance));
+                 HzWallet::decimalText(walletProfileBalance, amount));
+    }
     f.printf("walletCurrency=%s\n", walletCurrency);
     f.printf("walletAcceptPayments=%u\n", walletAcceptPayments ? 1 : 0);
     f.printf("walletNotifications=%u\n", walletNotifications ? 1 : 0);
@@ -382,8 +386,6 @@ bool HorizonConfig::save(void) const
     f.printf("orientation=%u\n", orientation);
     f.printf("theme=%u\n", theme % 5); // compatibility with older firmware
     f.printf("appearance=%u\n", theme);
-    f.printf("hermesColor=%u\n", themeColors[0]);
-    f.printf("matrixColor=%u\n", themeColors[1]);
     f.printf("brand=%u\n", brand);
     f.printf("lang=%u\n", lang);
     f.printf("stcFamily=%u\n", stcFamily);

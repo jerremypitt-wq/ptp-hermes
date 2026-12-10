@@ -153,7 +153,10 @@ const HorizonPalette &HorizonTheme::current(void)
     if (profile && profile->hasPalette) {
         static HorizonPalette installed;
         static_assert(sizeof(installed) == sizeof(profile->palette), "HZDP palette layout mismatch");
-        std::memcpy(&installed, profile->palette, sizeof(installed));
+        const uint8_t index = HorizonConfig::instance().profileTheme;
+        const auto *colors = profile->themeCount
+            ? profile->themes[index < profile->themeCount ? index : 0].palette : profile->palette;
+        std::memcpy(&installed, colors, sizeof(installed));
         return installed;
     }
     return palette(HorizonConfig::instance().theme);
@@ -161,9 +164,14 @@ const HorizonPalette &HorizonTheme::current(void)
 
 void HorizonTheme::recolorTree(lv_obj_t *root, uint8_t previousTheme)
 {
+    recolorTree(root, palette(previousTheme), previousTheme);
+}
+
+void HorizonTheme::recolorTree(lv_obj_t *root, const HorizonPalette &old, uint8_t previousTheme)
+{
     // Геометрия общая; цвета и локальные шрифты меняются без удаления
     // экрана, dropdown, прокрутки и фокуса.
-    const HorizonPalette &old = palette(previousTheme), &next = current();
+    const HorizonPalette &next = current();
     const uint32_t from[] = {old.bg, old.panel, old.panel2, old.border, old.accent,
         old.accentText, old.text, old.textDim, old.incoming, old.outgoing,
         old.danger, old.dangerText, old.dangerFg, old.ok, old.headerBg, old.tileEnd};
@@ -228,7 +236,7 @@ void HorizonTheme::recolorTree(lv_obj_t *root, uint8_t previousTheme)
         }
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
-        recolorTree(lv_obj_get_child(root, i), previousTheme);
+        recolorTree(lv_obj_get_child(root, i), old, previousTheme);
 }
 
 void HorizonTheme::styleScreen(lv_obj_t *obj)

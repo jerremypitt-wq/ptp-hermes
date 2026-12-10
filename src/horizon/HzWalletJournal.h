@@ -7,18 +7,24 @@
 
 namespace HzWallet {
 static constexpr uint32_t kJournalMagic = UINT32_C(0x31575A48); // HZW1 LE
-static constexpr uint16_t kJournalVersion = 7;
+static constexpr uint16_t kJournalVersion = 8;
 static constexpr size_t kLegacySnapshotBytes = 28 + kLegacyTransactions * 33 + 4;
 static constexpr size_t kEconomySnapshotBytes = kLegacySnapshotBytes + 8;
 static constexpr size_t kSnapshotBytes = kSnapshotOverheadBytes + kLegacyTransactions * kSnapshotEntryBytes;
 static constexpr size_t kLegacyArchiveBytes = 49;
-static constexpr size_t kOldArchiveBytes = kArchiveChargeBytes;
-static constexpr size_t kArchiveBytes = kOldArchiveBytes + kCommentBytes;
+static constexpr size_t kOldArchiveBytes = 57;
+static constexpr size_t kTimedArchiveBytes = kArchiveChargeBytes;
+static constexpr size_t kCommentArchiveBytes = kOldArchiveBytes + kCommentBytes;
+static constexpr size_t kArchiveBytes = kTimedArchiveBytes + kCommentBytes;
 static constexpr size_t kArchiveQuotaBytes = kWalletQuotaBytes;
 static constexpr size_t kMaxSnapshotBytes = kWalletQuotaBytes / 3;
+// Leave room for metadata as in-flight legacy transfers settle near quota.
+static constexpr size_t kMaxEncodedSnapshotBytes =
+    kMaxSnapshotBytes + 10 + kTimeSnapshotRecord * (kMaxSnapshotBytes / kSnapshotEntryBytes);
 static constexpr uint32_t kLegacyArchiveMagic = UINT32_C(0x31415a48);
 static constexpr uint32_t kOldArchiveMagic = UINT32_C(0x32415a48);
-static constexpr uint32_t kArchiveMagic = UINT32_C(0x33415a48);
+static constexpr uint32_t kCommentArchiveMagic = UINT32_C(0x33415a48);
+static constexpr uint32_t kTimedArchiveMagic = UINT32_C(0x34415a48);
 
 inline void put16(uint8_t *p,uint16_t v){p[0]=uint8_t(v);p[1]=uint8_t(v>>8);}
 inline void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=uint8_t(v>>(8*i));}
@@ -33,8 +39,10 @@ inline bool archiveFits(uint32_t index) noexcept {
  return uint64_t(index + UINT64_C(1)) * kArchiveChargeBytes <= kArchiveQuotaBytes;
 }
 inline size_t encodeArchive(uint32_t owner, uint32_t index, const Entry &entry, uint8_t *bytes) noexcept {
- const size_t size = entry.comment[0] ? kArchiveBytes : kOldArchiveBytes;
- put32(bytes, entry.comment[0] ? kArchiveMagic : kOldArchiveMagic);
+ const bool timed = entry.completedAt != 0;
+ const bool commented = entry.comment[0] != 0;
+ const size_t size = (timed ? kTimedArchiveBytes : kOldArchiveBytes) + (commented ? kCommentBytes : 0);
+ put32(bytes, timed ? kTimedArchiveMagic : commented ? kCommentArchiveMagic : kOldArchiveMagic);
  put32(bytes+4, owner);
  put32(bytes+8, index);
  bytes[12] = static_cast<uint8_t>(entry.phase);
@@ -43,15 +51,19 @@ inline size_t encodeArchive(uint32_t owner, uint32_t index, const Entry &entry, 
  put32(bytes+33, entry.receiver);
  put64(bytes+37, entry.amount);
  put64(bytes+45, entry.economy);
- if (entry.comment[0]) memcpy(bytes+53, entry.comment.data(), entry.comment.size());
+ if (timed) put32(bytes+53, entry.completedAt);
+ if (commented) memcpy(bytes+(timed ? 57 : 53), entry.comment.data(), kCommentBytes);
  put32(bytes+size-4, crc32(bytes,size-4));
  return size;
 }
 inline bool decodeArchive(uint32_t owner, uint32_t index, const uint8_t *bytes, Entry &entry,
                           size_t size) noexcept {
- if (size != kArchiveBytes && size != kOldArchiveBytes && size != kLegacyArchiveBytes) return false;
+ const bool timed = size == kTimedArchiveBytes || size == kArchiveBytes;
+ const bool commented = size == kCommentArchiveBytes || size == kArchiveBytes;
  const bool legacy = size == kLegacyArchiveBytes;
- const uint32_t expectedMagic = legacy ? kLegacyArchiveMagic : size == kOldArchiveBytes ? kOldArchiveMagic : kArchiveMagic;
+ if (!timed && !commented && !legacy && size != kOldArchiveBytes) return false;
+ const uint32_t expectedMagic = timed ? kTimedArchiveMagic : commented ? kCommentArchiveMagic :
+                                legacy ? kLegacyArchiveMagic : kOldArchiveMagic;
  if (get32(bytes) != expectedMagic ||
      get32(bytes+4) != owner || get32(bytes+8) != index ||
      get32(bytes+size-4) != crc32(bytes,size-4)) return false;
@@ -62,8 +74,10 @@ inline bool decodeArchive(uint32_t owner, uint32_t index, const uint8_t *bytes, 
  decoded.receiver = get32(bytes+33);
  decoded.amount = get64(bytes+37);
  decoded.economy = legacy ? kLegacyEconomy : get64(bytes+45);
- if (size == kArchiveBytes) memcpy(decoded.comment.data(), bytes+53, decoded.comment.size());
- if (!validComment(decoded.comment) || (size == kArchiveBytes && !decoded.comment[0])) return false;
+ if (timed) decoded.completedAt = get32(bytes+53);
+ if (commented) memcpy(decoded.comment.data(), bytes+(timed ? 57 : 53), kCommentBytes);
+ if (!validComment(decoded.comment) || (commented && !decoded.comment[0]) ||
+     (timed && (!decoded.completedAt || decoded.phase != Phase::Settled))) return false;
  uint8_t idBits = 0;
  for (uint8_t b : decoded.id.bytes) idBits |= b;
  const bool profileBalance = decoded.phase == Phase::ProfileBalance;
@@ -86,11 +100,12 @@ inline bool validState(const State&s){
      s.entries.size() > (kMaxSnapshotBytes - kSnapshotOverheadBytes) / kSnapshotEntryBytes) return false;
  for(size_t i=0;i<s.entries.size();i++){
   const Entry&e=s.entries[i];
-  if (!validComment(e.comment)) return false;
+  if (!validComment(e.comment) || (e.completedAt && e.phase!=Phase::Settled)) return false;
   if(e.phase==Phase::Empty)continue;
   uint8_t nonzero=0;for(uint8_t b:e.id.bytes)nonzero|=b;
   if(!nonzero||!e.sender||!e.receiver||(e.sender==e.receiver&&e.phase!=Phase::Granted)||!e.amount||e.amount>kMaxBalance)return false;
-  if(e.phase<Phase::Prepared||e.phase>Phase::Granted)return false;
+  if((e.phase<Phase::Prepared||e.phase>Phase::Granted) &&
+     (e.phase!=Phase::Probing||e.sender!=s.owner))return false;
   if(e.sender!=s.owner&&e.receiver!=s.owner)return false;
   if(e.phase==Phase::Granted&&e.receiver!=s.owner)return false;
   if(e.sender==s.owner&&e.phase==Phase::Committed)return false;
@@ -100,7 +115,7 @@ inline bool validState(const State&s){
    incoming+=e.amount;
   }
   for(size_t j=0;j<i;j++)if(s.entries[j].phase!=Phase::Empty&&sameId(e.id,s.entries[j].id))return false;
-  if(e.sender==s.owner&&(e.phase==Phase::Prepared||e.phase==Phase::Ready)){
+  if(e.sender==s.owner&&(e.phase==Phase::Prepared||e.phase==Phase::Ready||e.phase==Phase::Probing)){
    if(e.amount>kMaxBalance-reserve)return false;
    reserve+=e.amount;
   }
@@ -110,14 +125,15 @@ inline bool validState(const State&s){
 inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  const size_t size = snapshotSize(s);
  const bool extended = size != kSnapshotOverheadBytes + s.entries.size() * kSnapshotEntryBytes;
- used=0;if(!out||cap<size||size>kMaxSnapshotBytes||!validState(s))return false;
- memset(out,0,size);put32(out,kJournalMagic);put16(out+4,s.radioNode ? 7 : extended ? 6 : 5);
+ const bool current = needsCurrentSnapshot(s);
+ used=0;if(!out||cap<size||size>(current ? kMaxEncodedSnapshotBytes : kMaxSnapshotBytes)||!validState(s))return false;
+ memset(out,0,size);put32(out,kJournalMagic);put16(out+4,current ? 8 : s.radioNode ? 7 : extended ? 6 : 5);
  put16(out+6,uint16_t(s.entries.size()));put32(out+8,s.owner);put64(out+12,s.balance);put64(out+20,s.sequence);
  put64(out+28,s.economy);
  put32(out+36,s.archived);
  put64(out+40,s.device);
  size_t pos=48;
- if (s.radioNode) {
+ if (s.radioNode || current) {
   put32(out+pos,s.radioNode);
   pos += kRadioNodeSnapshotBytes;
  }
@@ -128,6 +144,19 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  if (extended) {
   put32(out+pos,s.archivedCommentBytes);
   pos += kCommentSnapshotOverhead;
+  if (current) {
+   const size_t countPosition = pos;
+   pos += 2;
+   uint16_t times = 0;
+   for (size_t i = 0; i < s.entries.size(); ++i) {
+    if (!s.entries[i].completedAt) continue;
+    put16(out+pos,uint16_t(i));
+    put32(out+pos+2,s.entries[i].completedAt);
+    pos += kTimeSnapshotRecord;
+    ++times;
+   }
+   put16(out+countPosition,times);
+  }
   for (size_t i = 0; i < s.entries.size(); ++i) {
    const Entry &entry = s.entries[i];
    if (!entry.comment[0]) continue;
@@ -139,35 +168,53 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  put32(out+pos,crc32(out,pos));used=pos+4;return used==size;
 }
 inline bool decodeSnapshot(const uint8_t*in,size_t n,State&out){
- if (!in || n < kLegacySnapshotBytes || n > kMaxSnapshotBytes || get32(in) != kJournalMagic)
+ if (!in || n < kLegacySnapshotBytes || n > kMaxEncodedSnapshotBytes || get32(in) != kJournalMagic)
   return false;
  const uint16_t version = get16(in+4);
  const size_t count = get16(in+6);
  if (version < 1 || version > kJournalVersion || count < kLegacyTransactions ||
+     (version < 8 && n > kMaxSnapshotBytes) ||
+     count > (kMaxSnapshotBytes - 44) / kSnapshotEntryBytes ||
      (version < 4 && count != kLegacyTransactions)) return false;
  const size_t overhead = version == 1 ? 32 : (version == 2 ? 40 : (version < 5 ? 44 : kSnapshotOverheadBytes)) +
-     (version == 7 ? kRadioNodeSnapshotBytes : 0);
+     (version >= 7 ? kRadioNodeSnapshotBytes : 0);
  const size_t base = overhead + count * kSnapshotEntryBytes;
- if (version < 6 ? n != base : n < base + kCommentSnapshotOverhead ||
-     (n - base - kCommentSnapshotOverhead) % kCommentSnapshotRecord) return false;
+ const size_t minMetadata = version < 6 ? 0 : kCommentSnapshotOverhead + (version >= 8 ? 2 : 0);
+ if (version < 6 ? n != base : n < base + minMetadata) return false;
  if (get32(in+n-4) != crc32(in,n-4)) return false;
  State s{};s.owner=get32(in+8);s.balance=get64(in+12);s.sequence=get64(in+20);
  s.economy = version == 1 ? kLegacyEconomy : get64(in+28);
  s.archived = version >= 3 ? get32(in+36) : 0;
  s.device = version >= 5 ? get64(in+40) : 0;
- if (version == 7) {
+ if (version >= 7) {
   s.radioNode = get32(in+48);
-  if (!s.radioNode) return false;
+  if (version == 7 && !s.radioNode) return false;
  }
  s.entries.resize(count);
  size_t pos = overhead - 4;
  for(Entry&e:s.entries){
-  e.phase=Phase(in[pos++]);memcpy(e.id.bytes,in+pos,kIdBytes);pos+=kIdBytes;
+  e.phase=Phase(in[pos++]);
+  if (version < 8 && e.phase == Phase::Probing) return false;
+  memcpy(e.id.bytes,in+pos,kIdBytes);pos+=kIdBytes;
   e.sender=get32(in+pos);pos+=4;e.receiver=get32(in+pos);pos+=4;e.amount=get64(in+pos);pos+=8;
  }
  if (version >= 6) {
   s.archivedCommentBytes = get32(in+pos);
   pos += kCommentSnapshotOverhead;
+  if (version >= 8) {
+   const size_t times = get16(in+pos);
+   pos += 2;
+   if (times > count || times * kTimeSnapshotRecord > n-4-pos) return false;
+   for (size_t t = 0; t < times; ++t) {
+    const size_t i = get16(in+pos);
+    const uint32_t time = get32(in+pos+2);
+    if (i >= count || !time || s.entries[i].completedAt || s.entries[i].phase != Phase::Settled)
+     return false;
+    s.entries[i].completedAt = time;
+    pos += kTimeSnapshotRecord;
+   }
+  }
+  if ((n-4-pos) % kCommentSnapshotRecord) return false;
   for (; pos < n-4; pos += kCommentSnapshotRecord) {
    const size_t i = get16(in+pos);
    if (i >= s.entries.size() || s.entries[i].phase == Phase::Empty || s.entries[i].comment[0] || !in[pos+2])
@@ -235,7 +282,7 @@ private:
   uint8_t bytes[kSnapshotBytes];size_t n=0;auto r=slots_.read(slot,bytes,sizeof(bytes),n);
   if(r==WalletSlots::Read::Found) {
    valid=decodeSnapshot(bytes,n,out);
-  } else if (r==WalletSlots::Read::TooLarge && n>sizeof(bytes) && n<=kMaxSnapshotBytes) {
+  } else if (r==WalletSlots::Read::TooLarge && n>sizeof(bytes) && n<=kMaxEncodedSnapshotBytes) {
    std::vector<uint8_t> expanded(n);
    r=slots_.read(slot,expanded.data(),expanded.size(),n);
    if (r == WalletSlots::Read::Found) valid=decodeSnapshot(expanded.data(),n,out);

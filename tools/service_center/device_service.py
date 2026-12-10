@@ -64,7 +64,7 @@ def enter_uart_download(port, expected_panel, *, probe=None, request=None):
         raise ValueError("ПДА сообщил другую модель панели. Запись запрещена.")
     if not (request or request_rom_download)(port, expected=info):
         raise ValueError("ПДА не подтвердил переход в загрузчик через USB-C.")
-    return True
+    return info
 
 
 class DeviceWorker(threading.Thread):

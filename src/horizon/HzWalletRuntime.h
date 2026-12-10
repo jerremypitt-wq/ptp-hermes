@@ -86,7 +86,7 @@ public:
 #if !defined(ARCH_PORTDUINO)
         // Keep flash space for replacements of both active snapshots, including
         // LittleFS metadata copy-on-write and a temporary record.
-        constexpr size_t reserve = kMaxSnapshotBytes + 32 * 1024;
+        constexpr size_t reserve = kMaxEncodedSnapshotBytes + 32 * 1024;
         const size_t total = LittleFS.totalBytes();
         const size_t used = LittleFS.usedBytes();
         if (used > total || total - used < reserve) return false;
@@ -183,7 +183,10 @@ private:
         if (!device) return result_ = BootResult::NoOwner;
 #endif
         owner_ = owner;
-        return result_ = bootWallet(journal_, owner, ledger_, device);
+        result_ = bootWallet(journal_, owner, ledger_, device);
+        if (result_ == BootResult::Ready && ledger_.cancelProbes() != Result::Ok)
+            result_ = BootResult::IoError;
+        return result_;
     }
 public:
     BootResult result() const noexcept { return result_; }
@@ -195,9 +198,11 @@ public:
     Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
         return ledger_.creditGrant(id, issuer, amount, economy);
     }
-    Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount, const Comment &comment = {}) noexcept {
-        return ledger_.prepareOutgoing(id, peer, amount, comment);
+    Result reserveProbe(const TxId &id, uint32_t peer, uint64_t amount, const Comment &comment) noexcept {
+        return ledger_.prepareOutgoing(id, peer, amount, comment, true);
     }
+    Result confirmProbe(const TxId &id) noexcept { return ledger_.confirmProbe(id); }
+    Result cancelProbes() noexcept { return ledger_.cancelProbes(); }
 
 private:
     HorizonWalletSlots slots_;
@@ -236,9 +241,11 @@ public:
     Result creditGrant(const TxId &id, uint32_t issuer, uint64_t amount, uint64_t economy) noexcept {
         return ledger_.creditGrant(id, issuer, amount, economy);
     }
-    Result prepareOutgoing(const TxId &id, uint32_t peer, uint64_t amount, const Comment &comment = {}) noexcept {
-        return ledger_.prepareOutgoing(id, peer, amount, comment);
+    Result reserveProbe(const TxId &id, uint32_t peer, uint64_t amount, const Comment &comment) noexcept {
+        return ledger_.prepareOutgoing(id, peer, amount, comment, true);
     }
+    Result confirmProbe(const TxId &id) noexcept { return ledger_.confirmProbe(id); }
+    Result cancelProbes() noexcept { return ledger_.cancelProbes(); }
 private:
     HorizonWalletSlots slots_;
     WalletJournal journal_{slots_};

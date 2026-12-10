@@ -13,7 +13,7 @@ class Protocol {
  public:
  explicit Protocol(Ledger &ledger):ledger_(ledger) {}
  ProtocolResult receive(const WirePacket &packet,uint32_t radioFrom,uint32_t localNode,ProtocolReply &reply,
-                        bool acceptNewPayments = true) noexcept {
+                        bool acceptNewPayments = true, uint32_t completedAt = 0) noexcept {
   reply=ProtocolReply{};
   if(!radioFrom||!localNode||packet.sender!=radioFrom||packet.receiver!=localNode||packet.sender==packet.receiver)
    return ProtocolResult::WrongPeer;
@@ -82,12 +82,12 @@ class Protocol {
     if(result==Result::Ok||result==Result::Duplicate) response=Message::Receipt;
     break;
    case Message::Receipt:
-    result=ledger_.settleReceipt(packet.id);
+    result=ledger_.settleReceipt(packet.id, completedAt);
     if(result==Result::Ok||result==Result::Duplicate) response=Message::FinalAck;
     break;
    case Message::FinalAck:
     respond=false;
-    result=ledger_.acknowledgeIncoming(packet.id);
+    result=ledger_.acknowledgeIncoming(packet.id, completedAt);
     break;
    case Message::Reject:
     respond=false;

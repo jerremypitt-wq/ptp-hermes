@@ -95,6 +95,13 @@ class DisplayDimensions(unittest.TestCase):
         self.assertIn("if (m.menuCols == 2)", ui)
         self.assertNotIn("isPortrait() ? m.menuRows : m.menuCols", ui)
 
+    def test_wide_status_bar_groups_size_to_their_contents(self):
+        ui = (ROOT / "src/horizon/HorizonUI.cpp").read_text(encoding="utf-8")
+        status = ui.split("HorizonUI::addStatusBar(", 1)[1].split("void HorizonUI::refreshStatus", 1)[0]
+        self.assertIn("lv_obj_set_size(g, LV_SIZE_CONTENT, LV_SIZE_CONTENT);", status)
+        self.assertIn("stBattIcon = HorizonTheme::icon(gb, HorizonIcon::Battery", status)
+        self.assertIn("stBatt = lv_label_create(gb);", status)
+
     def test_compact_settings_reserve_footer_space(self):
         ui = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
         header = (ROOT / "src/horizon/HorizonUI.h").read_text(encoding="utf-8")

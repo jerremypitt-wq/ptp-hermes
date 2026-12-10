@@ -412,6 +412,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
         uint32_t peer = 0;
         uint64_t amount = 0;
         uint32_t startedMs = 0;
+        uint32_t lastProbeMs = 0;
         HzWallet::Comment comment{};
     } walletRequest;
     HzWallet::PinGate walletPinGate;

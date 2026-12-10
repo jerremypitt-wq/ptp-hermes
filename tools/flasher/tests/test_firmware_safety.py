@@ -135,6 +135,19 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(write[write.index("--before") + 1], "no-reset")
         self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
 
+    def test_post_reset_probe_retries_access_denied_and_checks_identity(self):
+        expected = {"panel": "35", "version": "2.9.8", "fingerprint": "same"}
+        upgraded = dict(expected, version="2.9.9")
+        with patch.object(flasher_gui.time, "sleep"), patch.object(
+            flasher_gui, "probe_device_info", side_effect=[PermissionError(13, "Windows 5"), None, upgraded]
+        ) as probe:
+            self.assertEqual(flasher_gui.probe_restarted_device("COM6", "35", expected), upgraded)
+            self.assertEqual(probe.call_count, 3)
+            self.assertTrue(all(call.args == ("COM6",) for call in probe.call_args_list))
+        with patch.object(flasher_gui, "probe_device_info", return_value=dict(upgraded, fingerprint="other")):
+            with self.assertRaisesRegex(ValueError, "другой ПДА"):
+                flasher_gui.probe_restarted_device("COM6", "35", expected)
+
     def test_gui_manual_port_label_preserves_native_usb_vid(self):
         manifest, error = flasher.load_manifest(self.root)
         self.assertIsNone(error)
@@ -149,7 +162,8 @@ class FirmwareSafety(unittest.TestCase):
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG",
             "921600", False, True,
         )
-        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+        with patch.object(flasher_gui, "request_rom_download", return_value=True), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "list_serial_ports", return_value=([], None)):
                 with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                     worker.start()
@@ -176,7 +190,8 @@ class FirmwareSafety(unittest.TestCase):
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG",
             "921600", False, True,
         )
-        with patch.object(flasher_gui, "request_rom_download", return_value=False):
+        with patch.object(flasher_gui, "request_rom_download", return_value=False), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                 worker.start()
                 worker.join(timeout=10)
@@ -619,7 +634,8 @@ class FirmwareSafety(unittest.TestCase):
         q = queue.Queue()
         worker = flasher_gui.FlashWorker(
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG", "921600", False, True)
-        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+        with patch.object(flasher_gui, "request_rom_download", return_value=True), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                 worker.start()
                 worker.join(timeout=10)
@@ -744,7 +760,8 @@ class FirmwareSafety(unittest.TestCase):
         q = queue.Queue()
         worker = flasher_gui.FlashWorker(
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG", "921600", False, False)
-        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+        with patch.object(flasher_gui, "request_rom_download", return_value=True), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                 worker.start()
                 worker.join(timeout=10)
@@ -763,7 +780,8 @@ class FirmwareSafety(unittest.TestCase):
         q = queue.Queue()
         worker = flasher_gui.FlashWorker(
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG", "921600", False, True)
-        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+        with patch.object(flasher_gui, "request_rom_download", return_value=True), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                 worker.start()
                 worker.join(timeout=10)

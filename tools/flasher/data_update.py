@@ -181,6 +181,14 @@ def _free_blocks(fs):
     return fs.block_count - fs.used_block_count
 
 
+def require_free_space(fs):
+    available = _free_blocks(fs) * BLOCK // 1024
+    required = MIN_FREE_BLOCKS * BLOCK // 1024
+    if available < required:
+        raise ValueError(f"недостаточно места в LittleFS: после замены свободно {available} КиБ, "
+                         f"требуется {required} КиБ резерва")
+
+
 def check_package_fits(m, pkgdir):
     """Проверка упаковщика: свежая ФС ровно размера из partitions.bin.
 
@@ -201,8 +209,7 @@ def check_package_fits(m, pkgdir):
         for name in sorted(m["files"]):
             with fs.open("/gmmap/" + name, "wb") as f:
                 f.write((Path(pkgdir) / name).read_bytes())
-        if _free_blocks(fs) < MIN_FREE_BLOCKS:
-            raise ValueError("комплект не оставляет 64 КиБ свободными в разделе LittleFS")
+        require_free_space(fs)
     except LittleFSError as e:
         if e.code == LittleFSError.Error.LFS_ERR_NOSPC:
             raise ValueError("комплект не помещается в раздел LittleFS") from e
@@ -329,8 +336,7 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
             with fs.open(path, "wb") as f:
                 f.write(payload[name])
             expected[name] = manifest["files"][name]["sha256"]
-        if _free_blocks(fs) < MIN_FREE_BLOCKS:
-            raise ValueError("недостаточно места: после обновления нужно оставить 64 КиБ в LittleFS")
+        require_free_space(fs)
         for name, digest in expected.items():
             with fs.open("/gmmap/" + name, "rb") as f:
                 if hashlib.sha256(f.read()).hexdigest() != digest:

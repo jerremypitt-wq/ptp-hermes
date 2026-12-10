@@ -581,7 +581,7 @@ void HorizonUI::buildContacts(void)
     // Двухпанельный режим (планшет, альбом): слева список, справа карточка
     // выбранного. На 3.5" одна панель на всю ширину, карточка - отдельным
     // экраном (как раньше): два столбца там физически не читаются.
-    const int16_t listW = m.twoPane ? m.paneSplit : W();
+    const int16_t listW = m.twoPane ? m.paneSplit + 74 : W(); // additional 10 mm on the 5-inch panel
     contactsList = lv_obj_create(scr);
     HorizonTheme::styleList(contactsList);
     lv_obj_set_pos(contactsList, 0, top);
@@ -936,22 +936,27 @@ void HorizonUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
     lv_obj_t *nm = lv_label_create(col);
     if (d && d->callsign[0]) {
         char who[96];
-        uint8_t rank = 0, group = 0;
-        const bool knownRank = !d->hasStableKeys || HzDossierProfileMap::rankKnown(d->rankId, rank);
-        const bool knownGroup = !d->hasStableKeys || HzDossierProfileMap::groupIndex(d->groupId, group);
-        const char *rankLabel = knownRank
-            ? kRanks[d->hasStableKeys ? rank : (d->rank < kRankCount ? d->rank : 0)]
-            : "Звание другого профиля";
-        const char *groupLabel = knownGroup
-            ? kGroups[d->hasStableKeys ? group : (d->group < kGroupCount ? d->group : 0)]
-            : "Подразделение другого профиля";
+        const char *rankLabel = nullptr;
+        const char *groupLabel = nullptr;
         if (d->hasStableKeys) {
-            if (const char *label = HorizonProfileRuntime::rankLabel(d->rankId)) rankLabel = label;
-            if (HzDossierProfileMap::groupIndex(d->groupId, group, HzDossierProfileMap::GroupCatalog::Horizon))
-                groupLabel = kHorizonGroups[group];
-            if (const char *label = HorizonProfileRuntime::groupLabel(d->groupId)) groupLabel = label;
+            if (HorizonProfileRuntime::active()) {
+                rankLabel = HorizonProfileRuntime::rankLabel(d->rankId);
+                groupLabel = HorizonProfileRuntime::groupLabel(d->groupId);
+            } else {
+                uint8_t rank, group;
+                if (HzDossierProfileMap::rankKnown(d->rankId, rank))
+                    rankLabel = kRanks[rank];
+                if (HzDossierProfileMap::groupIndex(d->groupId, group, HzDossierProfileMap::GroupCatalog::Horizon))
+                    groupLabel = kHorizonGroups[group];
+                else if (HzDossierProfileMap::groupIndex(d->groupId, group))
+                    groupLabel = kGroups[group];
+            }
+        } else {
+            if (d->rank < kRankCount) rankLabel = kRanks[d->rank];
+            if (d->group < kGroupCount) groupLabel = kGroups[d->group];
         }
-        gsnprintf(who, sizeof(who), "%s, %s", rankLabel, groupLabel);
+        gsnprintf(who, sizeof(who), "%s, %s", gmTr(rankLabel ? rankLabel : "Неизвестно"),
+                  gmTr(groupLabel ? groupLabel : "Неизвестно"));
         lv_label_set_text(nm, who);
     } else {
         lv_label_set_text(nm, "Досье неизвестно");

@@ -5,7 +5,7 @@
 using namespace HzWallet;
 struct MemSlots:WalletSlots{
  static constexpr size_t capacity = kSnapshotBytes + kRadioNodeSnapshotBytes +
-                                    kCommentSnapshotOverhead + kCommentSnapshotRecord;
+                                    kCommentSnapshotOverhead + kCommentSnapshotRecord + 2 + kTimeSnapshotRecord;
  uint8_t data[2][capacity]{};size_t size[2]{};bool has[2]{};
  Read read(uint8_t i,uint8_t*out,size_t cap,size_t&n)noexcept override{n=0;if(i>1)return Read::Error;if(!has[i])return Read::Missing;if(size[i]>cap){n=size[i];return Read::TooLarge;}memcpy(out,data[i],size[i]);n=size[i];return Read::Found;}
  Write replace(uint8_t i,const uint8_t*p,size_t n)noexcept override{if(i>1||n>capacity)return Write::Indeterminate;memcpy(data[i],p,n);size[i]=n;has[i]=true;return Write::Durable;}
@@ -35,6 +35,8 @@ int main(){
  // Test fixture injects organizer-provisioned funds only into a seeded state
  // to exercise transfers; production grants use the separate W5 grant path.
  State funded=sender.state();funded.balance=500;assert(ja.save(funded));assert(sender.load(ja.state()));
+ constexpr uint32_t senderTime = 1796901600;
+ constexpr uint32_t receiverTime = senderTime + 20;
  Protocol a(sender),b(receiver);ProtocolReply reply{};WirePacket inbound{};
  inbound=msg(Message::Probe,100,200,0);
  assert(b.receive(inbound,100,200,reply,false)==ProtocolResult::NoResponse&&!reply.send);
@@ -48,7 +50,14 @@ int main(){
  assert(matchesProbeReply(reply.packet,inbound.id,200,100,200,true));
  Comment comment{};
  strcpy(comment.data(),"Оплата");
- assert(sender.prepareOutgoing(tx(),200,55,comment)==Result::Ok);
+ assert(sender.prepareOutgoing(tx(),200,55,comment,true)==Result::Ok);
+ assert(sender.available()==445 && sender.state().entries[0].phase==Phase::Probing);
+ assert(bootWallet(ja,100,sender)==BootResult::Ready && sender.reserved()==55);
+ WirePacket blocked{};
+ assert(!a.makeRetryPacket(sender.state().entries[0],100,blocked));
+ assert(sender.markReady(tx())==Result::NotReady);
+ assert(sender.confirmProbe(tx())==Result::Ok);
+ assert(sender.confirmProbe(tx())==Result::NotReady);
  inbound=msg(Message::Ready,777,100);assert(a.receive(inbound,777,100,reply)==ProtocolResult::WrongPeer);
  inbound=msg(Message::Ready,200,100,56);assert(a.receive(inbound,200,100,reply)==ProtocolResult::WrongPeer);
  assert(sender.state().entries[0].phase==Phase::Prepared);
@@ -65,8 +74,11 @@ int main(){
  assert(b.receive(inbound,100,200,rejected)==ProtocolResult::LedgerRejected&&!rejected.send);
  inbound=reply.packet;assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Commit);
  inbound=reply.packet;assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);
- inbound=reply.packet;assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled&&reply.packet.type==Message::FinalAck);
+ inbound=reply.packet;assert(a.receive(inbound,200,100,reply,true,senderTime)==ProtocolResult::Handled&&reply.packet.type==Message::FinalAck);
  assert(sender.state().balance==445&&receiver.state().balance==55);
+ assert(sender.state().entries[0].completedAt==senderTime);
+ assert(receiver.state().entries[0].completedAt==0);
+ assert(sender.cancelProbes()==Result::Ok && sender.state().entries[0].phase==Phase::Settled);
  inbound=msg(Message::Commit,100,200);assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&receiver.state().balance==55);
  inbound=msg(Message::Prepare,999,200);assert(b.receive(inbound,100,200,reply)==ProtocolResult::WrongPeer);
 
@@ -110,20 +122,42 @@ int main(){
  size_t cursor = 0;
  assert(b.nextRetryPacket(cursor, 200, retry));
  assert(retry.type == Message::Receipt && retry.receiver == 100);
- assert(a.receive(retry,200,100,reply)==ProtocolResult::Handled);
+ assert(a.receive(retry,200,100,reply,true,senderTime+1)==ProtocolResult::Handled);
  inbound = reply.packet;
- assert(b.receive(inbound,100,200,reply)==ProtocolResult::NoResponse);
+ assert(b.receive(inbound,100,200,reply,true,receiverTime)==ProtocolResult::NoResponse);
+ assert(b.receive(inbound,100,200,reply,true,receiverTime+1)==ProtocolResult::NoResponse);
  assert(!b.nextRetryPacket(cursor,200,retry));
  assert(sender.state().balance == 445 && receiver.state().balance == 55);
  assert(bootWallet(ja,100,sender)==BootResult::Ready&&sender.state().entries[0].comment==comment);
  assert(bootWallet(jb,200,receiver)==BootResult::Ready&&receiver.state().entries[0].comment==comment);
  uint8_t archive[kArchiveBytes]{};
  const Entry &original=receiver.state().entries[0];
+ assert(sender.state().entries[0].completedAt==senderTime);
+ assert(original.completedAt==receiverTime);
  assert(encodeArchive(200,0,original,archive)==kArchiveBytes);
  Entry restored{};
- assert(decodeArchive(200,0,archive,restored,kArchiveBytes)&&restored.comment==comment);
+ assert(decodeArchive(200,0,archive,restored,kArchiveBytes)&&restored.comment==comment&&restored.completedAt==receiverTime);
  archive[53]^=1;
  assert(!decodeArchive(200,0,archive,restored,kArchiveBytes));
+
+ Entry prior = original;
+ prior.completedAt = 0;
+ assert(encodeArchive(200,0,prior,archive)==kCommentArchiveBytes);
+ assert(decodeArchive(200,0,archive,restored,kCommentArchiveBytes) && restored.completedAt==0);
+ // A second probe has its own ID and a failed probe releases only its reservation.
+ TxId second=tx(); second.bytes[1]=1;
+ auto probe=msg(Message::Probe,100,200,0);
+ probe.id=second;
+ assert(sender.prepareOutgoing(second,200,10,{},true)==Result::Ok);
+ assert(sender.available()==435);
+ assert(b.receive(probe,100,200,reply)==ProtocolResult::Handled);
+ assert(matchesProbeReply(reply.packet,second,200,100,200,false));
+ assert(!matchesProbeReply(reply.packet,tx(),200,100,200,false));
+ assert(bootWallet(ja,100,sender)==BootResult::Ready);
+ assert(sender.cancelProbes()==Result::Ok && sender.available()==445);
+ assert(sender.state().entries[1].phase==Phase::Rejected);
+ assert(sender.confirmProbe(second)==Result::NotReady);
+ assert(bootWallet(ja,100,sender)==BootResult::Ready && sender.available()==445);
 
  // A late PREPARE after rejection cannot leave a permanent incoming reservation.
  MemSlots se; WalletJournal je(se); JournalStateAdapter de(je); Ledger delayedReceiver(de);
@@ -150,7 +184,7 @@ int main(){
   assert(sender.creditGrant(grant,99,1,kLegacyEconomy)==Result::Ok);
   assert(receiver.creditGrant(grant,99,1,kLegacyEconomy)==Result::Ok);
  }
- assert(sender.state().archived==1 && receiver.state().archived==1);
+ assert(sender.state().archived==2 && receiver.state().archived==1);
  assert(bootWallet(ja,100,sender)==BootResult::Ready && bootWallet(jb,200,receiver)==BootResult::Ready);
  const uint64_t senderBalance=sender.state().balance, receiverBalance=receiver.state().balance;
  inbound=msg(Message::Commit,100,200);

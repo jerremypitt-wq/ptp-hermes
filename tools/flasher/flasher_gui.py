@@ -101,6 +101,25 @@ def service_device(port, vid):
     return info
 
 
+def probe_restarted_device(port, panel, expected=None):
+    """Retry the selected port while Windows re-enumerates USB after reset."""
+    for attempt in range(4):
+        try:
+            info = probe_device_info(port, timeout=0.8)
+        except OSError as error:
+            print(f"Проверка USB после записи, попытка {attempt + 1}: {error}")
+            info = None
+        if info:
+            key = "fingerprint" if expected and expected.get("fingerprint") else "node"
+            if ((panel and info["panel"] != panel) or
+                    (expected and expected.get(key) and info.get(key) != expected[key])):
+                raise ValueError("На выбранном порту ответил другой ПДА.")
+            return info
+        if attempt < 3:
+            time.sleep(0.35)
+    return None
+
+
 def map_transport(manifest, port, baud, vid, info=None):
     info = info or service_device(port, vid)
     if not request_rom_download(port, expected=info):
@@ -112,6 +131,8 @@ def map_transport(manifest, port, baud, vid, info=None):
 
 
 def upload_map_data(events, manifest, directory, selected, port, baud, vid):
+    data_update.validate_manifest(manifest, directory)
+    data_update.check_package_fits(manifest, directory)
     _, transport = map_transport(manifest, port, baud, vid)
     events.put(("progress", "marquee"))
     with transport.session():
@@ -204,18 +225,23 @@ class FlashWorker(DeviceWorker):
                 self.q.put(("progress", "marquee"))
             uart_target = m.get("panel") == "50"
             service_ack = False
+            expected_device = None
             preentered_download = self.manual_boot or (self.erase_all and not uart_target)
             if preentered_download:
                 print("Устройство уже в режиме загрузки BOOT/RESET.")
             elif uart_target:
                 self.q.put(("stage", "ПДА переводится в режим обновления через USB-C…"))
-                service_ack = enter_uart_download(port, "50", probe=probe_device_info, request=request_rom_download)
+                expected_device = enter_uart_download(port, "50", probe=probe_device_info, request=request_rom_download)
+                service_ack = True
                 preentered_download = True
             elif not self.erase_all:
                 if port_vid != flasher.VID_ESP_JTAG:
                     raise ValueError("Для этой панели выбери USB OTG J2 или ручной режим BOOT/RESET.")
                 self.q.put(("stage", "ПДА переводится в режим обновления через USB J2…"))
-                service_ack = request_rom_download(port)
+                expected_device = service_device(port, port_vid)
+                if m.get("panel") and expected_device["panel"] != m["panel"]:
+                    raise ValueError("ПДА сообщил другую модель панели. Запись запрещена.")
+                service_ack = request_rom_download(port, expected=expected_device)
                 if not service_ack:
                     raise ValueError("ПДА не подтвердил переход в загрузчик через USB J2.")
                 preentered_download = True
@@ -239,14 +265,11 @@ class FlashWorker(DeviceWorker):
         if port_vid in flasher.VID_PREFERRED:
             self.q.put(("stage", "Проверка запуска Horizon OS по USB…"))
             try:
-                info = probe_device_info(port, timeout=3.0)
-            except OSError as error:
-                print(f"Проверка USB после записи: {error}")
-                info = None
-            if info and (not m.get("panel") or info["panel"] == m["panel"]):
-                return True, f"Прошивка записана. ПДА ответил по USB · Horizon OS {info['version']}."
+                info = probe_restarted_device(port, m.get("panel"), expected_device)
+            except ValueError as error:
+                return False, f"Запись завершена. {error}"
             if info:
-                return False, "Запись завершена, но по USB ответила другая модель панели. Проверь подключение."
+                return True, f"Прошивка записана. ПДА ответил по USB · Horizon OS {info['version']}."
             return True, (
                 "Прошивка записана. Запуск по USB пока не подтверждён. "
                 "Если ПДА остался в загрузчике, отпусти BOOT и нажми RESET, затем обнови «Обзор»."

@@ -113,7 +113,7 @@ class MapUiContracts(unittest.TestCase):
         self.assertIn("const int16_t cx = chatPaneX();", CHAT)
         self.assertIn("lv_obj_set_size(nav, m.paneSplit, H() - top - 2);", CHAT)
         # Контакты: список слева, карточка справа, обе в одном экране.
-        self.assertIn("const int16_t listW = m.twoPane ? m.paneSplit : W();", CHAT)
+        self.assertIn("const int16_t listW = m.twoPane ? m.paneSplit + 74 : W();", CHAT)
         self.assertIn("contactPane = lv_obj_create(scr);", CHAT)
         self.assertIn("buildContactCardInto(contactPane, cardNode);", CHAT)
         # Карточка одна на оба режима: отдельный экран 3.5" и панель планшета.

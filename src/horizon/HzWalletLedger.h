@@ -15,12 +15,13 @@ static constexpr size_t kLegacyTransactions = 32;
 static constexpr size_t kWalletQuotaBytes = 128 * 1024;
 static constexpr size_t kCommentBytes = 64;
 using Comment = std::array<char, kCommentBytes>;
-static constexpr size_t kArchiveChargeBytes = 57;
+static constexpr size_t kArchiveChargeBytes = 61;
 static constexpr size_t kSnapshotEntryBytes = 33;
 static constexpr size_t kSnapshotOverheadBytes = 52;
 static constexpr size_t kRadioNodeSnapshotBytes = 4;
 static constexpr size_t kCommentSnapshotOverhead = 4;
 static constexpr size_t kCommentSnapshotRecord = 2 + kCommentBytes;
+static constexpr size_t kTimeSnapshotRecord = 2 + sizeof(uint32_t);
 
 static constexpr uint64_t kLegacyEconomy = 1;
 static constexpr uint64_t kMaxBalance = UINT64_C(0x7fffffffffffffff);
@@ -53,7 +54,7 @@ struct TxId { uint8_t bytes[kIdBytes]{}; };
 inline bool sameId(const TxId &a, const TxId &b) {
     return memcmp(a.bytes, b.bytes, kIdBytes) == 0;
 }
-enum class Phase : uint8_t { Empty, Prepared, Ready, Committed, Settled, Rejected, Granted, EventReset, EventCarry, ProfileBalance };
+enum class Phase : uint8_t { Empty, Prepared, Ready, Committed, Settled, Rejected, Granted, EventReset, EventCarry, ProfileBalance, Probing };
 struct Entry {
     TxId id{};
     uint32_t sender = 0;
@@ -62,6 +63,7 @@ struct Entry {
     Phase phase = Phase::Empty;
     uint64_t economy = kLegacyEconomy;
     Comment comment{};
+    uint32_t completedAt = 0;
 };
 inline bool eventMarker(Phase phase) noexcept {
     return phase == Phase::EventReset || phase == Phase::EventCarry;
@@ -89,13 +91,23 @@ struct State {
         return false;
     }
 };
+inline bool needsCurrentSnapshot(const State &state) noexcept {
+    for (const Entry &entry : state.entries)
+        if (entry.completedAt || entry.phase == Phase::Probing) return true;
+    return false;
+}
 inline size_t snapshotSize(const State &state) noexcept {
     size_t comments = 0;
-    for (const Entry &entry : state.entries) comments += entry.comment[0] != 0;
+    size_t times = 0;
+    for (const Entry &entry : state.entries) {
+        comments += entry.comment[0] != 0;
+        times += entry.completedAt != 0;
+    }
+    const bool current = needsCurrentSnapshot(state);
     return kSnapshotOverheadBytes + state.entries.size() * kSnapshotEntryBytes +
-           (state.radioNode ? kRadioNodeSnapshotBytes : 0) +
-           (comments || state.archivedCommentBytes || state.radioNode ? kCommentSnapshotOverhead : 0) +
-           comments * kCommentSnapshotRecord;
+           (state.radioNode || current ? kRadioNodeSnapshotBytes : 0) +
+           (comments || state.archivedCommentBytes || state.radioNode || current ? kCommentSnapshotOverhead : 0) +
+           comments * kCommentSnapshotRecord + (current ? 2 + times * kTimeSnapshotRecord : 0);
 }
 
 inline bool fitsWalletQuota(const State &state, size_t additionalBytes = 0) noexcept {
@@ -145,7 +157,7 @@ public:
     uint64_t reserved() const noexcept {
         uint64_t total = 0;
         for (const auto &e : state_.entries)
-            if (e.phase == Phase::Prepared || e.phase == Phase::Ready) {
+            if (e.phase == Phase::Prepared || e.phase == Phase::Ready || e.phase == Phase::Probing) {
                 if (e.sender == state_.owner && e.amount <= kMaxBalance - total) total += e.amount;
                 else if (e.sender == state_.owner) return kMaxBalance;
             }
@@ -189,7 +201,8 @@ public:
         if (index >= state_.archived) return ArchiveRead::Missing;
         return store_.readArchive(state_.owner, index, out);
     }
-    Result prepareOutgoing(const TxId &id, uint32_t receiver, uint64_t amount, const Comment &comment = {}) noexcept {
+    Result prepareOutgoing(const TxId &id, uint32_t receiver, uint64_t amount, const Comment &comment = {},
+                           bool awaitProbe = false) noexcept {
         if (!ready()) return Result::NotReady;
         if (!validId(id) || !receiver || receiver == state_.owner || receiver == state_.activeRadioNode() ||
             !amount || amount > kMaxBalance || !validComment(comment))
@@ -204,7 +217,27 @@ public:
             return archived.phase != Phase::Granted && match(archived, state_.owner, receiver, amount) && archived.comment == comment
                 ? Result::Duplicate : Result::Conflict;
         if (amount > available()) return Result::Insufficient;
-        return insert(Entry{id, state_.owner, receiver, amount, Phase::Prepared, state_.economy, comment});
+        return insert(Entry{id, state_.owner, receiver, amount,
+                            awaitProbe ? Phase::Probing : Phase::Prepared, state_.economy, comment});
+    }
+    Result confirmProbe(const TxId &id) noexcept {
+        if (!ready()) return Result::NotReady;
+        const int i = find(id);
+        if (i < 0 || state_.entries[i].phase != Phase::Probing) return Result::NotReady;
+        State candidate = state_;
+        candidate.entries[i].phase = Phase::Prepared;
+        return persist(std::move(candidate));
+    }
+    Result cancelProbes() noexcept {
+        if (!ready()) return Result::NotReady;
+        bool pending = false;
+        for (const Entry &entry : state_.entries)
+            pending |= entry.phase == Phase::Probing;
+        if (!pending) return Result::Ok;
+        State candidate = state_;
+        for (Entry &entry : candidate.entries)
+            if (entry.phase == Phase::Probing) entry.phase = Phase::Rejected;
+        return persist(std::move(candidate));
     }
     // Called only after a validated PREPARE was durably stored by receiver.
     Result markReady(const TxId &id) noexcept {
@@ -247,7 +280,7 @@ public:
         return persist(std::move(c)); // credit and dedupe commit together
     }
     // Sender receipt: debit and settled marker are one durable operation.
-    Result settleReceipt(const TxId &id) noexcept {
+    Result settleReceipt(const TxId &id, uint32_t completedAt = 0) noexcept {
         if (!ready()) return Result::NotReady;
         int i = find(id); if (i < 0) return Result::NotReady;
         const Entry &e = state_.entries[i];
@@ -255,9 +288,10 @@ public:
         if (e.phase == Phase::Settled) return Result::Duplicate;
         if (e.phase != Phase::Ready || e.amount > state_.balance) return Result::NotReady;
         State c = state_; c.balance -= e.amount; c.entries[i].phase = Phase::Settled;
+        c.entries[i].completedAt = completedAt;
         return persist(std::move(c));
     }
-    Result acknowledgeIncoming(const TxId &id) noexcept {
+    Result acknowledgeIncoming(const TxId &id, uint32_t completedAt = 0) noexcept {
         if (!ready()) return Result::NotReady;
         int i = find(id); if (i < 0) return Result::NotReady;
         const Entry &e = state_.entries[i];
@@ -265,6 +299,7 @@ public:
         if (e.phase == Phase::Settled) return Result::Duplicate;
         if (e.phase != Phase::Committed) return Result::NotReady;
         State c = state_; c.entries[i].phase = Phase::Settled;
+        c.entries[i].completedAt = completedAt;
         return persist(std::move(c));
     }
     Result rejectOutgoing(const TxId &id, uint32_t peer) noexcept {

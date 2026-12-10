@@ -200,7 +200,7 @@ lv_obj_t *HorizonUI::addStatusBar(lv_obj_t *parent)
         lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(g, sm.gap / 2, LV_PART_MAIN);
-        lv_obj_set_size(g, LV_SIZE_CONTENT, LV_PART_MAIN);
+        lv_obj_set_size(g, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         return g;
     };
 
@@ -903,12 +903,8 @@ void HorizonUI::kbdShow(lv_obj_t *ta)
         if (km.compact && isPortrait())
             kh = 190;
         lv_obj_set_size(kbd, lv_pct(100), kh);
-        // В чате - над строкой ввода, иначе - у нижнего края. В двухпанельном
-        // режиме клавиатура идёт только под панелью переписки: список слева
-        // остаётся виден и по нему можно переключать диалог.
-        const int16_t paneX = current == Screen::CHAT ? chatPaneX() : 0;
-        lv_obj_set_width(kbd, W() - paneX);
-        lv_obj_align(kbd, LV_ALIGN_BOTTOM_LEFT, paneX, current == Screen::CHAT ? -gInputH() : 0);
+        // Клавиатура занимает всю ширину. В чате строка ввода остаётся под ней.
+        lv_obj_align(kbd, LV_ALIGN_BOTTOM_LEFT, 0, current == Screen::CHAT ? -gInputH() : 0);
         kbdSetLayout(kbdLayout);
     }
     // В чате сжать список сообщений
@@ -919,6 +915,7 @@ void HorizonUI::kbdShow(lv_obj_t *ta)
         lv_obj_set_size(chatList, W() - chatPaneX(), H() - top - gInputH() - kh - 4);
     }
     if (current == Screen::WALLET_SEND && walletBody && lv_obj_is_valid(walletBody)) {
+        kbdSetLayout(kbdLayout);
         lv_obj_update_layout(kbd);
         const int16_t top = gStatusH() + gHeaderH() + 2;
         lv_obj_set_height(walletBody, H() - top - lv_obj_get_height(kbd) - 2);
@@ -979,8 +976,13 @@ void HorizonUI::kbdSetLayout(uint8_t layout)
 
     // Эффективная раскладка: сокращаем пробел на одну ячейку, но сохраняем
     // знаки препинания; при склейке пробела сравнивать именно итоговые клавиши.
+    const bool walletDigits = current == Screen::WALLET_SEND && kbdTarget && kbdTarget == walletAmount;
     const char *keys[kKbdCols * kKbdRows];
     for (int i = 0; i < kKbdCols * kKbdRows; i++) {
+        if (walletDigits) {
+            keys[i] = i < 10 ? kKbdNum[i] : i == 38 ? "<<" : i == 39 ? "OK" : nullptr;
+            continue;
+        }
         keys[i] = map[i];
         if (!hasOk)
             continue;

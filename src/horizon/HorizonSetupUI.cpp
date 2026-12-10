@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
 #include "Arduino.h"
@@ -486,6 +487,7 @@ void HorizonUI::updateWalletBalance()
 static const char *walletPhase(HzWallet::Phase phase)
 {
     switch (phase) {
+    case HzWallet::Phase::Probing: return "Проверяем доступность получателя…";
     case HzWallet::Phase::Prepared: return "Ожидает подтверждения";
     case HzWallet::Phase::Ready: return "Подтверждена";
     case HzWallet::Phase::Committed: return "Зачислена";
@@ -509,6 +511,14 @@ void HorizonUI::buildWalletDetail(const HzWallet::Entry &entry)
     if (entry.phase <= HzWallet::Phase::Rejected || entry.phase == HzWallet::Phase::Granted) {
         lv_label_set_text_fmt(lv_label_create(body), "Отправитель: %08lX", (unsigned long)entry.sender);
         lv_label_set_text_fmt(lv_label_create(body), "Получатель: %08lX", (unsigned long)entry.receiver);
+    }
+    if (entry.phase == HzWallet::Phase::Settled) {
+        char dateTime[24];
+        const time_t timestamp = static_cast<time_t>(entry.completedAt);
+        struct tm calendar{};
+        const bool known = entry.completedAt && gmtime_r(&timestamp, &calendar) &&
+                           strftime(dateTime, sizeof(dateTime), "%d.%m.%Y %H:%M:%S", &calendar);
+        lv_label_set_text_fmt(lv_label_create(body), "Завершено: %s", known ? dateTime : gmTr("Неизвестно"));
     }
     if (entry.comment[0]) {
         lv_label_set_text(lv_label_create(body), "Комментарий перевода");
@@ -576,7 +586,13 @@ void HorizonUI::updateWalletHistory()
         lv_label_set_text(from, name.c_str());
         auto *amount = lv_label_create(row);
         char digits[21];
-        lv_label_set_text(amount, HzWallet::decimalText(entry.amount, digits));
+        const auto value = HzWallet::decimalText(entry.amount, digits);
+        if (entry.phase == HzWallet::Phase::Settled || entry.phase == HzWallet::Phase::Committed)
+            lv_label_set_text_fmt(amount, "%s%s", entry.sender == state.owner ? "-" : "+", value);
+        else if (entry.phase == HzWallet::Phase::Rejected)
+            lv_label_set_text(amount, "Отклонена");
+        else
+            lv_label_set_text(amount, value);
         lv_obj_set_size(amount, lv_pct(40), lv_pct(100));
         lv_obj_align(amount, LV_ALIGN_RIGHT_MID, 0, 0);
         lv_obj_set_style_border_side(amount, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);

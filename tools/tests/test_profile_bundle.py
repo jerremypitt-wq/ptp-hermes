@@ -50,6 +50,36 @@ class DossierBundleTests(unittest.TestCase):
                 self.assertEqual(actual["legacyIndex"], expected["legacyIndex"])
                 self.assertEqual(actual["label"], expected["label"])
 
+    def test_tactical_icon_sets_and_legacy_profile_compatibility(self):
+        from service_center.menu_icons import MENU_ICONS, MENU_ICON_SETS, firmware_header, icon_mask
+        baseline = encode_dossier_bundle(self.profiles[0])
+        self.assertEqual(decode_dossier_bundle(baseline)["menuIconSet"], "legacy")
+        header = ROOT / "src/horizon/HzTacticalMenuMasks.h"
+        self.assertEqual(header.read_text(encoding="utf-8"), firmware_header())
+        for icon in MENU_ICONS:
+            masks = [icon_mask(style, icon).tobytes() for style in MENU_ICON_SETS[1:]]
+            self.assertEqual(len(set(masks)), 3, icon)
+            self.assertTrue(all(40 <= mask.count(255) <= 400 for mask in masks), icon)
+        for style in MENU_ICON_SETS[1:]:
+            profile = copy.deepcopy(self.profiles[0])
+            profile["ui"]["menuIconSet"] = style
+            for logo_enabled in (None, False, True):
+                if logo_enabled is not None:
+                    profile["boot"]["logoEnabled"] = logo_enabled
+                    profile["boot"]["logoAsset"] = None
+                bundle = encode_dossier_bundle(profile)
+                decoded = decode_dossier_bundle(bundle)
+                self.assertEqual(bundle[4], 7)
+                self.assertEqual(decoded["menuIconSet"], style)
+                self.assertEqual(decoded["bootLogoMode"], {None: 0, False: 1, True: 2}[logo_enabled])
+                self.assertEqual(decoded["homeSections"], decode_dossier_bundle(baseline)["homeSections"])
+                for broken in (bundle[:-1], bundle[:-1] + bytes([255])):
+                    with self.assertRaises(ProfileError):
+                        decode_dossier_bundle(broken)
+            profile["ui"]["menuIconSet"] = "unknown"
+            with self.assertRaises(ProfileError):
+                encode_dossier_bundle(profile)
+
     def test_profile_palette_is_applied_as_selected_variant(self):
         profile = copy.deepcopy(self.profiles[0])
         theme = next(item for item in profile["themes"] if item["id"] == profile["ui"]["defaultThemeId"])

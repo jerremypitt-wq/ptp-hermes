@@ -1,4 +1,5 @@
 // Тестовый каркас для реальных методов HorizonView.cpp, вставляемых скриптом.
+#include "horizon/HzWalletPresence.h"
 #include "horizon/IHzRadioTx.h"
 #include "horizon/HorizonMeshtasticRx.h"
 #include "horizon/HorizonTimeSync.h"
@@ -78,6 +79,7 @@ struct HorizonUI {
 struct HorizonConfig {
     uint8_t generalCh = 5;
     bool walletEnabled = false;
+    bool walletAcceptPayments = true;
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
 
@@ -106,6 +108,8 @@ class HorizonView : public IHzRadioRx
     void sendChannelMessage(uint8_t, const char *);
     void broadcastTimeSync();
     bool handleTimeSync(const meshtastic_MeshPacket &);
+    HzWallet::RecipientDirectory walletRecipients;
+    uint32_t walletDiscoveryReplyAt = 0;
     bool onRadioPrivatePayload(const HzRxPrivatePayload &) override;
     bool handleWalletPayload(const HzRxPrivatePayload &) { return false; }
     void onRadioText(HzRxText &) override {}

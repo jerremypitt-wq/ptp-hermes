@@ -135,15 +135,10 @@ void HorizonUI::buildChat(void)
     lv_obj_set_style_pad_column(bar, 6, LV_PART_MAIN);
 
     chatInput = lv_textarea_create(bar);
-    HorizonTheme::styleField(chatInput);
-    lv_obj_set_style_text_font(chatInput, HorizonTheme::fontNormal(), LV_PART_TEXTAREA_PLACEHOLDER);
-    lv_obj_set_style_pad_ver(chatInput, 4, LV_PART_MAIN);
-    lv_obj_set_scroll_dir(chatInput, LV_DIR_HOR);
-    lv_textarea_set_one_line(chatInput, true);
+    HorizonTheme::styleChatInput(chatInput, 38);
     lv_textarea_set_max_length(chatInput, 200);
     lv_textarea_set_placeholder_text(chatInput, "Сообщение...");
     lv_obj_set_flex_grow(chatInput, 1);
-    lv_obj_set_height(chatInput, 38);
     lv_obj_add_event_cb(chatInput, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(chatInput, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
@@ -202,7 +197,7 @@ void HorizonUI::buildChatNav(int16_t top)
         const int16_t tx = m.rowH + m.gap / 2;
         lv_obj_t *t = lv_label_create(b);
         lv_label_set_text(t, title);
-        lv_obj_set_style_text_font(t, direct ? HorizonTheme::fontSmall() : HorizonTheme::fontMedium(), LV_PART_MAIN);
+        lv_obj_set_style_text_font(t, direct ? HorizonTheme::fontSmall() : HorizonTheme::chatChannelFont(), LV_PART_MAIN);
         lv_obj_set_width(t, m.paneSplit - tx - 3 * m.gap);
         lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
         lv_obj_align(t, LV_ALIGN_LEFT_MID, tx, sub && *sub ? -m.rowH / 6 : 0);

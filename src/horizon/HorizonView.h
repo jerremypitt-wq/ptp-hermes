@@ -15,6 +15,7 @@
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonGroupContacts.h"
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzWalletPresence.h"
 #ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
 #include "horizon/HzPendingTextAuth.h"
 #endif
@@ -300,6 +301,11 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void sendDirectMessage(uint32_t peer, const char *text);
     void broadcastTimeSync(void); // Мастер: разослать время сети (PRIVATE_APP)
     bool applyOwnerFromDossier(void);
+    void syncDossierOwner(void);
+    bool isWalletRecipient(uint32_t node) const;
+    std::vector<uint32_t> walletRecipientNodes(void) const;
+    const char *walletCallsign(uint32_t node) const;
+    void announceWalletPresence(bool discover = false);
     // simpleKey: 0=без ключа, 1=default, 2..11=simple1..10, 0xFF=не менять
     bool applyChannelSettings(uint8_t idx, const char *name, uint8_t simpleKey);
     void applyLoRaConfig(int region, int preset, uint32_t hopLimit, bool txEnabled);
@@ -405,8 +411,18 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     bool handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len); // GMT1
     uint32_t lastMsgRewriteMs = 0; // троттлинг перезаписи лога после ACK
     HzDossierBeaconGate dossierBeaconGate;
+    HzDossierBeaconGate ownerSyncGate;
+    uint8_t ownerSyncAttempts = 0;
+    void flushDossierOwner(uint32_t nowMs);
     uint32_t lastPeriodicBeaconMs = 0; // переозвучка досье раз в 15 минут
     uint32_t lastWalletRetryMs = 0;
+    HzWallet::RecipientDirectory walletRecipients;
+    HzDossierBeaconGate walletPresenceGate;
+    bool advertisedWallet = false;
+    bool walletDiscoveryRequested = false;
+    uint32_t lastWalletDiscoveryMs = 0;
+    uint32_t walletDiscoveryReplyAt = 0;
+    void flushWalletPresence(uint32_t nowMs);
     struct WalletRequest {
         HzWallet::TxId id{};
         uint32_t peer = 0;

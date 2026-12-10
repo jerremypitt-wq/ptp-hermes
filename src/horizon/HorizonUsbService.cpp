@@ -442,6 +442,7 @@ void applyDeviceSettings(const char *arguments)
         return;
 #endif
     }
+    const bool previousMeshOwnerManaged = config.meshOwnerManaged;
     const uint8_t previousRank = config.rank, previousGroup = config.group;
     const auto previousRankId = config.characterRankId;
     const auto previousGroupId = config.characterGroupId;
@@ -457,6 +458,7 @@ void applyDeviceSettings(const char *arguments)
     config.generalCh = static_cast<uint8_t>(general);
     config.groupCh = static_cast<uint8_t>(groupChannel);
     config.announceCh = static_cast<uint8_t>(announcements);
+    config.meshOwnerManaged = true;
     strcpy(config.callsign, callsign);
     strcpy(config.charName, characterName);
 #ifdef HORIZON_PACKET_LINK
@@ -468,6 +470,7 @@ void applyDeviceSettings(const char *arguments)
     }
 #endif
     if (!config.save()) {
+        config.meshOwnerManaged = previousMeshOwnerManaged;
         config.rank = previousRank;
         config.group = previousGroup;
         config.characterRankId = previousRankId;
@@ -487,6 +490,7 @@ void applyDeviceSettings(const char *arguments)
         return;
     }
 #endif
+    if (serviceView) serviceView->syncDossierOwner();
     scheduleRestart("HZSC/1 DEVICE OK RESTART 3\n");
 }
 

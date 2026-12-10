@@ -20,6 +20,7 @@
 
 #include "horizon/HorizonTheme.h"
 #include "horizon/HorizonStrings.h"
+#include "horizon/HzTacticalMenuMasks.h"
 
 #include "lvgl.h"
 #include <math.h>
@@ -271,6 +272,28 @@ void rasterize(HorizonIcon::Id id, uint8_t *buf, int size)
     }
 }
 
+bool rasterizeTactical(HorizonIcon::Id id, uint8_t menuSet, uint8_t *buf, int size)
+{
+    if (!menuSet || menuSet > 3 || id > HorizonIcon::Maps) return false;
+    const unsigned index = id == HorizonIcon::Wallet ? 8 :
+                           id >= HorizonIcon::Settings ? unsigned(id) - 1 : unsigned(id);
+    const auto &mask = HzTacticalMenu::Masks[menuSet - 1][index];
+    constexpr unsigned samples = 4;
+    const unsigned denominator = size * samples;
+    for (unsigned y = 0; y < unsigned(size); ++y) {
+        for (unsigned x = 0; x < unsigned(size); ++x) {
+            unsigned covered = 0;
+            for (unsigned sy = 0; sy < samples; ++sy) {
+                const auto row = mask[((y * samples + sy) * HzTacticalMenu::Size) / denominator];
+                for (unsigned sx = 0; sx < samples; ++sx)
+                    covered += (row >> (((x * samples + sx) * HzTacticalMenu::Size) / denominator)) & 1u;
+            }
+            buf[y * size + x] = covered * 255 / (samples * samples);
+        }
+    }
+    return true;
+}
+
 void cbIconDelete(lv_event_t *e)
 {
     void *buf = lv_event_get_user_data(e);
@@ -292,7 +315,7 @@ bool horizonIconRasterDump(uint8_t id, uint8_t *buf, int size)
 }
 #endif
 
-lv_obj_t *HorizonTheme::icon(lv_obj_t *parent, HorizonIcon::Id id, int16_t size, uint32_t color)
+lv_obj_t *HorizonTheme::icon(lv_obj_t *parent, HorizonIcon::Id id, int16_t size, uint32_t color, uint8_t menuSet)
 {
     if (size < 8)
         size = 8;
@@ -308,7 +331,8 @@ lv_obj_t *HorizonTheme::icon(lv_obj_t *parent, HorizonIcon::Id id, int16_t size,
         lv_obj_set_style_border_width(ph, 0, LV_PART_MAIN);
         return ph;
     }
-    rasterize(id, buf, size);
+    if (!rasterizeTactical(id, menuSet, buf, size))
+        rasterize(id, buf, size);
 
     lv_obj_t *cv = lv_canvas_create(parent);
     lv_canvas_set_buffer(cv, buf, size, size, LV_COLOR_FORMAT_A8);

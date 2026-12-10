@@ -246,7 +246,7 @@ int main() {
                             '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
-    def test_dossier_owner_change_is_confirmed_and_never_issues_second_reboot(self):
+    def test_dossier_owner_change_is_saved_before_queueing(self):
         ui = (ROOT / 'src/horizon/HorizonSetupUI.cpp').read_text(encoding='utf-8')
         start = ui.index('void HorizonUI::saveDossier(void)')
         brace = ui.index('{', start)
@@ -265,9 +265,10 @@ int main() {
         self.assertLess(save.index('oldMeshLongName'), save.index('strcpy(cfg.charName'))
         self.assertIn('oldMeshLongName != cfg.meshLongName(HorizonProfileRuntime::characterGroupTag())', save)
         self.assertIn('oldMeshShortName != cfg.meshShortName()', save)
-        self.assertLess(save.index('view->announceDossier()'), save.index('askConfirm('))
-        self.assertIn('if (!meshOwnerChanged)', save)
-        self.assertIn('view->applyOwnerFromDossier()', save)
+        self.assertIn('cfg.meshOwnerManaged |= meshOwnerChanged;', save)
+        self.assertLess(save.index('if (!cfg.save())'), save.index('view->syncDossierOwner()'))
+        self.assertIn('if (meshOwnerChanged)', save)
+        self.assertNotIn('askConfirm(', save)
         self.assertNotIn('view->rebootNode()', save)
 
         view_h = (ROOT / 'src/horizon/HorizonView.h').read_text(encoding='utf-8')

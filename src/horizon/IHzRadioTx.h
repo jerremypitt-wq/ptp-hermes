@@ -45,6 +45,7 @@ class IHzRadioTx
         return HzTxResult::Rejected;
     }
 
+    virtual bool broadcastPrivatePayload(uint8_t, uint8_t, const uint8_t *, size_t) { return false; }
     // true означает только принятие нижним уровнем, не доставку получателям.
     virtual bool broadcastTime(uint8_t channel, uint8_t hopLimit, uint32_t epoch) = 0;
     // Удалить вторую, принадлежащую радиостеку копию журнала сообщений.

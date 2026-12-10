@@ -71,6 +71,8 @@ class HorizonTheme
     static void styleScreen(lv_obj_t *obj);
     static void stylePanel(lv_obj_t *obj);
     static void styleField(lv_obj_t *obj);
+    static void styleChatInput(lv_obj_t *obj, int32_t height);
+    static const lv_font_t *chatChannelFont(void);
     static void styleButton(lv_obj_t *obj, bool accent);
     static void styleAttentionButton(lv_obj_t *obj);
     static void styleDangerButton(lv_obj_t *obj);
@@ -84,7 +86,7 @@ class HorizonTheme
     // реколор в указанный цвет. Возвращает объект размером size x size,
     // который можно ставить в флекс/грид/центрировать как обычный виджет.
     // Значок владеет своей маской: буфер освобождается при удалении объекта.
-    static lv_obj_t *icon(lv_obj_t *parent, HorizonIcon::Id id, int16_t size, uint32_t color);
+    static lv_obj_t *icon(lv_obj_t *parent, HorizonIcon::Id id, int16_t size, uint32_t color, uint8_t menuSet = 0);
 
     // Matrix — DejaVu Sans Mono с кириллицей на всех панелях.
     // Hermes — обычный шрифт тех же номинальных размеров.

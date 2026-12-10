@@ -133,6 +133,7 @@ void HorizonConfig::resetToDefaults(void)
         rankPermissions[2] = kPermAnnouncements | kPermPoiCreateGlobal;
     if (HorizonStrings::kRankCount > 3)
         rankPermissions[3] = kKnownRankPermissions;
+    meshOwnerManaged = false;
     meshNode = 0;
     poiSeq = 0;
     favorites.clear();
@@ -332,6 +333,8 @@ void HorizonConfig::load(void)
         }
         else if (!strcmp(key, "group"))
             group = (uint8_t)parseInt(val, 0, 0, (int)HorizonStrings::kGroupCount - 1);
+        else if (!strcmp(key, "meshOwnerManaged"))
+            meshOwnerManaged = parseInt(val, 0, 0, 1) != 0;
         else if (!strcmp(key, "meshNode")) {
             uint32_t node = 0;
             meshNode = parseNode(val, val + strlen(val), node) ? node : 0;
@@ -414,6 +417,7 @@ bool HorizonConfig::save(void) const
                  (unsigned)(rankPermissions[i] & kKnownRankPermissions));
     f.printf("builtinDossier=%s\n", legacyHermesGroups ? "hermes" : "horizon");
     f.printf("group=%u\n", group < HorizonStrings::kGroupCount ? group : 0);
+    f.printf("meshOwnerManaged=%u\n", meshOwnerManaged ? 1 : 0);
     f.printf("meshNode=%08x\n", (unsigned)meshNode);
     f.printf("poiSeq=%u\n", poiSeq);
     f.printf("favorites=");

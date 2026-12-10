@@ -41,6 +41,9 @@ from service_center.device_service import (  # noqa: E402
 )
 from service_center.usb_diagnostics import UsbLogMonitor, decode_backtraces  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
+from service_center.menu_icons import (  # noqa: E402
+    MENU_ICON_ACTIONS, MENU_ICON_LABELS, MENU_ICON_SETS, icon_mask,
+)
 from service_center.profile_logo import LOGO_HEIGHT, LOGO_WIDTH, MAX_LOGO_PNG, encode_logo  # noqa: E402
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
@@ -1198,6 +1201,14 @@ class App(tk.Tk):
             text="10 технических гарнитур с кириллицей. Выбор сохраняется в профиле; применение на устройстве подключим вместе с развёртыванием профилей.",
             style="Muted.TLabel", wraplength=420, justify="left")
         self.profile_font_hint.grid(row=13, column=0, sticky="w", pady=(6, 0))
+        ttk.Label(themes_tab, text="ЗНАЧКИ ГЛАВНОГО МЕНЮ",
+                  style="Section.TLabel").grid(row=14, column=0, sticky="w", pady=(18, 7))
+        self.profile_icon_set_var = tk.StringVar(value=MENU_ICON_LABELS[0])
+        icon_set_combo = ttk.Combobox(themes_tab, textvariable=self.profile_icon_set_var,
+                                      state="readonly", values=MENU_ICON_LABELS)
+        icon_set_combo.grid(row=15, column=0, sticky="ew")
+        icon_set_combo.bind("<<ComboboxSelected>>", self._profile_change_menu_icons)
+
 
         sections_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         sections_tab.columnconfigure(0, weight=1)
@@ -1383,6 +1394,9 @@ class App(tk.Tk):
         typography = profile.get("ui", {}).get("typography", {})
         font_id = typography.get("fontFamily", "dejavu-sans-mono")
         self.profile_font_var.set(PROFILE_FONT_FAMILIES.get(font_id, PROFILE_FONT_FAMILIES["dejavu-sans-mono"]))
+        icon_set = profile.get("ui", {}).get("menuIconSet", "legacy")
+        index = MENU_ICON_SETS.index(icon_set) if icon_set in MENU_ICON_SETS else 0
+        self.profile_icon_set_var.set(MENU_ICON_LABELS[index])
         self._profile_refresh_sections()
         if hasattr(self, "_profile_dossier_refresh"):
             self._profile_dossier_refresh()
@@ -1671,6 +1685,16 @@ class App(tk.Tk):
     def _profile_apply_accent(self):
         self._profile_set_palette_color("accent", self.profile_accent_var.get().strip())
 
+    def _profile_change_menu_icons(self, _event=None):
+        if not self.profile_model:
+            return
+        selected = self.profile_icon_set_var.get()
+        if selected not in MENU_ICON_LABELS:
+            return
+        self.profile_model["ui"]["menuIconSet"] = MENU_ICON_SETS[MENU_ICON_LABELS.index(selected)]
+        self.profile_preview_screen_var.set("Главное меню")
+        self._refresh_profile_preview()
+
     def _profile_change_font(self):
         family = self.profile_font_var.get()
         font_id = next((key for key, value in PROFILE_FONT_FAMILIES.items()
@@ -1842,6 +1866,7 @@ class App(tk.Tk):
         sx = (cw - logical_w * scale) / 2
         sy = (ch - logical_h * scale) / 2
         canvas.delete("all")
+        self._profile_preview_icon_images = []
 
         def q(v):
             return v * scale
@@ -1986,6 +2011,11 @@ class App(tk.Tk):
             sections.append(fixed)
             sections.sort(key=lambda item: item.get("position", 0))
             sections = sections[:8]
+            icon_set = self.profile_model.get("ui", {}).get("menuIconSet", "legacy")
+            tactical = icon_set in MENU_ICON_SETS[1:]
+            sections_by_position = {item["position"]: item for item in sections
+                                    if item.get("enabled", True) and item.get("id") in MENU_ICON_ACTIONS}
+
             cols = 2 if logical_w < 400 else 4
             rows = 4 if cols == 2 else 2
             gap = 4 if compact else 6
@@ -2001,8 +2031,13 @@ class App(tk.Tk):
                 row, col = divmod(idx, cols)
                 x = pad+col*(cell_w+gap)
                 y = grid_y+pad+row*(cell_h+gap)
-                item = sections[idx] if idx < len(sections) else {
-                    "label": default_labels[idx], "icon": kinds[idx], "id": "builtin"}
+                if tactical:
+                    item = sections_by_position.get(idx)
+                    if item is None:
+                        continue
+                else:
+                    item = sections[idx] if idx < len(sections) else {
+                        "label": default_labels[idx], "icon": kinds[idx], "id": "builtin"}
                 # Actual LVGL tile: flat surface, only its upper edge is accented.
                 box(x, y, cell_w, cell_h, panel, border, 1)
                 box(x, y, cell_w, 2 if compact else 3, accent)
@@ -2015,10 +2050,23 @@ class App(tk.Tk):
                 portrait = logical_h > logical_w
                 glyph_dy = -16 if compact and portrait else (-12 if compact else -26)
                 label_dy = 18 if compact and portrait else (14 if compact else 26)
-                icon(kind, x+cell_w/2, y+cell_h/2+glyph_dy,
-                     icon_size, accent)
+                label = item.get("label", default_labels[idx])
+                if tactical:
+                    from PIL import Image, ImageTk
+                    icon_id = MENU_ICON_ACTIONS[item["id"]]
+                    if icon_id == "dossier" and self.profile_wallet_enabled_var.get():
+                        icon_id, label = "wallet", "Кошелёк"
+                    pixels = max(1, q(icon_size))
+                    alpha = icon_mask(icon_set, icon_id).resize((pixels, pixels), Image.Resampling.BOX)
+                    bitmap = Image.new("RGBA", (pixels, pixels), accent)
+                    bitmap.putalpha(alpha)
+                    preview = ImageTk.PhotoImage(bitmap, master=canvas)
+                    self._profile_preview_icon_images.append(preview)
+                    canvas.create_image(sx+q(x+cell_w/2), sy+q(y+cell_h/2+glyph_dy), image=preview)
+                else:
+                    icon(kind, x+cell_w/2, y+cell_h/2+glyph_dy, icon_size, accent)
                 txt(x+cell_w/2, y+cell_h/2+label_dy,
-                    item.get("label", default_labels[idx]), text_color,
+                    label, text_color,
                     12 if compact else 16, False, "center",
                     width=cell_w-10, justify="center")
             footer = "ПДА «Горизонт»  v.1.15.8" if compact else "HORIZON OS  ·  СИСТЕМА ПОЛЕВОЙ СВЯЗИ"

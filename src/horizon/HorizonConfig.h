@@ -106,6 +106,7 @@ class HorizonConfig
 
 
     // --- Свой номер узла (персист: история восстанавливается до линка с радио) ---
+    bool meshOwnerManaged = false; // explicit Horizon dossier provisioning
     uint32_t meshNode = 0; // 0 - радио ещё не представлялось
 
     // --- Точки карты (см. docs/MAP.md): счётчик живых ID <node>-<seq> ---

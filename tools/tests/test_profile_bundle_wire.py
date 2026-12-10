@@ -20,6 +20,11 @@ class ProfileBundleWireTests(unittest.TestCase):
 
         bundle = encode_dossier_bundle(builtin_profiles()[0])
         values = ", ".join(f"0x{byte:02x}" for byte in bundle)
+        tactical = builtin_profiles()[0]
+        tactical["ui"]["menuIconSet"] = "tactical-solid"
+        tactical["boot"]["logoEnabled"] = True
+        tactical["boot"]["logoAsset"] = None
+        tactical_values = ", ".join(f"0x{byte:02x}" for byte in encode_dossier_bundle(tactical))
         source = f'''#include "horizon/HzDossierProfileBundle.h"
 #include <cassert>
 #include <cstdint>
@@ -31,6 +36,16 @@ int main() {{
     assert(parsed.appTitle[0] != '\\0');
     assert(parsed.subtitle[0] != '\\0');
     assert(parsed.rankCount > 0 && parsed.groupCount > 0);
+    assert(parsed.menuIconSet == 0);
+    uint8_t tactical[] = {{{tactical_values}}};
+    assert(HzDossierProfileBundle::parse(tactical, sizeof(tactical), parsed));
+    assert(parsed.menuIconSet == 3 && parsed.logoMode == HzDossierProfileBundle::LogoMode::Horizon);
+    assert(!HzDossierProfileBundle::parse(tactical, sizeof(tactical) - 1, parsed));
+    tactical[sizeof(tactical) - 1] = 4;
+    assert(!HzDossierProfileBundle::parse(tactical, sizeof(tactical), parsed));
+    assert(HzDossierProfileBundle::parse(data, sizeof(data), parsed));
+    assert(parsed.menuIconSet == 0);
+
     uint8_t bad[sizeof(data)];
     memcpy(bad, data, sizeof(data));
     bad[8] = 81;

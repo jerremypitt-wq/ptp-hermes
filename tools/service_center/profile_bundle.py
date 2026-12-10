@@ -6,15 +6,17 @@ import re
 import zlib
 
 from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, validate_profile
+from .menu_icons import MENU_ICON_SETS
 from .profile_logo import LOGO_BYTES, encode_logo
 
 MAGIC = b"HZDP"
 VERSION = 5
 LEGACY_VERSION = 4
 LOGO_VERSION = 6
+MENU_ICON_VERSION = 7
 MAX_RANKS = 64
 MAX_GROUPS = 15
-MAX_BUNDLE_BYTES = 12288 + 1 + LOGO_BYTES
+MAX_BUNDLE_BYTES = 12288 + 2 + LOGO_BYTES
 _HEADER = struct.Struct("<4sBBBBBBB")
 _DEFAULTS = struct.Struct("<BB")
 _RANK = struct.Struct("<BBBB")
@@ -115,7 +117,8 @@ def encode_dossier_bundle(profile: object, *, logo_png: bytes | None = None) -> 
     logo_mode = 0
     if "logoEnabled" in boot:
         logo_mode = 1 if not boot["logoEnabled"] else 3 if boot["logoAsset"] else 2
-    version = LOGO_VERSION if logo_mode else VERSION
+    icon_set = MENU_ICON_SETS.index(data["ui"].get("menuIconSet", "legacy"))
+    version = MENU_ICON_VERSION if icon_set else LOGO_VERSION if logo_mode else VERSION
     out = bytearray(_HEADER.pack(MAGIC, version, len(ranks), len(groups), len(profile_id),
                                   len(app_title), len(subtitle), len(menu_records)))
     out.extend(profile_id)
@@ -191,12 +194,14 @@ def encode_dossier_bundle(profile: object, *, logo_png: bytes | None = None) -> 
 
     if len(out) > 12288:
         raise ProfileError("Пакет досье превышает допустимый размер")
-    if logo_mode:
+    if version >= LOGO_VERSION:
         out.append(logo_mode)
         if logo_mode == 3:
             if logo_png is None:
                 raise ProfileError("Файл логотипа профиля отсутствует.")
             out.extend(encode_logo(logo_png))
+    if icon_set:
+        out.append(icon_set)
     if len(out) > MAX_BUNDLE_BYTES:
         raise ProfileError("Пакет досье превышает допустимый размер")
     return bytes(out)
@@ -227,7 +232,7 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     if len(raw) < _HEADER.size + _DEFAULTS.size or len(raw) > MAX_BUNDLE_BYTES:
         raise ProfileError("Некорректный размер пакета досье")
     magic, version, rank_count, group_count, profile_len, title_len, subtitle_len, menu_count = _HEADER.unpack_from(raw)
-    if magic != MAGIC or version not in {LEGACY_VERSION, VERSION, LOGO_VERSION}:
+    if magic != MAGIC or version not in {LEGACY_VERSION, VERSION, LOGO_VERSION, MENU_ICON_VERSION}:
         raise ProfileError("Неизвестный формат пакета досье")
     if not 1 <= rank_count <= MAX_RANKS or not 1 <= group_count <= MAX_GROUPS or not 1 <= menu_count <= 32:
         raise ProfileError("Некорректное количество каталогов или разделов меню")
@@ -346,13 +351,20 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
             offset += 48
             themes.append({"name": name, "palette": colors})
     logo_mode = 0
-    if version == LOGO_VERSION:
-        if offset >= len(raw) or raw[offset] not in {1, 2, 3}:
+    if version >= LOGO_VERSION:
+        allowed_logo_modes = {1, 2, 3} if version == LOGO_VERSION else {0, 1, 2, 3}
+        if offset >= len(raw) or raw[offset] not in allowed_logo_modes:
             raise ProfileError("Некорректный режим логотипа")
         logo_mode = raw[offset]
         offset += 1
         if logo_mode == 3:
             offset += LOGO_BYTES
+    icon_set = 0
+    if version == MENU_ICON_VERSION:
+        if offset >= len(raw) or not 1 <= raw[offset] < len(MENU_ICON_SETS):
+            raise ProfileError("Некорректный набор значков главного меню")
+        icon_set = raw[offset]
+        offset += 1
     if offset != len(raw):
         raise ProfileError("Некорректная длина пакета досье")
     if len({item["legacyIndex"] for item in ranks}) != len(ranks) or len({item["id"] for item in ranks}) != len(ranks):
@@ -374,5 +386,6 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         "ranks": ranks,
         "groups": groups,
         "homeSections": menu,
+        "menuIconSet": MENU_ICON_SETS[icon_set],
         "theme": {"id": theme_id_bytes.decode("ascii"), "variant": variant_bytes.decode("ascii"), "palette": palette},
     }

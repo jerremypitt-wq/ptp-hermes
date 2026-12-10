@@ -96,6 +96,30 @@ FS_SHA256 = "cdbe60c178bb075127ed2c2c0f77a5350591fe2c34119fd1711136a856b6a042"
 NODEDB_SHA256 = "82c1491c1542fb96e28a653b1e8e381f44996ff67d5c2256d3564bf990f9534c"
 LEGACY_SHA256 = "193d3865f7d95488bd61e2ec154d02051ebd0b870f0ce1478a204a4135d45ec9"
 WARM_SHA256 = "7254a96955a7af0510f4a675276b31ca26aebe7cc751db32ff22460f5b099d47"
+ADMIN_SHA256 = "ee758ed26686b718f592d7a9df048cefecfca13a2c7a5d01fd11192b0de73a28"
+ADMIN_OWNER_PATCHES = (
+    (b'        handleSetOwner(r->set_owner);',
+     b'        if (mp.from != 0 && strcmp(r->set_owner.id, "HZ-DOSSIER") == 0) r->set_owner.id[0] = 0;\n'
+     b'        handleSetOwner(r->set_owner);', 1),
+    (b'void AdminModule::handleSetOwner(const meshtastic_User &o)\n{',
+     b'void AdminModule::handleSetOwner(const meshtastic_User &o)\n{\n'
+     b'    const bool namesOnly = strcmp(o.id, "HZ-DOSSIER") == 0;', 1),
+    (b'    if (owner.is_licensed != o.is_licensed) {',
+     b'    if (!namesOnly && owner.is_licensed != o.is_licensed) {', 1),
+    (b'    if (owner.has_is_unmessagable != o.has_is_unmessagable ||\n'
+     b'        (o.has_is_unmessagable && owner.is_unmessagable != o.is_unmessagable)) {',
+     b'    if (!namesOnly && (owner.has_is_unmessagable != o.has_is_unmessagable ||\n'
+     b'        (o.has_is_unmessagable && owner.is_unmessagable != o.is_unmessagable))) {', 1),
+    (b'                    (channelsSanitized ? SEGMENT_CHANNELS : 0));',
+     b'                    (channelsSanitized ? SEGMENT_CHANNELS : 0), !namesOnly);', 1),
+)
+MESH_SERVICE_SHA256 = "35559a376643fa21acddbd209ef2c4c20b4c0cc560a01cf3533f56f4dc7337bd"
+MESH_OWNER_PATCHES = (
+    (b'    if (nodeInfoModule && shouldSave) {\n        nodeInfoModule->sendOurNodeInfo();\n    }',
+     b'    if (nodeInfoModule && shouldSave && !nodeInfoModule->sendOurNodeInfo()) {\n'
+     b'        nodeInfoModule->setIntervalFromNow(5000); // Horizon: retry a rejected owner announcement\n'
+     b'    }', 1),
+)
 RADIO_VARIANT_SHA256 = "9c9b2ff52da4418cdaad569c4800785f9b7980aed31cd41eb83b1eba4581e0f5"
 PREVIOUS_RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.3 schematic: J11.5=IO2 CS, J11.6=IO8 BUSY.
 // IO0 is BOOT, not connected to this revision's wireless slot.
@@ -1352,6 +1376,15 @@ def main():
     buzz_items = ([prepare_managed(buzz_cpp, BUZZ_SHA256, BUZZ_PATCHES, revert=args.revert)]
                   if os.path.exists(buzz_cpp) else [])
 
+    owner_items = [
+        prepare_managed(path, digest, patches, revert=args.revert)
+        for relative, digest, patches in (
+            ("src/modules/AdminModule.cpp", ADMIN_SHA256, ADMIN_OWNER_PATCHES),
+            ("src/mesh/MeshService.cpp", MESH_SERVICE_SHA256, MESH_OWNER_PATCHES),
+        )
+        if os.path.exists(path := os.path.join(fw, relative))
+    ]
+
     # Explicit dependency revealed by removing environmental telemetry on35.
     # Older test/minimal trees may have no motion subsystem at all.
     motion_cpp = os.path.join(fw, "src", "motion", "MotionSensor.cpp")
@@ -1394,7 +1427,7 @@ def main():
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
         text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
-        for item in ui_items + rgb_items + motion_items + radio_items + buzz_items + channel_items:
+        for item in ui_items + rgb_items + motion_items + radio_items + buzz_items + channel_items + owner_items:
             revert_managed(item, args.dry_run)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
@@ -1449,7 +1482,7 @@ def main():
 
     for item in rgb_items:
         revert_managed(item, args.dry_run)
-    for item in ui_items + motion_items + radio_items + buzz_items + channel_items:
+    for item in ui_items + motion_items + radio_items + buzz_items + channel_items + owner_items:
         apply_managed(item, args.dry_run)
 
     total = 0

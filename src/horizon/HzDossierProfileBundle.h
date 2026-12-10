@@ -1,6 +1,6 @@
 #pragma once
 
-// Allocation-free validator for the HZDP v4/v5 dossier, branding, navigation and palette bundle.
+// Allocation-free validator for the HZDP v4–v7 dossier, branding, navigation and palette bundle.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -9,12 +9,13 @@ namespace HzDossierProfileBundle {
 static const uint8_t VERSION = 5;
 static const uint8_t LEGACY_VERSION = 4;
 static const uint8_t LOGO_VERSION = 6;
+static const uint8_t MENU_ICON_VERSION = 7;
 static constexpr uint16_t LogoWidth = 113;
 static constexpr uint16_t LogoHeight = 132;
 static constexpr size_t LogoBytes = 256 * 4 + LogoWidth * LogoHeight;
 enum class LogoMode : uint8_t { Legacy, Hidden, Horizon, Custom };
 static const uint8_t MAX_THEMES = 64;
-static const size_t MAX_BYTES = 12288 + 1 + LogoBytes;
+static const size_t MAX_BYTES = 12288 + 2 + LogoBytes;
 static const uint8_t MAX_RANKS = 64;
 static const uint8_t MAX_GROUPS = 15;
 
@@ -59,6 +60,7 @@ struct Bundle {
     uint8_t defaultGroupIndex;
     bool hasPalette;
     LogoMode logoMode;
+    uint8_t menuIconSet;
     uint16_t logoOffset;
     uint8_t themeCount;
     Theme themes[MAX_THEMES];
@@ -143,7 +145,7 @@ inline bool menuIconValid(const uint8_t *data, size_t length)
 inline bool parse(const uint8_t *data, size_t length, Bundle &out)
 {
     if (!data || length < 11 || length > MAX_BYTES) return false;
-    if (memcmp(data, "HZDP", 4) != 0 || (data[4] != VERSION && data[4] != LEGACY_VERSION && data[4] != LOGO_VERSION)) return false;
+    if (memcmp(data, "HZDP", 4) != 0 || data[4] < LEGACY_VERSION || data[4] > MENU_ICON_VERSION) return false;
     const uint8_t rankCount = data[5];
     const uint8_t groupCount = data[6];
     const uint8_t profileLength = data[7];
@@ -305,15 +307,20 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
         }
     }
     if (offset > 12288) return false;
-    if (data[4] == LOGO_VERSION) {
-        if (offset >= length || data[offset] < uint8_t(LogoMode::Hidden) ||
-            data[offset] > uint8_t(LogoMode::Custom)) return false;
+    if (data[4] >= LOGO_VERSION) {
+        const uint8_t minimum = data[4] == LOGO_VERSION ? uint8_t(LogoMode::Hidden) : uint8_t(LogoMode::Legacy);
+        if (offset >= length || data[offset] < minimum || data[offset] > uint8_t(LogoMode::Custom)) return false;
         out.logoMode = static_cast<LogoMode>(data[offset++]);
         if (out.logoMode == LogoMode::Custom) {
-            if (length - offset != LogoBytes) return false;
+            const size_t iconBytes = data[4] == MENU_ICON_VERSION ? 1 : 0;
+            if (length - offset != LogoBytes + iconBytes) return false;
             out.logoOffset = static_cast<uint16_t>(offset);
             offset += LogoBytes;
         }
+    }
+    if (data[4] == MENU_ICON_VERSION) {
+        if (offset >= length || data[offset] < 1 || data[offset] > 3) return false;
+        out.menuIconSet = data[offset++];
     }
     if (offset != length || !defaultRankFound || !defaultGroupFound) return false;
     return true;

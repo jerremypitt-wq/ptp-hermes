@@ -285,6 +285,14 @@ void HorizonView::task_handler(void)
     // предыдущая попытка была менее 5 с назад, запрос остаётся pending и
     // будет отправлен из UI-задачи после окончания ограничителя.
     uint32_t nowMs = millis();
+    if (walletDiscoveryReplyAt && static_cast<int32_t>(nowMs - walletDiscoveryReplyAt) >= 0) {
+        walletDiscoveryReplyAt = 0;
+        walletPresenceGate.request();
+    }
+    if (walletPresenceGate.pending())
+        flushWalletPresence(nowMs);
+    if (ownerSyncGate.pending())
+        flushDossierOwner(nowMs);
     if (dossierBeaconGate.pending())
         flushDossierBeacon(nowMs);
     // Периодическая переозвучка чинит потерянные маяки/рассинхрон позывных.
@@ -416,6 +424,7 @@ void HorizonView::setMyInfo(uint32_t nodeNum, meshtastic_MyNodeInfo_device_id_t 
         cfg.meshNode = nodeNum;
         cfg.save(); // персист: следующая загрузка разложит историю до линка
     }
+    if (cfg.meshOwnerManaged) syncDossierOwner();
     ILOG_INFO("Horizon: my node 0x%08x", nodeNum);
     announceDossier(); // радио реально живо - представиться сети
 }
@@ -1086,6 +1095,7 @@ void HorizonView::announceDossier(void)
     // Первая попытка в этой загрузке не блокируется тем же ограничителем,
     // который предназначен только для повторных/частых объявлений.
     flushDossierBeacon(millis());
+    announceWalletPresence();
 }
 
 void HorizonView::broadcastTimeSync(void)
@@ -1183,9 +1193,87 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
     return "Проверяем доступность получателя…";
 }
 
+const char *HorizonView::walletCallsign(uint32_t node) const
+{
+    const auto &ledger = HzWallet::runtime().ledger();
+    if (node && (node == ownNode || (ledger.ready() && node == ledger.state().owner)))
+        return HorizonConfig::instance().callsign;
+    const auto *dossier = store.findDossier(node);
+    return dossier ? dossier->callsign : "";
+}
+
+bool HorizonView::isWalletRecipient(uint32_t node) const
+{
+    const auto &ledger = HzWallet::runtime().ledger();
+    return ledger.ready() && node && node != ownNode && node != ledger.state().owner &&
+           walletRecipients.contains(node, ledger.state().economy, millis());
+}
+
+std::vector<uint32_t> HorizonView::walletRecipientNodes(void) const
+{
+    std::vector<uint32_t> nodes;
+    const auto &ledger = HzWallet::runtime().ledger();
+    if (ledger.ready()) {
+        walletRecipients.visit(ledger.state().economy, millis(), [&](uint32_t node) {
+            if (node != ownNode && node != ledger.state().owner)
+                nodes.push_back(node);
+        });
+    }
+    return nodes;
+}
+
+void HorizonView::announceWalletPresence(bool discover)
+{
+    const uint32_t now = millis();
+    if (discover && lastWalletDiscoveryMs && now - lastWalletDiscoveryMs < 30000) return;
+    walletDiscoveryRequested |= discover;
+    walletPresenceGate.request();
+    flushWalletPresence(now);
+}
+
+void HorizonView::flushWalletPresence(uint32_t nowMs)
+{
+    if (!ownNode || !radioTx || !radioConnected() || !walletPresenceGate.due(nowMs, kBeaconMinIntervalMs))
+        return;
+    const auto &cfg = HorizonConfig::instance();
+    auto &wallet = HzWallet::runtime();
+    const bool ready = cfg.walletEnabled && cfg.walletAcceptPayments &&
+                       wallet.openRadio(ownNode) == HzWallet::BootResult::Ready;
+    if (!ready && !advertisedWallet && !walletDiscoveryRequested) {
+        walletPresenceGate.noteAttempt(nowMs, true);
+        return;
+    }
+    uint8_t bytes[HzWallet::kPresenceWireSize]{};
+    HzWallet::encodePresence(bytes, ready ? wallet.ledger().state().economy : 0, walletDiscoveryRequested);
+    const uint8_t hopLimit = gotLoRa && lora.hop_limit ? lora.hop_limit : 3;
+    const bool accepted = radioTx->broadcastPrivatePayload(cfg.generalCh, hopLimit, bytes, sizeof(bytes));
+    walletPresenceGate.noteAttempt(nowMs, accepted);
+    if (accepted) {
+        advertisedWallet = ready;
+        if (walletDiscoveryRequested) lastWalletDiscoveryMs = nowMs ? nowMs : 1;
+        walletDiscoveryRequested = false;
+    }
+}
+
 bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
 {
     if (handleTimeSyncPayload(payload.from, payload.bytes, payload.size)) return true;
+    uint64_t economy = 0;
+    bool discovery = false;
+    if (payload.to == UINT32_MAX && HzWallet::decodePresence(payload.bytes, payload.size, economy, discovery)) {
+        // Discovery is advisory. Transfers still require an authenticated PROBE reply.
+        if (payload.from && payload.from != ownNode && payload.from != UINT32_MAX &&
+            payload.channel == HorizonConfig::instance().generalCh) {
+            walletRecipients.observe(payload.from, economy, millis());
+            if (discovery && ownNode && !walletDiscoveryReplyAt &&
+                HorizonConfig::instance().walletEnabled && HorizonConfig::instance().walletAcceptPayments) {
+                // Spread answers out to ease contention when many wallets hear the request.
+                const uint32_t delay = 1000 + ((ownNode ^ (ownNode >> 16)) % 5000);
+                walletDiscoveryReplyAt = (millis() + delay) | 1u;
+            }
+        }
+        return true;
+    }
     if (!HorizonConfig::instance().walletEnabled || !payload.authenticated ||
         payload.to != ownNode || payload.from == ownNode || !payload.from) return false;
     return handleWalletPayload(payload);
@@ -1828,6 +1916,36 @@ void HorizonView::sendDirectMessage(uint32_t peer, const char *text)
     msgsDirty = true;
 }
 
+void HorizonView::syncDossierOwner(void)
+{
+    ownerSyncAttempts = 0;
+    ownerSyncGate.request();
+    flushDossierOwner(millis());
+}
+
+void HorizonView::flushDossierOwner(uint32_t nowMs)
+{
+    constexpr uint32_t retryMs = 5000;
+    if (!ownerSyncGate.due(nowMs, retryMs) || !ownNode || !radioConnected() || !radioTx)
+        return;
+    HzNodeInfo local;
+    if (!findNode(ownNode, local) || !local.hasContactName)
+        return; // the radio's own snapshot preserves its existing owner attributes
+    const auto &cfg = HorizonConfig::instance();
+    const auto longName = cfg.meshLongName(HorizonProfileRuntime::characterGroupTag());
+    const auto shortName = cfg.meshShortName();
+    const bool alreadyCurrent = longName == local.longName && shortName == local.shortName;
+    if (alreadyCurrent) {
+        ownerSyncGate.noteAttempt(nowMs, true);
+        return;
+    }
+    const bool queued = radioTx->configureOwnerNames(ownNode, longName.c_str(), shortName.c_str());
+    // Bound attempts even if a backend never refreshes its local snapshot.
+    if (++ownerSyncAttempts >= 4)
+        ILOG_WARN("Horizon: mesh owner update not confirmed (last queued=%u)", unsigned(queued));
+    ownerSyncGate.noteAttempt(nowMs, ownerSyncAttempts >= 4);
+}
+
 bool HorizonView::applyOwnerFromDossier(void)
 {
     if (!radioConnected() || !radioTx) {
@@ -1950,7 +2068,7 @@ void HorizonView::pushOwnerFromDossier(void)
     if (ownerPushed || ownNode == 0 || !radioTx)
         return;
     HorizonConfig &cfg = HorizonConfig::instance();
-    if (!cfg.callsign[0])
+    if (cfg.meshOwnerManaged || !cfg.callsign[0])
         return; // досье не заполнено - радио не трогаем
     const HzAutoOwnerState state = radioTx->autoOwnerState(ownNode);
     if (state == HzAutoOwnerState::AlreadyNamed) {

@@ -16,6 +16,43 @@ const HzDossierProfileBundle::Bundle *HorizonProfileRuntime::active()
     return profileInstalled ? &profile : nullptr;
 }
 
+static void checkChatInput(lv_obj_t *screen, int width)
+{
+    auto *input = lv_textarea_create(screen);
+    HorizonTheme::styleChatInput(input, 38);
+    lv_obj_set_width(input, width);
+    lv_textarea_set_placeholder_text(input, "Сообщение...");
+    lv_obj_add_state(input, LV_STATE_FOCUSED);
+    auto *label = lv_textarea_get_label(input);
+    lv_obj_update_layout(screen);
+    lv_area_t field{}, before{};
+    lv_obj_get_coords(input, &field);
+    lv_obj_get_coords(label, &before);
+    const auto *font = HorizonTheme::fontNormal();
+    assert(lv_obj_get_style_text_font(label, LV_PART_MAIN) == font);
+    assert(lv_obj_get_style_text_font(input, LV_PART_TEXTAREA_PLACEHOLDER) == font);
+    assert(before.y1 == field.y1 + lv_obj_get_style_border_width(input, LV_PART_MAIN) +
+                       lv_obj_get_style_pad_top(input, LV_PART_MAIN));
+    for (unsigned repeat = 0; repeat < 20; ++repeat) {
+        for (const char *symbol : {"Ё", "g", "Ж", "9", "y", " "}) {
+            lv_textarea_add_text(input, symbol);
+            lv_obj_update_layout(screen);
+            lv_tick_inc(20);
+            lv_anim_refr_now();
+            lv_area_t after{};
+            lv_obj_get_coords(label, &after);
+            assert(after.y1 == before.y1 && lv_obj_get_scroll_y(input) == 0);
+        }
+    }
+    lv_textarea_delete_char(input);
+    lv_textarea_set_text(input, "");
+    lv_obj_update_layout(screen);
+    lv_area_t after{};
+    lv_obj_get_coords(label, &after);
+    assert(after.y1 == before.y1 && lv_obj_get_scroll_y(input) == 0);
+    lv_obj_delete(input);
+}
+
 bool horizonIconRasterDump(uint8_t, uint8_t *, int);
 int main(int argc,char **argv){
     lv_init();
@@ -25,6 +62,14 @@ int main(int argc,char **argv){
         HorizonConfig::instance().theme=theme;
         HorizonTheme::styleScreen(screen);
         assert(HorizonTheme::fontNormal()==(theme<5 ? &ui_font_matrix_16 : &ui_font_gm_16));
+        const auto *title = HorizonTheme::chatChannelFont();
+        assert(title == (theme < 5 ? &ui_font_matrix_bold_20 : &ui_font_gm_bold_20));
+        for (uint32_t character : {0x401u, 0x416u, 0x451u, 0x41u, 0x39u}) {
+            lv_font_glyph_dsc_t glyph{};
+            assert(lv_font_get_glyph_dsc(title, &glyph, character, 0) && !glyph.is_placeholder);
+        }
+        for (int width : {192, 336, 462})
+            checkChatInput(screen, width);
         assert(lv_obj_get_style_bg_color(screen,0).red==(theme<5 ? 13 : 16));
         auto *button=lv_button_create(screen);
         HorizonTheme::styleDangerButton(button);
@@ -56,6 +101,23 @@ int main(int argc,char **argv){
                     assert(fwrite(mask.data(),1,mask.size(),file)==mask.size());fclose(file);
                 }
             }
+        }
+    }
+    for (int pixels : {22, 34}) {
+        for (auto id : {HorizonIcon::GeneralChat, HorizonIcon::SquadChat, HorizonIcon::Announce,
+                        HorizonIcon::Contacts, HorizonIcon::Chats, HorizonIcon::Dossier,
+                        HorizonIcon::Settings, HorizonIcon::Maps, HorizonIcon::Wallet}) {
+            std::vector<std::vector<uint8_t>> samples;
+            for (uint8_t style = 1; style <= 3; ++style) {
+                auto *icon = HorizonTheme::icon(screen, id, pixels, HorizonTheme::current().accent, style);
+                const auto *mask = lv_canvas_get_draw_buf(icon)->data;
+                samples.emplace_back(mask, mask + pixels * pixels);
+                unsigned visible = 0;
+                for (auto alpha : samples.back()) if (alpha >= 128) ++visible;
+                assert(visible >= unsigned(pixels * pixels / 16) && visible < unsigned(pixels * pixels * 3 / 4));
+                lv_obj_delete(icon);
+            }
+            assert(samples[0] != samples[1] && samples[0] != samples[2] && samples[1] != samples[2]);
         }
     }
     profile.hasPalette = true;

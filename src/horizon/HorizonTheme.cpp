@@ -181,7 +181,7 @@ void HorizonTheme::recolorTree(lv_obj_t *root, const HorizonPalette &old, uint8_
     const lv_style_prop_t props[] = {LV_STYLE_BG_COLOR, LV_STYLE_TEXT_COLOR,
         LV_STYLE_BORDER_COLOR, LV_STYLE_IMAGE_RECOLOR};
     const lv_part_t parts[] = {LV_PART_MAIN, LV_PART_ITEMS, LV_PART_INDICATOR,
-        LV_PART_KNOB, LV_PART_CURSOR, LV_PART_SELECTED};
+        LV_PART_KNOB, LV_PART_CURSOR, LV_PART_SELECTED, LV_PART_TEXTAREA_PLACEHOLDER};
     for (lv_part_t part : parts) {
         for (lv_style_prop_t prop : props) {
             // Only replace explicit styles. Inherited/default styles must stay
@@ -222,6 +222,10 @@ void HorizonTheme::recolorTree(lv_obj_t *root, const HorizonPalette &old, uint8_
         for (lv_part_t part : parts) {
             lv_style_value_t value;
             if (lv_obj_get_local_style_prop(root, LV_STYLE_TEXT_FONT, &value, part) == LV_STYLE_RES_FOUND) {
+                if (value.ptr == (previousTheme < 5 ? &ui_font_matrix_bold_20 : &ui_font_gm_bold_20)) {
+                    lv_obj_set_style_text_font(root, chatChannelFont(), part);
+                    continue;
+                }
                 #if HORIZON_PANEL_RGB
                 for (unsigned size : {16u, 20u, 26u, 32u}) {
 #else
@@ -279,6 +283,37 @@ void HorizonTheme::styleField(lv_obj_t *obj)
     lv_obj_set_style_bg_color(obj, gmColor(p.accent), LV_PART_CURSOR);
     lv_obj_set_style_bg_color(obj, gmColor(p.accent), LV_PART_SELECTED);
     lv_obj_set_style_text_color(obj, gmColor(p.accentText), LV_PART_SELECTED);
+}
+
+const lv_font_t *HorizonTheme::chatChannelFont(void)
+{
+    return isMatrix() ? &ui_font_matrix_bold_20 : &ui_font_gm_bold_20;
+}
+
+void HorizonTheme::styleChatInput(lv_obj_t *obj, int32_t height)
+{
+    styleField(obj);
+    lv_textarea_set_one_line(obj, true);
+    lv_obj_set_height(obj, height);
+    lv_obj_set_scroll_dir(obj, LV_DIR_HOR);
+
+    // LVGL paints the placeholder from the textarea and text from a child label.
+    // Use the same font and origin for both, with one full line inside the border.
+    const auto *font = fontNormal();
+    auto *label = lv_textarea_get_label(obj);
+    lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
+    lv_obj_set_style_text_font(obj, font, LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_text_line_space(label, 0, LV_PART_MAIN);
+    lv_obj_set_style_text_line_space(obj, 0, LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_pad_ver(label, 0, LV_PART_MAIN);
+    const unsigned size = HORIZON_PANEL_RGB ? 16 : 14;
+    const int32_t matrixHeight = lv_font_get_line_height(fontFor(0, size));
+    const int32_t hermesHeight = lv_font_get_line_height(fontFor(5, size));
+    const int32_t maxLineHeight = matrixHeight > hermesHeight ? matrixHeight : hermesHeight;
+    const int32_t room = height - maxLineHeight - 2 * lv_obj_get_style_border_width(obj, LV_PART_MAIN);
+    const int32_t padding = room > 0 ? room : 0;
+    lv_obj_set_style_pad_top(obj, padding / 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(obj, padding - padding / 2, LV_PART_MAIN);
 }
 
 void HorizonTheme::styleButton(lv_obj_t *obj, bool accent)

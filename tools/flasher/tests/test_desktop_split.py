@@ -1,6 +1,6 @@
 """Headless checks for the single Service Center desktop app and map upload worker."""
 import ast
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import queue
 import sys
@@ -81,10 +81,15 @@ class DesktopIntegration(unittest.TestCase):
         gui_tree = ast.parse((APPS / "flasher_gui.py").read_text(encoding="utf-8"))
         map_class = [node for node in gui_tree.body
                      if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and
-                     node.name in ("MapUploadWorker", "service_device", "map_transport")]
+                     node.name in ("MapUploadWorker", "service_device", "map_transport", "map_write_session")]
         transport = SimpleNamespace(upload_project=Mock(return_value="backup.bin"))
         transport_adapter = Mock(return_value=SimpleNamespace(session=nullcontext))
+        class MapPatchRejected(ValueError):
+            pass
+
         scope = {
+            "contextmanager": contextmanager,
+            "data_update": SimpleNamespace(MapPatchRejected=MapPatchRejected),
             "threading": threading,
             "sys": sys,
             "traceback": traceback,

@@ -19,6 +19,7 @@
 #define HZ_NO_LINK "no link"
 
 struct HorizonConfig {
+    bool meshOwnerManaged = false;
     char callsign[32]{};
     std::string longName = "Dossier owner", shortName = "DOS";
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
@@ -893,7 +894,12 @@ static void testOwnerAndReset()
     const meshtastic_User &out = v.adapter.owner;
     assert(std::strlen(out.long_name) == sizeof(out.long_name) - 1 && std::strlen(out.short_name) == sizeof(out.short_name) - 1);
     assert(out.hw_model == self.hw_model && out.is_licensed == self.is_licensed);
-    assert(out.id[0] == '\0' && out.public_key.size == 0 && !out.has_is_unmessagable);
+#ifdef HORIZON_PACKET_LINK
+    assert(strcmp(out.id, "HZ-DOSSIER") == 0);
+#else
+    assert(out.id[0] == '\0');
+#endif
+    assert(out.public_key.size == 0 && !out.has_is_unmessagable);
     assert(v.nodeStore.find(v.ownNode)->hasKey && std::strcmp(v.nodeStore.find(v.ownNode)->user.long_name,
                                                              "Meshtastic 0007") == 0);
     v.updateNode(v.ownNode, 255, self);

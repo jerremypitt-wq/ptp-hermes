@@ -65,6 +65,15 @@ HzTxResult GmMeshtasticController::sendPrivatePayload(uint32_t peer, uint8_t cha
                ? HzTxResult::Queued : HzTxResult::Rejected;
 }
 
+bool GmMeshtasticController::broadcastPrivatePayload(uint8_t channel, uint8_t hopLimit,
+                                                        const uint8_t *payload, size_t size)
+{
+    unsigned char buffer[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};
+    if (!payload || !size || size > sizeof(buffer)) return false;
+    memcpy(buffer, payload, size);
+    return send(kBroadcast, channel, hopLimit, 0, meshtastic_PortNum_PRIVATE_APP, false, false, buffer, size);
+}
+
 bool GmMeshtasticController::broadcastTime(uint8_t channel, uint8_t hopLimit, uint32_t epoch)
 {
     static_assert(meshtastic_Constants_DATA_PAYLOAD_LEN >= HzTimeSync::kSize, "time sync must fit in a packet");
@@ -85,6 +94,10 @@ bool GmMeshtasticController::configureOwnerNames(uint32_t node, const char *long
     if (!longName || !shortName)
         return false;
     meshtastic_User user{};
+#ifdef HORIZON_PACKET_LINK
+    // Recognized by the pinned firmware for locally authorized name updates.
+    memcpy(user.id, "HZ-DOSSIER", sizeof("HZ-DOSSIER"));
+#endif
     strncpy(user.long_name, longName, sizeof(user.long_name) - 1);
     strncpy(user.short_name, shortName, sizeof(user.short_name) - 1);
     user.hw_model = meshtastic_HardwareModel_UNSET;

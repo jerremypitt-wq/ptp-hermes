@@ -1,5 +1,7 @@
 """Portable Horizon OS profile storage for Horizon Service Center."""
 from __future__ import annotations
+
+from .menu_icons import MENU_ICON_SETS
 import copy, hashlib, json, os, re, shutil, sys, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 PROFILE_EXTENSION=".hprofile"
@@ -294,6 +296,8 @@ def validate_profile(profile: object) -> dict:
     font_family = typography.get("fontFamily", "dejavu-sans-mono")
     if not isinstance(font_family, str) or font_family not in PROFILE_FONT_FAMILIES:
         raise ProfileError("Неизвестный шрифт профиля")
+    if ui.get("menuIconSet", "legacy") not in MENU_ICON_SETS:
+        raise ProfileError("Неизвестный набор значков главного меню")
     sections=ui.get("homeSections")
     if not isinstance(sections,list) or not sections or len(sections)>32:
         raise ProfileError("В профиле должен быть от одного до 32 разделов главного меню")

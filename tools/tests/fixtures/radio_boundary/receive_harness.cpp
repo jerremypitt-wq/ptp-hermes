@@ -1,5 +1,6 @@
 // Настоящие методы HorizonView вставляются тестом между каркасом и main.
 // Нет реального контроллера, файловой системы, шифрования или радио.
+#include "horizon/HzWalletPresence.h"
 #include "horizon/HorizonMeshtasticRx.h"
 #include "horizon/HorizonTimeSync.h"
 #include "horizon/HzDossierIdentity.h"
@@ -18,6 +19,7 @@
 #define ILOG_INFO(...) ((void)0)
 #define ILOG_DEBUG(...) ((void)0)
 #define ILOG_WARN(...) do { if (false) std::printf(__VA_ARGS__); } while (0)
+static uint32_t millis() { return 1000; }
 constexpr size_t messagePayloadSize = 233;
 constexpr int c_max_channels = 8;
 constexpr uint8_t kHzSendOk = 0;
@@ -42,6 +44,7 @@ struct LogMessage {
 struct HorizonConfig {
     uint32_t dmsClearedAt = 0;
     bool walletEnabled = false;
+    bool walletAcceptPayments = true;
     uint8_t generalCh = 0;
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
@@ -202,6 +205,8 @@ public:
     void updateHopsAway(uint32_t, uint8_t);
     void updateLastHeard(uint32_t);
     void onRadioText(HzRxText &) override;
+    HzWallet::RecipientDirectory walletRecipients;
+    uint32_t walletDiscoveryReplyAt = 0;
     bool onRadioPrivatePayload(const HzRxPrivatePayload &) override;
     bool handleWalletPayload(const HzRxPrivatePayload &p) {
         return p.size == 4 && p.bytes[0] == 1;
@@ -221,6 +226,23 @@ public:
 
 int main()
 {
+    {
+        HorizonView recipient;
+        uint8_t bytes[HzWallet::kPresenceWireSize]{};
+        HzWallet::encodePresence(bytes, 22, true);
+        auto &cfg = HorizonConfig::instance();
+        cfg.walletEnabled = true;
+        assert(recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, bytes, sizeof(bytes), false}));
+        assert(recipient.walletRecipients.contains(99, 22, millis()) && recipient.walletDiscoveryReplyAt);
+        assert(recipient.onRadioPrivatePayload({98, UINT32_MAX, uint8_t(cfg.generalCh + 1), bytes, sizeof(bytes), false}));
+        assert(!recipient.walletRecipients.contains(98, 22, millis()));
+        assert(!recipient.onRadioPrivatePayload({98, recipient.ownNode, cfg.generalCh, bytes, sizeof(bytes), true}));
+        HzWallet::encodePresence(bytes, 0, false);
+        assert(recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, bytes, sizeof(bytes), false}));
+        assert(!recipient.walletRecipients.contains(99, 22, millis()));
+        cfg.walletEnabled = false;
+    }
+
     constexpr uint32_t all = 0xFFFFFFFFu;
     HorizonView view;
     HorizonUI ui;

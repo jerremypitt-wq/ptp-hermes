@@ -91,7 +91,7 @@ struct DisplayDriver {int changes=0;void setBrightness(uint8_t){++changes;}void 
 struct meshtastic_Channel {bool has_settings=false;struct {char name[12]="";} settings;};
 struct View {
     int owners=0,announces=0,refreshes=0,channels=0;DisplayDriver driver;
-    bool applyOwnerFromDossier(){++owners;return true;}void announceDossier(){++announces;}
+    void syncDossierOwner(){++owners;}void announceDossier(){++announces;}
     void rebootNode(){}void refreshGroupContacts(){++refreshes;}
     const meshtastic_Channel *radioChannel(uint8_t){return nullptr;}
     void applyChannelSettings(uint8_t,const char *,uint8_t){++channels;}
@@ -130,19 +130,18 @@ int main(){
     ui.editName=&name;ui.editCall=&call;ui.editRank=&rank;ui.editGroup=&group;
     strcpy(cfg.charName,"Old");strcpy(cfg.callsign,"OldCall");
     ui.saveDossier();assert(!strcmp(cfg.charName,"Old") && !strcmp(cfg.callsign,"OldCall"));
-    assert(cfg.rank==0 && cfg.group==0 && view.owners==0 && !ui.confirmed);
-    saveOk=true;ui.saveDossier();assert(!strcmp(cfg.charName,"New") && view.owners==0 && view.announces==1 && ui.confirmed);
-    ui.confirmed();assert(view.owners==1);
+    assert(cfg.rank==0 && cfg.group==0 && !cfg.meshOwnerManaged && view.owners==0 && !ui.confirmed);
+    saveOk=true;ui.saveDossier();
+    assert(!strcmp(cfg.charName,"New") && cfg.meshOwnerManaged && view.owners==1 && view.announces==1 && !ui.confirmed);
 
     // Character name/rank do not participate in Meshtastic owner names.
-    ui.confirmed={};name.text="Only character name";rank.value=3;
+    name.text="Only character name";rank.value=3;
     ui.saveDossier();
     assert(view.owners==1 && view.announces==2 && !ui.confirmed);
 
-    // Squad tag affects the long mesh name and therefore asks before set_owner.
+    // Changing the group tag queues an owner update without asking for a second confirmation.
     group.value=4;ui.saveDossier();
-    assert(view.owners==1 && view.announces==3 && ui.confirmed);
-    ui.confirmed();assert(view.owners==2);
+    assert(view.owners==2 && view.announces==3 && !ui.confirmed);
     saveOk=false;ui.askLanguage();ui.confirmed();assert(cfg.lang==0 && HorizonLang::active==HorizonLang::Lang::RU);
     saveOk=true;ui.askLanguage();ui.confirmed();assert(cfg.lang==1 && HorizonLang::active==HorizonLang::Lang::EN);
     Object scale;scale.value=1100;ui.setVbatScale=&scale;saveOk=false;

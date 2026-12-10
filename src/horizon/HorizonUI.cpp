@@ -1430,7 +1430,8 @@ void HorizonUI::buildMenu(void)
         lv_obj_t *g = HorizonTheme::icon(t, (action == 5 && cfg.walletEnabled) ? HorizonIcon::Wallet :
             (action == 6 ? HorizonIcon::Settings : (action == 7 ? HorizonIcon::Maps :
              (HorizonIcon::Id)(HorizonIcon::GeneralChat + action))),
-                                      m.compact ? 22 : 34, p.accent);
+                                      m.compact ? 22 : 34, p.accent,
+                                      installedProfile ? installedProfile->menuIconSet : 0);
         lv_obj_align(g, LV_ALIGN_CENTER, 0, glyphDy);
 
         lv_obj_t *l = lv_label_create(t);
@@ -1781,6 +1782,8 @@ void HorizonUI::tick(void)
         mapSyncFormRows();
     if (current == Screen::MAP)
         mapPulseTick(now);
+    if (current == Screen::WALLET_SEND)
+        updateWalletRecipients();
     if (current == Screen::WALLET && walletAvailableLabel && walletReservedLabel &&
         HzWallet::runtime().ledger().ready() &&
         walletDisplaySequence != HzWallet::runtime().ledger().state().sequence) {

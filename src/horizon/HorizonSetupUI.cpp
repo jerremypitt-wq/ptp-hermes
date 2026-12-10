@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "horizon_target.h" // целевые флаги сборки (вкус: standalone/прошивка)
 // ПТК «Горизонт» - досье персонажа и настройки.
 #ifdef HORIZON_UI
@@ -467,7 +468,10 @@ void HorizonUI::saveWalletToggle(lv_event_t *event, bool notifications)
     bool &option = notifications ? cfg.walletNotifications : cfg.walletAcceptPayments;
     const bool previous = option;
     option = lv_obj_has_state(control, LV_STATE_CHECKED);
-    if (cfg.save()) return;
+    if (cfg.save()) {
+        if (!notifications && view) view->announceWalletPresence();
+        return;
+    }
     option = previous;
     if (previous) lv_obj_add_state(control, LV_STATE_CHECKED);
     else lv_obj_remove_state(control, LV_STATE_CHECKED);
@@ -512,8 +516,10 @@ void HorizonUI::buildWalletDetail(const HzWallet::Entry &entry)
                          entry.economy == HzWallet::runtime().ledger().state().economy
                              ? HorizonConfig::instance().walletCurrency : "");
     if (entry.phase <= HzWallet::Phase::Rejected || entry.phase == HzWallet::Phase::Granted) {
-        lv_label_set_text_fmt(lv_label_create(body), "Отправитель: %08lX", (unsigned long)entry.sender);
-        lv_label_set_text_fmt(lv_label_create(body), "Получатель: %08lX", (unsigned long)entry.receiver);
+        const char *sender = view ? view->walletCallsign(entry.sender) : "";
+        const char *recipient = view ? view->walletCallsign(entry.receiver) : "";
+        lv_label_set_text_fmt(lv_label_create(body), "Отправитель: %s", *sender ? sender : gmTr("Неизвестно"));
+        lv_label_set_text_fmt(lv_label_create(body), "Получатель: %s", *recipient ? recipient : gmTr("Неизвестно"));
     }
     if (entry.phase == HzWallet::Phase::Settled) {
         char dateTime[24];
@@ -559,14 +565,10 @@ void HorizonUI::updateWalletHistory()
         const uint32_t peer = entry.sender == state.owner ? entry.receiver : entry.sender;
         const bool start = entry.phase == HzWallet::Phase::ProfileBalance;
         const char *source = start ? "Стартовый баланс" : walletPhase(entry.phase);
-        char node[12];
-        snprintf(node, sizeof(node), "%08lX", (unsigned long)peer);
         std::string name = gmTr(source);
         if (!start && peer != state.owner && entry.phase <= HzWallet::Phase::Rejected) {
-            name = node;
-            if (view) view->forEachNode([&](const HzNodeInfo &info) {
-                if (info.id == peer && info.hasContactName) name = info.longName;
-            });
+            const char *callsign = view ? view->walletCallsign(peer) : "";
+            name = *callsign ? callsign : gmTr("Неизвестно");
         }
         const auto &palette = HorizonTheme::current();
         auto *row = lv_btn_create(walletHistoryRows);
@@ -636,29 +638,46 @@ void HorizonUI::updateWalletHistory()
     }
 }
 
+void HorizonUI::updateWalletRecipients()
+{
+    if (!view || !walletRecipient || lv_dropdown_is_open(walletRecipient)) return;
+    auto peers = view->walletRecipientNodes();
+    std::vector<std::string> callsigns;
+    for (const uint32_t node : peers) {
+        std::string callsign = view->walletCallsign(node);
+        for (char &ch : callsign)
+            if (ch == '\n' || ch == '\r') ch = ' ';
+        callsigns.push_back(callsign.empty() ? gmTr("Неизвестно") : callsign);
+    }
+    std::string options = gmTr(peers.empty() ? "Нет доступных получателей" : "Выберите получателя");
+    for (size_t i = 0; i < callsigns.size(); ++i) {
+        options += "\n" + callsigns[i];
+        if (std::count(callsigns.begin(), callsigns.end(), callsigns[i]) > 1) {
+            char suffix[16];
+            snprintf(suffix, sizeof(suffix), " · %08lX", (unsigned long)peers[i]);
+            options += suffix;
+        }
+    }
+    if (walletPeers == peers && options == lv_dropdown_get_options(walletRecipient)) return;
+    const auto index = lv_dropdown_get_selected(walletRecipient);
+    const uint32_t selected = index && index <= walletPeers.size() ? walletPeers[index - 1] : 0;
+    walletPeers = std::move(peers);
+    lv_dropdown_set_options(walletRecipient, options.c_str());
+    const auto replacement = std::find(walletPeers.begin(), walletPeers.end(), selected);
+    lv_dropdown_set_selected(walletRecipient,
+                             replacement == walletPeers.end() ? 0 : replacement - walletPeers.begin() + 1);
+}
+
 void HorizonUI::buildWalletTransfer()
 {
     if (!view) return;
     auto *body = walletScreenBody(Screen::WALLET_SEND, "Отправить");
     walletBody = body;
     walletPeers.clear();
-    std::string recipients = "Выберите получателя";
-    const uint32_t owner = HzWallet::runtime().ledger().state().owner;
-    view->forEachNode([&](const HzNodeInfo &node) {
-        if (!node.id || node.id == owner || node.id == view->getMyNodeNum() ||
-            node.id == UINT32_MAX || !node.hasContactName) return;
-        char id[12];
-        snprintf(id, sizeof(id), "%08lX", (unsigned long)node.id);
-        std::string name = node.longName;
-        for (char &ch : name)
-            if (ch == '\n' || ch == '\r') ch = ' ';
-        recipients += "\n" + name + " · " + id;
-        walletPeers.push_back(node.id);
-    });
-
     walletRecipient = lv_dropdown_create(body);
     lv_obj_set_width(walletRecipient, lv_pct(100));
-    lv_dropdown_set_options(walletRecipient, recipients.c_str());
+    updateWalletRecipients();
+    view->announceWalletPresence(true);
     styleDropdownList(walletRecipient);
     const auto addField = [&](const char *placeholder, uint32_t maxLength) {
         auto *input = lv_textarea_create(body);
@@ -706,6 +725,10 @@ void HorizonUI::buildWalletTransfer()
         const auto confirm = [self, peer = self->walletPeers[selected - 1], amount, comment]() {
             self->askPin("PIN для подтверждения", nullptr, true,
                          [self, peer, amount, comment](const std::string &pin) {
+                if (!self->view->isWalletRecipient(peer)) {
+                    self->toast("Получатель недоступен. Перевод не начат");
+                    return;
+                }
                 bool queued = false;
                 const char *status = self->view->requestWalletTransfer(peer, amount, pin.c_str(), comment, queued);
                 if (queued) {
@@ -976,7 +999,7 @@ void HorizonUI::saveDossier(void)
         return;
     }
 
-    // Перезапуск Meshtastic нужен только если изменится реальное mesh-имя.
+    // Сетевое имя меняется при изменении позывного или тега группы.
     // Имя персонажа и ранг не входят ни в long_name, ни в short_name.
     const std::string oldMeshLongName = cfg.meshLongName(HorizonProfileRuntime::characterGroupTag());
     const std::string oldMeshShortName = cfg.meshShortName();
@@ -995,7 +1018,10 @@ void HorizonUI::saveDossier(void)
     cfg.characterGroupId = newGroup.id;
     const bool meshOwnerChanged = oldMeshLongName != cfg.meshLongName(HorizonProfileRuntime::characterGroupTag()) ||
                                   oldMeshShortName != cfg.meshShortName();
+    const bool oldMeshOwnerManaged = cfg.meshOwnerManaged;
+    cfg.meshOwnerManaged |= meshOwnerChanged;
     if (!cfg.save()) {
+        cfg.meshOwnerManaged = oldMeshOwnerManaged;
         memcpy(cfg.charName, oldName, sizeof(oldName));
         memcpy(cfg.callsign, oldCall, sizeof(oldCall));
         cfg.rank = oldRank;
@@ -1006,30 +1032,11 @@ void HorizonUI::saveDossier(void)
         return;
     }
 
-    // Маяк досье не должен ждать set_owner: сначала ставим его в очередь.
-    // Если ограничитель занят, HorizonView оставит его ожидающим и повторит.
+    if (meshOwnerChanged)
+        view->syncDossierOwner();
     view->announceDossier();
-    if (!meshOwnerChanged) {
-        toast("Досье сохранено");
-        showDossier();
-        return;
-    }
-
-    // set_owner сам планирует перезапуск встроенного Meshtastic. Не отправлять
-    // следом requestReboot: это была вторая, немедленная команда из лога 2.9.3.
-    askConfirm("Досье сохранено. Изменится имя узла Meshtastic. Отправить обновление? Радиостек может перезапустить прибор.",
-               "Обновить имя", [this]() {
-                   if (view->applyOwnerFromDossier()) {
-                       toast("Команда принята. Перезапуск выполняет Meshtastic.");
-                   } else {
-                       toast("Не удалось отправить обновление имени.");
-                       showDossier();
-                   }
-               },
-               [this]() {
-                   toast("Досье сохранено. Имя узла Meshtastic оставлено прежним.");
-                   showDossier();
-               });
+    toast("Досье сохранено");
+    showDossier();
 }
 
 // ---------------- настройки: список ----------------

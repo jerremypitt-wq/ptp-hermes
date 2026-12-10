@@ -233,6 +233,7 @@ class HorizonUI
     void buildWalletDetail(const HzWallet::Entry &entry);
     void setUserPin(std::function<void()> onSaved);
     void updateWalletHistory();
+    void updateWalletRecipients();
     void updateWalletBalance();
     void saveWalletToggle(lv_event_t *event, bool notifications);
     lv_obj_t *walletBody = nullptr;

@@ -520,10 +520,27 @@ void handleCommand(void)
     if (!pendingDeviceSettings.empty()) return;
 #endif
     if (!strcmp(commandLine, "HZSC/1 INFO")) {
-        char response[128];
-        snprintf(response, sizeof(response), "HZSC/1 INFO panel=%s version=%s node=%08lx\n",
-                 servicePanel, serviceVersion,
-                 static_cast<unsigned long>(HorizonConfig::instance().meshNode));
+        const auto &settings = HorizonConfig::instance();
+        const auto *installed = HorizonProfileRuntime::active();
+        const char *profile = installed ? installed->profileId :
+                              settings.legacyHermesGroups ? "builtin.hermes" : "builtin.horizon";
+        uint32_t node = settings.meshNode;
+        char key[65]{};
+#ifdef HORIZON_PACKET_LINK
+        node = nodeDB ? nodeDB->getNodeNum() : 0;
+        const auto &publicKey = config.security.public_key;
+        if (node && node != UINT32_MAX && publicKey.size == 32) {
+            constexpr char hex[] = "0123456789abcdef";
+            for (size_t i = 0; i < publicKey.size; ++i) {
+                key[2 * i] = hex[publicKey.bytes[i] >> 4];
+                key[2 * i + 1] = hex[publicKey.bytes[i] & 15];
+            }
+        }
+#endif
+        char response[256];
+        snprintf(response, sizeof(response), "HZSC/1 INFO panel=%s version=%s node=%08lx profile=%s%s%s\n",
+                 servicePanel, serviceVersion, static_cast<unsigned long>(node),
+                 profile, key[0] ? " mesh_key=" : "", key);
         writeLine(response);
         return;
     }

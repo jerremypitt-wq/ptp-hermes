@@ -4,8 +4,11 @@ Both firmware flashing and map deployment use the same stdout bridge, worker
 lifecycle, exception reporting and GUI queue contract:
     ("log", text), ("stage", text), ("progress", value), ("done", ok, message)
 """
+import hashlib
+import re
 import sys
 import threading
+import time
 import traceback
 
 
@@ -59,7 +62,7 @@ def enter_uart_download(port, expected_panel, *, probe=None, request=None):
         raise ValueError("ПДА не ответил по USB-C. Для пустой платы или старой прошивки войди через BOOT+RESET и выбери ручной режим.")
     if info["panel"] != expected_panel:
         raise ValueError("ПДА сообщил другую модель панели. Запись запрещена.")
-    if not (request or request_rom_download)(port):
+    if not (request or request_rom_download)(port, expected=info):
         raise ValueError("ПДА не подтвердил переход в загрузчик через USB-C.")
     return True
 
@@ -121,40 +124,57 @@ def _open_usb_service_port(port):
     return link
 
 
-def probe_device_info(port, timeout=1.5):
-    """Read the panel/version identity exposed by the running Horizon service."""
-    import time
+def _read_device_info(link, timeout):
+    link.write(b"HZSC/1 INFO\n")
+    link.flush()
+    deadline = time.monotonic() + max(0.2, float(timeout))
+    while time.monotonic() < deadline:
+        line = link.readline().decode("ascii", errors="ignore").strip()
+        if not line.startswith("HZSC/1 INFO "):
+            continue
+        fields = {}
+        for item in line[len("HZSC/1 INFO "):].split():
+            if "=" in item:
+                key, value = item.split("=", 1)
+                fields[key] = value
+        public_key = fields.pop("mesh_key", "")
+        fields.pop("fingerprint", None)
+        if re.fullmatch(r"[a-fA-F0-9]{64}", public_key) and int(public_key, 16):
+            fields["fingerprint"] = hashlib.sha256(bytes.fromhex(public_key)).hexdigest()
+        if fields.get("panel") in {"35", "50"} and fields.get("version"):
+            return fields
+        return None
+    return None
 
+
+def _verify_connected_device(link, expected, timeout):
+    if expected is None:
+        return
+    actual = _read_device_info(link, timeout)
+    if not actual:
+        raise ServiceRejected("Подтверждённый ПДА перестал отвечать. Подключи его и повтори операцию.")
+    keys = ("panel", "version", "fingerprint" if expected.get("fingerprint") else "node")
+    if any(expected.get(key) and actual.get(key) != expected[key] for key in keys):
+        raise ServiceRejected("На выбранном порту ответил другой ПДА. Выбери нужное устройство заново.")
+
+
+def probe_device_info(port, timeout=1.5):
+    """Read the running firmware's identity from the chosen USB port."""
     link = _open_usb_service_port(port)
     try:
         link.reset_input_buffer()
-        link.write(b"HZSC/1 INFO\n")
-        link.flush()
-        deadline = time.monotonic() + max(0.2, float(timeout))
-        while time.monotonic() < deadline:
-            line = link.readline().decode("ascii", errors="ignore").strip()
-            if not line.startswith("HZSC/1 INFO "):
-                continue
-            fields = {}
-            for item in line[len("HZSC/1 INFO "):].split():
-                if "=" in item:
-                    key, value = item.split("=", 1)
-                    fields[key] = value
-            if fields.get("panel") in {"35", "50"} and fields.get("version"):
-                return fields
-            return None
-        return None
+        return _read_device_info(link, timeout)
     finally:
         link.close()
 
 
-def request_rom_download(port, timeout=2.5):
-    """Ask the running firmware to enter ESP32-S3 ROM download mode over USB J2."""
-    import time
+def request_rom_download(port, timeout=2.5, *, expected=None):
+    """Ask the confirmed device to enter ESP32-S3 ROM download mode."""
 
     link = _open_usb_service_port(port)
     try:
         link.reset_input_buffer()
+        _verify_connected_device(link, expected, timeout)
         link.write(b"HZSC/1 BOOT\n")
         link.flush()
         deadline = time.monotonic() + max(0.5, float(timeout))
@@ -240,13 +260,12 @@ def apply_wallet_enabled(port, enabled, timeout=15.0, *, currency_label=None):
     return False
 
 
-def _send_service_frames(port, frames, reply_group, timeout):
-    import time
-
+def _send_service_frames(port, frames, reply_group, timeout, *, expected=None):
     prefix = f"HZSC/1 {reply_group} ".encode("ascii")
     link = _open_usb_service_port(port)
     try:
         link.reset_input_buffer()
+        _verify_connected_device(link, expected, timeout)
         for index, frame in enumerate(frames):
             link.write(frame)
             link.flush()
@@ -284,7 +303,7 @@ def _send_service_frames(port, frames, reply_group, timeout):
         link.close()
 
 
-def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *, bundle=None):
+def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *, bundle=None, expected=None):
     """Apply the portable profile without changing character, channels or funds."""
     from .horizon_profiles import validate_wallet_currency
 
@@ -295,7 +314,7 @@ def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *,
     fields = ",".join(map(str, values))
     settings = f"{fields} {int(enabled)} ".encode("ascii") + currency + b"\n"
     if bundle is None:
-        return _send_service_frames(port, [b"HZSC/1 PROFILE " + settings], "PROFILE", timeout)
+        return _send_service_frames(port, [b"HZSC/1 PROFILE " + settings], "PROFILE", timeout, expected=expected)
 
     from .profile_bundle import MAX_BUNDLE_BYTES, bundle_crc32
 
@@ -306,7 +325,7 @@ def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *,
         chunk = bundle[offset:offset + 100].hex()
         frames.append(f"HZSC/1 HZDP_CHUNK {offset} {chunk}\n".encode("ascii"))
     frames.append(b"HZSC/1 HZDP_COMMIT 0 " + settings)
-    return _send_service_frames(port, frames, "PROFILE", timeout)
+    return _send_service_frames(port, frames, "PROFILE", timeout, expected=expected)
 
 
 def _device_text(text, label, *, allow_empty=False):
@@ -358,5 +377,5 @@ def device_configuration_command(callsign, name, rank_id, group_id, channels, *,
     return ("HZSC/1 DEVICE_COMMIT " + " ".join(fields) + "\n").encode("ascii")
 
 
-def apply_device_configuration(port, command, timeout=8.0):
-    return _send_service_frames(port, [command], "DEVICE", timeout)
+def apply_device_configuration(port, command, timeout=8.0, *, expected=None):
+    return _send_service_frames(port, [command], "DEVICE", timeout, expected=expected)

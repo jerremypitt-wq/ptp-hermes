@@ -99,7 +99,7 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertTrue(device_service.enter_uart_download(
             "COM3", "50", probe=Mock(return_value={"panel": "50"}), request=request,
         ))
-        request.assert_called_once_with("COM3")
+        request.assert_called_once_with("COM3", expected={"panel": "50"})
 
     def test_foreign_wallet_refusal_has_actionable_message(self):
         class WrongOwnerSerial(FakeSerial):
@@ -110,6 +110,29 @@ class UsbServiceHandshake(unittest.TestCase):
         with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=WrongOwnerSerial)}):
             with self.assertRaisesRegex(device_service.ServiceRejected, "Принадлежность кошелька"):
                 device_service.apply_device_configuration("COM3", b"test")
+
+    def test_device_write_checks_the_fingerprint_on_the_open_port(self):
+        class IdentifiedSerial(FakeSerial):
+            def write(self, data):
+                if data == b"HZSC/1 INFO\n":
+                    self.writes.append(data)
+                    self.lines.append(b"HZSC/1 INFO panel=50 version=2.9.8 node=12345678 " +
+                                      b"profile=builtin.horizon mesh_key=" + b"ab" * 32 + CRLF)
+                    return len(data)
+                return super().write(data)
+
+        with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=IdentifiedSerial)}):
+            expected = device_service.probe_device_info("COM3")
+            self.assertEqual(expected["profile"], "builtin.horizon")
+            self.assertEqual(len(expected["fingerprint"]), 64)
+            self.assertNotIn("mesh_key", expected)
+            command = b"HZSC/1 DEVICE_COMMIT fixture\n"
+            different = dict(expected, fingerprint="f" * 64)
+            with self.assertRaisesRegex(device_service.ServiceRejected, "другой ПДА"):
+                device_service.apply_device_configuration("COM3", command, expected=different)
+            self.assertEqual(FakeSerial.instances[-1].writes, [b"HZSC/1 INFO\n"])
+            self.assertEqual(device_service.apply_device_configuration("COM3", command, expected=expected), 3)
+            self.assertEqual(FakeSerial.instances[-1].writes, [b"HZSC/1 INFO\n", command])
 
     def test_probe_device_info_uses_usb_service_without_reset_lines(self):
         with patch.dict(sys.modules, {"serial": self.module}):

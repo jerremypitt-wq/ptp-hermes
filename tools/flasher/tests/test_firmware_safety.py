@@ -684,7 +684,11 @@ class FirmwareSafety(unittest.TestCase):
             events, manifest, "COM3 [1A86:7522] USB-SERIAL CH340K", "921600",
             True, False, write_layout=True, manual_boot=True,
         )
-        with patch.object(flasher_gui, "probe_device_info", return_value={"panel": "50", "version": "2.9.8"}):
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        esptool = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                        run_stub=Mock(return_value=chip), reset_chip=Mock())
+        with patch.dict(sys.modules, {"esptool": esptool}), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "50", "version": "2.9.8"}):
             with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                 worker.start()
                 worker.join(timeout=10)
@@ -693,7 +697,26 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("--erase-all", self.calls[0])
         self.assertIn("write-flash", self.calls[0])
         self.assertEqual(self.calls[0][self.calls[0].index("--before") + 1], "no-reset")
-        self.assertEqual(self.calls[0][self.calls[0].index("--after") + 1], "watchdog-reset")
+        self.assertEqual(self.calls[0][self.calls[0].index("--after") + 1], "no-reset-stub")
+        esptool.detect_chip.assert_called_once_with("COM3", baud=115200, connect_mode="no-reset")
+        esptool.reset_chip.assert_called_once_with(chip, "watchdog-reset")
+
+    def test_5_inch_factory_write_failure_leaves_rom_session_for_recovery(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        manifest["panel"] = "50"
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        esptool = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                        run_stub=Mock(return_value=chip), reset_chip=Mock())
+        with patch.dict(sys.modules, {"esptool": esptool}):
+            with patch.object(flasher, "run_esptool", return_value=(2, "flash write failed")) as run:
+                with self.assertRaisesRegex(RuntimeError, "flash write failed"):
+                    flasher.program_firmware(manifest, "COM3", 921600, False, True, True,
+                                             port_vid=0x1A86, preentered_download=True)
+        run.assert_called_once()
+        self.assertIn("--erase-all", run.call_args.args[0])
+        esptool.reset_chip.assert_not_called()
+        chip._port.close.assert_called_once()
 
     def test_5_inch_update_keeps_partition_read_and_write_in_one_stub(self):
         manifest, error = flasher.load_manifest(self.root)

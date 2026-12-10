@@ -43,6 +43,9 @@ struct HorizonConfig {
     char callsign[40] = "Author";
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
+namespace HorizonProfileRuntime {
+uint8_t characterPermissionRank() { return HorizonConfig::instance().rank; }
+}
 struct GmMapUi {
     uint8_t tab = 0, formDestFirst = 0;
     bool fType[5] = {true, true, true, true, true}, fShared = true, fPriv = true;

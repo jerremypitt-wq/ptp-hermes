@@ -666,6 +666,10 @@ def program_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
         if writing:
             writing()
         argv = build_write_argv(m, port, baud, skip_fs, write_layout, initial_no_reset, erase_all=erase_all)
+        if transport is None and uart_board:
+            transport = stack.enter_context(EspToolTransport(
+                api, m, port, baud, port_vid, keep_uart_session=True,
+            ).session())
         if transport is None:
             return run_esptool(argv)
         # Raise on a failed write inside the session so it closes without

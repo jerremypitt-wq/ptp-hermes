@@ -280,3 +280,17 @@ The desktop host opens the native USB port with DTR/RTS disabled, sends the line
 Not implemented yet: protocol negotiation/version capability response, framed payloads, sequence/request IDs, CRC, bounded diagnostic/log streams, GET_DIAGNOSTICS, GET_PARTITIONS, GET_LOG, full profile transfer/application, OTA begin/data/finish, rollback state, authenticated recovery authorization and explicit device-side operation status. The current line protocol is not a general-purpose update protocol and must not be described as complete diagnostics or safe-recovery support.
 
 Next protocol stage should introduce a versioned, bounded frame format and host simulator/tests before enabling new firmware commands. Preserve NVS/LittleFS on normal updates; destructive recovery must remain a separate explicit operation with a device/board compatibility check.
+
+## USB identity and the dossier catalog — 2026-12-10
+
+The running HZSC/1 device reports its applied profile and may return the
+32-byte **public** Meshtastic key as hexadecimal in `INFO`. The Service Center
+derives its SHA-256 fingerprint, displays it in Overview and rechecks the
+selected device on the open serial connection before writing a profile,
+provisioning a character or asking the device to enter ROM for a map update.
+Older devices still report panel/version and may report a node number.
+The host compares the fields the selected device actually supplied.
+
+This identifies the USB target. Authorization of network actions still depends
+on the separately verified MeshPacket signature and organizer grant.
+[Game authorization protocol](GAME_AUTHORIZATION_PROTOCOL.md)

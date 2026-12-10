@@ -103,7 +103,7 @@ def service_device(port, vid):
 
 def map_transport(manifest, port, baud, vid, info=None):
     info = info or service_device(port, vid)
-    if not request_rom_download(port):
+    if not request_rom_download(port, expected=info):
         raise ValueError("ПДА не подтвердил переход в загрузчик. Данные не записаны.")
     config = dict(manifest, _reset_modes=("no-reset", "watchdog-reset"))
     transport = EspToolTransport(flasher, config, port, baud, vid,
@@ -255,18 +255,20 @@ class FlashWorker(DeviceWorker):
 
 
 class ProfileTransferWorker(DeviceWorker):
-    def __init__(self, events, port, profile, masks, bundle):
+    def __init__(self, events, port, profile, masks, bundle, expected):
         super().__init__(events)
         self.port = port
         self.profile = profile
         self.masks = masks
         self.bundle = bundle
+        self.expected = expected
 
     def go(self):
         self.q.put(("stage", "Перенос профиля по USB…"))
         wallet = self.profile["wallet"]
         restart = apply_profile_settings(
-            self.port, self.masks, wallet["enabled"], wallet["currencyLabel"], bundle=self.bundle,
+            self.port, self.masks, wallet["enabled"], wallet["currencyLabel"],
+            bundle=self.bundle, expected=self.expected,
         )
         if restart:
             self.q.put(("profile_restart", restart))
@@ -276,14 +278,15 @@ class ProfileTransferWorker(DeviceWorker):
 
 
 class DeviceSetupWorker(DeviceWorker):
-    def __init__(self, events, port, command):
+    def __init__(self, events, port, command, expected):
         super().__init__(events)
         self.port = port
         self.command = command
+        self.expected = expected
 
     def go(self):
         self.q.put(("stage", "Настройка персонажа по USB…"))
-        restart = apply_device_configuration(self.port, self.command)
+        restart = apply_device_configuration(self.port, self.command, expected=self.expected)
         if restart:
             self.q.put(("profile_restart", restart))
             time.sleep(restart + 0.25)
@@ -656,7 +659,7 @@ class App(tk.Tk):
                 auto_pick, selected_port_vid,
             )
             self._stop_usb_monitor()
-            service_device(port, vid)
+            expected = service_device(port, vid)
             text = self.device_balance_var.get().strip()
             if text and not re.fullmatch(r"[0-9]{1,19}", text):
                 raise ValueError("Баланс должен быть целым неотрицательным числом.")
@@ -669,7 +672,8 @@ class App(tk.Tk):
             )
             radio = tuple((name.get().strip(), None if key.get() == CHANNEL_KEYS[-1]
                            else CHANNEL_KEYS.index(key.get())) for name, key in self.device_radio)
-            key = (port, values, balance, radio)
+            identity = expected.get("fingerprint") or expected.get("node")
+            key = (port, identity, values, balance, radio)
             previous = getattr(self, "_pending_device_setup", None)
             operation_id = previous[1] if previous and previous[0] == key else uuid4().hex
             command = device_configuration_command(*values, balance=balance,
@@ -688,7 +692,7 @@ class App(tk.Tk):
             return
         self._pending_device_setup = (key, operation_id)
         self._set_busy(True)
-        self.worker = DeviceSetupWorker(self.q, port, command)
+        self.worker = DeviceSetupWorker(self.q, port, command, expected)
         self.worker.start()
 
     def _build_diagnostics_page(self):
@@ -2189,13 +2193,13 @@ class App(tk.Tk):
                 auto_pick, selected_port_vid,
             )
             self._stop_usb_monitor()
-            service_device(port, vid)
+            expected = service_device(port, vid)
         except (OSError, ValueError, ProfileError) as error:
             messagebox.showerror("Перенос профиля", str(error), parent=self)
             return
         self._set_busy(True)
         masks = self._profile_rank_permission_masks()
-        self.worker = ProfileTransferWorker(self.q, port, profile, masks, bundle)
+        self.worker = ProfileTransferWorker(self.q, port, profile, masks, bundle, expected)
         self.worker.start()
 
     def _profile_export(self):
@@ -2354,6 +2358,12 @@ class App(tk.Tk):
                     node = self.device_info.get("node", "")
                     if re.fullmatch(r"[a-fA-F0-9]{8}", node) and int(node, 16):
                         description += f"\nУзел радиосети: {node.upper()}"
+                    profile = self.device_info.get("profile", "")
+                    if re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,95}", profile):
+                        description += f"\nПрофиль на ПДА: {profile}"
+                    fingerprint = self.device_info.get("fingerprint")
+                    if fingerprint:
+                        description += f"\nОтпечаток ключа: {fingerprint}"
                     self.overview_device.set(description)
         except Exception:
             self.device_info = None

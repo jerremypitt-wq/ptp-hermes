@@ -104,7 +104,7 @@ class DesktopIntegration(unittest.TestCase):
         worker.join(timeout=5)
         self.assertFalse(worker.is_alive())
         self.assertEqual(project.panel, "35")
-        scope["request_rom_download"].assert_called_once_with("COM7")
+        scope["request_rom_download"].assert_called_once_with("COM7", expected={"panel": "35"})
         self.assertEqual(transport.upload_project.call_args.args, (project, "COM7", 921600))
         self.assertEqual(transport.upload_project.call_args.kwargs["vid_hint"], 0x303A)
         self.assertIs(transport.upload_project.call_args.kwargs["transport"],

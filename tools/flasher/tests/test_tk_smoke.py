@@ -97,6 +97,14 @@ class TkSmoke(unittest.TestCase):
             self.assertEqual(app.map_editor.winfo_toplevel(), app)
             app.show_page("maps")
             editor = app.map_editor
+            self.assertIsNotNone(editor.upload_zip_btn)
+            with patch.object(flasher_gui.filedialog, "askopenfilename", return_value="") as choose:
+                editor.upload_zip_btn.invoke()
+                choose.assert_called_once()
+            editor.set_busy(True)
+            self.assertTrue(editor.upload_zip_btn.instate(["disabled"]))
+            editor.set_busy(False)
+            self.assertFalse(editor.upload_zip_btn.instate(["disabled"]))
             self.assertEqual(editor.listbox.cget("background"), "#10171d")
             gui_smoke.run(app)
         finally:

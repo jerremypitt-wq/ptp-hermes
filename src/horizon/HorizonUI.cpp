@@ -887,6 +887,10 @@ const char *kbdLongAlt(const char *key)
 
 void HorizonUI::kbdShow(lv_obj_t *ta)
 {
+    if (ta && kbdTarget != ta) {
+        kbdCaps = false;
+        kbdShift = (ta == editName || ta == editCall || ta == chatInput) && !lv_textarea_get_text(ta)[0];
+    }
     kbdTarget = ta;
     if (kbd && lv_obj_is_valid(kbd)) {
         lv_obj_remove_flag(kbd, LV_OBJ_FLAG_HIDDEN);
@@ -905,8 +909,8 @@ void HorizonUI::kbdShow(lv_obj_t *ta)
         lv_obj_set_size(kbd, lv_pct(100), kh);
         // Клавиатура занимает всю ширину. В чате строка ввода остаётся под ней.
         lv_obj_align(kbd, LV_ALIGN_BOTTOM_LEFT, 0, current == Screen::CHAT ? -gInputH() : 0);
-        kbdSetLayout(kbdLayout);
     }
+    kbdSetLayout(kbdLayout);
     // В чате сжать список сообщений
     if (current == Screen::CHAT && chatList && lv_obj_is_valid(chatList)) {
         int16_t kh = (int16_t)lv_obj_get_height(kbd);
@@ -915,7 +919,6 @@ void HorizonUI::kbdShow(lv_obj_t *ta)
         lv_obj_set_size(chatList, W() - chatPaneX(), H() - top - gInputH() - kh - 4);
     }
     if (current == Screen::WALLET_SEND && walletBody && lv_obj_is_valid(walletBody)) {
-        kbdSetLayout(kbdLayout);
         lv_obj_update_layout(kbd);
         const int16_t top = gStatusH() + gHeaderH() + 2;
         lv_obj_set_height(walletBody, H() - top - lv_obj_get_height(kbd) - 2);
@@ -1632,6 +1635,7 @@ void HorizonUI::cbBack(lv_event_t *e)
         break;
     case Screen::SET_MASTER:
     case Screen::SET_DISPLAY:
+    case Screen::SET_LOCK:
     case Screen::SET_ABOUT:
     case Screen::SET_TIME:
     case Screen::SET_SOUND:

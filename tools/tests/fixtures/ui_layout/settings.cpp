@@ -23,7 +23,7 @@ struct HorizonTheme {
     static const lv_font_t *fontNormal(){return &lv_font_montserrat_14;}
 };
 struct ToolView { bool scan=false,trace=false; void stopScan(){scan=false;} void stopTrace(){trace=false;} };
-struct HorizonConfig { bool succeeds=true,silent=false,lockEnabled=false,walletEnabled=false; uint16_t lockTimeoutSec=300; int saves=0; uint8_t profileTheme=0,theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static HorizonConfig &instance(){static HorizonConfig c;return c;} };
+struct HorizonConfig { bool succeeds=true,silent=false,lockEnabled=false,walletEnabled=false; uint16_t lockTimeoutSec=300; char userPin[5]=""; int saves=0; uint8_t profileTheme=0,theme=0,soundSet=0,orientation=0; uint16_t timeoutSec=60; bool save(){++saves;return succeeds;} uint8_t brand=0; static HorizonConfig &instance(){static HorizonConfig c;return c;} };
 struct HorizonBrand { enum class Id { A }; static const char *title(Id){return "brand";} };
 namespace HorizonProfileRuntime {
 struct Bundle { uint8_t themeCount; };
@@ -38,8 +38,8 @@ public:
 // @ENUMS@
     int width=800,height=480; int W(){return width;} int H(){return height;}
     bool isPortrait(){return height>width;}
-    Screen current=Screen::SETTINGS; bool chatIsChannel=false,kbdCaps=false; int kbdLayout=0;
-    lv_obj_t *chatList=nullptr;
+    Screen current=Screen::SETTINGS; bool chatIsChannel=false,kbdCaps=false,kbdShift=false; int kbdLayout=0;
+    lv_obj_t *chatList=nullptr,*chatInput=nullptr,*editName=nullptr,*editCall=nullptr;
     int16_t chatPaneX() const; void kbdShow(lv_obj_t *); void kbdHide();
     void kbdSetLayout(int){}
     lv_obj_t *scr=nullptr;
@@ -262,7 +262,15 @@ int main(){
                 assert(lv_obj_get_x(ui.chatList)==x);
                 assert(lv_obj_get_width(ui.chatList)==ui.width-x);
             }
-            lv_obj_clean(ui.scr);ui.kbd=ui.chatList=nullptr;
+            ui.chatInput = lv_textarea_create(ui.scr);
+            ui.kbdShow(ui.chatInput);
+            assert(ui.kbdShift);
+            lv_textarea_set_text(ui.chatInput, "Draft");
+            ui.kbdHide();
+            ui.kbdShow(ui.chatInput);
+            assert(!ui.kbdShift && !strcmp(lv_textarea_get_text(ui.chatInput), "Draft"));
+            ui.kbdHide();
+            lv_obj_clean(ui.scr);ui.kbd=ui.chatList=ui.chatInput=nullptr;
         }
     }
     lv_display_delete(display);lv_deinit();

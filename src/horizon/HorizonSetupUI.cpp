@@ -292,6 +292,9 @@ void HorizonUI::cbRow(lv_event_t *e)
     case 8:
         if (HorizonConfig::instance().walletEnabled) self->settingsOpen(SetSel::DOSSIER);
         break;
+    case 9:
+        self->settingsOpen(SetSel::LOCK);
+        break;
     default:
         break;
     }
@@ -1050,6 +1053,7 @@ const SetItem kSetItems[] = {
     {HorizonUI::SetSel::TIME, "Время"},
     {HorizonUI::SetSel::SOUND, "Звук"},
     {HorizonUI::SetSel::DOSSIER, "Досье"},
+    {HorizonUI::SetSel::LOCK, "Безопасность"},
     {HorizonUI::SetSel::MASTER, "Мастер"},
     {HorizonUI::SetSel::ABOUT, "О приборе"},
 };
@@ -1059,7 +1063,6 @@ const SetItem kMasterItems[] = {
     {HorizonUI::SetSel::DEVICE, "Устройство"},
     {HorizonUI::SetSel::BATTERY, "Батарея"},
     {HorizonUI::SetSel::PIN, "Мастер-PIN"},
-    {HorizonUI::SetSel::LOCK, "Блокировка экрана"},
     {HorizonUI::SetSel::TOOLS, "Инструменты Mesh"},
     {HorizonUI::SetSel::RESET, "Сброс"},
 };
@@ -1071,7 +1074,6 @@ int setItemIndex(HorizonUI::SetSel sel)
     // меню подсвечен их родитель - так видно, откуда пришёл.
     if (sel == HorizonUI::SetSel::CHANNELS || sel == HorizonUI::SetSel::DEVICE || sel == HorizonUI::SetSel::BATTERY ||
         sel == HorizonUI::SetSel::PIN || sel == HorizonUI::SetSel::RESET || sel == HorizonUI::SetSel::TOOLS ||
-        sel == HorizonUI::SetSel::LOCK ||
         sel == HorizonUI::SetSel::CHANNEL_DETAIL)
         sel = HorizonUI::SetSel::MASTER;
     for (int i = 0; i < kSetItemCount; i++) {
@@ -1203,6 +1205,7 @@ void HorizonUI::cbSetNav(lv_event_t *e)
 void HorizonUI::setNavPrev(void)
 {
     switch (setSel) {
+    case SetSel::LOCK:
     case SetSel::DOSSIER:
         buildSettings();
         return;
@@ -1216,7 +1219,6 @@ void HorizonUI::setNavPrev(void)
     case SetSel::DEVICE:
     case SetSel::BATTERY:
     case SetSel::PIN:
-    case SetSel::LOCK:
     case SetSel::RESET:
     case SetSel::TOOLS:
         settingsOpen(SetSel::MASTER);
@@ -1388,7 +1390,7 @@ void HorizonUI::settingsOpen(SetSel sel)
             return;
         case SetSel::LOCK:
             if (screenFor(SetSel::LOCK) != Screen::SETTINGS)
-                openSetScreen(SetSel::LOCK, "Блокировка", "PIN и таймаут блокировки");
+                openSetScreen(SetSel::LOCK, "Безопасность", "PIN и таймаут блокировки");
             buildSetLock();
             return;
         case SetSel::MASTER:
@@ -1526,6 +1528,7 @@ void HorizonUI::buildSettings(void)
         rowButton(body, "Время", timesub, 1);
         rowButton(body, "Звук", cfg.silent ? "Бесшумный режим" : "Звук включён", 2);
         if (cfg.walletEnabled) rowButton(body, "Досье", "Персонаж игрока", 8);
+        rowButton(body, "Безопасность", "PIN и таймаут блокировки", 9);
         rowButton(body, "Мастер", "Каналы, радио, сброс (PIN)", 5);
         rowButton(body, "О приборе", "Версия и состояние", 3);
         return;
@@ -1642,9 +1645,6 @@ void HorizonUI::cbMasterRow(lv_event_t *e)
     case 6:
         self->settingsOpen(SetSel::BATTERY);
         break;
-    case 7:
-        self->settingsOpen(SetSel::LOCK);
-        break;
     default:
         break;
     }
@@ -1673,18 +1673,17 @@ void HorizonUI::buildSetMaster(void)
     char vbsub[32] = "замер не найден";
     if (view->batteryMv() > 0)
         gsnprintf(vbsub, sizeof(vbsub), "%d.%02d В", view->batteryMv() / 1000, (view->batteryMv() % 1000) / 10);
-    MRow rows[8] = {
+    const MRow rows[] = {
         {"Каналы чатов", chsub, 0},
         {"Устройство (LoRa)", "Регион, пресет, роль, радиомолчание", 1},
         {"Батарея", vbsub, 6},
         {"Инструменты Mesh", "Детектор, сканер, маршрут", 2},
         {"Мастер-пароль", "Смена PIN", 3},
-        {"Блокировка экрана", cfg.lockEnabled ? "Включён" : "Выключен", 7},
         {"Синхронизация времени", "Разослать дату/время всем", 4},
         {"Сброс", "Прибор, NodeDB, заводской", 5},
     };
-    for (int i = 0; i < 8; i++) {
-        lv_obj_t *b = rowButton(body, rows[i].t, rows[i].s, rows[i].id);
+    for (const MRow &row : rows) {
+        lv_obj_t *b = rowButton(body, row.t, row.s, row.id);
         // rowButton вешает cbRow (работает только на экране SETTINGS) -
         // переназначить на обработчик раздела.
         lv_obj_remove_event_cb(b, cbRow);
@@ -2734,7 +2733,7 @@ void HorizonUI::buildSetPin(void)
     // досье и сбросы. Отдельный запор экрана - в разделе «Запор экрана».
     lv_obj_t *hint = lv_label_create(body);
     lv_label_set_text(hint, "Заводской PIN: 0000.\nНовый PIN - ровно 4 цифры.\n"
-                            "Блокировка при простое — в разделе «Блокировка экрана».");
+                            "Блокировка при простое — в разделе «Безопасность».");
     lv_obj_set_style_text_font(hint, HorizonTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, gmColor(HorizonTheme::current().textDim), LV_PART_MAIN);
     lv_obj_t *apply = lv_btn_create(setTwoPane() ? setContent : scr);
@@ -2801,7 +2800,7 @@ void HorizonUI::buildSetLock(void)
     // 3.5": раздел - отдельный экран (шапка + статусбар). На планшете экран
     // уже собран каркасом настроек, и этот блок не выполняется.
     if (!setTwoPane() && current != screenFor(SetSel::LOCK))
-        openSetScreen(SetSel::LOCK, "Блокировка", "PIN и таймаут блокировки");
+        openSetScreen(SetSel::LOCK, "Безопасность", "PIN и таймаут блокировки");
     lv_obj_t *body = setBody();
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
@@ -2809,36 +2808,38 @@ void HorizonUI::buildSetLock(void)
 
     HorizonConfig &cfg = HorizonConfig::instance();
 
-    lv_obj_t *row = lv_obj_create(body);
-    HorizonTheme::stylePanel(row);
-    lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, 38);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(row, 8, LV_PART_MAIN);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *tl = lv_label_create(row);
-    lv_label_set_text(tl, "Блокировать при простое");
-    lv_obj_t *sw = lv_switch_create(row);
-    if (cfg.lockEnabled)
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw, cbLockToggle, LV_EVENT_VALUE_CHANGED, this);
+    if (cfg.userPin[0]) {
+        lv_obj_t *row = lv_obj_create(body);
+        HorizonTheme::stylePanel(row);
+        lv_obj_set_width(row, lv_pct(100));
+        lv_obj_set_height(row, 38);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_all(row, 8, LV_PART_MAIN);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t *tl = lv_label_create(row);
+        lv_label_set_text(tl, "Блокировать при простое");
+        lv_obj_t *sw = lv_switch_create(row);
+        if (cfg.lockEnabled)
+            lv_obj_add_state(sw, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(sw, cbLockToggle, LV_EVENT_VALUE_CHANGED, this);
 
-    lockTimeoutControls = lv_obj_create(body);
-    lv_obj_remove_style_all(lockTimeoutControls);
-    lv_obj_set_size(lockTimeoutControls, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(lockTimeoutControls, LV_FLEX_FLOW_COLUMN);
-    if (!cfg.lockEnabled) lv_obj_add_flag(lockTimeoutControls, LV_OBJ_FLAG_HIDDEN);
-    sectionLabel(lockTimeoutControls, "Таймаут блокировки");
-    static const uint16_t kSteps[] = {60, 120, 300, 600, 1800};
-    lv_obj_t *timeout = lv_dropdown_create(lockTimeoutControls);
-    HorizonTheme::styleField(timeout);
-    lv_obj_set_width(timeout, lv_pct(100));
-    lv_dropdown_set_options(timeout, "1 мин\n2 мин\n5 мин\n10 мин\n30 мин");
-    for (uint8_t i = 0; i < 5; ++i)
-        if (cfg.lockTimeoutSec == kSteps[i]) lv_dropdown_set_selected(timeout, i);
-    styleDropdownList(timeout);
-    lv_obj_add_event_cb(timeout, cbLockTimeout, LV_EVENT_VALUE_CHANGED, this);
+        lockTimeoutControls = lv_obj_create(body);
+        lv_obj_remove_style_all(lockTimeoutControls);
+        lv_obj_set_size(lockTimeoutControls, lv_pct(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(lockTimeoutControls, LV_FLEX_FLOW_COLUMN);
+        if (!cfg.lockEnabled) lv_obj_add_flag(lockTimeoutControls, LV_OBJ_FLAG_HIDDEN);
+        sectionLabel(lockTimeoutControls, "Таймаут блокировки");
+        static const uint16_t kSteps[] = {60, 120, 300, 600, 1800};
+        lv_obj_t *timeout = lv_dropdown_create(lockTimeoutControls);
+        HorizonTheme::styleField(timeout);
+        lv_obj_set_width(timeout, lv_pct(100));
+        lv_dropdown_set_options(timeout, "1 мин\n2 мин\n5 мин\n10 мин\n30 мин");
+        for (uint8_t i = 0; i < 5; ++i)
+            if (cfg.lockTimeoutSec == kSteps[i]) lv_dropdown_set_selected(timeout, i);
+        styleDropdownList(timeout);
+        lv_obj_add_event_cb(timeout, cbLockTimeout, LV_EVENT_VALUE_CHANGED, this);
+    }
 
     sectionLabel(body, "PIN пользователя");
     lv_obj_t *setBtn = lv_btn_create(body);
@@ -2869,8 +2870,10 @@ void HorizonUI::cbLockToggle(lv_event_t *e)
     lv_obj_t *sw = (lv_obj_t *)lv_event_get_current_target(e);
     HorizonConfig &cfg = HorizonConfig::instance();
     bool on = lv_obj_has_state(sw, LV_STATE_CHECKED);
-    // Включать запор без PIN пользователя можно - тогда запирает мастер-PIN.
-    // Предупреждаем, но не запрещаем: мастер-PIN есть всегда.
+    if (on && !cfg.userPin[0]) {
+        lv_obj_remove_state(sw, LV_STATE_CHECKED);
+        return;
+    }
     const bool previous = cfg.lockEnabled;
     cfg.lockEnabled = on;
     if (!cfg.save()) {
@@ -2949,9 +2952,12 @@ void HorizonUI::cbLockClearPin(lv_event_t *e)
         HorizonConfig &cfg = HorizonConfig::instance();
         char previous[sizeof(cfg.userPin)];
         memcpy(previous, cfg.userPin, sizeof(previous));
+        const bool previousLock = cfg.lockEnabled;
         cfg.userPin[0] = '\0';
+        cfg.lockEnabled = false;
         if (!cfg.save()) {
             memcpy(cfg.userPin, previous, sizeof(previous));
+            cfg.lockEnabled = previousLock;
             self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
             return;
         }

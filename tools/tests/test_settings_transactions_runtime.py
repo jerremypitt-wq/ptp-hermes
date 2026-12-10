@@ -152,6 +152,9 @@ int main(){
     HorizonUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==300 && ui.opens==opens);
     target.value=3;saveOk=true;HorizonUI::cbLockTimeout(&event);assert(cfg.lockTimeoutSec==600 && ui.opens==opens);
     Object lockTimeout;lockTimeout.value=1;ui.lockTimeoutControls=&lockTimeout;
+    target.checked=true;saveOk=true;
+    HorizonUI::cbLockToggle(&event);assert(!cfg.lockEnabled && !target.checked);
+    strcpy(cfg.userPin,"9876");
     target.checked=true;saveOk=false;opens=ui.opens;
     HorizonUI::cbLockToggle(&event);assert(!cfg.lockEnabled && !target.checked && ui.opens==opens);
     target.checked=true;saveOk=true;HorizonUI::cbLockToggle(&event);assert(cfg.lockEnabled && ui.lastTouchMs==100 && lockTimeout.value==0);

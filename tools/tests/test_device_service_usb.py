@@ -111,6 +111,34 @@ class UsbServiceHandshake(unittest.TestCase):
             with self.assertRaisesRegex(device_service.ServiceRejected, "Принадлежность кошелька"):
                 device_service.apply_device_configuration("COM3", b"test")
 
+    def test_readback_uses_selected_connection_and_returns_balance_as_data(self):
+        class ReadbackSerial(FakeSerial):
+            response = "rank.custom group.other 0,3,7 50696c6f74 - 9223372036854775807"
+
+            def write(self, data):
+                if data == b"HZSC/1 DEVICE_READ" + NL:
+                    self.writes.append(data)
+                    self.lines.append(b"console diagnostic" + CRLF)
+                    self.lines.append(b"HZSC/1 DEVICE_DATA " + self.response.encode("ascii") + CRLF)
+                    return len(data)
+                return super().write(data)
+
+        expected = {"panel": "50", "version": "2.9.1-horizon"}
+        with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=ReadbackSerial)}):
+            result = device_service.read_device_configuration("COM3", expected)
+            self.assertEqual(result, {"rank": "rank.custom", "group": "group.other",
+                                     "channels": ("0", "3", "7"), "callsign": "Pilot",
+                                     "name": "", "balance": 9223372036854775807})
+            self.assertEqual(FakeSerial.instances[-1].writes, [b"HZSC/1 INFO" + NL, b"HZSC/1 DEVICE_READ" + NL])
+            self.assertTrue(FakeSerial.instances[-1].closed)
+            with self.assertRaisesRegex(device_service.ServiceRejected, "другой ПДА"):
+                device_service.read_device_configuration("COM3", dict(expected, panel="35"))
+            self.assertEqual(FakeSerial.instances[-1].writes, [b"HZSC/1 INFO" + NL])
+            ReadbackSerial.response = "rank.custom group.other 0,3,9 50696c6f74 - -"
+            with self.assertRaisesRegex(device_service.ServiceRejected, "некорректные данные"):
+                device_service.read_device_configuration("COM3", expected)
+            self.assertTrue(FakeSerial.instances[-1].closed)
+
     def test_device_write_checks_the_fingerprint_on_the_open_port(self):
         class IdentifiedSerial(FakeSerial):
             def write(self, data):

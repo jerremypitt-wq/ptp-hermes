@@ -36,7 +36,8 @@ if _TOOLS not in sys.path:
 
 from service_center.device_service import (  # noqa: E402
     CHANNEL_KEYS, DeviceWorker, apply_device_configuration, apply_profile_settings,
-    device_configuration_command, enter_uart_download, probe_device_info, request_rom_download, resolve_serial_port,
+    device_configuration_command, enter_uart_download, probe_device_info, read_device_configuration,
+    request_rom_download, resolve_serial_port,
 )
 from service_center.usb_diagnostics import UsbLogMonitor, decode_backtraces  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
@@ -45,7 +46,7 @@ from firmware_catalog import CatalogError, load_catalog  # noqa: E402
 from service_center.horizon_profiles import (  # noqa: E402
     ProfileError, ACCESS_PERMISSION_BITS, ACCESS_PERMISSION_LABELS, PROFILE_FONT_FAMILIES, add_dossier_option, add_theme,
     builtin_profiles, export_profile, import_profile, list_custom_profiles, rename_dossier_option,
-    rename_theme, remove_dossier_option, remove_theme, save_profile, set_wallet_options, update_access_profile,
+    rank_access_profile, rename_theme, remove_dossier_option, remove_theme, save_profile, set_wallet_options, update_access_profile,
     update_theme_palette,
 )
 from device_transport import EspToolTransport  # noqa: E402
@@ -339,6 +340,18 @@ class DeviceSetupWorker(DeviceWorker):
         return True, "Настройки устройства записаны."
 
 
+class DeviceReadWorker(DeviceWorker):
+    def __init__(self, events, port, vid):
+        super().__init__(events)
+        self.port, self.vid = port, vid
+
+    def go(self):
+        self.q.put(("stage", "Чтение настроек устройства…"))
+        expected = service_device(self.port, self.vid)
+        self.q.put(("device_data", read_device_configuration(self.port, expected), self.port))
+        return True, f"Данные ПДА прочитаны · {self.port}."
+
+
 class MapUploadWorker(DeviceWorker):
     """Upload a desktop map project using the main Service Center queue."""
 
@@ -630,6 +643,7 @@ class App(tk.Tk):
         self.profile_rank_var = tk.StringVar()
         self.profile_group_var = tk.StringVar()
         self.device_balance_var = tk.StringVar()
+        self.device_current_balance = tk.StringVar()
         for row, label, var in (
             (1, "Позывной", self.profile_callsign_var),
             (2, "Имя персонажа", self.profile_character_var),
@@ -638,7 +652,7 @@ class App(tk.Tk):
             ttk.Label(card, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=6)
             ttk.Entry(card, textvariable=var).grid(row=row, column=1, sticky="ew", pady=6)
         for row, label, var, name in (
-            (3, "Звание", self.profile_rank_var, "profile_rank_combo"),
+            (3, "Ранг", self.profile_rank_var, "profile_rank_combo"),
             (4, "Группировка", self.profile_group_var, "profile_group_combo"),
         ):
             ttk.Label(card, text=label).grid(row=row, column=0, sticky="w", pady=6)
@@ -647,6 +661,8 @@ class App(tk.Tk):
             setattr(self, name, combo)
         ttk.Label(card, text="Пустое поле баланса сохраняет текущую сумму.",
                   style="Muted.TLabel").grid(row=6, column=1, sticky="w")
+        ttk.Label(card, textvariable=self.device_current_balance, style="Muted.TLabel").grid(
+            row=6, column=0, sticky="w")
         ttk.Label(card, text="НАЗНАЧЕНИЕ РАДИОКАНАЛОВ", style="Section.TLabel").grid(
             row=7, column=0, columnspan=2, sticky="w", pady=(16, 0))
         self.device_channels = []
@@ -678,12 +694,15 @@ class App(tk.Tk):
         self.device_port_combo.bind("<<ComboboxSelected>>", self._device_port_changed)
         ttk.Button(ports, text="Обновить", command=self._refresh_device_ports).grid(
             row=0, column=2, padx=(8, 0))
+        self.device_read_btn = ttk.Button(card, text="Прочитать данные", command=self._device_read)
+        self.device_read_btn.grid(row=12, column=0, sticky="w", pady=(14, 0))
         self.device_apply_btn = ttk.Button(card, text="Записать настройки устройства…",
                                            style="Primary.TButton", command=self._device_apply)
         self.device_apply_btn.grid(row=12, column=1, sticky="e", pady=(14, 0))
 
     def _device_port_changed(self, _event=None):
         self.port_combo.set(self.device_port_combo.get())
+        self.device_current_balance.set("")
         self._probe_selected_device()
 
     def _refresh_device_ports(self):
@@ -695,6 +714,40 @@ class App(tk.Tk):
     def _sync_device_port(self):
         self.device_port_combo.configure(values=self.port_combo.cget("values"))
         self.device_port_combo.set(self.port_combo.get())
+
+    def _device_read(self):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        try:
+            port, vid, _ = resolve_serial_port(
+                self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
+                auto_pick, selected_port_vid,
+            )
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Чтение устройства", str(error), parent=self)
+            return
+        self._set_busy(True)
+        self.worker = DeviceReadWorker(self.q, port, vid)
+        self.worker.start()
+
+    def _show_device_configuration(self, settings, port):
+        self.profile_callsign_var.set(settings["callsign"])
+        self.profile_character_var.set(settings["name"])
+        for variable, labels, key in (
+            (self.profile_rank_var, self.profile_rank_ids, settings["rank"]),
+            (self.profile_group_var, self.profile_group_ids, settings["group"]),
+        ):
+            fallback = "Неизвестно" if key == "-" else f"Неизвестно · {key}"
+            variable.set(next((label for label, item_id in labels.items() if item_id == key), fallback))
+        for variable, channel in zip(self.device_channels, settings["channels"]):
+            variable.set(channel)
+        for name, key in self.device_radio:
+            name.set("")
+            key.set(CHANNEL_KEYS[-1])
+        self.device_balance_var.set("")
+        balance = settings["balance"]
+        read_balance = "недоступен" if balance is None else str(balance)
+        self.device_current_balance.set(f"Текущий баланс · {port}: {read_balance}")
 
     def _device_apply(self):
         if self.worker is not None and self.worker.is_alive():
@@ -1186,10 +1239,10 @@ class App(tk.Tk):
         rights_tab.columnconfigure(1, weight=1)
         rights_tab.columnconfigure(3, weight=1)
         self.profile_editor_notebook.add(rights_tab, text="Права")
-        ttk.Button(rights_tab, text="Справочники званий и подразделений",
+        ttk.Button(rights_tab, text="Справочники рангов и подразделений",
                    command=self._profile_open_dossier_editor).grid(
             row=4, column=0, columnspan=4, sticky="ew", pady=(20, 7))
-        ttk.Label(rights_tab, text="ПРАВА ДЛЯ ЗВАНИЯ", style="Section.TLabel").grid(
+        ttk.Label(rights_tab, text="ПРАВА ДЛЯ РАНГА", style="Section.TLabel").grid(
             row=6, column=0, columnspan=4, sticky="w", pady=(20, 8))
         self.profile_rights_rank_var = tk.StringVar()
         self.profile_rights_rank_combo = ttk.Combobox(
@@ -1209,7 +1262,7 @@ class App(tk.Tk):
         ttk.Label(rights_tab, textvariable=self.profile_rights_status_var,
                   style="Muted.TLabel", wraplength=420, justify="left").grid(
             row=12, column=0, columnspan=4, sticky="w", pady=(10, 4))
-        ttk.Button(rights_tab, text="Применить права к званию",
+        ttk.Button(rights_tab, text="Применить права к рангу",
                    style="Primary.TButton", command=self._profile_apply_rank_permissions).grid(
             row=13, column=0, columnspan=4, sticky="ew", pady=(8, 0))
 
@@ -1349,7 +1402,7 @@ class App(tk.Tk):
         notebook.grid(row=0, column=0, sticky="nsew")
         window._profile_dossier_notebook = notebook
         pages = {}
-        for kind, title in (("rank", "Звания"), ("group", "Подразделения")):
+        for kind, title in (("rank", "Ранги"), ("group", "Подразделения")):
             frame = ttk.Frame(notebook, padding=12)
             frame.columnconfigure(0, weight=1)
             frame.rowconfigure(0, weight=1)
@@ -1434,6 +1487,7 @@ class App(tk.Tk):
                                                if oid == defaults.get("rankId")), ""))
                 self.profile_group_var.set(next((label for label, oid in self.profile_group_ids.items()
                                                 if oid == defaults.get("groupId")), ""))
+                self._profile_refresh_rank_permission_controls(target if kind == "rank" else None)
                 self._refresh_profile_preview()
                 self.status_var.set("Справочник изменён. Перенеси или экспортируй профиль.")
             except ProfileError as error:
@@ -1453,18 +1507,19 @@ class App(tk.Tk):
         ttk.Label(window, text="Удаление заблокировано, если запись используется в стартовом досье или профиле доступа.",
                   style="Muted.TLabel").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 12))
 
-    def _profile_refresh_rank_permission_controls(self):
+    def _profile_refresh_rank_permission_controls(self, selected_id=None):
         if not self.profile_model:
             return
         ranks = sorted(self.profile_model["dossier"]["rankOptions"],
                        key=lambda item: item["legacyIndex"])
         labels = [item["label"] for item in ranks]
         self.profile_rights_rank_combo.configure(values=labels)
-        current = self.profile_rights_rank_var.get()
+        current = next((item["label"] for item in ranks if item["id"] == selected_id),
+                       self.profile_rights_rank_var.get())
         if current not in labels:
             current = self.profile_rank_var.get() if self.profile_rank_var.get() in labels else (
                 labels[0] if labels else "")
-            self.profile_rights_rank_var.set(current)
+        self.profile_rights_rank_var.set(current)
         self._profile_load_rank_permissions()
 
     def _profile_load_rank_permissions(self, _event=None):
@@ -1476,13 +1531,12 @@ class App(tk.Tk):
             for variable in self.profile_permission_vars.values():
                 variable.set(False)
             return
-        access = next((item for item in self.profile_model["dossier"]["accessProfiles"]
-                       if item["legacyRankIndex"] == rank["legacyIndex"]), None)
+        access = rank_access_profile(self.profile_model, rank)
         current = set(access.get("permissions", [])) if access else set()
         for key, variable in self.profile_permission_vars.items():
             variable.set(key in current)
         self.profile_rights_status_var.set(
-            f'Настройки прав для звания «{rank["label"]}». '
+            f'Настройки прав для ранга «{rank["label"]}». '
             "Изменения попадут в профиль после нажатия «Применить».")
 
     def _profile_apply_rank_permissions(self):
@@ -1491,18 +1545,18 @@ class App(tk.Tk):
         rank = next((item for item in self.profile_model["dossier"]["rankOptions"]
                      if item["label"] == self.profile_rights_rank_var.get()), None)
         if rank is None:
-            messagebox.showwarning("Права звания", "Сначала выбери звание.", parent=self)
+            messagebox.showwarning("Права ранга", "Сначала выбери ранг.", parent=self)
             return
         permissions = [key for key, variable in self.profile_permission_vars.items()
                        if variable.get()]
         try:
             self.profile_model = update_access_profile(
-                self.profile_model, rank["legacyIndex"], rank["label"], permissions)
+                self.profile_model, rank["id"], rank["label"], permissions)
         except ProfileError as error:
-            messagebox.showerror("Права звания", str(error), parent=self)
+            messagebox.showerror("Права ранга", str(error), parent=self)
             return
         self.profile_rights_status_var.set(
-            f'Для звания «{rank["label"]}» сохранено разрешений: {len(permissions)}. '
+            f'Для ранга «{rank["label"]}» сохранено разрешений: {len(permissions)}. '
             "Перенеси профиль на ПДА или экспортируй его в файл.")
         self._refresh_profile_preview()
 
@@ -1915,7 +1969,7 @@ class App(tk.Tk):
             rank_id, group_id = defaults.get("rankId"), defaults.get("groupId")
             ranks = {item.get("id"): item.get("label") for item in d.get("rankOptions", [])}
             groups = {item.get("id"): item.get("label") for item in d.get("groupOptions", [])}
-            rank = ranks.get(rank_id, self.profile_rank_var.get() or "Звание")
+            rank = ranks.get(rank_id, self.profile_rank_var.get() or "Ранг")
             group = groups.get(group_id, self.profile_group_var.get() or "Подразделение")
             dossier_line = f'"{callsign}"  //  {group}  //  {rank}'
             txt(pad, y0+title_h/2, dossier_line, accent,
@@ -2566,6 +2620,8 @@ class App(tk.Tk):
                 elif kind == "usb_status":
                     if self.usb_monitor is not None:
                         self.diagnostic_status_var.set(rest[0])
+                elif kind == "device_data":
+                    self._show_device_configuration(*rest)
                 elif kind == "profile_restart":
                     self._show_profile_restart(rest[0])
                 elif kind == "done":
@@ -2634,6 +2690,7 @@ class App(tk.Tk):
         self.refresh_btn.config(state=st)
         self.profile_transfer_btn.config(state=st)
         self.device_apply_btn.config(state=st)
+        self.device_read_btn.config(state=st)
         self.device_port_combo.config(state=tk.DISABLED if busy else "readonly")
         self.port_combo.config(state=tk.DISABLED if busy else "readonly")
         self.flash_btn.config(state=tk.DISABLED if busy or self.pkg is None else tk.NORMAL)

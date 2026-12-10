@@ -283,7 +283,7 @@ def _send_service_frames(port, frames, reply_group, timeout, *, expected=None):
                         return int(seconds)
                 reason = status.decode("ascii", errors="replace")
                 details = {
-                    "CATALOG_MISMATCH": "Звание или группировка отсутствует в профиле ПДА.",
+                    "CATALOG_MISMATCH": "Ранг или группировка отсутствует в профиле ПДА.",
                     "USE_DEVICE": "Баланс изменяется через раздел «Устройство».",
                     "RADIO_NOT_READY": "Каналы радио ещё не загружены на ПДА.",
                     "RADIO_REJECTED": "Радиомодуль отклонил запись канала.",
@@ -347,7 +347,7 @@ def device_configuration_command(callsign, name, rank_id, group_id, channels, *,
 
     if any(not isinstance(key, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,62}", key)
            for key in (rank_id, group_id)):
-        raise ValueError("Выбери звание и группировку.")
+        raise ValueError("Выбери ранг и группировку.")
     if len(channels) != 3 or any(type(channel) is not int or not 0 <= channel <= 7 for channel in channels):
         raise ValueError("Номера каналов должны быть в диапазоне 0–7.")
     if balance is None:
@@ -375,6 +375,44 @@ def device_configuration_command(callsign, name, rank_id, group_id, channels, *,
                 raise ValueError("Выбери ключ канала.")
             fields.append(f"{'-' if key is None else key}:{encoded}")
     return ("HZSC/1 DEVICE_COMMIT " + " ".join(fields) + "\n").encode("ascii")
+
+
+def read_device_configuration(port, expected, timeout=2.0):
+    """Read the selected PDA's settings on the same connection used for identification."""
+    prefix = b"HZSC/1 DEVICE_DATA "
+    link = _open_usb_service_port(port)
+    try:
+        link.reset_input_buffer()
+        _verify_connected_device(link, expected, timeout)
+        link.write(b"HZSC/1 DEVICE_READ\n")
+        link.flush()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            response = link.readline().strip()
+            if not response.startswith(prefix):
+                continue
+            try:
+                rank, group, mapping, callsign, name, balance = response[len(prefix):].decode("ascii").split()
+                if any(key != "-" and not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,62}", key)
+                       for key in (rank, group)):
+                    raise ValueError("invalid catalog ID")
+                if not re.fullmatch(r"[0-7],[0-7],[0-7]", mapping):
+                    raise ValueError("invalid channels")
+                if balance != "-" and (not re.fullmatch(r"[0-9]{1,19}", balance) or int(balance) > (1 << 63) - 1):
+                    raise ValueError("invalid balance")
+                texts = []
+                for token in (callsign, name):
+                    value = "" if token == "-" else bytes.fromhex(token).decode("utf-8")
+                    if _device_text(value, "", allow_empty=True) != token:
+                        raise ValueError("invalid device text")
+                    texts.append(value)
+            except ValueError as error:
+                raise ServiceRejected("ПДА вернул некорректные данные устройства.") from error
+            return {"rank": rank, "group": group, "channels": tuple(mapping.split(",")),
+                    "callsign": texts[0], "name": texts[1], "balance": None if balance == "-" else int(balance)}
+    finally:
+        link.close()
+    raise ServiceRejected("ПДА не вернул данные устройства. Проверь подключение и версию прошивки.")
 
 
 def apply_device_configuration(port, command, timeout=8.0, *, expected=None):

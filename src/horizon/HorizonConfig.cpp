@@ -355,6 +355,7 @@ void HorizonConfig::load(void)
         }
     }
     f.close();
+    if (!userPin[0]) lockEnabled = false;
     ILOG_INFO("Horizon: config loaded (ch %u/%u/%u, theme %u, orient %u)", generalCh, groupCh, announceCh, theme,
               orientation);
 }
@@ -362,7 +363,8 @@ void HorizonConfig::load(void)
 bool HorizonConfig::save(void) const
 {
     // Names are values in a line-based format, not new configuration lines.
-    if (strpbrk(charName, "\r\n") || strpbrk(callsign, "\r\n")) {
+    if ((lockEnabled && !HorizonSecurity::validFourDigitPin(userPin)) ||
+        strpbrk(charName, "\r\n") || strpbrk(callsign, "\r\n")) {
         saveFailure = true;
         return false;
     }

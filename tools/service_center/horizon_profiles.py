@@ -97,9 +97,8 @@ def remove_dossier_option(profile: object, kind: str, option_id: str) -> dict:
     reference = "rankId" if kind == "rank" else "groupId"
     if defaults.get(reference) == option_id:
         raise ProfileError("Запись используется в стартовом досье. Сначала измените значение по умолчанию")
-    if kind == "rank" and any(access["legacyRankIndex"] == item["legacyIndex"]
-                               for access in data["dossier"]["accessProfiles"]):
-        raise ProfileError("Звание используется профилем доступа. Удаление заблокировано")
+    if kind == "rank" and rank_access_profile(data, item):
+        raise ProfileError("Ранг используется профилем доступа. Удаление заблокировано")
     options.remove(item)
     return validate_profile(data)
 
@@ -194,14 +193,23 @@ ACCESS_PERMISSION_LABELS = {
     "map.poi.delete.any": "Удалять любые общие точки",
 }
 
-def update_access_profile(profile: object, legacy_rank_index: int,
+def rank_access_profile(profile: dict, rank: dict) -> dict | None:
+    for access in profile["dossier"]["accessProfiles"]:
+        if ("rankId" in access and access["rankId"] == rank["id"] or
+                "rankId" not in access and access["legacyRankIndex"] == rank["legacyIndex"]):
+            return access
+    return None
+
+
+def update_access_profile(profile: object, rank_id: str | int,
                           name: str, permissions: list[str]) -> dict:
-    """Create/update the local access preset for one stable legacy rank index."""
+    """Save permissions using the stable rank ID and retain legacy export compatibility."""
     data = validate_profile(copy.deepcopy(profile))
     rank = next((item for item in data["dossier"]["rankOptions"]
-                 if item["legacyIndex"] == legacy_rank_index), None)
+                 if item["id"] == rank_id or
+                 (type(rank_id) is int and item["legacyIndex"] == rank_id)), None)
     if rank is None:
-        raise ProfileError("Звание для профиля доступа не найдено")
+        raise ProfileError("Ранг для профиля доступа не найден")
     name = name.strip() if isinstance(name, str) else ""
     if not name or len(name) > 48:
         raise ProfileError("Название профиля доступа должно содержать от 1 до 48 символов")
@@ -215,8 +223,8 @@ def update_access_profile(profile: object, legacy_rank_index: int,
         raise ProfileError("Повторяется разрешение профиля доступа")
 
     profiles = data["dossier"]["accessProfiles"]
-    access = next((item for item in profiles
-                   if item["legacyRankIndex"] == legacy_rank_index), None)
+    legacy_rank_index = rank["legacyIndex"]
+    access = rank_access_profile(data, rank)
     if access is None:
         if len(profiles) >= 256:
             raise ProfileError("Достигнут предел профилей доступа")
@@ -234,6 +242,7 @@ def update_access_profile(profile: object, legacy_rank_index: int,
             "permissions": [],
         }
         profiles.append(access)
+    access["rankId"] = rank["id"]
     access["name"] = name
     access["permissions"] = list(permissions)
     data["dossier"]["permissionMigration"] = "customized"
@@ -386,6 +395,7 @@ def validate_profile(profile: object) -> dict:
         raise ProfileError("Список профилей доступа должен содержать не более 256 записей")
     access_ids=set()
     access_rank_indices=set()
+    rank_id_by_index={item["legacyIndex"]: item["id"] for item in rank_options}
     for access in access_profiles:
         if not isinstance(access,dict): raise ProfileError("Некорректный профиль доступа")
         aid=access.get("id"); legacy=access.get("legacyRankIndex"); permissions=access.get("permissions")
@@ -393,6 +403,8 @@ def validate_profile(profile: object) -> dict:
             raise ProfileError("Некорректный или повторяющийся ID профиля доступа")
         if not isinstance(legacy,int) or isinstance(legacy,bool) or legacy not in rank_indices:
             raise ProfileError("Профиль доступа ссылается на отсутствующее звание")
+        if "rankId" in access and access["rankId"] != rank_id_by_index[legacy]:
+            raise ProfileError("ID ранга и legacyRankIndex профиля доступа не совпадают")
         if legacy in access_rank_indices:
             raise ProfileError("Для одного звания задано несколько профилей доступа")
         access_rank_indices.add(legacy)

@@ -514,6 +514,41 @@ void pollDeviceChannels()
 }
 #endif
 
+void sendDeviceSettings()
+{
+    const auto &settings = HorizonConfig::instance();
+    const auto encode = [](const char *value) {
+        if (!*value) return std::string("-");
+        constexpr char hex[] = "0123456789abcdef";
+        std::string result;
+        for (const auto *byte = reinterpret_cast<const uint8_t *>(value); *byte; ++byte) {
+            result += hex[*byte >> 4];
+            result += hex[*byte & 15];
+        }
+        return result;
+    };
+    const auto rank = HorizonProfileRuntime::characterRankKey();
+    const auto group = HorizonProfileRuntime::characterGroupKey();
+    const auto callsign = encode(settings.callsign);
+    const auto name = encode(settings.charName);
+    const char *balance = "-";
+#ifdef HORIZON_PACKET_LINK
+    char digits[21];
+    const auto &ledger = HzWallet::runtime().ledger();
+    // Readback must not initialize a wallet, resume a write, or bind an address.
+    if (settings.walletEnabled && !settings.walletProfilePending && serviceView && ledger.ready() &&
+        ledger.state().activeRadioNode() == serviceView->getMyNodeNum())
+        balance = HzWallet::decimalText(ledger.state().balance, digits);
+#endif
+    char reply[384];
+    const int size = snprintf(reply, sizeof(reply), "HZSC/1 DEVICE_DATA %s %s %u,%u,%u %s %s %s\n",
+                              rank.empty() ? "-" : rank.c_str(), group.empty() ? "-" : group.c_str(),
+                              unsigned(settings.generalCh), unsigned(settings.groupCh), unsigned(settings.announceCh),
+                              callsign.c_str(), name.c_str(), balance);
+    if (size > 0 && static_cast<size_t>(size) < sizeof(reply))
+        writeLine(reply);
+}
+
 void handleCommand(void)
 {
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_PACKET_LINK)
@@ -570,6 +605,10 @@ void handleCommand(void)
     }
     if (!strncmp(commandLine, "HZSC/1 PROFILE_BALANCE ", 23)) {
         writeLine("HZSC/1 PROFILE USE_DEVICE\n");
+        return;
+    }
+    if (!strcmp(commandLine, "HZSC/1 DEVICE_READ")) {
+        sendDeviceSettings();
         return;
     }
     if (!strncmp(commandLine, "HZSC/1 DEVICE_COMMIT ", 21)) {

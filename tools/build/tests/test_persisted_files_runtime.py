@@ -197,6 +197,12 @@ static void test_config() {
     assert(c.favorites.size() == 3 && c.favorites[0] == UINT32_MAX &&
            c.favorites[1] == 0x1234 && c.favorites[2] == 2);
 
+    PortduinoFS.seed("/horizon.cfg", "masterPin=1234\nlockEnabled=1\nlockTimeoutSec=600\n");
+    c.load();
+    assert(!c.lockEnabled && !c.userPin[0] && c.lockTimeoutSec == 600 && c.checkPin("1234"));
+    c.lockEnabled = true;
+    assert(!c.save() && c.saveFailed());
+
     // Hex bounds and numeric garbage must be platform-independent (32/64 bit).
     PortduinoFS.seed("/horizon.cfg", "meshNode=ffffffff\ngeneralCh=3oops\n"
         "brightness=-99999999999999999999999\n");

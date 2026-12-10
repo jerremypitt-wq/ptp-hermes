@@ -107,8 +107,16 @@ class ProfileStoreTests(unittest.TestCase):
   self.assertEqual(updated["dossier"]["permissionMigration"],"customized")
   custom=add_dossier_option(self.profile,"rank","Штабист")
   new_rank=custom["dossier"]["rankOptions"][-1]
-  custom=update_access_profile(custom,new_rank["legacyIndex"],"Штабист",["map.poi.publish.global"])
+  custom=update_access_profile(custom,new_rank["id"],"Штабист",["map.poi.publish.global"])
   created=next(x for x in custom["dossier"]["accessProfiles"] if x["legacyRankIndex"]==new_rank["legacyIndex"])
+  self.assertEqual(created["rankId"],new_rank["id"])
+  renamed=rename_dossier_option(custom,"rank",new_rank["id"],"Связист")
+  renamed["dossier"]["rankOptions"].reverse()
+  self.assertIn(created,validate_profile(renamed)["dossier"]["accessProfiles"])
+  invalid=json.loads(json.dumps(renamed))
+  access=next(x for x in invalid["dossier"]["accessProfiles"] if x.get("rankId")==new_rank["id"])
+  access["rankId"]="rank.somewhere.else"
+  with self.assertRaises(ProfileError): validate_profile(invalid)
   self.assertEqual(created["id"],f"access.rank.{new_rank['legacyIndex']}")
   self.assertEqual(created["permissions"],["map.poi.publish.global"])
 

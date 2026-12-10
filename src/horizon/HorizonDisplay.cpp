@@ -46,6 +46,11 @@
 #include <LovyanGFX.hpp>
 #include <Wire.h>
 
+#if defined(HORIZON_PANEL_50) && __has_include(<esp_heap_caps.h>)
+#include <esp_heap_caps.h>
+#define HORIZON_LOG_RGB_WAKE 1
+#endif
+
 // Класс панели - единственный источник пинов (variants/*/config.h).
 #include "config.h"
 
@@ -317,9 +322,23 @@ uint8_t horizonPanelBrightness(void)
 // вместо настроенного значения.
 void horizonPanelBacklight(bool on)
 {
+#if defined(HORIZON_LOG_RGB_WAKE)
+    const bool transition = gBacklightOn != on;
+    const uint32_t started = millis();
+    if (transition)
+        ILOG_INFO("Horizon RGB backlight %s begin: brightness=%u heap=%lu psram=%lu",
+                  on ? "wake" : "sleep", unsigned(gBrightness),
+                  (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                  (unsigned long)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+#endif
     gBacklightOn = on;
 #if HORIZON_PANEL_RGB
     HorizonStc::instance().backlight(on);
+#if defined(HORIZON_LOG_RGB_WAKE)
+    if (transition)
+        ILOG_INFO("Horizon RGB backlight %s end: %lu ms", on ? "wake" : "sleep",
+                  (unsigned long)(millis() - started));
+#endif
 #else
     if (gDriver)
         gDriver->LGFXDriver<HorizonPanel>::setBrightness(on ? (gBrightness ? gBrightness : 200) : 0);

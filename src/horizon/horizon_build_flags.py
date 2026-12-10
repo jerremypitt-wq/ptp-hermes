@@ -20,9 +20,17 @@ def configure(env):
     if values != [expected]:
         raise RuntimeError("Horizon: expected exactly one RAM_SIZE=" + expected + ", got " + repr(values))
     if env["PIOENV"] == "elecrow-adv-50-horizon":
-        # Keep the upstream console on native USB; HZSC owns UART0 on the CH340.
-        flags = re.sub(r"(?<!\S)-D\s*ARDUINO_USB_CDC_ON_BOOT(?:=\S+)?(?=\s|$)", "", flags)
-        flags += "\n-DARDUINO_USB_CDC_ON_BOOT=1"
+        # PlatformIO injects board flags separately, before the hybrid
+        # Arduino/IDF build. Replace that definition at its source.
+        cdc_flag = r"(?<!\S)-D\s*ARDUINO_USB_CDC_ON_BOOT(?:=\S+)?(?=\s|$)"
+        flags = re.sub(cdc_flag, "", flags)
+        board = env.BoardConfig()
+        extra_flags = board.get("build.extra_flags", "")
+        if isinstance(extra_flags, (list, tuple)):
+            extra_flags = "\n".join(extra_flags)
+        extra_flags = re.sub(cdc_flag, "", extra_flags).strip()
+        # HZSC owns UART0 on the CH340. The upstream console uses native USB.
+        board.update("build.extra_flags", extra_flags + "\n-DARDUINO_USB_CDC_ON_BOOT=1")
     env.Replace(BUILD_FLAGS=flags)
     env.GetProjectConfig().set("env:" + env["PIOENV"], "build_flags", flags)
 

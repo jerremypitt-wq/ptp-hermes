@@ -564,8 +564,9 @@ void HorizonUI::updateWalletHistory()
         lv_obj_set_style_border_color(row, gmColor(palette.textDim), LV_PART_MAIN);
         lv_obj_set_style_border_opa(row, LV_OPA_50, LV_PART_MAIN);
         lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM |
-                                         (rowIndex == 0 ? LV_BORDER_SIDE_TOP : LV_BORDER_SIDE_NONE), LV_PART_MAIN);
+        const auto borders = LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM |
+                             (rowIndex == 0 ? LV_BORDER_SIDE_TOP : LV_BORDER_SIDE_NONE);
+        lv_obj_set_style_border_side(row, static_cast<lv_border_side_t>(borders), LV_PART_MAIN);
         lv_obj_set_style_text_color(row, gmColor(palette.text), LV_PART_MAIN);
         lv_obj_set_style_text_font(row, HorizonTheme::fontSmall(), LV_PART_MAIN);
         auto *from = lv_label_create(row);
@@ -791,11 +792,9 @@ void HorizonUI::buildDossier(void)
         const char *k;
         const char *v;
     };
-    const auto *installedRank = HorizonProfileRuntime::rankByIndex(cfg.rank);
-    const auto *installedGroup = HorizonProfileRuntime::groupByIndex(cfg.group);
     Field fields[] = {
-        {"Ранг", installedRank ? installedRank->label : kRanks[cfg.rank < kRankCount ? cfg.rank : 0]},
-        {"Подразделение", installedGroup ? installedGroup->label : cfg.builtinGroupLabel(cfg.group)},
+        {"Ранг", HorizonProfileRuntime::characterRankLabel()},
+        {"Подразделение", HorizonProfileRuntime::characterGroupLabel()},
     };
     for (auto &f : fields) {
         lv_obj_t *row = lv_obj_create(body);
@@ -869,39 +868,29 @@ void HorizonUI::buildDossierEdit(void)
     lv_obj_add_event_cb(editCall, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(editCall, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
-    sectionLabel(body, "Ранг");
-    editRank = lv_dropdown_create(body);
-    HorizonTheme::styleField(editRank);
-    {
-        char opts[kRankCount * 49 + 1] = "";
-        for (uint8_t i = 0; i < kRankCount; i++) {
-            const auto *rank = HorizonProfileRuntime::rankByIndex(i);
-            strcat(opts, rank ? rank->label : kRanks[i]);
-            if (i + 1 < kRankCount)
-                strcat(opts, "\n");
+    const auto selector = [&](const char *caption,
+                              const std::vector<HorizonProfileRuntime::CharacterOption> &options,
+                              const std::string &currentId) {
+        sectionLabel(body, caption);
+        auto *dropdown = lv_dropdown_create(body);
+        HorizonTheme::styleField(dropdown);
+        uint32_t selected = 0;
+        std::string labels;
+        for (size_t i = 0; i < options.size(); ++i) {
+            if (i) labels += '\n';
+            labels += options[i].label;
+            if (options[i].id == currentId) selected = i;
         }
-        lv_dropdown_set_options(editRank, opts);
-    }
-    lv_dropdown_set_selected(editRank, cfg.rank);
-    lv_obj_set_width(editRank, lv_pct(100));
-    styleDropdownList(editRank);
-
-    sectionLabel(body, "Подразделение");
-    editGroup = lv_dropdown_create(body);
-    HorizonTheme::styleField(editGroup);
-    {
-        char opts[kGroupCount * 49 + 1] = "";
-        for (uint8_t i = 0; i < kGroupCount; i++) {
-            const auto *group = HorizonProfileRuntime::groupByIndex(i);
-            strcat(opts, group ? group->label : cfg.builtinGroupLabel(i));
-            if (i + 1 < kGroupCount)
-                strcat(opts, "\n");
-        }
-        lv_dropdown_set_options(editGroup, opts);
-    }
-    lv_dropdown_set_selected(editGroup, cfg.group);
-    lv_obj_set_width(editGroup, lv_pct(100));
-    styleDropdownList(editGroup);
+        lv_dropdown_set_options(dropdown, labels.c_str());
+        lv_dropdown_set_selected(dropdown, selected);
+        lv_obj_set_width(dropdown, lv_pct(100));
+        styleDropdownList(dropdown);
+        return dropdown;
+    };
+    editRank = selector("Ранг", HorizonProfileRuntime::characterRankOptions(),
+                        HorizonProfileRuntime::characterRankKey());
+    editGroup = selector("Подразделение", HorizonProfileRuntime::characterGroupOptions(),
+                         HorizonProfileRuntime::characterGroupKey());
 
     lv_obj_t *row = lv_obj_create(scr);
     lv_obj_set_size(row, lv_pct(100), 52);
@@ -951,10 +940,18 @@ void HorizonUI::saveDossier(void)
     char newCall[sizeof(cfg.callsign)];
     copyUtf8(newName, sizeof(newName), nm);
     copyUtf8(newCall, sizeof(newCall), cs);
-    uint8_t newRank = editRank ? (uint8_t)lv_dropdown_get_selected(editRank) : cfg.rank;
-    uint8_t newGroup = editGroup ? (uint8_t)lv_dropdown_get_selected(editGroup) : cfg.group;
-    if (!strcmp(newName, cfg.charName) && !strcmp(newCall, cfg.callsign) && newRank == cfg.rank &&
-        newGroup == cfg.group) {
+    const auto oldRankKey = HorizonProfileRuntime::characterRankKey();
+    const auto oldGroupKey = HorizonProfileRuntime::characterGroupKey();
+    const auto ranks = HorizonProfileRuntime::characterRankOptions();
+    const auto groups = HorizonProfileRuntime::characterGroupOptions();
+    const auto rankIndex = editRank ? lv_dropdown_get_selected(editRank) : ranks.size();
+    const auto groupIndex = editGroup ? lv_dropdown_get_selected(editGroup) : groups.size();
+    const auto newRank = rankIndex < ranks.size() ? ranks[rankIndex] :
+                        HorizonProfileRuntime::CharacterOption{oldRankKey, nullptr, cfg.rank};
+    const auto newGroup = groupIndex < groups.size() ? groups[groupIndex] :
+                         HorizonProfileRuntime::CharacterOption{oldGroupKey, nullptr, cfg.group};
+    if (!strcmp(newName, cfg.charName) && !strcmp(newCall, cfg.callsign) &&
+        newRank.id == oldRankKey && newGroup.id == oldGroupKey) {
         toast("Без изменений");
         showDossier();
         return;
@@ -962,7 +959,7 @@ void HorizonUI::saveDossier(void)
 
     // Перезапуск Meshtastic нужен только если изменится реальное mesh-имя.
     // Имя персонажа и ранг не входят ни в long_name, ни в short_name.
-    const std::string oldMeshLongName = cfg.meshLongName();
+    const std::string oldMeshLongName = cfg.meshLongName(HorizonProfileRuntime::characterGroupTag());
     const std::string oldMeshShortName = cfg.meshShortName();
 
     char oldName[sizeof(cfg.charName)], oldCall[sizeof(cfg.callsign)];
@@ -971,15 +968,21 @@ void HorizonUI::saveDossier(void)
     const uint8_t oldRank = cfg.rank, oldGroup = cfg.group;
     strcpy(cfg.charName, newName);
     strcpy(cfg.callsign, newCall);
-    cfg.rank = newRank;
-    cfg.group = newGroup;
-    const bool meshOwnerChanged = oldMeshLongName != cfg.meshLongName() ||
+    const auto oldRankId = cfg.characterRankId;
+    const auto oldGroupId = cfg.characterGroupId;
+    cfg.rank = newRank.index;
+    cfg.group = newGroup.index;
+    cfg.characterRankId = newRank.id;
+    cfg.characterGroupId = newGroup.id;
+    const bool meshOwnerChanged = oldMeshLongName != cfg.meshLongName(HorizonProfileRuntime::characterGroupTag()) ||
                                   oldMeshShortName != cfg.meshShortName();
     if (!cfg.save()) {
         memcpy(cfg.charName, oldName, sizeof(oldName));
         memcpy(cfg.callsign, oldCall, sizeof(oldCall));
         cfg.rank = oldRank;
         cfg.group = oldGroup;
+        cfg.characterRankId = oldRankId;
+        cfg.characterGroupId = oldGroupId;
         toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
         return;
     }

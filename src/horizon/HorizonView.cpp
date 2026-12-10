@@ -1058,35 +1058,17 @@ void HorizonView::flushDossierBeacon(uint32_t nowMs)
         return; // сохранить pending до появления рабочего PacketAPI/радио
 
     HorizonConfig &cfg = HorizonConfig::instance();
-    // Numeric settings are local UI indices only; the radio always carries
-    // canonical stable IDs from the active profile.
-    char rankId[HzDossierIdentity::kKeyMax + 1] = {};
-    char groupId[HzDossierIdentity::kKeyMax + 1] = {};
-    const auto *rank = HorizonProfileRuntime::rankByIndex(cfg.rank);
-    const auto *group = HorizonProfileRuntime::groupByIndex(cfg.group);
-    const bool rankValid = rank
-        ? strlen(rank->id) < sizeof(rankId)
-        : HzDossierProfileMap::rankKey(cfg.rank, rankId, sizeof(rankId));
-    const auto builtinCatalog = cfg.legacyHermesGroups ? HzDossierProfileMap::GroupCatalog::Hermes
-                                                       : HzDossierProfileMap::GroupCatalog::Horizon;
-    const bool groupValid = group
-        ? strlen(group->id) < sizeof(groupId)
-        : HzDossierProfileMap::groupKey(cfg.group, groupId, sizeof(groupId), builtinCatalog);
-    if (rank && rankValid) strcpy(rankId, rank->id);
-    if (group && groupValid) strcpy(groupId, group->id);
-    if (!rankValid || !groupValid) {
-        dossierBeaconGate.noteAttempt(nowMs, false);
-        ILOG_ERROR("Horizon: invalid local dossier profile identity");
-        return;
-    }
+    // Portable profile replacement cannot change a character's stable keys.
+    const auto rankId = HorizonProfileRuntime::characterRankKey();
+    const auto groupId = HorizonProfileRuntime::characterGroupKey();
     const uint32_t ep = (!timeStale && getActTime() > 1000000) ? getActTime() : 0;
     char buf[HzDossierIdentity::kPayloadMax + 1] = {};
-    if (!HzDossierIdentity::encode(buf, sizeof(buf), rankId, groupId, ep, cfg.callsign)) {
+    if (!HzDossierIdentity::encode(buf, sizeof(buf), rankId.c_str(), groupId.c_str(), ep, cfg.callsign)) {
         dossierBeaconGate.noteAttempt(nowMs, false);
         ILOG_ERROR("Horizon: cannot encode dossier for radio");
         return;
     }
-    ILOG_INFO("Horizon: announce stable dossier rank=%s group=%s", rankId, groupId);
+    ILOG_INFO("Horizon: announce stable dossier rank=%s group=%s", rankId.c_str(), groupId.c_str());
     const HzTxResult result = sendChannelRaw(cfg.generalCh, buf);
     const bool accepted = result != HzTxResult::Rejected;
     dossierBeaconGate.noteAttempt(nowMs, accepted);
@@ -1380,10 +1362,10 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to)
         const bool editingOwn = existing && existing->shared && author == ownNode;
         const bool editingOther = existing && existing->shared && author != ownNode;
         if (editingOther) {
-            if (!cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiEditAny))
+            if (!cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny))
                 return false;
         } else if (!editingOwn &&
-                   !cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiCreateGlobal)) {
+                   !cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiCreateGlobal)) {
             return false;
         }
     }
@@ -1463,10 +1445,12 @@ bool HorizonView::mapSendDelete(const char *id, uint8_t ch)
     const uint8_t sendCh = ch > 7 ? cfg.generalCh : ch;
     if (gmPoiAuthorNode(id) != ownNode &&
         (sendCh != cfg.generalCh ||
-         !cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiDeleteAny)))
+         !cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiDeleteAny)))
         return false;
     char buf[64];
-    snprintf(buf, sizeof(buf), "%s%s|%u|%u", kPoiDelPrefix, id, (unsigned)ownNode, (unsigned)cfg.rank);
+    const auto rank = HorizonProfileRuntime::characterPermissionRank();
+    const unsigned wireRank = rank < HorizonStrings::kRankCount ? rank : 0;
+    snprintf(buf, sizeof(buf), "%s%s|%u|%u", kPoiDelPrefix, id, (unsigned)ownNode, wireRank);
     if (sendChannelRaw(sendCh, buf) == HzTxResult::Rejected)
         return false;
     ILOG_INFO("Horizon: POID '%s' sent", id);
@@ -1509,11 +1493,12 @@ bool HorizonView::mapSendDeleteDm(const char *id, uint32_t peer)
 {
     if (!radioConnected() || !id || !*id || !peer || peer == 0xFFFFFFFFu)
         return false;
-    HorizonConfig &cfg = HorizonConfig::instance();
     if (gmPoiAuthorNode(id) != ownNode)
         return false;
     char buf[64];
-    snprintf(buf, sizeof(buf), "%s%s|%u|%u", kPoiDelPrefix, id, (unsigned)ownNode, (unsigned)cfg.rank);
+    const auto rank = HorizonProfileRuntime::characterPermissionRank();
+    const unsigned wireRank = rank < HorizonStrings::kRankCount ? rank : 0;
+    snprintf(buf, sizeof(buf), "%s%s|%u|%u", kPoiDelPrefix, id, (unsigned)ownNode, wireRank);
     return mapSendDmRaw(peer, nodeChannel(peer), buf);
 }
 
@@ -1532,7 +1517,7 @@ bool HorizonView::mapDeletePoint(const char *id)
     if (shared && !imported && gmPoiAuthorNode(id) != ownNode &&
         (ch != HorizonConfig::instance().generalCh ||
          !HorizonConfig::instance().hasRankPermission(
-             HorizonConfig::instance().rank, HorizonConfig::kPermPoiDeleteAny))) {
+             HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiDeleteAny))) {
         if (ui)
             ui->toast("Недостаточно прав для удаления общей точки");
         return false;
@@ -1831,7 +1816,7 @@ bool HorizonView::applyOwnerFromDossier(void)
         return false;
     }
     HorizonConfig &cfg = HorizonConfig::instance();
-    std::string ln = cfg.meshLongName();
+    std::string ln = cfg.meshLongName(HorizonProfileRuntime::characterGroupTag());
     std::string sn = cfg.meshShortName();
     ILOG_INFO("Horizon: set owner '%.39s' / '%.4s'", ln.c_str(), sn.c_str());
     // true — только принятие нижним API, не подтверждение применения.
@@ -1962,7 +1947,7 @@ void HorizonView::pushOwnerFromDossier(void)
         ownerPushed = true;
         return;
     }
-    std::string ln = cfg.meshLongName();
+    std::string ln = cfg.meshLongName(HorizonProfileRuntime::characterGroupTag());
     std::string sn = cfg.meshShortName();
     ILOG_INFO("Horizon: set owner '%.39s' / '%.4s'", ln.c_str(), sn.c_str());
     // Повторная проверка в транспорте до отправки; её результат не ACK.

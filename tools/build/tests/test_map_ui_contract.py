@@ -248,7 +248,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh)", UI)
         self.assertIn("if (to == 0xFFFFFFFFu && ch == cfg.generalCh)", VIEW)
         for permission in ("kPermPoiCreateGlobal", "kPermPoiEditAny"):
-            self.assertIn(f"cfg.hasRankPermission(cfg.rank, HorizonConfig::{permission})", VIEW)
+            self.assertIn(f"cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::{permission})", VIEW)
 
     def test_theme_version_battery_reboot_contract(self):
         setup = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")

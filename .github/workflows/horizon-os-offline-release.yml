@@ -10,6 +10,8 @@ on:
   push:
     branches: [horizon-os, feat/horizon-wallet-foundation]
     paths:
+      # On the wallet branch a scheduled build milestone updates this
+      # workflow and carries [horizon build].
       - ".github/workflows/horizon-os-offline-release.yml"
 
 permissions:

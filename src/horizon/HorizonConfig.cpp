@@ -10,6 +10,7 @@
 #include "horizon/HorizonLang.h"
 #include "horizon/HorizonSecurity.h"
 #include "horizon/HorizonStrings.h"
+#include "horizon/HzDossierIdentity.h"
 #include "util/ILog.h"
 #include <errno.h>
 #include <stdio.h>
@@ -123,6 +124,8 @@ void HorizonConfig::resetToDefaults(void)
     strcpy(callsign, "Новичок");
     rank = 0;
     group = 0;
+    characterRankId.clear();
+    characterGroupId.clear();
     legacyHermesGroups = false;
     for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i)
         rankPermissions[i] = 0;
@@ -313,6 +316,10 @@ void HorizonConfig::load(void)
             copyField(callsign, sizeof(callsign), val);
         else if (!strcmp(key, "rank"))
             rank = (uint8_t)parseInt(val, 0, 0, (int)HorizonStrings::kRankCount - 1);
+        else if (!strcmp(key, "characterRankId") && HzDossierIdentity::validKey(val, strlen(val)))
+            characterRankId = val;
+        else if (!strcmp(key, "characterGroupId") && HzDossierIdentity::validKey(val, strlen(val)))
+            characterGroupId = val;
         else if (!strncmp(key, "rankPerm", 8) && key[8] >= '0' &&
                  key[8] < ('0' + HorizonStrings::kRankCount) && key[9] == '\0') {
             const uint8_t index = (uint8_t)(key[8] - '0');
@@ -396,6 +403,8 @@ bool HorizonConfig::save(void) const
     f.printf("charName=%s\n", charName);
     f.printf("callsign=%s\n", callsign);
     f.printf("rank=%u\n", rank);
+    if (!characterRankId.empty()) f.printf("characterRankId=%s\n", characterRankId.c_str());
+    if (!characterGroupId.empty()) f.printf("characterGroupId=%s\n", characterGroupId.c_str());
     for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i)
         f.printf("rankPerm%u=%u\n", (unsigned)i,
                  (unsigned)(rankPermissions[i] & kKnownRankPermissions));
@@ -490,20 +499,19 @@ const char *HorizonConfig::builtinGroupLabel(uint8_t index) const
     return labels[index < HorizonStrings::kGroupCount ? index : 0];
 }
 
-std::string HorizonConfig::meshLongName(void) const
+std::string HorizonConfig::meshLongName(const char *profileGroupTag) const
 {
     // Формат: "Позывной [ТЕГ]", лимит - 24 байта UTF-8 (прошивка обрежет лишнее).
-    std::string tag = "[";
     const auto &tags = legacyHermesGroups ? HorizonStrings::kGroupTags : HorizonStrings::kHorizonGroupTags;
-    tag += tags[group < HorizonStrings::kGroupCount ? group : 0];
-    tag += "]";
+    const char *selected = profileGroupTag ? profileGroupTag : tags[group < HorizonStrings::kGroupCount ? group : 0];
+    std::string tag = *selected ? std::string(" [") + selected + "]" : "";
     std::string cs = callsign;
     // Оставляем место под пробел и тег
-    size_t room = 24 > tag.size() + 1 ? 24 - tag.size() - 1 : 8;
+    size_t room = 24 > tag.size() ? 24 - tag.size() : 8;
     cs = utf8Truncate(cs, room);
     if (cs.empty())
         cs = "Боец"; // пустое досье: не отправляем в эфир пустую строку
-    return cs + " " + tag;
+    return cs + tag;
 }
 
 std::string HorizonConfig::meshShortName(void) const

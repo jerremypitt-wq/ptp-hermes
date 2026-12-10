@@ -22,9 +22,12 @@ struct HorizonConfig {
     char callsign[32]{};
     std::string longName = "Dossier owner", shortName = "DOS";
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
-    std::string meshLongName() const { return longName; }
+    std::string meshLongName(const char *) const { return longName; }
     std::string meshShortName() const { return shortName; }
 };
+namespace HorizonProfileRuntime {
+const char *characterGroupTag() { return nullptr; }
+}
 struct HorizonUI {
     unsigned toasts = 0;
     std::string lastToast;

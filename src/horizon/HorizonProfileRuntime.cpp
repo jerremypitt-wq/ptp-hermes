@@ -3,6 +3,7 @@
 
 #include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HorizonConfig.h"
+#include "horizon/HzDossierProfileMap.h"
 #include <vector>
 #if defined(ARCH_PORTDUINO)
 #include "PortduinoFS.h"
@@ -127,6 +128,127 @@ const char *groupLabel(const char *id)
         for (size_t i = 0; i < bundle->groupCount; ++i)
             if (!strcmp(bundle->groups[i].id, id)) return bundle->groups[i].label;
     return nullptr;
+}
+
+static HzDossierProfileMap::GroupCatalog builtinCatalog(const HorizonConfig &cfg)
+{
+    return cfg.legacyHermesGroups ? HzDossierProfileMap::GroupCatalog::Hermes
+                                 : HzDossierProfileMap::GroupCatalog::Horizon;
+}
+
+std::string characterRankKey()
+{
+    const auto &cfg = HorizonConfig::instance();
+    if (!cfg.characterRankId.empty()) return cfg.characterRankId;
+    if (const auto *rank = rankByIndex(cfg.rank)) return rank->id;
+    char key[16] = {};
+    HzDossierProfileMap::rankKey(cfg.rank, key, sizeof(key));
+    return key;
+}
+
+std::string characterGroupKey()
+{
+    const auto &cfg = HorizonConfig::instance();
+    if (!cfg.characterGroupId.empty()) return cfg.characterGroupId;
+    if (const auto *group = groupByIndex(cfg.group)) return group->id;
+    char key[24] = {};
+    HzDossierProfileMap::groupKey(cfg.group, key, sizeof(key), builtinCatalog(cfg));
+    return key;
+}
+
+const char *characterRankLabel()
+{
+    const auto key = characterRankKey();
+    if (const auto *label = rankLabel(key.c_str())) return label;
+    uint8_t index;
+    if (!active() && HzDossierProfileMap::rankKnown(key.c_str(), index)) return HorizonStrings::kRanks[index];
+    return "Звание другого профиля";
+}
+
+const char *characterGroupLabel()
+{
+    const auto key = characterGroupKey();
+    if (const auto *label = groupLabel(key.c_str())) return label;
+    const auto &cfg = HorizonConfig::instance();
+    uint8_t index;
+    if (!active() && HzDossierProfileMap::groupIndex(key.c_str(), index, builtinCatalog(cfg)))
+        return cfg.builtinGroupLabel(index);
+    return "Подразделение другого профиля";
+}
+
+const char *characterGroupTag()
+{
+    const auto key = characterGroupKey();
+    if (const auto *bundle = active()) {
+        for (size_t i = 0; i < bundle->groupCount; ++i)
+            if (key == bundle->groups[i].id) return bundle->groups[i].tag;
+        return "";
+    }
+    const auto &cfg = HorizonConfig::instance();
+    uint8_t index;
+    if (!HzDossierProfileMap::groupIndex(key.c_str(), index, builtinCatalog(cfg))) return "";
+    const auto &tags = cfg.legacyHermesGroups ? HorizonStrings::kGroupTags : HorizonStrings::kHorizonGroupTags;
+    return tags[index];
+}
+
+uint8_t characterPermissionRank()
+{
+    const auto key = characterRankKey();
+    if (const auto *bundle = active()) {
+        for (size_t i = 0; i < bundle->rankCount; ++i)
+            if (key == bundle->ranks[i].id) return bundle->ranks[i].legacyIndex;
+        return UINT8_MAX;
+    }
+    uint8_t index;
+    return HzDossierProfileMap::rankKnown(key.c_str(), index) ? index : UINT8_MAX;
+}
+
+std::vector<CharacterOption> characterRankOptions()
+{
+    std::vector<CharacterOption> options;
+    const auto &cfg = HorizonConfig::instance();
+    if (const auto *bundle = active()) {
+        options.reserve(bundle->rankCount + 1);
+        for (size_t i = 0; i < bundle->rankCount; ++i) {
+            const auto &rank = bundle->ranks[i];
+            options.push_back({rank.id, rank.label, rank.legacyIndex});
+        }
+    } else {
+        for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i) {
+            char key[16];
+            if (HzDossierProfileMap::rankKey(i, key, sizeof(key)))
+                options.push_back({key, HorizonStrings::kRanks[i], i});
+        }
+    }
+    const auto current = characterRankKey();
+    for (const auto &option : options)
+        if (option.id == current) return options;
+    options.push_back({current, "Звание другого профиля", cfg.rank});
+    return options;
+}
+
+std::vector<CharacterOption> characterGroupOptions()
+{
+    std::vector<CharacterOption> options;
+    const auto &cfg = HorizonConfig::instance();
+    if (const auto *bundle = active()) {
+        options.reserve(bundle->groupCount + 1);
+        for (size_t i = 0; i < bundle->groupCount; ++i) {
+            const auto &group = bundle->groups[i];
+            options.push_back({group.id, group.label, group.legacyIndex});
+        }
+    } else {
+        for (uint8_t i = 0; i < HorizonStrings::kGroupCount; ++i) {
+            char key[24];
+            if (HzDossierProfileMap::groupKey(i, key, sizeof(key), builtinCatalog(cfg)))
+                options.push_back({key, cfg.builtinGroupLabel(i), i});
+        }
+    }
+    const auto current = characterGroupKey();
+    for (const auto &option : options)
+        if (option.id == current) return options;
+    options.push_back({current, "Подразделение другого профиля", cfg.group});
+    return options;
 }
 }
 #endif

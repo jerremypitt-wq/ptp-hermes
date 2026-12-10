@@ -39,6 +39,9 @@ class FirmwareBuildEnvs(unittest.TestCase):
     def test_hybrid_flags_are_normalized_before_idf_clears_unflags(self):
         import runpy
         configure = runpy.run_path(str(ROOT / 'src/horizon/horizon_build_flags.py'))['configure']
+        class Board(dict):
+            def update(self, path, value):
+                self[path] = value
         class Env(dict):
             def GetProjectOption(self, key):
                 return self[key]
@@ -46,13 +49,18 @@ class FirmwareBuildEnvs(unittest.TestCase):
                 self.update(kw)
             def GetProjectConfig(self):
                 return self
+            def BoardConfig(self):
+                return self["board_config"]
             def set(self, section, option, value):
                 self[section + '.' + option] = value
         for panel in ('50', '70'):
             arena = 2048 if panel == '50' else 3072
             env = Env(PIOENV='elecrow-adv-' + panel + '-horizon',
                       build_flags=['-D CROW_SELECT=2', '-D RAM_SIZE=6144', '-D RAM_SIZE=' + str(arena),
-                                   '-D HAS_SDCARD', '-D USE_PIN_BUZZER', '-D HORIZON_PANEL_' + panel, '-D LOG_DEBUG_INC=\"DebugConfiguration.h\"'])
+                                   '-D HAS_SDCARD', '-D USE_PIN_BUZZER', '-D HORIZON_PANEL_' + panel, '-D LOG_DEBUG_INC=\"DebugConfiguration.h\"'],
+                      board_config=Board({"build.extra_flags": [
+                          "-DBOARD_HAS_PSRAM", "-DARDUINO_USB_CDC_ON_BOOT=0", "-DARDUINO_USB_MODE=1",
+                      ]}))
             configure(env)
             flags = env['BUILD_FLAGS']
             self.assertNotIn('6144', flags)
@@ -60,9 +68,14 @@ class FirmwareBuildEnvs(unittest.TestCase):
             self.assertNotIn('USE_PIN_BUZZER', flags)
             self.assertEqual(flags.count('RAM_SIZE=' + str(arena)), 1)
             self.assertIn('LOG_DEBUG_INC=', flags)
+            self.assertNotIn('ARDUINO_USB_CDC_ON_BOOT', flags)
             self.assertEqual(flags, env['env:' + env['PIOENV'] + '.build_flags'])
             env['build_flags'] = flags
             configure(env)  # safe when the hybrid build re-enters
+            board_flags = " ".join(env["board_config"]["build.extra_flags"]) if panel == "70" else env["board_config"]["build.extra_flags"]
+            self.assertEqual(board_flags.count("ARDUINO_USB_CDC_ON_BOOT"), 1)
+            self.assertIn("ARDUINO_USB_CDC_ON_BOOT=" + ("1" if panel == "50" else "0"), board_flags)
+            self.assertIn("ARDUINO_USB_MODE=1", board_flags)
             env['build_flags'] = flags + '\n-D RAM_SIZE=4096'
             with self.assertRaises(RuntimeError):
                 configure(env)

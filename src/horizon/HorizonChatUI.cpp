@@ -440,8 +440,9 @@ void HorizonUI::sendChatInput(void)
     const char *txt = lv_textarea_get_text(chatInput);
     if (!txt || !*txt)
         return;
-    if (chatIsChannel && chatCh == HorizonConfig::instance().announceCh &&
-        HorizonConfig::instance().rank < kRankOfficer) {
+    const auto &cfg = HorizonConfig::instance();
+    const auto rank = HorizonProfileRuntime::characterPermissionRank();
+    if (chatIsChannel && chatCh == cfg.announceCh && (rank < kRankOfficer || rank >= kRankCount)) {
         toast("Нет права отправлять сообщения в канал объявлений");
         return;
     }

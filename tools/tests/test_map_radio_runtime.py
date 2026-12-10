@@ -70,6 +70,9 @@ struct HorizonConfig {
     void save() {}
 };
 struct HorizonDossierInfo { uint8_t rank = 0; };
+namespace HorizonProfileRuntime {
+uint8_t characterPermissionRank() { return HorizonConfig::instance().rank; }
+}
 struct FakeStore {
     int messages = 0;
     const HorizonDossierInfo *findDossier(uint32_t) { return nullptr; }

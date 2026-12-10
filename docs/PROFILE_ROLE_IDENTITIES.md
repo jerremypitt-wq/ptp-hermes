@@ -27,6 +27,20 @@ Key-based identity is not authorization: privileged actions still require the se
 - Unknown profile IDs and future keys are data, not fatal protocol errors.
 - Profiles do not overwrite firmware/NVS/LittleFS or clear stored player data.
 
+## Device configuration and extended catalogs
+
+The character's rank and group are stored as stable keys in the device
+configuration. On the first portable-profile replacement, a device with
+legacy numeric selections resolves them against its previous catalog and
+saves the keys with the new profile slot. USB provisioning and the local
+dossier editor can select the complete installed HZDP catalogs.
+
+A saved key missing from the current profile remains in the character and
+Dossier2 beacon with a neutral label. Selecting a rank from the extended
+catalog does not grant capabilities reserved for the four legacy permission
+slots. Arbitrary attachments in exported `.hprofile` archives are still
+desktop data. The boot logo is an explicitly supported HZDP resource.
+
 ## Wire envelope implementation checkpoint (2026-12-08)
 
 A bounded C++ codec now defines and native-tests the versioned envelope:

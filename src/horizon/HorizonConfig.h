@@ -96,6 +96,8 @@ class HorizonConfig
     char charName[40] = ""; // позывной; пусто = kDefaultCallsign (см. HorizonStrings.h)
     char callsign[40] = "Новичок";
     uint8_t rank = 0;  // 0..3
+    std::string characterRankId;
+    std::string characterGroupId;
     uint8_t rankPermissions[HorizonStrings::kRankCount] = {};
     bool hasRankPermission(uint8_t rankIndex, uint8_t permission) const;
     uint8_t group = 0; // 0..9
@@ -130,7 +132,7 @@ class HorizonConfig
     void setUserPin(const char *pin);
 
     // Имя узла в mesh-сети, видимое другим игрокам: "Позывной [ТЕГ]"
-    std::string meshLongName(void) const;
+    std::string meshLongName(const char *profileGroupTag = nullptr) const;
     // Короткое имя узла (до 4 байт UTF-8 без разрыва символа)
     std::string meshShortName(void) const;
 

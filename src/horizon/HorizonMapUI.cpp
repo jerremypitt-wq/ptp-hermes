@@ -4,6 +4,7 @@
 
 #include "horizon/HorizonBoard.h"
 #include "horizon/HorizonConfig.h"
+#include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HorizonDisplay.h"
 #include "horizon/HorizonMap.h"
 #include "horizon/HorizonStrings.h"
@@ -1221,9 +1222,9 @@ void HorizonUI::mapOpenPopup(const char *id)
     const HorizonConfig &cfg = HorizonConfig::instance();
     const uint8_t pointCh = p->ch > 7 ? cfg.generalCh : p->ch;
     bool canEdit = mine || (pointCh == cfg.generalCh &&
-                            cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiEditAny));
+                            cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny));
     bool canDel = mine || (pointCh == cfg.generalCh &&
-                           cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiDeleteAny));
+                           cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiDeleteAny));
 
     lv_obj_t *card = lv_obj_create(scr);
     HorizonTheme::stylePanel(card);
@@ -1347,8 +1348,8 @@ void HorizonUI::buildMapForm(void)
     if (vDest > 1)
         vDest = 0;
     const bool canCreateGlobal = cfg.hasRankPermission(
-        cfg.rank, HorizonConfig::kPermPoiCreateGlobal);
-    const bool canEditAny = cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiEditAny);
+        HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiCreateGlobal);
+    const bool canEditAny = cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny);
     const uint8_t curChannel = cur ? (cur->ch > 7 ? cfg.generalCh : cur->ch) : cfg.generalCh;
     const bool canKeepThisGlobal = cur && cur->shared && curChannel == cfg.generalCh &&
                                    (st.isMine(cur->id) || canEditAny);
@@ -1521,19 +1522,19 @@ void HorizonUI::mapSaveForm(void)
     HorizonConfig &cfg = HorizonConfig::instance();
     uint8_t dest = mapFormDestination(m, m->formDest);
     if (dest > 1)
-        dest = cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiCreateGlobal) ? 0 : 1;
+        dest = cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiCreateGlobal) ? 0 : 1;
     const bool editing = m->formEditId[0] != '\0';
     const bool editingMine = editing && st.isMine(m->formEditId);
     const bool toGlobal = dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh);
     if (vis == 0 && toGlobal) {
         const bool editingSharedOther = editing && existing && existing->shared && !editingMine;
         if (editingSharedOther &&
-            !cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiEditAny)) {
+            !cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny)) {
             toast("Нет права редактировать общие точки");
             return;
         }
         if (!editingSharedOther && !editingMine &&
-            !cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiCreateGlobal)) {
+            !cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiCreateGlobal)) {
             toast("Нет права создавать общие точки");
             return;
         }
@@ -1743,7 +1744,7 @@ void HorizonUI::cbMapPopup(lv_event_t *e)
         const bool mine = self->view->getMapStore().isMine(pid.c_str());
         const uint8_t pointCh = point->ch > 7 ? cfg.generalCh : point->ch;
         if (!mine && (pointCh != cfg.generalCh ||
-                      !cfg.hasRankPermission(cfg.rank, HorizonConfig::kPermPoiEditAny)))
+                      !cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny)))
             return;
         strncpy(self->mapUi->formEditId, pid.c_str(), sizeof(self->mapUi->formEditId) - 1);
         self->mapUi->formEditId[sizeof(self->mapUi->formEditId) - 1] = '\0';

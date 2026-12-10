@@ -27,6 +27,7 @@ class SettingsTransactions(unittest.TestCase):
 #include "horizon/HorizonStrings.h"
 #include "horizon/HorizonBrand.h"
 #include "horizon/HorizonLang.h"
+#include "horizon/HorizonProfileRuntime.h"
 #include <cassert>
 #include <cstring>
 #include <functional>
@@ -35,8 +36,31 @@ using namespace HorizonStrings;
 static bool saveOk=false;
 HorizonConfig &HorizonConfig::instance(){static HorizonConfig c;return c;}
 bool HorizonConfig::save() const {return saveOk;}
-std::string HorizonConfig::meshLongName() const {return std::string(callsign) + " [" + std::to_string(group) + "]";}
+std::string HorizonConfig::meshLongName(const char *) const {return std::string(callsign) + " [" + std::to_string(group) + "]";}
 std::string HorizonConfig::meshShortName() const {return std::string(callsign).substr(0, 4);}
+namespace HorizonProfileRuntime {
+std::string characterRankKey() {
+    const auto &cfg = HorizonConfig::instance();
+    return cfg.characterRankId.empty() ? "rank." + std::to_string(cfg.rank) : cfg.characterRankId;
+}
+std::string characterGroupKey() {
+    const auto &cfg = HorizonConfig::instance();
+    return cfg.characterGroupId.empty() ? "group." + std::to_string(cfg.group) : cfg.characterGroupId;
+}
+std::vector<CharacterOption> characterRankOptions() {
+    std::vector<CharacterOption> options;
+    for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i)
+        options.push_back({"rank." + std::to_string(i), "", i});
+    return options;
+}
+std::vector<CharacterOption> characterGroupOptions() {
+    std::vector<CharacterOption> options;
+    for (uint8_t i = 0; i < HorizonStrings::kGroupCount; ++i)
+        options.push_back({"group." + std::to_string(i), "", i});
+    return options;
+}
+const char *characterGroupTag() { return nullptr; }
+}
 namespace HorizonStrings {
 const TimeoutEntry kTimeouts[]={{"0",0},{"60",60},{"120",120}};
 const uint8_t kTimeoutCount=3;

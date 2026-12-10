@@ -38,6 +38,29 @@ int main() {
     assert(!HorizonProfileRuntime::stage(1, bundle, sizeof(bundle), crc ^ 1));
     assert(HorizonProfileRuntime::active() != nullptr);
     assert(profileConfig.profileSlot == 0);
+    PortduinoFS.writeLimits.clear();
+    const uint8_t expanded[] = {EXPANDED_VECTOR};
+    const auto expandedCrc = HorizonProfileRuntime::checksum(expanded, sizeof(expanded));
+    profileConfig.characterGroupId = HorizonProfileRuntime::characterGroupKey();
+    profileConfig.characterRankId = "rank.warden";
+    assert(HorizonProfileRuntime::stage(1, expanded, sizeof(expanded), expandedCrc));
+    profileConfig.profileSlot = 1;
+    profileConfig.profileCrc = expandedCrc;
+    assert(HorizonProfileRuntime::characterGroupKey() == "group.horizon.0");
+    assert(HorizonProfileRuntime::characterRankKey() == "rank.warden");
+    assert(!strcmp(HorizonProfileRuntime::characterRankLabel(), "Хранитель"));
+    assert(!profileConfig.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(),
+                                            HorizonConfig::kPermAnnouncements));
+    const auto options = HorizonProfileRuntime::characterGroupOptions();
+    assert(options.back().id == "group.horizon.0");
+    assert(!strcmp(options.back().label, "Подразделение другого профиля"));
+    profileConfig.characterGroupId = "group.forest";
+    assert(!strcmp(HorizonProfileRuntime::characterGroupLabel(), "Лесные"));
+    assert(!strcmp(HorizonProfileRuntime::characterGroupTag(), "ЛЕС"));
+    assert(profileConfig.save());
+    profileConfig.load();
+    assert(profileConfig.characterGroupId == "group.forest" && profileConfig.characterRankId == "rank.warden");
+    assert(HorizonProfileRuntime::characterRankKey() == "rank.warden");
     PortduinoFS = fs::FS{};
     HorizonConfig factory;
     factory.load();
@@ -166,9 +189,15 @@ class ConfigSafeWrite(unittest.TestCase):
             horizon = next(profile for profile in builtin_profiles()
                            if profile["profileId"] == "builtin.horizon")
             bundle = encode_dossier_bundle(horizon)
+            dossier = horizon["dossier"]
+            dossier["rankOptions"].append({"id": "rank.warden", "legacyIndex": 10, "label": "Хранитель"})
+            dossier["groupOptions"][0] = {"id": "group.forest", "legacyIndex": 0, "label": "Лесные", "tag": "ЛЕС"}
+            dossier["defaults"]["groupId"] = "group.forest"
+            expanded = encode_dossier_bundle(horizon)
             (tmp / 'util').mkdir()
             (tmp / 'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n')
-            (tmp / 'main.cpp').write_text(HARNESS.replace('PROFILE_VECTOR', ','.join(map(str, bundle))))
+            source = HARNESS.replace('PROFILE_VECTOR', ','.join(map(str, bundle)))
+            (tmp / 'main.cpp').write_text(source.replace('EXPANDED_VECTOR', ','.join(map(str, expanded))))
             binary = tmp / 'config'
             flags = ['-std=c++17', '-DARCH_PORTDUINO', '-Wall', '-Wextra', '-Werror']
             if os.getenv('HORIZON_CHAT_SANITIZE') == '1':
@@ -232,7 +261,7 @@ int main() {
         self.assertIsNotNone(end, 'saveDossier block is not balanced')
         save = ui[start:end]
         self.assertLess(save.index('oldMeshLongName'), save.index('strcpy(cfg.charName'))
-        self.assertIn('oldMeshLongName != cfg.meshLongName()', save)
+        self.assertIn('oldMeshLongName != cfg.meshLongName(HorizonProfileRuntime::characterGroupTag())', save)
         self.assertIn('oldMeshShortName != cfg.meshShortName()', save)
         self.assertLess(save.index('view->announceDossier()'), save.index('askConfirm('))
         self.assertIn('if (!meshOwnerChanged)', save)

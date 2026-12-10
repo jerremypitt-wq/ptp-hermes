@@ -201,6 +201,8 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
     const auto previousSlot = config.profileSlot;
     const auto previousCrc = config.profileCrc;
     const auto previousProfileTheme = config.profileTheme;
+    const auto previousRankId = config.characterRankId;
+    const auto previousGroupId = config.characterGroupId;
     if (installBundle) {
         const uint8_t slot = previousSlot == 0 ? 1 : 0;
         if (profileUpload.empty() || profileReceived != profileUpload.size() ||
@@ -208,6 +210,10 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
             writeLine("HZSC/1 PROFILE BUNDLE_ERROR\n");
             return;
         }
+        // Freeze legacy numeric selections against the old catalog before
+        // the new profile assigns meaning to those indices.
+        config.characterRankId = HorizonProfileRuntime::characterRankKey();
+        config.characterGroupId = HorizonProfileRuntime::characterGroupKey();
         config.profileTheme = 0;
         config.profileSlot = slot;
         config.profileCrc = profileUploadCrc;
@@ -232,6 +238,8 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
         config.profileSlot = previousSlot;
         config.profileCrc = previousCrc;
         config.profileTheme = previousProfileTheme;
+        config.characterRankId = previousRankId;
+        config.characterGroupId = previousGroupId;
         writeLine("HZSC/1 PROFILE SAVE_ERROR\n");
         return;
     }
@@ -269,7 +277,7 @@ bool resolveDeviceCatalog(const char *rankKey, const char *groupKey, uint8_t &ra
                 group = profile->groups[n].legacyIndex;
                 haveGroup = true;
             }
-        return haveRank && haveGroup && rank < HorizonStrings::kRankCount && group < HorizonStrings::kGroupCount;
+        return haveRank && haveGroup;
     }
     const auto catalog = HorizonConfig::instance().legacyHermesGroups ? HzDossierProfileMap::GroupCatalog::Hermes
                                                                     : HzDossierProfileMap::GroupCatalog::Horizon;
@@ -429,6 +437,8 @@ void applyDeviceSettings(const char *arguments)
 #endif
     }
     const uint8_t previousRank = config.rank, previousGroup = config.group;
+    const auto previousRankId = config.characterRankId;
+    const auto previousGroupId = config.characterGroupId;
     const uint8_t previousGeneral = config.generalCh, previousGroupChannel = config.groupCh;
     const uint8_t previousAnnouncements = config.announceCh;
     char previousCallsign[sizeof(config.callsign)], previousName[sizeof(config.charName)];
@@ -436,6 +446,8 @@ void applyDeviceSettings(const char *arguments)
     strcpy(previousName, config.charName);
     config.rank = rank;
     config.group = group;
+    config.characterRankId = rankKey;
+    config.characterGroupId = groupKey;
     config.generalCh = static_cast<uint8_t>(general);
     config.groupCh = static_cast<uint8_t>(groupChannel);
     config.announceCh = static_cast<uint8_t>(announcements);
@@ -452,6 +464,8 @@ void applyDeviceSettings(const char *arguments)
     if (!config.save()) {
         config.rank = previousRank;
         config.group = previousGroup;
+        config.characterRankId = previousRankId;
+        config.characterGroupId = previousGroupId;
         config.generalCh = previousGeneral;
         config.groupCh = previousGroupChannel;
         config.announceCh = previousAnnouncements;

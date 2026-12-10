@@ -31,10 +31,17 @@
 #if defined(HORIZON_PANEL_50)
 #include "SerialConsole.h"
 #include <freertos/FreeRTOS.h>
+#if !defined(ARDUINO_USB_CDC_ON_BOOT) || ARDUINO_USB_CDC_ON_BOOT != 1 || \
+    !defined(ARDUINO_USB_MODE) || ARDUINO_USB_MODE != 1
+#error "Horizon 5-inch requires the native USB console to keep UART0 exclusive to HZSC"
+#endif
 #endif
 #endif
 
 namespace {
+#ifdef HORIZON_PACKET_LINK
+HorizonView *serviceView = nullptr;
+#endif
 #ifdef HORIZON_PANEL_50
 HardwareSerial &serviceUsb = Serial0;
 #else
@@ -286,7 +293,6 @@ bool resolveDeviceCatalog(const char *rankKey, const char *groupKey, uint8_t &ra
 }
 
 #ifdef HORIZON_PACKET_LINK
-HorizonView *serviceView = nullptr;
 struct RadioChange {
     uint8_t slot = 0;
     uint8_t key = 0xff;

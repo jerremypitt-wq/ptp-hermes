@@ -402,14 +402,16 @@ bool HorizonConfig::save(void) const
     f.printf("dmsClearedAt=%u\n", (unsigned)dmsClearedAt);
     f.printf("charName=%s\n", charName);
     f.printf("callsign=%s\n", callsign);
-    f.printf("rank=%u\n", rank);
+    // Keep an older reader from clamping a custom rank up to its highest
+    // legacy tier. Current readers recover the full choice from the key.
+    f.printf("rank=%u\n", rank < HorizonStrings::kRankCount ? rank : 0);
     if (!characterRankId.empty()) f.printf("characterRankId=%s\n", characterRankId.c_str());
     if (!characterGroupId.empty()) f.printf("characterGroupId=%s\n", characterGroupId.c_str());
     for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i)
         f.printf("rankPerm%u=%u\n", (unsigned)i,
                  (unsigned)(rankPermissions[i] & kKnownRankPermissions));
     f.printf("builtinDossier=%s\n", legacyHermesGroups ? "hermes" : "horizon");
-    f.printf("group=%u\n", group);
+    f.printf("group=%u\n", group < HorizonStrings::kGroupCount ? group : 0);
     f.printf("meshNode=%08x\n", (unsigned)meshNode);
     f.printf("poiSeq=%u\n", poiSeq);
     f.printf("favorites=");

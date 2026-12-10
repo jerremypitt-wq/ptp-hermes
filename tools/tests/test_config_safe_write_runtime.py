@@ -55,11 +55,13 @@ int main() {
     assert(options.back().id == "group.horizon.0");
     assert(!strcmp(options.back().label, "Подразделение другого профиля"));
     profileConfig.characterGroupId = "group.forest";
+    profileConfig.rank = 10;
     assert(!strcmp(HorizonProfileRuntime::characterGroupLabel(), "Лесные"));
     assert(!strcmp(HorizonProfileRuntime::characterGroupTag(), "ЛЕС"));
     assert(profileConfig.save());
     profileConfig.load();
     assert(profileConfig.characterGroupId == "group.forest" && profileConfig.characterRankId == "rank.warden");
+    assert(profileConfig.rank == 0);
     assert(HorizonProfileRuntime::characterRankKey() == "rank.warden");
     PortduinoFS = fs::FS{};
     HorizonConfig factory;

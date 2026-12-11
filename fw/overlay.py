@@ -117,7 +117,7 @@ MESH_SERVICE_SHA256 = "35559a376643fa21acddbd209ef2c4c20b4c0cc560a01cf3533f56f4d
 MESH_OWNER_PATCHES = (
     (b'    if (nodeInfoModule && shouldSave) {\n        nodeInfoModule->sendOurNodeInfo();\n    }',
      b'    if (nodeInfoModule && shouldSave && !nodeInfoModule->sendOurNodeInfo()) {\n'
-     b'        nodeInfoModule->setIntervalFromNow(5000); // Horizon: retry a rejected owner announcement\n'
+     b'        nodeInfoModule->triggerImmediateNodeInfoCheck(); // Horizon: retry through the public scheduler API\n'
      b'    }', 1),
 )
 RADIO_VARIANT_SHA256 = "9c9b2ff52da4418cdaad569c4800785f9b7980aed31cd41eb83b1eba4581e0f5"

@@ -139,6 +139,7 @@ jobs:
       - name: Mark artifacts as not hardware tested
         shell: bash
         run: |
+          cp "firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/horizon-audit.json" "horizon-audit-${{ matrix.panel }}.json"
           compgen -G 'horizon-*-${{ matrix.panel }}in.zip' > /dev/null
           printf '%s\n' 'CI build only. NOT tested on hardware. Do not use for deployment without device verification and backups.' > CI-FIRMWARE-UNTESTED.txt
       - uses: actions/upload-artifact@v4
@@ -147,6 +148,6 @@ jobs:
           path: |
             horizon-*-${{ matrix.panel }}in.zip
             CI-FIRMWARE-UNTESTED.txt
-            firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/horizon-audit.json
+            horizon-audit-${{ matrix.panel }}.json
           if-no-files-found: error
           retention-days: 14

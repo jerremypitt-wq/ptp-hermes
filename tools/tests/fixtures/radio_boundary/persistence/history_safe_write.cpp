@@ -10,7 +10,57 @@ static void seed(HorizonStore &s) {
     s.addMessage(2,1,0,100,"old personal message",false);
     assert(!s.messageSaveFailed());
 }
+static void checkDossier() {
+    const char *file = "/horizon.dos", *pending = "/horizon.dos.tmp";
+    for (int fault=0; fault<6; ++fault) {
+        PortduinoFS.reset();
+        HorizonStore store;
+        store.upsertDossierStable(9, "Old", "unknown.rank", "unknown.group", 10);
+        const auto original = *PortduinoFS.files.at(file);
+        switch (fault) {
+        case 0: PortduinoFS.failOpenWrites.insert(pending); break;
+        case 1: PortduinoFS.failWriteAfter[pending]=7; break;
+        case 2: PortduinoFS.failOpenReads.insert(pending); break;
+        case 3: PortduinoFS.failReadAfter[pending]=5; break;
+        case 4: PortduinoFS.corruptOnRead.insert(pending); break;
+        case 5: PortduinoFS.failRenames.insert(pending); break;
+        }
+        store.upsertDossierStable(9, "New", "unknown.rank", "unknown.group", 11);
+        assert(*PortduinoFS.files.at(file)==original);
+        HorizonStore restored;
+        restored.loadDossier();
+        assert(restored.findDossier(9) && std::string(restored.findDossier(9)->callsign)=="Old");
+        assert(std::string(restored.findDossier(9)->rankId)=="unknown.rank");
+        assert(std::string(restored.findDossier(9)->groupId)=="unknown.group");
+    }
+    PortduinoFS.reset();
+    HorizonStore directory;
+    for (unsigned id=80; id; --id)
+        directory.upsertDossierStable(id, "Peer", "rank", "group", 0);
+    unsigned count=0;
+    for (unsigned id=1; id<=80; ++id)
+        count += directory.findDossier(id)!=nullptr;
+    assert(count==HorizonStore::kMaxDossierDir && directory.findDossier(1));
+    const auto persisted = *PortduinoFS.files.at(file);
+    PortduinoFS.failReadAfter[file] = 135;
+    HorizonStore partial;
+    partial.loadDossier();
+    partial.upsertDossierStable(100, "Late", "rank", "group", 1);
+    assert(!partial.saveDossier() && *PortduinoFS.files.at(file)==persisted);
+    PortduinoFS.failReadAfter.clear();
+    PortduinoFS.failOpenReads.insert(file);
+    HorizonStore unreadable;
+    unreadable.loadDossier();
+    assert(!unreadable.saveDossier() && *PortduinoFS.files.at(file)==persisted);
+    PortduinoFS.failOpenReads.clear();
+    HorizonStore complete;
+    complete.loadDossier();
+    assert(complete.findDossier(1) && complete.saveDossier());
+    directory.clearDossiers();
+    assert(!PortduinoFS.exists(file) && !PortduinoFS.exists(pending));
+}
 int main() {
+    checkDossier();
     // Every short write boundary, including empty file and partial text.
     for (size_t limit=0;limit<37;++limit) {
         PortduinoFS.reset(); HorizonStore s;seed(s);

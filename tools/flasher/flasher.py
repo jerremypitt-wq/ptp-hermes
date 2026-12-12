@@ -524,6 +524,38 @@ def validate_layout_images(parts):
         raise ValueError("для записи разметки нужны bootloader.bin и partitions.bin")
 
 
+def read_device_table(base, path, execute, port, panel, preentered_download, port_vid):
+    """Retry reads only on the same confirmed transport, never a write."""
+    read_command = base + ["read-flash", "0x8000", "0x1000", path]
+    confirmed = preentered_download and port_vid in VID_PREFERRED
+    link = "USB-C (CH340K)" if panel == "50" else "USB J2"
+    for attempt in range(3):
+        if attempt:
+            print(f"{link}: повтор чтения таблицы {attempt + 1}/3 на {port}.")
+            time.sleep(0.25 * attempt)
+            if os.path.exists(path):
+                os.unlink(path)
+        code, err = execute(read_command)
+        if err or code != 0:
+            reason = str(err).casefold()
+            if confirmed and attempt < 2 and any(token in reason for token in
+                    ("write timeout", "read timeout", "expected 0x1000", "incomplete", "short read",
+                     "digest mismatch", "expected digest", "read more than expected")):
+                continue
+            raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err,
+                                         buttonless=preentered_download) +
+                               f" Проверьте подключение {link}. Не включайте стирание для обхода проверки.")
+        try:
+            size = os.path.getsize(path)
+            if size != BLOCK:
+                raise ValueError(f"таблица разделов прочитана не полностью ({size:#x} из {BLOCK:#x})")
+            return read_partition_table(path)
+        except (OSError, ValueError) as error:
+            if not confirmed or attempt == 2:
+                raise ValueError(f"{link}: {error}; запись запрещена") from error
+            print(error)
+
+
 def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False,
                      port_vid=None, preentered_download=False, transport_class=None):
     """Preflight before any erase/write; return whether ESP is left in download mode.
@@ -571,34 +603,8 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
           f"--after {base[base.index('--after') + 1]}")
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
         path = os.path.join(tmp, "device-partitions.bin")
-        read_command = base + ["read-flash", "0x8000", "0x1000", path]
-        confirmed = preentered_download and port_vid in VID_PREFERRED
-        link = "USB-C (CH340K)" if m.get("panel") == "50" else "USB J2"
-        for attempt in range(3):
-            if attempt:
-                print(f"{link}: повтор чтения таблицы {attempt + 1}/3 на {port}.")
-                time.sleep(0.25 * attempt)
-                if os.path.exists(path):
-                    os.unlink(path)
-            code, err = execute(read_command)
-            if err or code != 0:
-                reason = str(err).casefold()
-                if confirmed and attempt < 2 and any(token in reason for token in
-                        ("write timeout", "read timeout", "expected 0x1000", "incomplete", "short read")):
-                    continue
-                raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err,
-                                             buttonless=preentered_download) +
-                                   f" Проверьте подключение {link}. Не включайте стирание для обхода проверки.")
-            try:
-                size = os.path.getsize(path)
-                if size != BLOCK:
-                    raise ValueError(f"таблица разделов прочитана не полностью ({size:#x} из {BLOCK:#x})")
-                device_entries = read_partition_table(path)
-                break
-            except (OSError, ValueError) as error:
-                if not confirmed or attempt == 2:
-                    raise ValueError(f"{link}: {error}; запись запрещена") from error
-                print(error)
+        device_entries = read_device_table(base, path, execute, port, m.get("panel"),
+                                           preentered_download, port_vid)
         try:
             device_fs = find_data_partition(device_entries)
             if any(offset + size > 0x1000000 for offset, size, *_ in device_entries):
@@ -689,6 +695,8 @@ def program_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
                 m, port, baud, skip_fs, write_layout, erase_all, port_vid=port_vid,
                 preentered_download=preentered_download, transport_class=preflight_transport,
             )
+            if transport is not None:
+                transport.select_write_baud(baud)
         except (RuntimeError, ValueError, OSError) as error:
             if transport is not None and transport.can_restart():
                 try:
@@ -698,8 +706,6 @@ def program_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
             if preentered_download:
                 raise PreflightRejected(str(error)) from error
             raise
-        if transport is not None:
-            transport.select_write_baud(baud)
         if writing:
             writing()
         argv = build_write_argv(m, port, baud, skip_fs, write_layout, initial_no_reset, erase_all=erase_all)

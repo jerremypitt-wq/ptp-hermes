@@ -84,7 +84,7 @@ class DesktopIntegration(unittest.TestCase):
                      if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and
                      node.name in ("MapWorker", "MapUploadWorker", "service_device", "map_transport", "map_write_session")]
         transport = SimpleNamespace(estimate_image_bytes=Mock(return_value=1000), upload_project=Mock(return_value="backup.bin"))
-        transport_adapter = Mock(return_value=SimpleNamespace(session=nullcontext))
+        transport_adapter = Mock(return_value=SimpleNamespace(session=nullcontext, write_attempted=False, restart_without_write=Mock()))
         class MapPatchRejected(ValueError):
             pass
 
@@ -96,7 +96,8 @@ class DesktopIntegration(unittest.TestCase):
             "traceback": traceback,
             "editor_data": transport,
             "EspToolTransport": transport_adapter,
-            "flasher": SimpleNamespace(VID_PREFERRED=(0x303A, 0x1A86), VID_USB_UART=(0x1A86,)),
+            "flasher": SimpleNamespace(PREFLIGHT_BAUD=115200, VID_PREFERRED=(0x303A, 0x1A86), VID_USB_UART=(0x1A86,)),
+            "probe_restarted_device": Mock(return_value={"panel": "35"}),
             "probe_device_info": Mock(return_value={"panel": "35"}),
             "request_rom_download": Mock(return_value=True),
         }
@@ -131,7 +132,10 @@ class DesktopIntegration(unittest.TestCase):
         while not events.empty():
             failure_events.append(events.get_nowait())
         self.assertTrue(any(event[0] == "log" for event in failure_events))
-        self.assertEqual(failure_events[-1], ("done", False, "preflight rejected"))
+        self.assertEqual(failure_events[-1], ("done", False, "preflight rejected. Запись не начата. Запуск прежней прошивки подтверждён."))
+        transport_adapter.return_value.restart_without_write.assert_called_once()
+        scope["probe_restarted_device"].assert_called_once_with("COM7", "35", {"panel": "35"})
+        self.assertNotIn("Traceback", str(failure_events))
 
     def test_firmware_preflight_uses_shared_rom_transport(self):
         flasher_source = (APPS / "flasher.py").read_text(encoding="utf-8")

@@ -16,6 +16,7 @@ class EspToolTransport:
         self.baud = int(baud)
         self.vid_hint = vid_hint
         self.keep_uart_session = keep_uart_session
+        self.write_attempted = False
         self._loader = None
         self._base = flasher_api.global_argv(
             manifest, self.port, self.baud, vid_hint=vid_hint)
@@ -57,6 +58,8 @@ class EspToolTransport:
 
     def run(self, argv):
         argv = list(argv)
+        if any(action in argv for action in ("write-flash", "erase-flash", "erase-region")):
+            self.write_attempted = True
         if not self.keep_uart_session:
             return self.flasher.run_esptool(argv)
         if self._loader is None:

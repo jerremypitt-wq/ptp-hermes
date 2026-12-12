@@ -19,6 +19,7 @@ static fs::FS &msgFs = LittleFS;
 
 namespace {
 constexpr const char *kMsgPath = "/horizon.msg";
+constexpr const char *kDosTemp = "/horizon.dos.tmp";
 constexpr const char *kDosPath = "/horizon.dos"; // справочник досье (текст)
 constexpr size_t kMsgTextMax = 233; // полный предел входной Meshtastic payload
 constexpr size_t kMsgRecordMax = 14 + kMsgTextMax;
@@ -517,53 +518,88 @@ void HorizonStore::upsertDossierStable(uint32_t node, const char *callsign, cons
     uint8_t localGroup = 0;
     d.group = HzDossierProfileMap::groupIndex(d.groupId, localGroup) ? localGroup : 0; // unknown profile group is neutral
     d.updated = now;
-    while (dossierDir.size() > kMaxDossierDir) {
-        auto victim = dossierDir.begin();
+    if (dossierDir.size() > kMaxDossierDir) {
+        // Equal or unknown timestamps are common before clock synchronization.
+        auto victim = dossierDir.end();
         for (auto it = dossierDir.begin(); it != dossierDir.end(); ++it) {
-            if (it->second.updated < victim->second.updated)
+            if (it->first != node && (victim == dossierDir.end() || it->second.updated < victim->second.updated))
                 victim = it;
         }
-        if (victim->first == node) break;
-        dossierDir.erase(victim);
+        if (victim != dossierDir.end())
+            dossierDir.erase(victim);
     }
-    saveDossier();
+    if (!saveDossier())
+        ILOG_ERROR("Horizon: dossier save failed");
 }
 
-void HorizonStore::saveDossier(void)
+bool HorizonStore::saveDossier(void)
 {
-    File f = msgFs.open(kDosPath, "w");
-    if (!f) return;
-    char line[256];
-    for (auto &kv : dossierDir) {
-        const HorizonDossierInfo &d = kv.second;
-        if (!d.callsign[0] || !stableDossierKey(d.rankId) || !stableDossierKey(d.groupId))
-            continue;
-        char cs[sizeof(d.callsign)];
-        strncpy(cs, d.callsign, sizeof(cs) - 1);
-        cs[sizeof(cs) - 1] = '\0';
-        for (char *p = cs; *p; ++p) if (*p == '\r' || *p == '\n') *p = '?';
-        const int n = snprintf(line, sizeof(line), "v3 %08x %u %s %s %s\n",
-                               (unsigned)kv.first, (unsigned)d.updated, d.rankId, d.groupId, cs);
-        if (n > 0 && (size_t)n < sizeof(line))
-            f.write((const uint8_t *)line, (size_t)n);
+    if (dossierReadFailed)
+        return false; // never replace an unreadable directory with a partial cache
+    // Serialize twice to verify the closed file without holding another directory in RAM.
+    size_t written = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        File f = msgFs.open(kDosTemp, pass ? "r" : "w");
+        if (!f) {
+            if (pass) msgFs.remove(kDosTemp);
+            return false;
+        }
+        bool ok = !pass || f.size() == written;
+        for (const auto &kv : dossierDir) {
+            const HorizonDossierInfo &d = kv.second;
+            if (!ok || !d.callsign[0] || !stableDossierKey(d.rankId) || !stableDossierKey(d.groupId)) {
+                ok = false;
+                break;
+            }
+            char line[256];
+            const int n = snprintf(line, sizeof(line), "v3 %08x %u %s %s %s\n",
+                                   (unsigned)kv.first, (unsigned)d.updated, d.rankId, d.groupId, d.callsign);
+            if (n <= 0 || (size_t)n >= sizeof(line)) {
+                ok = false;
+                break;
+            }
+            for (int i = 0; i < n - 1; ++i)
+                if (line[i] == '\r' || line[i] == '\n') line[i] = '?';
+            const size_t count = (size_t)n;
+            if (pass) {
+                uint8_t actual[sizeof(line)];
+                ok = f.read(actual, count) == count && memcmp(actual, line, count) == 0;
+            } else {
+                ok = f.write(reinterpret_cast<const uint8_t *>(line), count) == count;
+                written += count;
+            }
+            if (!ok)
+                break;
+        }
+        f.close();
+        if (!ok) {
+            msgFs.remove(kDosTemp);
+            return false;
+        }
     }
-    f.close();
+    if (msgFs.rename(kDosTemp, kDosPath))
+        return true;
+    msgFs.remove(kDosTemp);
+    return false;
 }
 
 void HorizonStore::loadDossier(void)
 {
     File f = msgFs.open(kDosPath, "r");
-    if (!f) return;
+    if (!f) {
+        dossierReadFailed = msgFs.exists(kDosPath);
+        return;
+    }
     char line[256];
-    while (f.available() && dossierDir.size() < kMaxDossierDir) {
-        const size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
-        line[n] = '\0';
+    auto accept = [&]() {
+        if (dossierDir.size() >= kMaxDossierDir)
+            return;
         unsigned long node = 0, updated = 0;
         char rankKey[64] = "", groupKey[64] = "", callsign[40] = "";
         if (sscanf(line, "v3 %lx %lu %63s %63s %39[^\n]",
                    &node, &updated, rankKey, groupKey, callsign) != 5 ||
             !node || !callsign[0] || !stableDossierKey(rankKey) || !stableDossierKey(groupKey))
-            continue;
+            return;
         HorizonDossierInfo &d = dossierDir[(uint32_t)node];
         HorizonStrings::copyUtf8(d.callsign, sizeof(d.callsign), callsign);
         strncpy(d.rankId, rankKey, sizeof(d.rankId) - 1);
@@ -575,8 +611,35 @@ void HorizonStore::loadDossier(void)
         uint8_t localGroup = 0;
         d.group = HzDossierProfileMap::groupIndex(d.groupId, localGroup) ? localGroup : 0;
         d.updated = (uint32_t)updated;
+    };
+    size_t remaining = f.size();
+    size_t length = 0;
+    bool skip = false;
+    uint8_t bytes[128];
+    while (remaining) {
+        const size_t count = (std::min)(remaining, sizeof(bytes));
+        if (f.read(bytes, count) != count)
+            break;
+        remaining -= count;
+        for (size_t i = 0; i < count; ++i) {
+            if (bytes[i] == '\n') {
+                if (!skip && length) {
+                    line[length] = 0;
+                    accept();
+                }
+                length = 0;
+                skip = false;
+            } else if (!bytes[i] || length == sizeof(line) - 1) {
+                skip = true;
+            } else if (!skip) {
+                line[length++] = (char)bytes[i];
+            }
+        }
     }
     f.close();
+    dossierReadFailed = remaining != 0 || length != 0 || skip;
+    if (dossierReadFailed)
+        ILOG_ERROR("Horizon: incomplete dossier file, writes suspended");
 }
 
 const HorizonDossierInfo *HorizonStore::findDossier(uint32_t node) const
@@ -637,7 +700,10 @@ void HorizonStore::clearAll(void)
 void HorizonStore::clearDossiers(void)
 {
     dossierDir.clear();
-    saveDossier(); // перезаписать файл пустым
+    dossierReadFailed = false;
+    msgFs.remove(kDosTemp);
+    if (msgFs.exists(kDosPath) && !msgFs.remove(kDosPath))
+        ILOG_ERROR("Horizon: dossier clear failed");
 }
 
 uint32_t HorizonStore::unreadTotal(void) const

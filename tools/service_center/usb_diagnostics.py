@@ -9,6 +9,30 @@ import threading
 from .device_service import _open_usb_service_port
 
 
+def anonymous_summary(info, log):
+    """Emit only known panel names, a numeric release and aggregate counts."""
+    info = info or {}
+    panel = {"35": "3,5″", "50": "5″"}.get(info.get("panel"), "нет данных")
+    version = info.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version):
+        version = "нет данных"
+    rows = ["Сервисный Центр «Горизонт»", f"Последний опрос ПДА: {panel}, Horizon OS: {version}",
+            "Число строк с признаками событий в открытом журнале:"]
+    markers = (
+        ("Сбой ядра", "guru meditation error"),
+        ("Сторожевой таймер", "watchdog"),
+        ("Просадка питания", "brownout"),
+        ("Стек вызовов", "backtrace:"),
+        ("Упоминания busyTx", "busytx"),
+        ("Ошибка доставки", "reliable send failed"),
+        ("Недостаточно места в LittleFS", "недостаточно места в littlefs"),
+    )
+    lines = log.casefold().splitlines()
+    for title, marker in markers:
+        rows.append(f"{title}: {sum(marker in line for line in lines)}")
+    return "\n".join(rows)
+
+
 class UsbLogMonitor(threading.Thread):
     def __init__(self, port, emit, *, uart_service=False):
         super().__init__(daemon=True)

@@ -386,6 +386,13 @@ def _esptool(argv, stage, transport=None):
         raise RuntimeError(f"{stage}: {err or 'esptool код ' + str(code)}")
 
 
+def read_map_partition(transport, base, part):
+    confirmed = transport.manifest.get("_reset_modes") == ("no-reset", "watchdog-reset")
+    entries = flasher.read_device_table(base, str(part), transport.run, transport.port,
+                                        transport.manifest.get("panel"), confirmed, transport.vid_hint)
+    return flasher.find_data_partition(entries)
+
+
 def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=None,
                   initial_no_reset=False, vid_hint=None, transport=None):
     """Читать → backup → изменить RAM-копию → записать ФС → прочитать/сравнить."""
@@ -410,12 +417,13 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         part, original, patched, verify = (Path(tmp) / n for n in ("partitions.bin", "original.bin", "patched.bin", "verify.bin"))
         if progress:
             progress("Проверка таблицы разделов...")
-        _esptool(keep + ["read-flash", "0x8000", "0x1000", str(part)], "Чтение таблицы", transport)
-        if part.stat().st_size != 0x1000:
-            raise ValueError("Таблица разделов прочитана не полностью; запись запрещена.")
-        offset, size, label = read_data_partition(part)
+        offset, size, label = read_map_partition(transport, keep, part)
         if (offset, size) != (m["fs_offset"], m["fs_size"]) or label.lower() != m.get("fs_label", "spiffs"):
             raise ValueError("Раздел на ПДА не совпадает с пакетом (смещение/размер/тип). Запись запрещена.")
+        if transport.keep_uart_session:
+            transport.select_write_baud(baud)
+        for args in (stay, finish):
+            args[args.index("--baud") + 1] = str(baud)
         if progress:
             progress("Чтение пользовательских данных...")
         _esptool(stay + ["read-flash", hex(offset), hex(size), str(original)], "Чтение ФС", transport)

@@ -218,6 +218,32 @@ class MapSetTests(unittest.TestCase):
             self.assertEqual(restored.panel, "35")
             self.assertEqual(restored.tab(3).anchors, [])
 
+    def test_offline_capacity_compares_two_maps_without_mutating_backup(self):
+        import map_capacity
+        project = editor_data.MapSetProject(editor_data.MapProject(jpg(size=(960, 640))), "Base", panel="35")
+        project.tab(0).preview = True
+        project.add_tab(1, "Floor", editor_data.MapProject(jpg((15, 99, 120), size=(960, 640))), preview=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            part, archive, backup = root / "part.bin", root / "maps.zip", root / "backup.bin"
+            part.write_bytes(PART)
+            editor_data.export_project(project, part, archive)
+            raw = image_with({"/chats/private": b"private", "/chats/file.bak": b"private"})
+            backup.write_bytes(raw)
+            result = map_capacity.inspect_backup(backup, archive)
+            self.assertNotIn("private", str(result))
+            self.assertEqual(backup.read_bytes(), raw)
+            self.assertEqual(len(result["before"]["files"]), 2)
+            self.assertTrue(all(f["same_content_group"] == 1 for f in result["before"]["files"]))
+            self.assertEqual(result["after"]["reserve_bytes"], 65536)
+            self.assertGreaterEqual(result["after"]["free_bytes"], 65536)
+            self.assertIn("/chats/private", str(map_capacity.inventory(raw, True)))
+            self.assertNotIn("private", str(map_capacity.inventory(raw)))
+            crowded = image_with({"/chats/old": b"x" * 650000})
+            backup.write_bytes(crowded)
+            self.assertIn("rejected", map_capacity.inspect_backup(backup, archive))
+            self.assertEqual(backup.read_bytes(), crowded)
+
     def test_zip_export_and_selective_littlefs_update(self):
         project = sample_set()
         with tempfile.TemporaryDirectory() as tmp:

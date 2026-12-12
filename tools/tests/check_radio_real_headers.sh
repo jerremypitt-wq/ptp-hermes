@@ -42,7 +42,12 @@ cat > "$work/stubs/Arduino.h" <<'EOF'
 #define IRAM_ATTR
 inline uint32_t millis() { return 0; }
 inline void delay(unsigned long) {}
-struct ESPClass { void restart() {} };
+struct ESPClass {
+    void restart() {}
+    uint64_t getEfuseMac() { return 0; }
+    uint32_t getFlashChipSize() { return 0; }
+    uint32_t getPsramSize() { return 0; }
+};
 extern ESPClass ESP;
 EOF
 cat > "$work/stubs/esp_random.h" <<'EOF'

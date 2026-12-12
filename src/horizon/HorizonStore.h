@@ -114,7 +114,7 @@ class HorizonStore
     void upsertDossierStable(uint32_t node, const char *callsign, const char *rankId,
                              const char *groupId, uint32_t now);
     const HorizonDossierInfo *findDossier(uint32_t node) const;
-    void saveDossier(void); // справочник в /horizon.dos (зовётся из upsert)
+    bool saveDossier(void); // справочник в /horizon.dos (зовётся из upsert)
     void loadDossier(void); // справочник из /horizon.dos (раз при старте)
 
     uint32_t unreadTotal(void) const;
@@ -146,6 +146,7 @@ class HorizonStore
     HorizonConvo chanConvos[kMaxChannels];
     std::vector<HorizonConvo> dms;
     std::map<uint32_t, HorizonDossierInfo> dossierDir;
+    bool dossierReadFailed = false;
 
     HorizonStore(const HorizonStore &) = delete;
     HorizonStore &operator=(const HorizonStore &) = delete;

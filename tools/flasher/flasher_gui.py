@@ -39,7 +39,7 @@ from service_center.device_service import (  # noqa: E402
     device_configuration_command, enter_uart_download, probe_device_info, read_device_configuration,
     request_rom_download, resolve_serial_port,
 )
-from service_center.usb_diagnostics import UsbLogMonitor, decode_backtraces  # noqa: E402
+from service_center.usb_diagnostics import UsbLogMonitor, decode_backtraces, anonymous_summary  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
 from service_center.menu_icons import (  # noqa: E402
     MENU_ICON_ACTIONS, MENU_ICON_LABELS, MENU_ICON_SETS, icon_mask,
@@ -129,8 +129,8 @@ def map_transport(manifest, port, baud, vid, info=None):
     info = info or service_device(port, vid)
     if not request_rom_download(port, expected=info):
         raise ValueError("ПДА не подтвердил переход в загрузчик. Данные не записаны.")
-    config = dict(manifest, _reset_modes=("no-reset", "watchdog-reset"))
-    transport = EspToolTransport(flasher, config, port, baud, vid,
+    config = dict(manifest, panel=info["panel"], _reset_modes=("no-reset", "watchdog-reset"))
+    transport = EspToolTransport(flasher, config, port, min(baud, flasher.PREFLIGHT_BAUD), vid,
                                  keep_uart_session=vid in flasher.VID_USB_UART)
     return info, transport
 
@@ -141,12 +141,16 @@ def map_write_session(transport, port, expected):
         with transport.session():
             try:
                 yield
-            except data_update.MapPatchRejected:
+            except (data_update.MapPatchRejected, OSError, RuntimeError, ValueError) as failure:
+                if transport.write_attempted is not False:
+                    raise
                 try:
                     transport.restart_without_write()
                 except (OSError, RuntimeError) as reset_error:
                     print(f"Перезапуск после отказа подготовки: {reset_error}")
-                raise
+                if isinstance(failure, data_update.MapPatchRejected):
+                    raise
+                raise data_update.MapPatchRejected(f"{failure}. Запись не начата.") from failure
     except data_update.MapPatchRejected as error:
         # Probe only after the ROM loader has released the selected COM.
         try:
@@ -881,6 +885,8 @@ class App(tk.Tk):
         self.diag_log.bind("<Control-A>", self._diagnostic_select_all)
         controls = ttk.Frame(report)
         controls.grid(row=2, column=0, sticky="e", pady=(8, 0))
+        ttk.Button(controls, text="Скопировать без личных данных",
+                   command=self.copy_anonymous_summary).pack(side=tk.LEFT, padx=(0, 8))
         ttk.Button(controls, text="Копировать весь журнал",
                    command=self.copy_diagnostic_log).pack(side=tk.LEFT, padx=(0, 8))
         ttk.Button(controls, text="Сохранить отчёт…",
@@ -954,6 +960,13 @@ class App(tk.Tk):
         self.diag_log.mark_set(tk.INSERT, "1.0")
         self.diag_log.see(tk.INSERT)
         return "break"
+
+    def copy_anonymous_summary(self):
+        text = anonymous_summary(self.device_info, self.diag_log.get("1.0", "end-1c"))
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update_idletasks()
+        self.diagnostic_status_var.set("Скопированы модель, версия и счётчики событий. Исходные строки исключены.")
 
     def copy_diagnostic_log(self):
         text = self.diag_log.get("1.0", "end-1c")

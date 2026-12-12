@@ -75,6 +75,14 @@ class TkSmoke(unittest.TestCase):
             self.assertEqual(app.diag_log.cget("state"), "disabled")
             app._diagnostic_append("smoke diagnostic")
             self.assertIn("smoke diagnostic", app.diag_log.get("1.0", "end-1c"))
+            app.device_info = {"panel": "35", "version": "2.10.0", "node": "0123abcd"}
+            with patch.object(app, "clipboard_clear"), patch.object(app, "clipboard_append") as copied:
+                app.copy_anonymous_summary()
+            summary = copied.call_args.args[0]
+            self.assertIn("2.10.0", summary)
+            self.assertNotIn("0123abcd", summary)
+            self.assertNotIn("smoke diagnostic", summary)
+            app.device_info = None
             self.assertEqual(app.log.cget("background"), "#10171d")
             app.show_page("firmware")
             self.assertEqual(app.pages["firmware"].winfo_manager(), "grid")

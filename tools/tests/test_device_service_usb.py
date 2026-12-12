@@ -251,6 +251,19 @@ class UsbServiceHandshake(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SAVE_ERROR"):
                 device_service.apply_profile_settings("COM8", [0, 0, 3, 15], False, "КР")
 
+    def test_anonymous_export_never_copies_usb_text_or_identifiers(self):
+        from service_center.usb_diagnostics import anonymous_summary
+        info = dict(panel="50", version="2.10.0", profile="secret", node="0123abcd",
+                    fingerprint="private", callsign="sample-user")
+        report = anonymous_summary(info, "secret PIN=9876 watchdog WATCHDOG\nBacktrace: 0x1234\nWATCHDOG")
+        self.assertIn("5″, Horizon OS: 2.10.0", report)
+        self.assertIn("Сторожевой таймер: 2", report)
+        self.assertIn("Стек вызовов: 1", report)
+        for token in ("secret", "private", "0123abcd", "sample-user", "9876", "0x1234"):
+            self.assertNotIn(token, report)
+        self.assertEqual(anonymous_summary({"version": "2.10.0\nPIN=123", "panel": "unknown"}, ""),
+                         anonymous_summary(None, ""))
+
     def test_diagnostics_decodes_program_counters_and_rejects_a_foreign_elf(self):
         import hashlib
         import tempfile

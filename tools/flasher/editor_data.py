@@ -534,12 +534,7 @@ def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint
         part = Path(tmp) / "partitions.bin"
         if progress:
             progress("Чтение таблицы разделов с ПДА...")
-        transport.run_checked(
-            first + ["read-flash", "0x8000", "0x1000", str(part)],
-            "Чтение таблицы")
-        if part.stat().st_size != 0x1000:
-            raise ValueError("Таблица разделов прочитана не полностью; запись запрещена.")
-        offset, size, label = _read_partition(part)
+        offset, size, label = data_update.read_map_partition(transport, first, part)
         if progress:
             progress("Подготовка карты и точек...")
         m = prepare_package(project, offset, size, label, Path(tmp) / "data")

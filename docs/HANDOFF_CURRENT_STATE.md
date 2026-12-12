@@ -2,6 +2,34 @@
 
 Дата обновления 13.12.2026.
 
+## Кандидат 2.11.4 · холодный запуск и проверка копий LittleFS
+
+**Аппаратной приёмки нет.** В [PR №34](https://github.com/jerremypitt-wq/ptp-hermes/pull/34) собран [d3ce25f](https://github.com/jerremypitt-wq/ptp-hermes/commit/d3ce25ff5329e8ee8be1035365ddb4afda77e919). [13-02](https://github.com/jerremypitt-wq/ptp-hermes/commit/1d92fce141fdb8cb362fd7fd6fed2a4182c94dd4) сокращает работу при восстановлении сообщений, [2c5cd84](https://github.com/jerremypitt-wq/ptp-hermes/commit/2c5cd84c239685a14e792db2e5e4561457cdabfc) добавляет замеры в диагностику. Перед обновлением карт программа теперь сверяет опубликованную резервную копию и подготовленный образ с данными в памяти. После записи выполняется независимая сверка с тем же образом.
+
+**Следующее действие** — на двух тестовых ПДА сохранить исходные данные и исходные времена, пройти [сравнение запуска и безопасное обновление](ACCEPTANCE_2_11_4.md), затем [первый и повторные переводы](ACCEPTANCE_2_11_3.md). Физических устройств в рабочей среде нет. Нужны синхронные логи с обоих концов, привязка ELF и проверка под нагрузкой. По 10-34 и 10-38 нужны оригинал сбоя 5″ и соответствующий ELF. По 10-50 нужны исходные образы LittleFS одного устройства и тот же ZIP карт. 10-47 отложен. Статусы сохраняются в [основном реестре](https://github.com/jerremypitt-wq/ptp-hermes/blob/horizon-os/AGENTS.md).
+
+### Проверки 2.11.4
+
+- В исходном журнале 2.11.1 строки 115, 331 и 418 разделяют завершение основной инициализации на 2-й секунде и восстановление 77 сообщений на 4–9-й секундах за 5378 мс. Отдельных замеров длительности каждой операции в том журнале нет. При заполненной истории на модели ФС вызовы чтения снизились с 24 000 до 762 на 12 000 записей. Объём чтения с блочного устройства в опыте LittleFS остался прежним. Изменения справочника при 42 повторных объявлениях четырёх узлов сохранены одной заменой. Длительность старта на ПДА неизвестна.
+- [Host и LVGL](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49033991897) прошли, включая ASan/UBSan, 5000 переходов LVGL, архив, закреплённые заголовки и симуляцию радио. [Native](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49033991886) прошёл. В [общей сборке](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49033991892) прошли обе панели, Windows, Tk, BAT, самопроверка GUI и запуск CLI. Семь пропусков в Windows при тестировании overlay покрыты локальным запуском Linux.
+- Локально 94 набора без ошибок с PlatformIO и mbedTLS 3.6.4, частичные пропуски в Tk и Windows BAT. В этой среде для локальных проверок ASan отключён LeakSanitizer из-за ptrace. Критерии CI сохранены. На эмуляции обновления проверены отказ синхронизации, коллизия имён, повреждение копии и подмена образа до и после записи.
+- Все пять внешних ZIP сверены с SHA-256 GitHub. Обе пары проверены через verify_debug_pair.py. Каталог и оба внутренних ZIP извлечены из HorizonServiceCenter.exe и побайтово сопоставлены с выгрузкой CI. SHA-256 GUI `c3e644182dec62820d0416f9eda97fe02f1b070bac2e0262f0181f933589701c`, CLI `b51175260fe4bf5d0fece19fc00896f5a52a5eb1c52b60b2937ede6d7be82b58`.
+
+| Комплект d3ce25f | SHA-256 внешнего архива |
+| --- | --- |
+| [HorizonOS-firmware-50-CI-UNTESTED](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49033991892/artifacts/16643315699) | b17e4fcd5294fcf6633ffa531e9bfcb8f29c74c33569e8e4e2e52669ec298073 |
+| [HorizonOS-debug-ELF-35](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49033991892/artifacts/16643140853) | 1c06d8cc96229c9640f80fe2c3acca8d0e61c4711645febc02b6e5f148dd5657 |
+| [HorizonOS-debug-ELF-50](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49033991892/artifacts/16642853028) | 029db545ce3425ba5c796705441cfcdcceb4c7a6972225ac76ad03f17a202677 |
+| [Horizon-Service-Center-Windows](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49033991892/artifacts/16642792706) | 439d9ac0d415b7b9e028415a5f80bf2a2635dec2cc02465c58b96ac83ab72f3f |
+| [HorizonOS-firmware-35-CI-UNTESTED](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49033991892/artifacts/16642587155) | 6198e313ba2d02037e4673f40e18775762ecc782d8b33a24bd86820d1cc9c1ac |
+
+| Панель | SHA-256 ELF из дескриптора приложения | Аудит состава |
+| --- | --- | --- |
+| 3,5″ | 89c68c938daca75fdd3cf5cabb2f239c0291429faf003f46e7b24ddc484d7e3f | [Отчёт](audit/2.11.4/horizon-audit-35.json) |
+| 5″ | a62bbda487d1703c386e6c275051215b1d080d0dda5b39b455b13bfa24033dbf | [Отчёт](audit/2.11.4/horizon-audit-50.json) |
+
+После сборки добавлены [консольная защита копий](https://github.com/jerremypitt-wq/ptp-hermes/commit/a83fae2967c1bc19aeb6753e62697cb093fcf316) и [исправление упаковки аудита](https://github.com/jerremypitt-wq/ptp-hermes/commit/dd7435fd2e8d493c706aa95addb6a70361700455). Эти изменения не меняют бинарники. [HZBK v1](BACKUP_PROTECTION.md) прошёл четыре теста, дополнительно проверен цикл на 16 МиБ. Утилита запускается из исходников, автоматические копии остаются открытыми. В ZIP d3ce25f отсутствует JSON из каталога .pio. Отчёты извлечены из журналов и сверены по размерам ELF и приложения. В трёх workflow проверены YAML и копирование обоих отчётов в корень. На следующей комплексной сборке проверить их наличие внутри внешних ZIP. Срок хранения прошивок и ELF в GitHub составляет 7 дней, Windows — 14 дней.
+
 ## Кандидат 2.11.3 · восстановление обмена ключами перед переводом
 
 **CI-UNTESTED. Аппаратной приёмки нет.** Рабочая ветка [PR №34](https://github.com/jerremypitt-wq/ptp-hermes/pull/34). Контрольный SHA [a931c86](https://github.com/jerremypitt-wq/ptp-hermes/commit/a931c860fa35e34be953556e30ed6767d58e5cca). Изменения прошивки и Сервисного Центра внесены в [af9dd89](https://github.com/jerremypitt-wq/ptp-hermes/commit/af9dd89850e53b2bfe2cc627bf2ef8a39e44d374). В a931c86 добавлено недостающее подключение заголовка в симуляторе View. Предыдущий host-запуск на af9dd89 упал на компиляции этого стенда. Актуальный реестр находится в [AGENTS.md ветки horizon-os](https://github.com/jerremypitt-wq/ptp-hermes/blob/horizon-os/AGENTS.md).

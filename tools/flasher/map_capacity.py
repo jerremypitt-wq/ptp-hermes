@@ -2,10 +2,38 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import data_update
 from package import ZipPackage
+
+
+def config_status(raw):
+    """Check current writer's framing and lock fields. Never return file values."""
+    if len(raw) > 16384:
+        return "oversized"
+    if not raw.endswith(b"\n") or b"\0" in raw:
+        return "invalid_framing"
+    fields = {}
+    for line in raw[:-1].split(b"\n"):
+        line = line.removesuffix(b"\r")
+        key, sep, value = line.partition(b"=")
+        if not sep or not key or b"\r" in line or len(line) >= 160:
+            return "invalid_framing"
+        if key in fields:
+            return "duplicate_key"
+        fields[key] = value
+    if not {b"masterPin", b"userPin", b"lockEnabled", b"favorites"} <= fields.keys():
+        return "incomplete_or_legacy"
+    if (not re.fullmatch(rb"[0-9]{4,8}", fields[b"masterPin"])
+            or fields[b"lockEnabled"] not in (b"0", b"1")
+            or ((fields[b"userPin"] or fields[b"lockEnabled"] == b"1")
+                and not re.fullmatch(rb"[0-9]{4}", fields[b"userPin"]))):
+        return "invalid_lock_fields"
+    if not re.fullmatch(rb"(?:[a-fA-F0-9]{8}(?:,[a-fA-F0-9]{8}){0,15})?", fields[b"favorites"]):
+        return "invalid_favorites"
+    return "structure_checked"
 
 
 def inventory(image, include_paths=False):
@@ -15,6 +43,7 @@ def inventory(image, include_paths=False):
         raise ValueError("Ожидается образ раздела LittleFS с целым числом блоков.")
     fs, _ = data_update.mount_existing(image, size)
     try:
+        config = "absent"
         groups = {}
         entries = []
         for directory, _, names in fs.walk("/"):
@@ -22,10 +51,15 @@ def inventory(image, include_paths=False):
                 path = directory.rstrip("/") + "/" + name
                 digest = hashlib.sha256()
                 count = 0
+                settings = bytearray() if path == "/horizon.cfg" else None
                 with fs.open(path, "rb") as stream:
                     while chunk := stream.read(16384):
                         count += len(chunk)
                         digest.update(chunk)
+                        if settings is not None:
+                            settings.extend(chunk[:16385 - len(settings)])
+                if settings is not None:
+                    config = config_status(bytes(settings))
                 item = {"bytes": count}
                 if include_paths:
                     item["path"] = path
@@ -39,7 +73,7 @@ def inventory(image, include_paths=False):
             for item in items:
                 item["same_content_group"] = number
         used = fs.used_block_count
-        return {"block_bytes": block, "total_bytes": size, "used_blocks": used,
+        return {"config_status": config, "block_bytes": block, "total_bytes": size, "used_blocks": used,
                 "free_bytes": size - used * block, "reserve_bytes": data_update.MIN_FREE_BLOCKS * block,
                 "file_bytes": sum(item["bytes"] for item in entries), "files": entries}
     finally:

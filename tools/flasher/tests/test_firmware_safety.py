@@ -24,14 +24,18 @@ import flasher  # noqa: E402
 import package  # noqa: E402
 from littlefs import LittleFS, UserContext  # noqa: E402
 
-# FlashWorker itself does not need a display. Exercise it on headless hosts too.
-tk = types.ModuleType("tkinter")
-for sub in ("filedialog", "messagebox", "scrolledtext", "ttk"):
-    mod = types.ModuleType("tkinter." + sub)
-    sys.modules["tkinter." + sub] = mod
-    setattr(tk, sub, mod)
-tk.Tk = type("Tk", (), {})
-sys.modules["tkinter"] = tk
+# Importing Tk needs no display. Keep the real module for GUI tests in this process.
+try:
+    import tkinter as tk
+except ImportError:
+    tk = types.ModuleType("tkinter")
+    for sub in ("filedialog", "messagebox", "scrolledtext", "ttk"):
+        mod = types.ModuleType("tkinter." + sub)
+        sys.modules["tkinter." + sub] = mod
+        setattr(tk, sub, mod)
+    tk.Tk = type("Tk", (), {})
+    tk.ROUND = "round"
+    sys.modules["tkinter"] = tk
 import flasher_gui  # noqa: E402
 
 FS_OFFSET = 0xC90000

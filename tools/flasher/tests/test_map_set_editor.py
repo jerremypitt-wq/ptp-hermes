@@ -218,6 +218,26 @@ class MapSetTests(unittest.TestCase):
             self.assertEqual(restored.panel, "35")
             self.assertEqual(restored.tab(3).anchors, [])
 
+    def test_offline_settings_never_report_values(self):
+        import map_capacity
+        valid = b"masterPin=73156289\nuserPin=9264\nlockEnabled=1\nfavorites=1234abcd\n"
+        for settings, expected in [
+            (valid, "structure_checked"),
+            (valid.replace(b"9264", b"").replace(b"=1\n", b"=0\n"), "structure_checked"),
+            (valid[:-1], "invalid_framing"),
+            (valid.split(b"favorites")[0], "incomplete_or_legacy"),
+            (valid + b"lockEnabled=0\n", "duplicate_key"),
+            (valid.replace(b"9264", b""), "invalid_lock_fields"),
+            (valid.replace(b"73156289", b"bad"), "invalid_lock_fields"),
+            (valid.replace(b"1234abcd", b"1234"), "invalid_favorites"),
+            (valid * 400, "oversized"),
+        ]:
+            with self.subTest(expected=expected):
+                report = map_capacity.inventory(image_with({"/horizon.cfg": settings}))
+                self.assertEqual(report["config_status"], expected)
+                for secret in ("73156289", "9264", "1234abcd"):
+                    self.assertNotIn(secret, str(report))
+
     def test_offline_capacity_compares_two_maps_without_mutating_backup(self):
         import map_capacity
         project = editor_data.MapSetProject(editor_data.MapProject(jpg(size=(960, 640))), "Base", panel="35")

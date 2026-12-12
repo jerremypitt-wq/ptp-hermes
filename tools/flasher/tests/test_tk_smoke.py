@@ -48,7 +48,7 @@ class TkSmoke(unittest.TestCase):
 
     def test_service_center_and_embedded_map_studio_widgets(self):
         try:
-            import tkinter as tk
+            from tkinter import TclError
         except ImportError as exc:
             if os.environ.get("HORIZON_REQUIRE_TK") == "1":
                 self.fail(f"Tk unavailable: {exc}")
@@ -58,7 +58,7 @@ class TkSmoke(unittest.TestCase):
         try:
             with patch.object(flasher_gui.flasher, "list_serial_ports", return_value=([], None)):
                 app = flasher_gui.App()
-        except tk.TclError as exc:
+        except TclError as exc:
             if os.environ.get("HORIZON_REQUIRE_TK") == "1":
                 self.fail(f"Tk display unavailable: {exc}")
             self.skipTest(f"Tk display unavailable: {exc}")

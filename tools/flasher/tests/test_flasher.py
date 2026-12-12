@@ -20,14 +20,18 @@ from types import SimpleNamespace
 FLASHER = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, FLASHER)
 
-# --- заглушка tkinter: импорт flasher_gui без дисплея (окно не создаём) ---
-tk = types.ModuleType("tkinter")
-for sub in ("filedialog", "messagebox", "scrolledtext", "ttk"):
-    m = types.ModuleType(f"tkinter.{sub}")
-    sys.modules[f"tkinter.{sub}"] = m
-    setattr(tk, sub, m)
-tk.Tk = type("Tk", (), {})  # только для class App(tk.Tk) при импорте
-sys.modules["tkinter"] = tk
+# Importing Tk needs no display. Keep the real module for GUI tests in this process.
+try:
+    import tkinter as tk
+except ImportError:
+    tk = types.ModuleType("tkinter")
+    for sub in ("filedialog", "messagebox", "scrolledtext", "ttk"):
+        mod = types.ModuleType("tkinter." + sub)
+        sys.modules["tkinter." + sub] = mod
+        setattr(tk, sub, mod)
+    tk.Tk = type("Tk", (), {})
+    tk.ROUND = "round"
+    sys.modules["tkinter"] = tk
 
 import flasher  # noqa: E402
 reset_disconnect = OSError("Cannot configure port. Original message: OSError(22, 'device gone', None, 433)")

@@ -41,6 +41,11 @@ def apply_dark(root):
     style.configure("TCheckbutton", background=PANEL, foreground=TEXT, padding=4)
     style.map("TCheckbutton", background=[("active", PANEL)],
               foreground=[("disabled", "#687985")])
+    style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 0, 0, 0))
+    style.configure("TNotebook.Tab", background=PANEL, foreground=TEXT, padding=(12, 8))
+    style.map("TNotebook.Tab",
+              background=[("selected", "#234640"), ("active", "#263640")],
+              foreground=[("disabled", MUTED), ("selected", "#a9f0e2")])
     style.configure("TProgressbar", background="#42b8a8", troughcolor="#26343d")
     for widget in ("Text", "Listbox", "Entry", "Spinbox"):
         root.option_add(f"*{widget}.background", FIELD)

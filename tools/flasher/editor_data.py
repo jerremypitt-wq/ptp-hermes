@@ -437,6 +437,18 @@ class MapSetProject:
             raise ValueError(f"проект повреждён: {e}") from e
 
 
+def estimate_image_bytes(project):
+    """RGB565 files only. CSV, block overhead and installed data are still unknown."""
+    width, height = poi_pack.PANEL_PREVIEW[project.panel]
+    total = 0
+    for tab in project.tabs:
+        w, h = poi_pack.output_size(tab.project.width, tab.project.height)
+        total += 2 * w * h
+        if tab.preview:
+            total += 2 * width * height
+    return total
+
+
 def prepare_package(project, offset, size, label, out):
     """Собрать в out только совместимые с прошивкой map/preview/pois."""
     if isinstance(project, MapSetProject):
@@ -522,16 +534,14 @@ def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint
         part = Path(tmp) / "partitions.bin"
         if progress:
             progress("Чтение таблицы разделов с ПДА...")
-        transport.run_checked(
-            first + ["read-flash", "0x8000", "0x1000", str(part)],
-            "Чтение таблицы")
-        if part.stat().st_size != 0x1000:
-            raise ValueError("Таблица разделов прочитана не полностью; запись запрещена.")
-        offset, size, label = _read_partition(part)
+        offset, size, label = data_update.read_map_partition(transport, first, part)
         if progress:
             progress("Подготовка карты и точек...")
         m = prepare_package(project, offset, size, label, Path(tmp) / "data")
-        data_update.check_package_fits(m, Path(tmp) / "data")
+        try:
+            data_update.check_package_fits(m, Path(tmp) / "data")
+        except ValueError as error:
+            raise data_update.MapPatchRejected(f"{error}. Запись не начата.") from error
         # Первое чтение оставило ПДА в загрузчике. Дальше тот же защищённый
         # алгоритм: повторная сверка раздела, backup, patch, запись, readback.
         return data_update.update_device(m, Path(tmp) / "data", {"map", "points"},

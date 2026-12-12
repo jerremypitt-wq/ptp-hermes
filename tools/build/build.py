@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Сборка прошивки Гермеса в 1 команду (шаг 1 из 2).
+"""Сборка прошивки Горизонта в 1 команду (шаг 1 из 2).
 
 Запуск из корня репозитория (каталог не важен - скрипт сам встанет в корень):
   py -3.13 tools\\build\\build.py --choose --package
@@ -26,11 +26,11 @@ FW_DIR_NAME = "firmware-hz"
 # В работе сейчас только 3.5" и 5.0". 7.0" временно исключена из
 # сборщика, меню и CI до появления тестового устройства.
 ENVS = {
-    "35": "elecrow-adv-35-germes",
-    "50": "elecrow-adv-50-germes",
+    "35": "elecrow-adv-35-horizon",
+    "50": "elecrow-adv-50-horizon",
 }
 # Образ под каждую диагональ собирается ОТДЕЛЬНО: внутри env разница в
-# -D GERMES_PANEL_* и -I variants/..., плюс свой config.h в оверлее.
+# -D HORIZON_PANEL_* и -I variants/..., плюс свой config.h в оверлее.
 # Прошить 5"-образ на 7" нельзя - получится «чужой» тач/подсветка.
 PANEL_NAMES = {
     "35": '3.5" (480x320, SPI ILI9488)',
@@ -38,7 +38,7 @@ PANEL_NAMES = {
 }
 # Порядок сборки в режиме --all: от младшей панели к старшей.
 PANEL_ORDER = ("35", "50")
-ENV = os.environ.get("GERMES_ENV") or ENVS["35"]
+ENV = os.environ.get("HORIZON_ENV") or ENVS["35"]
 
 
 def panel_of_env(env):
@@ -143,10 +143,10 @@ def ensure_tree(root):
 
 
 def overlay_ok(fw):
-    h = os.path.join(fw, "src", "germes", "germes_target.h")
+    h = os.path.join(fw, "src", "horizon", "horizon_target.h")
     try:
         with open(h, encoding="utf-8", errors="replace") as f:
-            return "GERMES_PACKET_LINK" in f.read()
+            return "HORIZON_PACKET_LINK" in f.read()
     except OSError:
         return False
 
@@ -165,8 +165,8 @@ PANEL_MARK = {
 
 
 def check_overlay_panel(fw, panel):
-    """Убедиться, что в src/germes/config.h лежит класс нужной панели."""
-    path = os.path.join(fw, "src", "germes", "config.h")
+    """Убедиться, что в src/horizon/config.h лежит класс нужной панели."""
+    path = os.path.join(fw, "src", "horizon", "config.h")
     want = PANEL_MARK[panel]
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -178,20 +178,20 @@ def check_overlay_panel(fw, panel):
         raise Fail(
             f"в оверлее config.h НЕ от панели {panel} (нет {want}"
             + (f", зато есть {others[0]}" if others else "") + ").\n"
-            "Что делать: удали ../firmware-hz/src/germes и повтори сборку.")
+            "Что делать: удали ../firmware-hz/src/horizon и повтори сборку.")
     print(f"Панель в оверлее: {panel} ({want}).")
 
 
 def ensure_firmware_envs(root, fw):
     """Установить управляемые env до вызова PlatformIO, не перезаписывая чужой файл."""
-    source = os.path.join(root, "fw", "germes_envs.ini")
-    target = os.path.join(fw, "variants", "esp32s3", "germes.ini")
+    source = os.path.join(root, "fw", "horizon_envs.ini")
+    target = os.path.join(fw, "variants", "esp32s3", "horizon.ini")
     marker = b"; Managed by ptp-hermes build.py."
     try:
         with open(source, "rb") as f:
             new = f.read()
         if not new.startswith(marker):
-            raise Fail("шаблон fw/germes_envs.ini не помечен как управляемый")
+            raise Fail("шаблон fw/horizon_envs.ini не помечен как управляемый")
         if os.path.islink(target):
             raise Fail(f"отказ перезаписать символьную ссылку: {target}")
         if os.path.exists(target):
@@ -202,7 +202,7 @@ def ensure_firmware_envs(root, fw):
             if old == new:
                 return
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        fd, staged = tempfile.mkstemp(prefix=".germes-env-", suffix=".tmp", dir=os.path.dirname(target))
+        fd, staged = tempfile.mkstemp(prefix=".horizon-env-", suffix=".tmp", dir=os.path.dirname(target))
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(new)
@@ -212,7 +212,7 @@ def ensure_firmware_envs(root, fw):
                 os.unlink(staged)
     except OSError as e:
         raise Fail(f"не удалось установить окружения PlatformIO: {e}") from e
-    print(f"Окружения Гермеса установлены: {target}")
+    print(f"Окружения Горизонта установлены: {target}")
 
 
 def ensure_overlay(root, fw, py, env=None):
@@ -227,14 +227,14 @@ def ensure_overlay(root, fw, py, env=None):
                    "Запускайте из корня репозитория, закрыв другие сборки и мониторы порта.\n"
                    "Если восстановление не удалось, пришлите полный вывод pip.")
     # Оверлей - ВСЕГДА заново: пропуск при «на месте» замораживал исходники
-    # Гермеса в firmware-hz на первой применённой версии (эпоха 1.7.0) -
+    # Горизонта в firmware-hz на первой применённой версии (эпоха 1.7.0) -
     # компилятор не видел правки 1.7.1+. overlay.py идемпотентен
     # (перекопирование + бекап tftSetup только в первый раз), повтор безопасен.
-    print("Синхронизирую оверлей Гермеса (fw/overlay.py)...")
+    print("Синхронизирую оверлей Горизонта (fw/overlay.py)...")
     ov = os.path.join(root, "fw", "overlay.py")
     # Панель передаём ЯВНО. Раньше оверлей звался без --panel и по умолчанию
     # брал 7.0": при сборке 3.5"/5" в дерево ложился config.h от 7.0", и
-    # #include "config.h" в GermesDisplay.cpp подхватывал его раньше
+    # #include "config.h" в HorizonDisplay.cpp подхватывал его раньше
     # -I variants/... То есть образ собирался с чужой панелью.
     panel = panel_of_env(env)
     cmd = [py, ov, "--fw", fw]
@@ -247,11 +247,11 @@ def ensure_overlay(root, fw, py, env=None):
         raise Fail("Оверлей не применился. Пришли вывод целиком.")
     if panel:
         check_overlay_panel(fw, panel)
-    print("Оверлей синхронен (GERMES_PACKET_LINK).")
+    print("Оверлей синхронен (HORIZON_PACKET_LINK).")
 
 
-# Игровой пакет по умолчанию; --game позволяет выбрать другую папку.
-GAME_PACK = "zabytye-istorii"
+# Only files generated by the map packer may be removed from a reused build tree.
+GENERATED_MAP = re.compile(r"(?:map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565|tabs\.csv|pois\.csv)\Z")
 
 
 def ensure_pillow(py):
@@ -273,11 +273,20 @@ def ensure_gamepack(root, fw, panel=None, source=None):
     Устаревшие сгенерированные карты удаляются только из локального дерева
     buildfs; my/net/del и другие посторонние файлы не трогаются.
     """
-    game = os.path.abspath(os.path.join(root, source)) if source else os.path.join(root, "games", GAME_PACK)
+    data = os.path.join(fw, "data")
+    out = os.path.join(data, "gmmap")
+    if source is None:
+        os.makedirs(data, exist_ok=True)
+        if os.path.isdir(out):
+            for name in os.listdir(out):
+                path = os.path.join(out, name)
+                if GENERATED_MAP.fullmatch(name) and os.path.isfile(path):
+                    os.unlink(path)
+        return
+    game = os.path.abspath(os.path.join(root, source))
     if not (os.path.isfile(os.path.join(game, "maps.json")) or
             os.path.isfile(os.path.join(game, "map.jpg"))):
         raise Fail(f"Нет игрового пакета: {game} (нужны maps.json или map.jpg + pois.txt).")
-    out = os.path.join(fw, "data", "gmmap")
     tool = os.path.join(HERE, "poi_pack.py")
     try:
         with tempfile.TemporaryDirectory(prefix="gm-build-maps-") as stage:
@@ -288,10 +297,9 @@ def ensure_gamepack(root, fw, panel=None, source=None):
                 raise Fail("Конвертер игрового пакета упал (красное выше - причина).")
             os.makedirs(out, exist_ok=True)
             new_names = set(os.listdir(stage))
-            managed = re.compile(r"(?:map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565|tabs\.csv|pois\.csv)\Z")
             for name in os.listdir(out):
                 path = os.path.join(out, name)
-                if managed.fullmatch(name) and name not in new_names and os.path.isfile(path):
+                if GENERATED_MAP.fullmatch(name) and name not in new_names and os.path.isfile(path):
                     os.unlink(path)
             for name in sorted(new_names):
                 shutil.copyfile(os.path.join(stage, name), os.path.join(out, name))
@@ -379,17 +387,17 @@ def _version_in(path):
 
 
 def read_overlay_version(fw):
-    """Версия Гермеса в ОВЕРЛЕЕ (то, что реально увидит компилятор).
+    """Версия Горизонта в ОВЕРЛЕЕ (то, что реально увидит компилятор).
 
     Штамп сборки берётся отсюда, а не из корня репозитория: иначе рассинхрон
     оверлея даст «честный» пакет со старьём внутри. None если не нашли.
     """
-    return _version_in(os.path.join(fw, "src", "germes", "GermesStrings.h"))
+    return _version_in(os.path.join(fw, "src", "horizon", "HorizonStrings.h"))
 
 
 def read_version(root):
-    """Версия Гермеса из исходников (для имени пакета). None если не нашли."""
-    return _version_in(os.path.join(root, "src", "germes", "GermesStrings.h"))
+    """Версия Горизонта из исходников (для имени пакета). None если не нашли."""
+    return _version_in(os.path.join(root, "src", "horizon", "HorizonStrings.h"))
 
 
 def build_one(root, fw, py, panel, with_fs=True):
@@ -415,7 +423,7 @@ def build_one(root, fw, py, panel, with_fs=True):
 
 def choose_panel():
     """Запросить явный выбор до скачивания зависимостей и запуска сборки."""
-    print("\nКакую прошивку Гермеса собрать?")
+    print("\nКакую прошивку Горизонта собрать?")
     choices = {str(number): panel for number, panel in enumerate(PANEL_ORDER, 1)}
     for number, panel in choices.items():
         print(f"  {number} - {PANEL_NAMES[panel]}")
@@ -444,7 +452,7 @@ def choose_panel():
 def main(argv=None, root=None):
     global ENV
     ap = argparse.ArgumentParser(
-        description="Сборка прошивки ПТК «Гермес» (шаг 1 из 2).",
+        description="Сборка прошивки ПТК «Горизонт» (шаг 1 из 2).",
         epilog="Примеры: build.py --choose | build.py --panel 35 | "
                "build.py --all | build.py 50 --no-fs")
     ap.add_argument("panel_short", nargs="?", choices=list(PANEL_ORDER),
@@ -461,7 +469,7 @@ def main(argv=None, root=None):
                     help="после успешной сборки автоматически создать ZIP (как build.bat)")
     ap.add_argument("--no-fs", action="store_true",
                     help="не собирать и не конвертировать образ файловой системы")
-    ap.add_argument("--game", help="папка с map.jpg + pois.txt или maps.json для образа ФС")
+    ap.add_argument("--game", help="явный игровой пакет для образа ФС (по умолчанию без карты)")
     args = ap.parse_args(argv)
     if args.panel_short:
         if args.panel or args.env or args.all:
@@ -490,7 +498,7 @@ def main(argv=None, root=None):
     else:
         default_panel = panel_of_env(ENV)
         if default_panel is None:
-            print("ОШИБКА: GERMES_ENV должен указывать на поддерживаемую панель 3.5 или 5.0. 7.0 временно отключена.")
+            print("ОШИБКА: HORIZON_ENV должен указывать на поддерживаемую панель 3.5 или 5.0. 7.0 временно отключена.")
             return 1
         panels = [default_panel]
 
@@ -516,7 +524,7 @@ def main(argv=None, root=None):
         print("\nПрервано пользователем.")
         return 1
     ver = read_version(root) or "?"
-    print(f"\nШАГ 1 ГОТОВ. Версия Гермеса в исходниках: {ver}.")
+    print(f"\nШАГ 1 ГОТОВ. Версия Горизонта в исходниках: {ver}.")
     for env in done:
         print(f"  собран образ: {FW_DIR_NAME}/.pio/build/{env}")
     package_args = [["--panel", panel] for panel in panels]

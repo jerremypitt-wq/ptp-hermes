@@ -1,5 +1,5 @@
 #pragma once
-// Хостовый двойник файловой системы для настоящего GermesStore.cpp.
+// Хостовый двойник файловой системы для настоящего HorizonStore.cpp.
 // Не моделирует атомарность флеша, драйвер LittleFS или ошибки питания.
 #include <algorithm>
 #include <cstddef>
@@ -25,6 +25,11 @@ class File {
     explicit operator bool() const { return !!data_; }
     size_t size() const { return data_ ? data_->size() : 0; }
     int available() const { return data_ && position_ < data_->size() ? 1 : 0; }
+    bool seek(size_t at) {
+        if (!data_ || at > data_->size()) return false;
+        position_ = at;
+        return true;
+    }
     size_t read(uint8_t *out, size_t count)
     {
         if (!data_ || position_ >= data_->size() || position_ >= readLimit_)
@@ -63,7 +68,7 @@ namespace fs {
 class FS {
   public:
     std::map<std::string, std::shared_ptr<std::string>> files;
-    std::set<std::string> failRenames;
+    std::set<std::string> failRenames, failRemoves;
     std::set<std::string> corruptOnRead;
     std::set<std::string> failOpenReads;
     std::set<std::string> failOpenWrites;
@@ -73,7 +78,7 @@ class FS {
     void reset()
     {
         files.clear(); failOpenReads.clear(); failOpenWrites.clear();
-        failRenames.clear(); corruptOnRead.clear();
+        failRenames.clear(); failRemoves.clear(); corruptOnRead.clear();
         failReadAfter.clear(); failWriteAfter.clear();
     }
     File open(const char *name, const char *mode)
@@ -104,7 +109,7 @@ class FS {
         files.erase(from);
         return true;
     }
-    bool remove(const char *name) { return files.erase(name) != 0; }
+    bool remove(const char *name) { return !failRemoves.count(name) && files.erase(name) != 0; }
 };
 } // namespace fs
 extern fs::FS PortduinoFS;

@@ -1,4 +1,4 @@
-#include "germes/HzSequenceRecordStore.h"
+#include "horizon/HzSequenceRecordStore.h"
 #include <cassert>
 #include <cstring>
 using Record = HzSequenceRecord;

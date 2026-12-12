@@ -21,9 +21,9 @@
 отдельные PlatformIO env, варианты дисплея и образы файловой системы;
 бинарники разных диагоналей не взаимозаменяемы.
 
-`fw/overlay.py` переносит исходники Гермеса в дерево firmware и точечно
+`fw/overlay.py` переносит исходники Горизонта в дерево firmware и точечно
 патчит закреплённые файлы Meshtastic. Оригиналы изменённых файлов сохраняются
-в `.stock-germes`; неизвестные исходники и несовпадающие резервные копии
+в `.stock-horizon`; неизвестные исходники и несовпадающие резервные копии
 должны приводить к отказу до применения патча. Оверлей частично защищает
 загрузку/запись NodeDB и отключает известные пути автоматического форматирования,
 но не гарантирует сохранность всех файлов или данных при сбоях питания.
@@ -31,10 +31,10 @@
 
 Два активных профиля (3.5″ и 5.0″) устанавливаются через штатный
 `extra_configs` и наследуют базовые настройки платы Meshtastic. Выбранная
-панель записывается в `germes_target.h`; в firmware-вкус входит
-`GERMES_PACKET_LINK`. 7.0″ не предлагается сборщиком и не проверяется.
+панель записывается в `horizon_target.h`; в firmware-вкус входит
+`HORIZON_PACKET_LINK`. 7.0″ не предлагается сборщиком и не проверяется.
 Точные пины и особенности аппаратных ревизий описаны в
-[docs/GERMES.md](../docs/GERMES.md). Диагностические профили из `native/`
+[docs/HORIZON.md](../docs/HORIZON.md). Диагностические профили из `native/`
 не являются образами приложения и не предназначены для прошивки.
 
 ## Версии и зависимости
@@ -47,12 +47,12 @@
 | LVGL в device-ui | v9.3.0 |
 | Сборочный Core в CI | `platformio==6.1.19` и отдельный `pioarduino==6.1.19` в `penv`; ограничения в `fw/pio-constraints.txt` |
 
-Все `meshtastic_*`-символы, используемые Гермесом, на месте в генерации
-v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (плоские
+Все `meshtastic_*`-символы, используемые Горизонтом, на месте в генерации
+v2.8.1; дрейф API форк→f77 закрыт `#ifdef HORIZON_PACKET_LINK` (плоские
 `setMyInfo`/`updateMetrics`, без `hasKnownNodeForPacket`, гард от затирания
 имени заглушкой «Meshtastic XXXX»).
 
-`.github/workflows/germes-firmware-build.yml` проверяет сборку и упаковку
+`.github/workflows/horizon-firmware-build.yml` проверяет сборку и упаковку
 обеих активных панелей — 3.5″ и 5.0″ — в Linux CI с указанным коммитом Meshtastic. При успехе
 артефакты помечаются `CI-UNTESTED` и хранятся 14 дней. Успешная сборка не
 заменяет проверку прошивки, периферии и обновления данных на реальном ПДА.
@@ -61,7 +61,7 @@ v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (
 они не запускают и не являются сборками приложения или профилями панелей.
 Диагностические результаты нельзя прошивать. [Ограничения RX](../docs/SX1262_RX_EXPERIMENT.md).
 Подробности —
-[в плане перехода](../docs/GERMESMESH.md#экспериментальное-ядро-ретрансляции-не-радио).
+[в плане перехода](../docs/HORIZONMESH.md#экспериментальное-ядро-ретрансляции-не-радио).
 Тег Meshtastic закреплён, но сам он ссылается на подвижную ветку
 `meshtastic/pioarduino-platform-espressif32` `55.03.311`; это не полный пин
 всех внешних зависимостей. В сборке без C++-исключений нехватка памяти в
@@ -81,8 +81,8 @@ v2.8.1; дрейф API форк→f77 закрыт `#ifdef GERMES_PACKET_LINK` (
 Из корня репозитория в PowerShell:
 
 ```powershell
-py -3.11 -m venv .germes-tools\python
-$rootTools = (Resolve-Path .germes-tools).Path
+py -3.11 -m venv .horizon-tools\python
+$rootTools = (Resolve-Path .horizon-tools).Path
 $py = Join-Path $rootTools 'python\Scripts\python.exe'
 $env:PLATFORMIO_CORE_DIR = Join-Path $rootTools 'platformio'
 $env:PIP_CONSTRAINT = (Resolve-Path fw\pio-constraints.txt).Path
@@ -108,7 +108,7 @@ $penvPy = Join-Path $env:PLATFORMIO_CORE_DIR 'penv\Scripts\python.exe'
 Переменные окружения действуют в текущем окне PowerShell: при следующем запуске
 задайте их снова. При переходе на другую версию Python создайте новое отдельное
 окружение; не перенастраивайте общий `penv` других проектов. Если в этой папке
-уже есть чужие данные, выберите другой новый каталог вместо `.germes-tools`.
+уже есть чужие данные, выберите другой новый каталог вместо `.horizon-tools`.
 Полная сборка с этими ограничениями проходит в Linux CI; сборка прошивки в
 Windows и работа готовых образов на приборе требуют отдельной проверки.
 
@@ -127,10 +127,10 @@ Windows и работа готовых образов на приборе тре
 git clone --branch v2.8.1.8e6a88d --depth 1 https://github.com/meshtastic/firmware firmware-hz
 cd firmware-hz
 & $py -m platformio pkg install -e elecrow-adv-35-tft
-& $py C:\path\to\pda-germes\fw\overlay.py --fw . --panel 35 --env elecrow-adv-35-tft
+& $py C:\path\to\pda-horizon\fw\overlay.py --fw . --panel 35 --env elecrow-adv-35-tft
 & $py -m platformio run -e elecrow-adv-35-tft
-# проверка, что собрался именно Гермес, а не стоковый MUI:
-Select-String "GERMES_PACKET_LINK" .\src\germes\germes_target.h
+# проверка, что собрался именно Горизонт, а не стоковый MUI:
+Select-String "HORIZON_PACKET_LINK" .\src\horizon\horizon_target.h
 # Загрузка на устройство не проверена; сначала проверьте образ и сохраните данные.
 # & $py -m platformio run -e elecrow-adv-35-tft -t upload
 # & $py -m platformio device monitor -b 115200
@@ -159,8 +159,8 @@ SHA-256 закреплённых `FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigrat
 
 Откат: `overlay.py --fw . --revert` восстановит `tftSetup.cpp` из `.stock`,
 `FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigration.cpp`, `WarmNodeStore.cpp`,
-`CryptoEngine.cpp` и `TextMessageModule.cpp` из `.stock-germes`, затем удалит
-`src/germes`.
+`CryptoEngine.cpp` и `TextMessageModule.cpp` из `.stock-horizon`, затем удалит
+`src/horizon`.
 Если управляемый исходник или копия были изменены, откат останавливается, не
 перезаписывая их; сначала сохраните свои правки и разберитесь с расхождением.
 `--revert --dry-run` только проверяет и показывает действия. Boot-патч в `.pio`
@@ -172,33 +172,33 @@ SHA-256 закреплённых `FSCommon.h`, `NodeDB.cpp`, `NodeDBLegacyMigrat
 
 | Источник (этот репозиторий) | Назначение в дереве прошивки |
 |---|---|
-| `src/germes/*.{h,cpp,c}` | `src/germes/` (весь UI как есть) |
-| `fw/vendor/graphics/common/NodeStore.*` | `src/germes/graphics/common/` (нет в апстриме) |
-| `variants/elecrow-adv-35/config.h` | `src/germes/config.h` (класс панели, тач 0x14) |
-| `fw/germes_target_firmware.h` | `src/germes/germes_target.h` (флаг `GERMES_PACKET_LINK` и выбранная панель) |
-| `fw/germes_envs.ini` | `variants/esp32s3/germes.ini` (автоматически через `build.py`) |
-| `fw/tftSetup_germes.cpp` | `src/graphics/tftSetup.cpp` (клей; оригинал → `.stock`) |
-| `src/FSCommon.h` апстрима | `FSBegin()` вызывает `FSCom.begin(false)` вместо автоформата (оригинал → `.stock-germes`) |
-| `src/mesh/NodeDB.cpp` апстрима | ограничения вытеснения, загрузки и записи радио, индикация ошибок (оригинал → `.stock-germes`) |
-| `src/mesh/NodeDBLegacyMigration.cpp` апстрима | проверка ошибок чтения legacy-базы (оригинал → `.stock-germes`) |
-| `src/mesh/WarmNodeStore.cpp` апстрима | проверка загрузки и временная копия `warm.dat` (оригинал → `.stock-germes`) |
-| `src/mesh/CryptoEngine.cpp` апстрима | без двух выводов части производного общего ключа PKI (оригинал → `.stock-germes`) |
-| `src/modules/TextMessageModule.cpp` апстрима | без вывода текста в конкретном радио-логе (оригинал → `.stock-germes`) |
+| `src/horizon/*.{h,cpp,c}` | `src/horizon/` (весь UI как есть) |
+| `fw/vendor/graphics/common/NodeStore.*` | `src/horizon/graphics/common/` (нет в апстриме) |
+| `variants/elecrow-adv-35/config.h` | `src/horizon/config.h` (класс панели, тач 0x14) |
+| `fw/horizon_target_firmware.h` | `src/horizon/horizon_target.h` (флаг `HORIZON_PACKET_LINK` и выбранная панель) |
+| `fw/horizon_envs.ini` | `variants/esp32s3/horizon.ini` (автоматически через `build.py`) |
+| `fw/tftSetup_horizon.cpp` | `src/graphics/tftSetup.cpp` (клей; оригинал → `.stock`) |
+| `src/FSCommon.h` апстрима | `FSBegin()` вызывает `FSCom.begin(false)` вместо автоформата (оригинал → `.stock-horizon`) |
+| `src/mesh/NodeDB.cpp` апстрима | ограничения вытеснения, загрузки и записи радио, индикация ошибок (оригинал → `.stock-horizon`) |
+| `src/mesh/NodeDBLegacyMigration.cpp` апстрима | проверка ошибок чтения legacy-базы (оригинал → `.stock-horizon`) |
+| `src/mesh/WarmNodeStore.cpp` апстрима | проверка загрузки и временная копия `warm.dat` (оригинал → `.stock-horizon`) |
+| `src/mesh/CryptoEngine.cpp` апстрима | без двух выводов части производного общего ключа PKI (оригинал → `.stock-horizon`) |
+| `src/modules/TextMessageModule.cpp` апстрима | без вывода текста в конкретном радио-логе (оригинал → `.stock-horizon`) |
 
-Почему это работает без правок ini: `src/germes/` компилируется общим
-`src_filter +<*>`; quoted-инклуды (`"config.h"`, `"germes_target.h"`,
+Почему это работает без правок ini: `src/horizon/` компилируется общим
+`src_filter +<*>`; quoted-инклуды (`"config.h"`, `"horizon_target.h"`,
 `"graphics/common/NodeStore.h"`) резолвятся относительно каталога;
-`"germes/..."`, `"meshtastic/..."`, `"mesh-pb-constants.h"` покрыты
+`"horizon/..."`, `"meshtastic/..."`, `"mesh-pb-constants.h"` покрыты
 штатными `-Isrc -Isrc/mesh -Isrc/mesh/generated`; `"fonts.h"` подтягивает
 extra-скрипт самого device-ui по `-D VIEW_320x240`; логи `ILOG_*` едут через
 глобальные `USE_LOG_DEBUG` + `LOG_DEBUG_INC` варианта.
 
 ## Осознанные отличия от стока
 
-- Экземпляр DeviceScreen не создаётся (экраном владеет GermesView);
+- Экземпляр DeviceScreen не создаётся (экраном владеет HorizonView);
   `deviceScreen = nullptr` существует только как символ для WakeKey.cpp.
 - Нет обсерверов light sleep (привязаны к методам DeviceScreen).
-  Яркость/таймаут рулит сам DisplayDriver по настройкам Гермеса.
+  Яркость/таймаут рулит сам DisplayDriver по настройкам Горизонта.
 - Тач GT911: в конфиге 0x14, но драйвер LovyanGFX при отсутствии ответа сам
   перебирает 0x14/0x5D — на комплектном железе чип отвечает на **0x5D**
   (видно и в скане I2C самой прошивки), тач работает без правок.
@@ -237,31 +237,31 @@ extra-скрипт самого device-ui по `-D VIEW_320x240`; логи `ILOG
 - Overlay ругается на пин device-ui → дерево не на v2.8.1 (либо `--force`
   на свой риск: API могло уплыть). `--force` не обходит проверку исходников и
   резервных копий ФС/NodeDB: не удаляйте свои изменения или копии вслепую.
-- `GERMES_PACKET_LINK` не задан (собрался UART-вкус в прошивке: вечное
-  «Нет связи») → шаг 4 не применился; проверить `src/germes/germes_target.h`.
+- `HORIZON_PACKET_LINK` не задан (собрался UART-вкус в прошивке: вечное
+  «Нет связи») → шаг 4 не применился; проверить `src/horizon/horizon_target.h`.
 - Пустой экран после прошивки → сначала проверить стоковый `.bin` с сайта
   Meshtastic (диагностика железа), затем `pio device monitor`.
 
 ### Ограниченный приём текста (2.5.2)
 
 После `pio pkg install` повторите overlay: он проверяет полные SHA исходников
-обоих файлов установленного device-ui и сохраняет `.stock-germes`. Неизвестный
+обоих файлов установленного device-ui и сохраняет `.stock-horizon`. Неизвестный
 исходник/испорченный backup — ошибка, `--force` её не обходит. `--revert`
 возвращает исходные байты LF/CRLF, но **не преобразует файлы истории**.
 Без libdeps выводится предупреждение: патч приёма ещё НЕ установлен.
 Повторная установка зависимостей после overlay требует нового overlay перед
-компиляцией; проверка размера RAM-буфера в GermesView останавливает сборку
+компиляцией; проверка размера RAM-буфера в HorizonView останавливает сборку
 со старым заголовком журнала. Standalone использует тот же патч через pre-script каждой сборки.
 
 Принимаются 0–233 байта без встроенного NUL; нарушение отклоняется с записью
 причины без текста в диагностический лог. UI-уведомление об этом пока отсутствует.
 Полные 233 байта теперь допустимы и в журнале контроллера: дополнительный
 терминатор существует только в RAM, не в записи. Старый код не умеет читать
-эту длину: перед откатом нужна внешняя копия `/messages` и `/germes.msg`.
+эту длину: перед откатом нужна внешняя копия `/messages` и `/horizon.msg`.
 История не шифруется, существующие записи не мигрируются и не удаляются
 самим патчем. Другие источники логов, внешнее радио и сбои флеша не покрыты.
 
-## Восстановление после 2.8.2 (Гермес 2.8.3)
+## Восстановление после 2.8.2 (Горизонт 2.8.3)
 
 **2.8.2 отозвана:** на CrowPanel Advance 5″ V1.3 пользователь сообщил
 чёрный экран с циклическим изменением подсветки/писком. Загрузочный лог пока
@@ -269,7 +269,7 @@ extra-скрипт самого device-ui по `-D VIEW_320x240`; логи `ILOG
 
 2.8.3 возвращает RGB-путь к 2.8.1. `fw/rgb_cache.py` теперь только проверяет
 и УДАЛЯЕТ старый патч LovyanGFX из установленной `.pio/libdeps` через
-сохранённый `.stock-germes`. Одного обновления файлов проекта для отката
+сохранённый `.stock-horizon`. Одного обновления файлов проекта для отката
 2.8.2 было бы недостаточно. Новый standalone build и firmware-overlay
 восстанавливают библиотеку автоматически; неизвестный исходник или испорченный
 бекап останавливают сборку. Если зависимости ещё не установлены, overlay
@@ -303,15 +303,14 @@ ESP_ERR_INVALID_STATE. Поэтому тест «нет влияния бесш�
 
 ## Функциональная сборка 2.9
 
-`tools/build/build.py` использует общий профиль в `fw/germes_envs.ini`.
+`tools/build/build.py` использует общий профиль в `fw/horizon_envs.ini`.
 Это не MESHTASTIC_MINIMIZE_BUILD: PKI, Admin, сообщения, позиции и базовая
 DeviceTelemetry остаются. На RGB отключён штатный I2C-сканер Meshtastic,
 но GT911/STC/RTC Hermes работают через LGFX; MicroSD не поддерживается в
-радиопрофиле общего слота. Для профиля 3.5″ MAX17048 на J13 включён
-безусловно в firmware target header (и продублирован build flag в
-`fw/germes_envs.ini`); сборка не должна молча исключать его из бинарника.
-На 5″/7″ датчик остаётся опциональным и включается через
-`GERMES_EXTERNAL_MAX17048=1`.
+радиопрофиле общего слота. Драйвер внешнего MAX17048 на J13 включён для
+3,5″ и 5″ в firmware target header и `fw/horizon_envs.ini`. При отсутствии
+датчика обе панели продолжают запуск. На 7″ драйвер остаётся опцией
+`HORIZON_EXTERNAL_MAX17048=1`. См. [подключение и диагностику](../docs/MAX17048.md).
 Архитектура, список исключений, риски и проверка ELF:
 [docs/FIRMWARE_ARCHITECTURE.md](../docs/FIRMWARE_ARCHITECTURE.md).
 Прямая сборка старого базового upstream-env не равна этому профилю.

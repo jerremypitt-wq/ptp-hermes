@@ -1,8 +1,8 @@
-// Конструктор GermesView подставляется непосредственно из исходника.
+// Конструктор HorizonView подставляется непосредственно из исходника.
 // MeshtasticView/ViewController и платформа — doubles; в pinned matrix
 // NodeStore и protobuf настоящие. Радио и жизненный цикл реального клиента
 // (особенно его callbacks после init) эта проверка НЕ моделирует.
-#include "germes/GermesMeshtasticRadio.h"
+#include "horizon/HorizonMeshtasticRadio.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -28,9 +28,9 @@ class MeshtasticView {
     virtual ~MeshtasticView() = default;
 };
 
-class GermesView : public MeshtasticView {
+class HorizonView : public MeshtasticView {
   public:
-    GermesView(const DisplayDriverConfig *cfg, DisplayDriver *driver);
+    HorizonView(const DisplayDriverConfig *cfg, DisplayDriver *driver);
     ViewController *testController() const { return controller; }
     IHzRadioTx *radioTx = nullptr;
     const IHzNodeSource *nodeSource = nullptr;
@@ -45,14 +45,14 @@ static void testConstructorAndIsolation()
 {
     ViewController *firstController = nullptr, *secondController = nullptr;
     {
-        GermesView first(nullptr, nullptr), second(nullptr, nullptr);
+        HorizonView first(nullptr, nullptr), second(nullptr, nullptr);
         firstController = first.testController();
         secondController = second.testController();
         assert(firstController && secondController && firstController != secondController);
         auto *firstAdapter = static_cast<GmMeshtasticController *>(firstController);
         auto *secondAdapter = static_cast<GmMeshtasticController *>(secondController);
         // Все интерфейсы каждого вида принадлежат одному контроллеру,
-        // а не разным хранилищам или прежнему члену GermesView.
+        // а не разным хранилищам или прежнему члену HorizonView.
         assert(first.radioTx == static_cast<IHzRadioTx *>(firstAdapter));
         assert(first.nodeSource == static_cast<IHzNodeSource *>(firstAdapter));
         assert(first.nodeWriter == static_cast<IHzNodeWriter *>(firstAdapter));

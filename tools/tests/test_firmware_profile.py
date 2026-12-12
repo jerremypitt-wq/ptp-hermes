@@ -16,8 +16,8 @@ spec.loader.exec_module(audit)
 class FirmwareProfile(unittest.TestCase):
     def test_profile_keeps_protocol_and_storage(self):
         cfg = configparser.ConfigParser(interpolation=None)
-        cfg.read(ROOT/'fw/germes_envs.ini')
-        flags = cfg['germes_functional_profile']['build_flags']
+        cfg.read(ROOT/'fw/horizon_envs.ini')
+        flags = cfg['horizon_functional_profile']['build_flags']
         for feature in ('ENVIRONMENTAL_SENSOR', 'AIR_QUALITY_SENSOR', 'HEALTH_TELEMETRY',
                         'POWER_TELEMETRY', 'PAXCOUNTER', 'AUDIO', 'REMOTEHARDWARE',
                         'POWERSTRESS', 'REPLYBOT', 'DETECTIONSENSOR', 'RANGETEST', 'EXTERNALNOTIFICATION'):
@@ -26,14 +26,14 @@ class FirmwareProfile(unittest.TestCase):
                         'NODEINFO', 'TRAFFIC_MANAGEMENT', 'STOREFORWARD'):
             self.assertNotIn('MESHTASTIC_EXCLUDE_'+feature+'=', flags)
         for panel in ('35','50','70'):
-            effective = cfg['env:elecrow-adv-'+panel+'-germes']['build_flags']
-            self.assertIn('${germes_functional_profile.build_flags}', effective)
+            effective = cfg['env:elecrow-adv-'+panel+'-horizon']['build_flags']
+            self.assertIn('${horizon_functional_profile.build_flags}', effective)
             self.assertEqual('MESHTASTIC_EXCLUDE_I2C=1' in effective, panel != '35')
-        view = (ROOT/'src/germes/GermesView.cpp').read_text()
+        view = (ROOT/'src/horizon/HorizonView.cpp').read_text()
         self.assertIn('store.loadMessages()', view)
-        self.assertIn('GermesSound::instance().init()', view)
+        self.assertIn('HorizonSound::instance().init()', view)
         # No synchronous offloading/RTOS rewrites mixed into composition changes.
-        glue = (ROOT/'fw/tftSetup_germes.cpp').read_text()
+        glue = (ROOT/'fw/tftSetup_horizon.cpp').read_text()
         self.assertIn('PacketAPI::create', glue)
         self.assertIn('xTaskCreatePinnedToCore', glue)
 

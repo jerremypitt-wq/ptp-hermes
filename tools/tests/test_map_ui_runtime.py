@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/build/tests"))
 from test_persisted_files_runtime import FS_STUB  # noqa: E402
 
-MAP_UI = (ROOT / "src/germes/GermesMapUI.cpp").read_text(encoding="utf-8")
-CORE_UI = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
+MAP_UI = (ROOT / "src/horizon/HorizonMapUI.cpp").read_text(encoding="utf-8")
+CORE_UI = (ROOT / "src/horizon/HorizonUI.cpp").read_text(encoding="utf-8")
 
 
 def function(src, name):
@@ -30,7 +30,7 @@ def structs():
 
 
 COMMON = r'''#include "PortduinoFS.h"
-#include "germes/GermesMap.h"
+#include "horizon/HorizonMap.h"
 #include <cassert>
 #include <cstdarg>
 #include <cstdint>
@@ -56,16 +56,16 @@ uint32_t millis() { return 1000; }
 '''
 
 DECLS = r'''
-struct GermesView {
+struct HorizonView {
     GmMapStore map;
     GmMapStore &getMapStore() { return map; }
 };
-class GermesUI {
+class HorizonUI {
 public:
-    GermesView *view;
+    HorizonView *view;
     GmMapUi *mapUi = nullptr;
     std::string message;
-    explicit GermesUI(GermesView *v) : view(v) {}
+    explicit HorizonUI(HorizonView *v) : view(v) {}
     void toast(const char *fmt, ...) { message = fmt; }
     bool mapSelectTab(uint8_t id);
 };
@@ -80,8 +80,8 @@ int main() {
     PortduinoFS.seed("/gmmap/tabs.csv", "0|Ground\n3|Upper\n");
     PortduinoFS.seed("/gmmap/map.rgb565", image(480 * 320, 0x1111));
     PortduinoFS.seed("/gmmap/map3.rgb565", image(480 * 320, 0x3456));
-    GermesView view; view.map.loadAll();
-    GermesUI ui(&view);
+    HorizonView view; view.map.loadAll();
+    HorizonUI ui(&view);
     GmMapUi m; ui.mapUi = &m; m.tab = 0; m.mapReady = true; m.frameReady = true;
     m.mapW = 480; m.mapH = 320; m.viewW = 480; m.viewH = 320; m.scale = 1;
     m.viewBuf = static_cast<uint8_t *>(malloc(480 * 320 * 2));
@@ -136,7 +136,7 @@ class MapUiRuntime(unittest.TestCase):
         compiler = shutil.which("g++")
         if not compiler:
             self.skipTest("g++ not installed")
-        sources = [function(MAP_UI, n) for n in ("readMapFile", "clampView", "renderView", "GermesUI::mapSelectTab")]
+        sources = [function(MAP_UI, n) for n in ("readMapFile", "clampView", "renderView", "HorizonUI::mapSelectTab")]
         with tempfile.TemporaryDirectory(prefix="gm-map-ui-") as directory:
             tmp = Path(directory)
             (tmp / "PortduinoFS.h").write_text(FS_STUB, encoding="utf-8")
@@ -145,20 +145,20 @@ class MapUiRuntime(unittest.TestCase):
             (tmp / "main.cpp").write_text(COMMON + structs() + DECLS + "\n".join(sources) + MAIN, encoding="utf-8")
             binary = tmp / "test"
             cmd = [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DARCH_PORTDUINO", "-I", str(tmp),
-                   "-I", str(ROOT / "src"), str(ROOT / "src/germes/GermesMap.cpp"), str(tmp / "main.cpp"), "-o", str(binary)]
+                   "-I", str(ROOT / "src"), str(ROOT / "src/horizon/HorizonMap.cpp"), str(tmp / "main.cpp"), "-o", str(binary)]
             built = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             run = subprocess.run([str(binary)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_cleanup_and_lock_are_wired(self):
-        clear = function(CORE_UI, "GermesUI::clearScreen")
+        clear = function(CORE_UI, "HorizonUI::clearScreen")
         self.assertLess(clear.index("lv_obj_delete(old)"), clear.index("mapCleanup()"))
-        toast = function(CORE_UI, "GermesUI::toast")
+        toast = function(CORE_UI, "HorizonUI::toast")
         self.assertIn("current == Screen::LOCK", toast)
         self.assertIn("gvsnprintf(buf, sizeof(buf), fmt, ap)", toast)
         self.assertIn("(lv_label_set_text)(toastLabel, buf)", toast)
-        self.assertIn("current == Screen::LOCK", function(CORE_UI, "GermesUI::onMessage"))
+        self.assertIn("current == Screen::LOCK", function(CORE_UI, "HorizonUI::onMessage"))
 
 
 if __name__ == "__main__":

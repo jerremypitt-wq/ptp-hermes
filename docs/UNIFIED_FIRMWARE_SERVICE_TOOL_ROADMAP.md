@@ -19,7 +19,7 @@ Horizon Service Center is a multi-function configuration and maintenance applica
 
 - Both repositories use the same pinned `device-ui` revision and Meshtastic-derived source tree.
 - Both have their own `platformio.ini`, build scripts, firmware packaging, flasher, and CI workflows.
-- Hermes has profile-specific sources under `src/germes/`; Horizon has corresponding sources under `src/horizon/`.
+- Hermes has profile-specific sources under `src/horizon/`; Horizon has corresponding sources under `src/horizon/`.
 - Both contain a 3.5-inch CrowPanel Advance target, but their build definitions use different board names/macros and are not yet a unified build contract.
 - Hermes already documents 3.5/5/7-inch profiles; Horizon currently documents the 3.5-inch target as its supported standalone environment. Build and packaging paths also differ.
 - Existing flashers are repository-specific. They should be consolidated into the Service Tool rather than maintained as two product-specific applications.
@@ -329,7 +329,7 @@ Still in progress:
 
 ### 2026-12-08 — 7-inch preview aligned to firmware framebuffer
 
-- Cross-checked `GermesChatUI.cpp` and `GermesBoard::ui()` geometry: both 5-inch and 7-inch landscape panels use an 800×480 logical framebuffer. Corrected the earlier desktop-only 1024×600 assumption; 7-inch preview now uses the firmware's actual 800×480 layout and tablet split-chat behavior.
+- Cross-checked `HorizonChatUI.cpp` and `HorizonBoard::ui()` geometry: both 5-inch and 7-inch landscape panels use an 800×480 logical framebuffer. Corrected the earlier desktop-only 1024×600 assumption; 7-inch preview now uses the firmware's actual 800×480 layout and tablet split-chat behavior.
 - Strengthened the Tk smoke test to explicitly select the Themes/live-screen preview before asserting the 7-inch chat and input widgets. This prevents a false failure from testing the dossier inspector preview instead of the device screen.
 - This is grounded in firmware source geometry, not a physical 7-inch board test. 7-inch firmware build/hardware validation remains deferred.
 
@@ -338,7 +338,7 @@ Still in progress:
 
 ### 2026-12-08 — Preview typography and tile geometry matched to LVGL metrics
 
-- Compared the desktop renderer against GermesBoard::uiFor(), GermesUI::buildMenu(), GermesUI::addStatusBar(), GermesUI::addNavHeader() and GermesTheme font helpers.
+- Compared the desktop renderer against HorizonBoard::uiFor(), HorizonUI::buildMenu(), HorizonUI::addStatusBar(), HorizonUI::addNavHeader() and HorizonTheme font helpers.
 - Matched the exact compact landscape vs portrait icon/label vertical offsets; the old preview incorrectly used portrait offsets for the 3.5-inch landscape layout.
 - Matched logical font sizes to the firmware's fontSmall/fontNormal/fontMedium tiers: status strip, menu title, tile labels, footer, chat title/subtitle and message input. The home title is now left-aligned at the board's configured padding, as in LVGL.
 - This improves visual correspondence without changing firmware UI or board behavior. The real-Tk smoke and static geometry checks are rerun in CI.

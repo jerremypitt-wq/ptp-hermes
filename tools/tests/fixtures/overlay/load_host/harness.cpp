@@ -1,7 +1,7 @@
 // Real pinned nanopb + generated descriptors and the actual patched NodeDB
 // callback/load/migration snippets, driven by filesystem/power/NodeDB doubles.
 // This is not the full firmware, ESP VFS, or a hardware/power-cut test.
-#include "germes/GermesNodeDBGuard.h"
+#include "horizon/HorizonNodeDBGuard.h"
 #include "meshtastic/deviceonly.pb.h"
 #include "meshtastic/deviceonly_legacy.pb.h"
 #include <pb_encode.h>
@@ -85,7 +85,7 @@ File FakeFS::open(const char *path, const char *mode)
 // --wrap=stat substitutes only the VFS probe; all parsing and gate logic is real.
 extern "C" int __wrap_stat(const char *path, struct stat *info)
 {
-    constexpr const char prefix[] = "/germes-test";
+    constexpr const char prefix[] = "/horizon-test";
     assert(std::strncmp(path, prefix, sizeof(prefix) - 1) == 0);
     const std::string name(path + sizeof(prefix) - 1);
     int error = 0;
@@ -116,7 +116,7 @@ struct LockGuard {
 }
 static FakeLock spi;
 static FakeLock *spiLock = &spi;
-static GermesNodeDBGuard::BootGate germesNodeDBGate;
+static HorizonNodeDBGuard::BootGate horizonNodeDBGate;
 using NodeNum = uint32_t;
 static bool isUsableSatelliteKey(NodeNum n) { return n != 0 && n != UINT32_MAX; }
 static bool nodeInfoLiteHasSnr(const meshtastic_NodeInfoLite *n) { return (n->bitfield & NODEINFO_BITFIELD_HAS_SNR_MASK) != 0; }
@@ -129,7 +129,7 @@ static std::map<NodeNum, meshtastic_StatusMessage> *s_decodeStatusTarget = nullp
 
 enum LoadFileResult { LOAD_SUCCESS = 1, NOT_FOUND, NO_FILESYSTEM, DECODE_FAILED, OTHER_FAILURE };
 struct FakeWarm {
-    void load() { if (fakeFS.warmLoadFails) GermesStorageFault::noteWarmLoadFailure(); }
+    void load() { if (fakeFS.warmLoadFails) HorizonStorageFault::noteWarmLoadFailure(); }
 };
 class NodeDB {
   public:
@@ -170,7 +170,7 @@ class NodeDB {
 
 void NodeDB::loadNodePortion()
 {
-    germesNodeDBGate.begin();
+    horizonNodeDBGate.begin();
     migrationSavePending = false;
     // @PATCHED_AUTO_RESET_CHECK@
     {
@@ -295,7 +295,7 @@ static std::vector<uint8_t> legacySpecial(const std::string &test)
 
 static void blocked(NodeDB &db, const std::vector<uint8_t> &before, bool existed = true)
 {
-    assert(GermesStorageFault::radioSaveFailed());
+    assert(HorizonStorageFault::radioSaveFailed());
     assert(!db.saveNodeDatabaseToDisk()); // direct self-care/reset write also blocked
     db.finishBoot();
     assert(!db.saveNodeDatabaseToDisk()); // not unlocked by the constructor
@@ -307,11 +307,11 @@ static void blocked(NodeDB &db, const std::vector<uint8_t> &before, bool existed
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    assert(!GermesStorageFault::radioSaveFailed());
+    assert(!HorizonStorageFault::radioSaveFailed());
     const std::string test = argv[1];
     NodeDB db;
     if (test == "presence") {
-        using GermesNodeDBGuard::Presence;
+        using HorizonNodeDBGuard::Presence;
         auto statAs = [](int err, mode_t mode) {
             return [=](const char *, struct stat *s) {
                 if (err) { errno = err; return -1; }
@@ -319,33 +319,33 @@ int main(int argc, char **argv)
                 return 0;
             };
         };
-        assert(GermesNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(ENOENT, 0)) == Presence::Missing);
-        assert(GermesNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(0, S_IFREG)) == Presence::Present);
+        assert(HorizonNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(ENOENT, 0)) == Presence::Missing);
+        assert(HorizonNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(0, S_IFREG)) == Presence::Present);
         for (int err : {EIO, EACCES, EBADMSG, ENOMEM})
-            assert(GermesNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(err, 0)) == Presence::Error);
-        assert(GermesNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(0, S_IFDIR)) == Presence::Error);
+            assert(HorizonNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(err, 0)) == Presence::Error);
+        assert(HorizonNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(0, S_IFDIR)) == Presence::Error);
         fakeFS.rootDirectory = false;
-        assert(GermesNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(ENOENT, 0)) == Presence::Error);
+        assert(HorizonNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(ENOENT, 0)) == Presence::Error);
         fakeFS.rootDirectory = true; fakeFS.rootOpenFails = true;
-        assert(GermesNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(ENOENT, 0)) == Presence::Error);
+        assert(HorizonNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(ENOENT, 0)) == Presence::Error);
         fakeFS.rootOpenFails = false; fakeFS.mounted = false;
-        assert(GermesNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(ENOENT, 0)) == Presence::Error);
+        assert(HorizonNodeDBGuard::probeWith(fakeFS, "/prefs/nodes.proto", statAs(ENOENT, 0)) == Presence::Error);
         return 0;
     }
     if (test == "fresh") {
         db.loadNodePortion();
-        assert(!GermesStorageFault::radioSaveFailed());
+        assert(!HorizonStorageFault::radioSaveFailed());
         assert(!fakeFS.files.count(nodeDatabaseFileName));
         db.finishBoot();
         assert(fakeFS.writes == 1 && fakeFS.files.count(nodeDatabaseFileName));
         return 0;
     }
     if (test == "gate-sticky") {
-        GermesNodeDBGuard::BootGate gate;
+        HorizonNodeDBGuard::BootGate gate;
         gate.begin(); gate.reject(); gate.begin(); gate.accept(true);
         assert(!gate.finishBoot());
-        assert(gate.beforeWrite() == GermesNodeDBGuard::Write::Denied);
-        assert(GermesStorageFault::radioSaveFailed());
+        assert(gate.beforeWrite() == HorizonNodeDBGuard::Write::Denied);
+        assert(HorizonStorageFault::radioSaveFailed());
         return 0;
     }
     std::vector<uint8_t> before = modern(2);
@@ -390,12 +390,12 @@ int main(int argc, char **argv)
     if (test == "warm-load-error") fakeFS.warmLoadFails = true;
     db.loadNodePortion();
     if (test == "warm-load-error") {
-        assert(db.numMeshNodes == 2 && GermesStorageFault::warmLoadFailed());
+        assert(db.numMeshNodes == 2 && HorizonStorageFault::warmLoadFailed());
         blocked(db, before); // a warm failure freezes even an otherwise valid NodeDB
         return 0;
     }
     if (test == "valid" || test == "deferred" || test == "modern-padding") {
-        assert(!GermesStorageFault::radioSaveFailed());
+        assert(!HorizonStorageFault::radioSaveFailed());
         assert(db.numMeshNodes == 2 && nodeDatabase.nodes[0].num == 100);
         if (test == "deferred") {
             assert(db.saveNodeDatabaseToDisk());
@@ -408,7 +408,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (test == "legacy" || test == "legacy-full" || test == "legacy-rich") {
-        assert(!GermesStorageFault::radioSaveFailed());
+        assert(!HorizonStorageFault::radioSaveFailed());
         assert(nodeDatabase.version == 25);
         assert(db.numMeshNodes == (test == "legacy-full" ? MAX_NUM_NODES : test == "legacy-rich" ? 1u : 2u));
         assert(nodeDatabase.nodes[0].public_key.size == 32 &&

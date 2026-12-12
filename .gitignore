@@ -14,9 +14,9 @@ Desktop.ini
 
 # Build tree cloned by tools/build; local build and package output
 firmware-hz/
-.germes-tools/
-germes-*/
-germes-*.zip
+.horizon-tools/
+horizon-*/
+horizon-*.zip
 horizon-*/
 horizon-*.zip
 

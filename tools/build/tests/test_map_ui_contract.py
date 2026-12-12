@@ -5,25 +5,26 @@ Elecrow touch controller must still be tested on the device.
 """
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-UI = (ROOT / "src/germes/GermesMapUI.cpp").read_text(encoding="utf-8")
-CORE = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
-DRIVER = (ROOT / "src/germes/GermesDisplay.cpp").read_text(encoding="utf-8")
-STORE = (ROOT / "src/germes/GermesMap.cpp").read_text(encoding="utf-8")
-VIEW = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
-CHAT = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
-BOARD = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
-PANEL_H = (ROOT / "src/germes/GermesBoard.h").read_text(encoding="utf-8")
-STC = (ROOT / "src/germes/GermesStc.cpp").read_text(encoding="utf-8")
-STC_H = (ROOT / "src/germes/GermesStc.h").read_text(encoding="utf-8")
-CONFIG = (ROOT / "src/germes/GermesConfig.cpp").read_text(encoding="utf-8")
-SETUP = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
-SOUND = (ROOT / "src/germes/GermesSound.cpp").read_text(encoding="utf-8")
-VIEW_SRC = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
+UI = (ROOT / "src/horizon/HorizonMapUI.cpp").read_text(encoding="utf-8")
+CORE = (ROOT / "src/horizon/HorizonUI.cpp").read_text(encoding="utf-8")
+DRIVER = (ROOT / "src/horizon/HorizonDisplay.cpp").read_text(encoding="utf-8")
+STORE = (ROOT / "src/horizon/HorizonMap.cpp").read_text(encoding="utf-8")
+VIEW = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
+CHAT = (ROOT / "src/horizon/HorizonChatUI.cpp").read_text(encoding="utf-8")
+BOARD = (ROOT / "src/horizon/HorizonBoard.cpp").read_text(encoding="utf-8")
+PANEL_H = (ROOT / "src/horizon/HorizonBoard.h").read_text(encoding="utf-8")
+STC = (ROOT / "src/horizon/HorizonStc.cpp").read_text(encoding="utf-8")
+STC_H = (ROOT / "src/horizon/HorizonStc.h").read_text(encoding="utf-8")
+CONFIG = (ROOT / "src/horizon/HorizonConfig.cpp").read_text(encoding="utf-8")
+SETUP = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
+SOUND = (ROOT / "src/horizon/HorizonSound.cpp").read_text(encoding="utf-8")
+VIEW_SRC = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
 
 
 class MapUiContracts(unittest.TestCase):
@@ -81,11 +82,11 @@ class MapUiContracts(unittest.TestCase):
         self.assertIn("bool stream = !preview && !m->mapBuf;", UI)
         self.assertIn("m->rowCache.resize(srcW);", UI)
         self.assertIn("file.seek(offset)", UI)
-        build = UI.split("void GermesUI::buildMap(void)", 1)[1].split("void GermesUI::mapRefreshMarkers(void)", 1)[0]
+        build = UI.split("void HorizonUI::buildMap(void)", 1)[1].split("void HorizonUI::mapRefreshMarkers(void)", 1)[0]
         start = build.split("if (m->mapW > kOldMapW)", 1)[1].split("// Старый файл маленький", 1)[0]
         self.assertIn("readMapFile(previewPath", start)
         self.assertNotIn("HZMAP_ALLOC(bytes)", start)  # не просить 1.2 МБ для открытия
-        self.assertLess(build.index("if (!m->mapReady)"), build.index("germesSetMapLandscape"))
+        self.assertLess(build.index("if (!m->mapReady)"), build.index("horizonSetMapLandscape"))
         self.assertIn('showMenu();\n            toast("Карта: неверный размер файла', build)
         self.assertIn('showMenu(); // сам освободит карту и вернёт ориентацию\n            toast("Карта: не хватает памяти', build)
         self.assertIn('&& !renderView(m)', build)
@@ -113,52 +114,63 @@ class MapUiContracts(unittest.TestCase):
         self.assertIn("const int16_t cx = chatPaneX();", CHAT)
         self.assertIn("lv_obj_set_size(nav, m.paneSplit, H() - top - 2);", CHAT)
         # Контакты: список слева, карточка справа, обе в одном экране.
-        self.assertIn("const int16_t listW = m.twoPane ? m.paneSplit : W();", CHAT)
+        self.assertIn("const int16_t listW = m.twoPane ? m.paneSplit + 74 : W();", CHAT)
         self.assertIn("contactPane = lv_obj_create(scr);", CHAT)
         self.assertIn("buildContactCardInto(contactPane, cardNode);", CHAT)
         # Карточка одна на оба режима: отдельный экран 3.5" и панель планшета.
-        self.assertIn("void GermesUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)", CHAT)
-        self.assertIn('if (GermesBoard::ui().twoPane) {', CHAT)
+        self.assertIn("void HorizonUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)", CHAT)
+        self.assertIn('if (HorizonBoard::ui().twoPane) {', CHAT)
         # Выбор контакта обновляет только правую панель - без пересборки
         # экрана (иначе мигает статусбар и сбрасывается скролл списка).
         self.assertIn("if (current == Screen::CONTACTS && contactPane && lv_obj_is_valid(contactPane)) {", CHAT)
         self.assertIn("lv_obj_clean(contactPane);", CHAT)
         # Выбранный контакт подсвечен - иначе непонятно, чья карточка справа.
-        self.assertIn("GermesTheme::styleButton(b, cardInline && cardNode == r.id);", CHAT)
+        self.assertIn("HorizonTheme::styleButton(b, cardInline && cardNode == r.id);", CHAT)
         # Панель умирает вместе с экраном (clearScreen), иначе висячий указатель.
         self.assertRegex(CORE, r"contactPane = nullptr;")
 
     def test_tool_panes_share_one_screen(self):
         """Инструменты Mesh на планшете: меню слева, содержимое справа."""
-        tools = (ROOT / "src/germes/GermesToolsUI.cpp").read_text(encoding="utf-8")
-        self.assertIn("lv_obj_t *GermesUI::ensureToolNav(void)", tools)
+        tools = (ROOT / "src/horizon/HorizonToolsUI.cpp").read_text(encoding="utf-8")
+        self.assertIn("lv_obj_t *HorizonUI::ensureToolNav(void)", tools)
         self.assertIn("host = ensureToolNav();", tools)
         self.assertIn("lv_obj_set_size(toolNav, m.paneSplit, h);", tools)
         self.assertIn("lv_obj_set_size(toolPane, W() - m.paneSplit, h);", tools)
         self.assertIn("lv_obj_clean(toolPane);", tools)
         # Подсветка выбранного пункта обновляется при переключении инструмента.
-        self.assertIn("GermesTheme::styleButton(b, (int)i == (int)toolSel);", tools)
+        self.assertIn("HorizonTheme::styleButton(b, (int)i == (int)toolSel);", tools)
         self.assertIn("self->toolSel = (uint8_t)(id >= 0 && id < 5 ? id : 0);", tools)
         # Указатели панелей зануляются при смене экрана (иначе висячий доступ).
         self.assertIn("toolNav = toolPane = nullptr;", CORE)
 
     def test_about_screen_reports_real_panel(self):
         """«О ПТП» показывает профиль сборки, а не зашитую строку про 3.5"."""
-        setup = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
-        self.assertIn('"Плата: %s", GermesBoard::profileName()', setup)
+        setup = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
+        self.assertIn('"Плата: %s", HorizonBoard::profileName()', setup)
         self.assertNotIn('"Плата: Elecrow CrowPanel Advance 3.5', setup)
         self.assertIn('"CrowPanel Advance 5.0\\"', BOARD)
         self.assertIn('"CrowPanel Advance 7.0\\"', BOARD)
 
+    def test_about_uses_build_version_and_only_public_device_fields(self):
+        about = SETUP.split("void HorizonUI::buildSetAbout(void)", 1)[1].split("\n}", 1)[0]
+        self.assertIn('"Horizon OS v.%s", HorizonStrings::kFirmwareVersion', about)
+        self.assertIn("HorizonRtc::instance()", about)
+        self.assertIn("used <= total", about)
+        self.assertIn("LV_LABEL_LONG_WRAP", about)
+        self.assertIn("LV_OBJ_FLAG_HIDDEN", about)
+        self.assertNotIn("HorizonBrand::meaning", about)
+        self.assertEqual(set(re.findall(r"cfg\.(\w+)", about)),
+                         {"callsign", "generalCh", "groupCh", "announceCh", "lang"})
+
     def test_fs_mount_must_not_format_user_data_on_error(self):
         main = (ROOT / "src/main.cpp").read_text(encoding="utf-8")
-        self.assertIn("#if defined(GERMES_UI)\n#define FSBegin() LittleFS.begin(false)", main)
+        self.assertIn("#if defined(HORIZON_UI)\n#define FSBegin() LittleFS.begin(false)", main)
 
     def test_rotation_and_touch_share_coordinates(self):
         self.assertIn("this->tft->setRotation(enabled ? 3 : 0)", DRIVER)
         self.assertIn("lv_display_set_resolution(this->getDisplay(), enabled ? 480 : 320, enabled ? 320 : 480)", DRIVER)
-        self.assertIn("germesSetMapLandscape(view->getDisplayDriver(), true)", UI)
-        self.assertIn("germesSetMapLandscape(view->getDisplayDriver(), false)", CORE)
+        self.assertIn("horizonSetMapLandscape(view->getDisplayDriver(), true)", UI)
+        self.assertIn("horizonSetMapLandscape(view->getDisplayDriver(), false)", CORE)
         self.assertIn("lv_obj_get_coords(m->img, &crd)", UI)
         self.assertIn("int lx = pt.x - crd.x1", UI)
         self.assertIn("int ly = pt.y - crd.y1", UI)
@@ -167,7 +179,7 @@ class MapUiContracts(unittest.TestCase):
         self.assertIn("addStatusBar(scr);", UI)
 
     def test_fullscreen_map_dimmed_status_and_filter_groups(self):
-        build = UI.split("void GermesUI::buildMap(void)", 1)[1].split("void GermesUI::mapRefreshMarkers(void)", 1)[0]
+        build = UI.split("void HorizonUI::buildMap(void)", 1)[1].split("void HorizonUI::mapRefreshMarkers(void)", 1)[0]
         self.assertIn("m->viewY = 0;", build)
         self.assertIn("m->viewH = H();", build)
         self.assertLess(build.index("lv_obj_t *box = lv_obj_create(scr);"), build.index("addStatusBar(scr);"))
@@ -185,13 +197,13 @@ class MapUiContracts(unittest.TestCase):
         self.assertIn("lv_obj_set_pos(flt, W() - ctrlW - ctrlX, gStatusH()", build)
         self.assertIn("lv_image_set_src(fl, &kFilterIcon);", build)
         self.assertNotIn('lv_label_set_text(fl, "Фильтры")', build)
-        panel = UI.split("void GermesUI::mapBuildFilterPanel(void)", 1)[1].split("void GermesUI::cbMapFilter(lv_event_t *e)", 1)[0]
+        panel = UI.split("void HorizonUI::mapBuildFilterPanel(void)", 1)[1].split("void HorizonUI::cbMapFilter(lv_event_t *e)", 1)[0]
         self.assertIn('sectionLabel(panel, "По типу");', panel)
         self.assertIn('sectionLabel(panel, "По доступу");', panel)
         self.assertLess(panel.index('sectionLabel(panel, "По типу");'), panel.index("for (int i = 0; i < 7; i++)"))
         self.assertIn("if (i == 5)\n            sectionLabel(panel, \"По доступу\");", panel)
         self.assertIn("m->filterRows[i] = b;", panel)
-        reset = UI.split("void GermesUI::cbMapFilterReset(lv_event_t *e)", 1)[1]
+        reset = UI.split("void HorizonUI::cbMapFilterReset(lv_event_t *e)", 1)[1]
         self.assertIn("m->filterRows[i]", reset)
         self.assertNotIn("self->mapBuildFilterPanel()", reset)  # не удалять кнопку во время тапа
 
@@ -219,7 +231,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("s == Screen::CONTACTS && mapPickMode", CORE)
         self.assertIn("m->formDraft = true", UI)
         self.assertIn("self->mapPickMode = true", UI)
-        self.assertIn("self->mapPickPeer = id", (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8"))
+        self.assertIn("self->mapPickPeer = id", (ROOT / "src/horizon/HorizonChatUI.cpp").read_text(encoding="utf-8"))
         self.assertIn("m->draftName", UI)
         self.assertIn("m->draftComment", UI)
         self.assertIn('"Публичная\\nЧастная\\nПоделиться"', UI)
@@ -238,49 +250,43 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn('lv_label_set_text(pinDots, "----");', CORE)
         self.assertIn("dots[i] = (i < n) ? '*' : '-';", CORE)
 
-    def test_rank_map_destination_guard_including_old_points(self):
-        self.assertIn('cfg.rank < kRankOfficer ? "Подразделение"', UI)
-        self.assertIn('if (cfg.rank < kRankOfficer && vDest == 0)', UI)  # old general point
-        self.assertIn('lv_dropdown_set_selected(m->formDest, vDest - (cfg.rank < kRankOfficer ? 1 : 0))', UI)
-        self.assertIn('mapFormDestination(m->formDest)', UI)
-        self.assertIn('m->draftDest = mapFormDestination(m->formDest);', UI)
-        self.assertIn('bool wantPeer = (vis == 2);', UI)  # только режим «Поделиться»
-        self.assertIn('if (vis == 0 && cfg.rank < kRankOfficer && (dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh)))', UI)
-        self.assertIn('if (to == 0xFFFFFFFFu && cfg.rank < GermesStrings::kRankOfficer && ch == cfg.generalCh)', VIEW)
-        # «Поделиться» больше не пункт списка назначения: это отдельный
-        # режим в списке видимости, поэтому назначение всегда 0/1.
-        for rank in range(4):
-            first = 1 if rank < 2 else 0
-            options = ["group"] if first else ["general", "group"]
-            self.assertEqual([i + first for i in range(len(options))],
-                             [1] if first else [0, 1])
+    def test_profile_map_destination_guard_including_old_points(self):
+        self.assertIn("canCreateGlobal || canKeepThisGlobal", UI)
+        self.assertIn("if (!canSelectGlobal && vDest == 0)", UI)
+        self.assertIn("m->formDestFirst = canSelectGlobal ? 0 : 1;", UI)
+        self.assertIn("lv_dropdown_set_selected(m->formDest, vDest - (canSelectGlobal ? 0 : 1))", UI)
+        self.assertIn("m->draftDest = mapFormDestination(m, m->formDest);", UI)
+        self.assertIn("bool wantPeer = (vis == 2);", UI)
+        self.assertIn("dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh)", UI)
+        self.assertIn("if (to == 0xFFFFFFFFu && ch == cfg.generalCh)", VIEW)
+        for permission in ("kPermPoiCreateGlobal", "kPermPoiEditAny"):
+            self.assertIn(f"cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::{permission})", VIEW)
 
     def test_theme_version_battery_reboot_contract(self):
-        setup = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
-        theme = (ROOT / "src/germes/GermesTheme.cpp").read_text(encoding="utf-8")
-        strings = (ROOT / "src/germes/GermesStrings.h").read_text(encoding="utf-8")
-        settings = setup.split("void GermesUI::buildSettings(void)", 1)[1].split("// ---------------- настройки: раздел мастера", 1)[0]
-        master = setup.split("void GermesUI::buildSetMaster(void)", 1)[1].split("// ---------------- настройки: время", 1)[0]
+        setup = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
+        theme = (ROOT / "src/horizon/HorizonTheme.cpp").read_text(encoding="utf-8")
+        strings = (ROOT / "src/horizon/HorizonStrings.h").read_text(encoding="utf-8")
+        settings = setup.split("void HorizonUI::buildSettings(void)", 1)[1].split("// ---------------- настройки: раздел мастера", 1)[0]
+        master = setup.split("void HorizonUI::buildSetMaster(void)", 1)[1].split("// ---------------- настройки: время", 1)[0]
         self.assertNotIn('rowButton(body, "Батарея"', settings)
         self.assertIn('{"Батарея", vbsub, 6}', master)
         self.assertIn('case 6:\n        self->settingsOpen(SetSel::BATTERY);', setup)
         self.assertIn('case Screen::SET_BATTERY:\n        self->showMaster();', CORE)
-        # Four distinct dark themes; light and fictional-faction names removed.
-        themes_src = (ROOT / "src/germes/GermesStrings.cpp").read_text(encoding="utf-8")
-        for name in ('Жёлтый', 'Белый', 'Красный', 'Стальной', 'Зелёный'):
-            self.assertIn('"' + name + '"', themes_src)
-        self.assertIn('kThemeCount = 5', strings)
+        self.assertIn("displayThemeName(selectedTheme)", setup)
+        self.assertIn("cfg.profileTheme", setup)
+        self.assertNotIn("setThemeFamily", setup)
+        self.assertNotIn('sectionLabel(body, "Цвет")', setup)
         self.assertNotIn('// LIGHT', theme)
         # MAJOR.MINOR.PATCH: 2.0.0 - переезд на планшет и милсим (см. шапку
-        # GermesStrings.h: бампить каждым функциональным изменением).
+        # HorizonStrings.h: бампить каждым функциональным изменением).
         self.assertRegex(strings, r'kFirmwareVersion = "\d+\.\d+\.\d+"')
         # Название берётся из бренда, а не вписано в экран:
-        # одна точка правды на оба бренда - ПТК «Гермес» и CFT "Hermes".
-        self.assertIn('GermesBrand::footer((GermesBrand::Id)cfg.brand, kFirmwareVersion', CORE)
+        # одна точка правды на оба бренда - ПТК «Горизонт» и CFT "Hermes".
+        self.assertIn('HorizonBrand::footer((HorizonBrand::Id)cfg.brand, kFirmwareVersion', CORE)
         # И в самом бренде подпись собирается одинаково для обеих сторон.
-        brand = (ROOT / "src/germes/GermesBrand.cpp").read_text(encoding="utf-8")
+        brand = (ROOT / "src/horizon/HorizonBrand.cpp").read_text(encoding="utf-8")
         self.assertIn('"%s v.%s", title(id)', brand)
-        reboot = VIEW.split('void GermesView::rebootNode(void)', 1)[1].split('void GermesView::resetNodeDb(void)', 1)[0]
+        reboot = VIEW.split('void HorizonView::rebootNode(void)', 1)[1].split('void HorizonView::resetNodeDb(void)', 1)[0]
         self.assertIn('controller->requestReboot(0, ownNode);', reboot)
         self.assertIn('controller->requestReboot(3, ownNode);', reboot)
         self.assertLess(reboot.index('controller->requestReboot(0, ownNode);'), reboot.index('controller->requestReboot(3, ownNode);'))
@@ -293,16 +299,16 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         0x5D. Если цикл уехал ПОСЛЕ создания класса панели, тач не поднимется:
         драйвер читает GT911 в момент init().
         """
-        factory = DRIVER.split("germesCreateDisplayDriver(uint16_t width", 1)[1]
-        self.assertLess(factory.index("touchResetCycle"), factory.index("new GermesLGFXDriver"))
-        self.assertIn("stc.setAutoFamily(GermesConfig::instance().stcFamily)", factory)
+        factory = DRIVER.split("horizonCreateDisplayDriver(uint16_t width", 1)[1]
+        self.assertLess(factory.index("touchResetCycle"), factory.index("new HorizonLGFXDriver"))
+        self.assertIn("stc.setAutoFamily(HorizonConfig::instance().stcFamily)", factory)
         self.assertIn("send(k13Touch)", STC)
         self.assertIn("constexpr uint8_t kTouchResetPin = 1", STC)
         self.assertIn("delay(120)", STC)
         self.assertIn("delay(100)", STC)
         # Сбросить чип, но не отбирать шину у общего backend.
         self.assertNotIn("Wire.end()", STC)
-        self.assertIn("GermesI2cBus::probe", STC)
+        self.assertIn("HorizonI2cBus::probe", STC)
         self.assertIn("i2cAck(0x5D)", STC)
 
     def test_stc_family_is_overridable(self):
@@ -322,12 +328,12 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
 
         У планшета RGB-панель с кадром в PSRAM: поворот ломает тайминги шины,
         а у 7.0" экран физически шире, чем выше. Пользователь не должен иметь
-        возможности выбрать заведомо нерабочий режим, а старый /germes.cfg
+        возможности выбрать заведомо нерабочий режим, а старый /horizon.cfg
         с orientation=1 (перенесли с 3.5") не должен ронять экран в книжную.
         """
-        fn = VIEW_SRC.split("bool germesIsPortrait(void)", 1)[1].split("\n}", 1)[0]
+        fn = VIEW_SRC.split("bool horizonIsPortrait(void)", 1)[1].split("\n}", 1)[0]
         # На RGB - жёсткий false, до чтения конфига.
-        self.assertIn("#if GERMES_PANEL_RGB", fn)
+        self.assertIn("#if HORIZON_PANEL_RGB", fn)
         self.assertIn("return false;", fn.split("#else")[0])
         self.assertLess(fn.index("return false;"), fn.index("orientation == 1"))
         # Экран настроек: пункт скрыт на 5"/7" (guard стоит непосредственно
@@ -340,15 +346,15 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         opens = [i for i, ln in enumerate(tail)
                  if ln.lstrip().startswith("#if") and not ln.lstrip().startswith("#endif")]
         last_if = max(opens)
-        self.assertEqual(tail[last_if].strip(), "#if !GERMES_PANEL_RGB", tail[last_if])
+        self.assertEqual(tail[last_if].strip(), "#if !HORIZON_PANEL_RGB", tail[last_if])
         self.assertLess(len(tail) - last_if, 8, "guard слишком далеко от пункта")
         # Применение настроек не предлагает перезагрузку ради ориентации.
-        apply_fn = SETUP.split("void GermesUI::cbSetApplyDisplay", 1)[1]
+        apply_fn = SETUP.split("void HorizonUI::cbSetApplyDisplay", 1)[1]
         guard = apply_fn.split("if (target == self->setOrientation)")[0]
         lines = [ln for ln in guard.rstrip().split("\n") if ln.strip()]
         opens = [i for i, ln in enumerate(lines)
                  if ln.lstrip().startswith("#if") and not ln.lstrip().startswith("#endif")]
-        self.assertEqual(lines[max(opens)].strip(), "#if !GERMES_PANEL_RGB",
+        self.assertEqual(lines[max(opens)].strip(), "#if !HORIZON_PANEL_RGB",
                          lines[max(opens)])
         # А на 3.5" переключение ОСТАЁТСЯ - это осознанное решение: там панель
         # SPI, поворот делается средствами LovyanGFX, и режим проверен в поле.
@@ -356,18 +362,18 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
                       SETUP)
         self.assertIn("setOrientation, cfg.orientation", SETUP)
         # Метрики книжного 320x480: плитки в 2 колонки x 4 ряда (не 4x2).
-        board = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
+        board = (ROOT / "src/horizon/HorizonBoard.cpp").read_text(encoding="utf-8")
         self.assertIn("m.menuCols = (w > h) ? 4 : 2;", board)
         self.assertIn("m.menuRows = (w > h) ? 2 : 4;", board)
 
         # Батарея сохраняется кнопкой, экран — событиями контролов.
-        display = SETUP.split("void GermesUI::buildSetDisplay", 1)[1].split("\nvoid GermesUI::", 1)[0]
+        display = SETUP.split("void HorizonUI::buildSetDisplay", 1)[1].split("\nvoid HorizonUI::", 1)[0]
         self.assertNotIn('lv_label_set_text(al, "Применить");', display)
         self.assertIn("cbSetApplyDisplay, LV_EVENT_RELEASED", display)
         self.assertIn("setTimeout, cbSetApplyDisplay, LV_EVENT_VALUE_CHANGED", display)
         for builder in ("buildSetBattery",):
-            body = SETUP.split(f"void GermesUI::{builder}", 1)[1]
-            body = body.split("\nvoid GermesUI::", 1)[0]
+            body = SETUP.split(f"void HorizonUI::{builder}", 1)[1]
+            body = body.split("\nvoid HorizonUI::", 1)[0]
             self.assertIn('lv_label_set_text(al, "Применить");', body)
 
     def test_own_points_older_csv_and_direct_delivery(self):

@@ -1,4 +1,4 @@
-#include "germes/HzSx1262Rx.h"
+#include "horizon/HzSx1262Rx.h"
 #include <algorithm>
 #include <array>
 #include <cassert>

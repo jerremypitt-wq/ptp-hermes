@@ -27,6 +27,20 @@ Key-based identity is not authorization: privileged actions still require the se
 - Unknown profile IDs and future keys are data, not fatal protocol errors.
 - Profiles do not overwrite firmware/NVS/LittleFS or clear stored player data.
 
+## Device configuration and extended catalogs
+
+The character's rank and group are stored as stable keys in the device
+configuration. On the first portable-profile replacement, a device with
+legacy numeric selections resolves them against its previous catalog and
+saves the keys with the new profile slot. USB provisioning and the local
+dossier editor can select the complete installed HZDP catalogs.
+
+A saved key missing from the current profile remains in the character and
+Dossier2 beacon with a neutral label. Selecting a rank from the extended
+catalog does not grant capabilities reserved for the four legacy permission
+slots. Arbitrary attachments in exported `.hprofile` archives are still
+desktop data. The boot logo is an explicitly supported HZDP resource.
+
 ## Wire envelope implementation checkpoint (2026-12-08)
 
 A bounded C++ codec now defines and native-tests the versioned envelope:
@@ -58,7 +72,7 @@ firmware cannot resolve them locally.
 
 - Intercepts stable Dossier2 and retired numeric Dossier frames before chat history; legacy frames are dropped.
 - Malformed Dossier2 payloads are ignored; unknown but valid stable IDs are preserved.
-- Persists stable rank/group IDs in `/germes.dos` v3 rows.
+- Persists stable rank/group IDs in `/horizon.dos` v3 rows.
 - Does not migrate legacy dossier files; coordinated reflashing is the rollout assumption.
 - C++ host tests verify shared rank mapping and that Horizon/custom group keys
   cannot be mistaken for Hermes group indexes.
@@ -78,7 +92,7 @@ unknown stable group.
 The host receive-path harness now includes the Dossier2 codec declaration,
 versioned prefix constants, and a stable-key persistence stub. This keeps the
 extracted production receive methods compiling against the same interface as
-GermesStore without pretending the fixture performs LittleFS persistence.
+HorizonStore without pretending the fixture performs LittleFS persistence.
 
 The Windows desktop test failure was an accidental literal backslash-n inserted
 between the embedded-package button and package-info label during a GUI edit.

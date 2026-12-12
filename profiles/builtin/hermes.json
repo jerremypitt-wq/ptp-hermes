@@ -9,10 +9,10 @@
     "repository": "jerremypitt-wq/ptp-hermes",
     "ref": "9bd9b650ccbec34991b38b61c4bf32706c639bd9",
     "files": [
-      "src/germes/GermesConfig.h",
-      "src/germes/GermesStrings.cpp",
-      "src/germes/GermesTheme.cpp",
-      "src/germes/GermesBrand.cpp"
+      "src/horizon/HorizonConfig.h",
+      "src/horizon/HorizonStrings.cpp",
+      "src/horizon/HorizonTheme.cpp",
+      "src/horizon/HorizonBrand.cpp"
     ]
   },
   "ui": {

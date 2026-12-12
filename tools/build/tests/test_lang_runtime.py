@@ -12,8 +12,8 @@ struct lv_obj_t { std::string text; };
 inline void lv_label_set_text(lv_obj_t *label, const char *text) { label->text = text ? text : ""; }
 '''
 HARNESS = r'''#include "lvgl.h"
-#include "germes/GermesLang.h"
-#include "germes/GermesLangWrap.h"
+#include "horizon/HorizonLang.h"
+#include "horizon/HorizonLangWrap.h"
 #include <cassert>
 #include <string>
 // This is intentionally NOT a variadic function. The wrapper must compile
@@ -23,12 +23,12 @@ static void render(lv_obj_t *label) {
 }
 int main() {
     lv_obj_t label;
-    GermesLang::set(GermesLang::Lang::RU);
+    HorizonLang::set(HorizonLang::Lang::RU);
     render(&label);
     assert(label.text == "В сети: 42");
     lv_label_set_text_fmt(&label, "В сети: %u !", 42u);
     assert(label.text == "В сети: 42 !");
-    GermesLang::set(GermesLang::Lang::EN);
+    HorizonLang::set(HorizonLang::Lang::EN);
     render(&label);
     assert(label.text == "Online: 42");
     lv_label_set_text_fmt(&label, "В сети: %u !", 42u);
@@ -69,7 +69,7 @@ class LanguageRuntime(unittest.TestCase):
             (tmp / "lvgl.h").write_text(LVGL, encoding="utf-8")
             (tmp / "main.cpp").write_text(HARNESS, encoding="utf-8")
             cmd = [cxx, "-std=c++17", "-Wall", "-Wextra", "-I", str(tmp), "-I", str(ROOT / "src"),
-                   str(ROOT / "src/germes/GermesLang.cpp"), str(tmp / "main.cpp"), "-o", str(tmp / "test")]
+                   str(ROOT / "src/horizon/HorizonLang.cpp"), str(tmp / "main.cpp"), "-o", str(tmp / "test")]
             result = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             run = subprocess.run([str(tmp / "test")], capture_output=True, text=True)

@@ -1,10 +1,10 @@
 """Offline outgoing-DM regression with pinned upstream code and host doubles.
 
-Compiles the real Germes adapter, exact pinned device-ui send bodies and exact
+Compiles the real Horizon adapter, exact pinned device-ui send bodies and exact
 pinned Router encode bodies against the pinned nanopb schema. NodeDB, crypto,
 channels, lock and transport are fakes. This cannot prove encryption, identity,
 incoming-message protection, delivery, external UART firmware or hardware.
-Set GERMES_PKI_SANITIZE=1 for ASan/UBSan on a supported Linux host.
+Set HORIZON_PKI_SANITIZE=1 for ASan/UBSan on a supported Linux host.
 """
 from pathlib import Path
 import gzip
@@ -29,7 +29,7 @@ PINS = {
     "ViewController-fork.cpp.gz": ("b56b241a2dda6bace7ba371c5f4a5c74af336c27275f74e25911c873d70e4c20",
                                    "9ec70c8aedbf23e5ef8accb4246bd4cbcac82c77"),
 }
-SANITIZE = os.environ.get("GERMES_PKI_SANITIZE") == "1"
+SANITIZE = os.environ.get("HORIZON_PKI_SANITIZE") == "1"
 
 
 def function(source, signature):
@@ -60,7 +60,7 @@ def compile_run(command):
 class MeshtasticPkiPath(unittest.TestCase):
     def test_fixtures_match_project_pins(self):
         checked_sources()
-        self.assertIn(PINS["Router.cpp.gz"][1], (ROOT / ".github/workflows/germes-firmware-build.yml").read_text())
+        self.assertIn(PINS["Router.cpp.gz"][1], (ROOT / ".github/workflows/horizon-firmware-build.yml").read_text())
         self.assertIn(PINS["ViewController-upstream.cpp.gz"][1], (ROOT / "fw/overlay.py").read_text())
         self.assertIn(PINS["ViewController-fork.cpp.gz"][1], (ROOT / "platformio.ini").read_text())
         self.assertEqual(hashlib.sha256(PROTO_ARCHIVE.read_bytes()).hexdigest(),
@@ -129,14 +129,14 @@ class MeshtasticPkiPath(unittest.TestCase):
                         binary = tmp / (name + f"-{exclude_pki}-{exclude_xeddsa}")
                         flags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror",
                                  "-Wno-missing-field-initializers", "-Wno-unused-parameter", "-Wno-sign-compare",
-                                 "-Wno-unused-function", *cflags, "-DARDUINO_ARCH_ESP32", "-DGERMES_PANEL_35",
+                                 "-Wno-unused-function", *cflags, "-DARDUINO_ARCH_ESP32", "-DHORIZON_PANEL_35",
                                  f"-DMESHTASTIC_EXCLUDE_PKI={exclude_pki}",
                                  f"-DMESHTASTIC_EXCLUDE_XEDDSA={exclude_xeddsa}"]
                         if SANITIZE:
                             flags.append("-no-pie")
                         compile_run([cxx, *flags, "-I", FIX, "-I", tmp, "-I", tmp / "nanopb",
                                      "-I", RADIO_STUBS, "-I", ROOT / "src", source,
-                                     ROOT / "src/germes/GermesMeshtasticRadio.cpp", *objects,
+                                     ROOT / "src/horizon/HorizonMeshtasticRadio.cpp", *objects,
                                      "-Wl,--gc-sections", "-o", binary])
                         compile_run([binary])
             self.assertEqual(view_bodies[0], view_bodies[1], "Pinned device-ui send bodies diverged")

@@ -1,5 +1,7 @@
 """Portable Horizon OS profile storage for Horizon Service Center."""
 from __future__ import annotations
+
+from .menu_icons import MENU_ICON_SETS
 import copy, hashlib, json, os, re, shutil, sys, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 PROFILE_EXTENSION=".hprofile"
@@ -97,9 +99,8 @@ def remove_dossier_option(profile: object, kind: str, option_id: str) -> dict:
     reference = "rankId" if kind == "rank" else "groupId"
     if defaults.get(reference) == option_id:
         raise ProfileError("Запись используется в стартовом досье. Сначала измените значение по умолчанию")
-    if kind == "rank" and any(access["legacyRankIndex"] == item["legacyIndex"]
-                               for access in data["dossier"]["accessProfiles"]):
-        raise ProfileError("Звание используется профилем доступа. Удаление заблокировано")
+    if kind == "rank" and rank_access_profile(data, item):
+        raise ProfileError("Ранг используется профилем доступа. Удаление заблокировано")
     options.remove(item)
     return validate_profile(data)
 
@@ -194,14 +195,23 @@ ACCESS_PERMISSION_LABELS = {
     "map.poi.delete.any": "Удалять любые общие точки",
 }
 
-def update_access_profile(profile: object, legacy_rank_index: int,
+def rank_access_profile(profile: dict, rank: dict) -> dict | None:
+    for access in profile["dossier"]["accessProfiles"]:
+        if ("rankId" in access and access["rankId"] == rank["id"] or
+                "rankId" not in access and access["legacyRankIndex"] == rank["legacyIndex"]):
+            return access
+    return None
+
+
+def update_access_profile(profile: object, rank_id: str | int,
                           name: str, permissions: list[str]) -> dict:
-    """Create/update the local access preset for one stable legacy rank index."""
+    """Save permissions using the stable rank ID and retain legacy export compatibility."""
     data = validate_profile(copy.deepcopy(profile))
     rank = next((item for item in data["dossier"]["rankOptions"]
-                 if item["legacyIndex"] == legacy_rank_index), None)
+                 if item["id"] == rank_id or
+                 (type(rank_id) is int and item["legacyIndex"] == rank_id)), None)
     if rank is None:
-        raise ProfileError("Звание для профиля доступа не найдено")
+        raise ProfileError("Ранг для профиля доступа не найден")
     name = name.strip() if isinstance(name, str) else ""
     if not name or len(name) > 48:
         raise ProfileError("Название профиля доступа должно содержать от 1 до 48 символов")
@@ -215,8 +225,8 @@ def update_access_profile(profile: object, legacy_rank_index: int,
         raise ProfileError("Повторяется разрешение профиля доступа")
 
     profiles = data["dossier"]["accessProfiles"]
-    access = next((item for item in profiles
-                   if item["legacyRankIndex"] == legacy_rank_index), None)
+    legacy_rank_index = rank["legacyIndex"]
+    access = rank_access_profile(data, rank)
     if access is None:
         if len(profiles) >= 256:
             raise ProfileError("Достигнут предел профилей доступа")
@@ -234,12 +244,35 @@ def update_access_profile(profile: object, legacy_rank_index: int,
             "permissions": [],
         }
         profiles.append(access)
+    access["rankId"] = rank["id"]
     access["name"] = name
     access["permissions"] = list(permissions)
     data["dossier"]["permissionMigration"] = "customized"
     return validate_profile(data)
 
 
+def validate_wallet_currency(label: object) -> str:
+    if (not isinstance(label, str) or not 1 <= len(label) <= 16 or not label.strip(" ")
+            or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 or 0xD800 <= ord(ch) <= 0xDFFF for ch in label)):
+        raise ProfileError("Название валюты должно содержать от 1 до 16 символов без управляющих знаков")
+    return label
+
+
+def set_wallet_options(profile: object, enabled: bool, currency_label: str = "КР",
+                      decimal_places: int = 0, *, starting_balance: int = 0,
+                      apply_starting_balance: bool = False) -> dict:
+    """Set profile wallet visibility/configuration without touching device funds."""
+    data = copy.deepcopy(profile)
+    if not isinstance(data, dict):
+        raise ProfileError("Профиль должен быть JSON-объектом")
+    data["wallet"] = {
+        "enabled": enabled,
+        "currencyLabel": currency_label,
+        "decimalPlaces": decimal_places,
+        "startingBalance": starting_balance,
+        "applyStartingBalance": apply_starting_balance,
+    }
+    return validate_profile(data)
 def validate_profile(profile: object) -> dict:
     if not isinstance(profile,dict): raise ProfileError("Профиль должен быть JSON-объектом")
     required={"schemaVersion","profileId","name","profileState","ui","themes","dossier","boot","network"}
@@ -263,6 +296,8 @@ def validate_profile(profile: object) -> dict:
     font_family = typography.get("fontFamily", "dejavu-sans-mono")
     if not isinstance(font_family, str) or font_family not in PROFILE_FONT_FAMILIES:
         raise ProfileError("Неизвестный шрифт профиля")
+    if ui.get("menuIconSet", "legacy") not in MENU_ICON_SETS:
+        raise ProfileError("Неизвестный набор значков главного меню")
     sections=ui.get("homeSections")
     if not isinstance(sections,list) or not sections or len(sections)>32:
         raise ProfileError("В профиле должен быть от одного до 32 разделов главного меню")
@@ -364,6 +399,7 @@ def validate_profile(profile: object) -> dict:
         raise ProfileError("Список профилей доступа должен содержать не более 256 записей")
     access_ids=set()
     access_rank_indices=set()
+    rank_id_by_index={item["legacyIndex"]: item["id"] for item in rank_options}
     for access in access_profiles:
         if not isinstance(access,dict): raise ProfileError("Некорректный профиль доступа")
         aid=access.get("id"); legacy=access.get("legacyRankIndex"); permissions=access.get("permissions")
@@ -371,6 +407,8 @@ def validate_profile(profile: object) -> dict:
             raise ProfileError("Некорректный или повторяющийся ID профиля доступа")
         if not isinstance(legacy,int) or isinstance(legacy,bool) or legacy not in rank_indices:
             raise ProfileError("Профиль доступа ссылается на отсутствующее звание")
+        if "rankId" in access and access["rankId"] != rank_id_by_index[legacy]:
+            raise ProfileError("ID ранга и legacyRankIndex профиля доступа не совпадают")
         if legacy in access_rank_indices:
             raise ProfileError("Для одного звания задано несколько профилей доступа")
         access_rank_indices.add(legacy)
@@ -395,6 +433,8 @@ def validate_profile(profile: object) -> dict:
         raise ProfileError("Некорректное название или ссылка на логотип загрузочного экрана")
     if boot["logoAsset"] is not None and not isinstance(boot["logoAsset"],str):
         raise ProfileError("logoAsset должен быть строкой или null")
+    if "logoEnabled" in boot and type(boot["logoEnabled"]) is not bool:
+        raise ProfileError("Включение логотипа должно быть логическим значением")
     if boot.get("backgroundColor") is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}",str(boot["backgroundColor"])):
         raise ProfileError("Некорректный цвет фона загрузочного экрана")
     network=profile.get("network")
@@ -468,6 +508,22 @@ def validate_profile(profile: object) -> dict:
                 scan(child,f"{path}.{key}",depth+1)
         elif isinstance(value,list):
             for i,child in enumerate(value): scan(child,f"{path}[{i}]",depth+1)
+    wallet=profile.get("wallet", {})
+    if not isinstance(wallet,dict) or set(wallet)-{"enabled","currencyLabel","decimalPlaces","startingBalance","applyStartingBalance"}:
+        raise ProfileError("Некорректные параметры кошелька профиля")
+    enabled=wallet.get("enabled",False)
+    currency_label=wallet.get("currencyLabel","КР")
+    decimal_places=wallet.get("decimalPlaces",0)
+    if not isinstance(enabled,bool):
+        raise ProfileError("wallet.enabled должен быть boolean")
+    validate_wallet_currency(currency_label)
+    if type(decimal_places) is not int or decimal_places != 0:
+        raise ProfileError("Кошелёк поддерживает только целые суммы")
+    starting_balance = wallet.get("startingBalance", 0)
+    if type(starting_balance) is not int or not 0 <= starting_balance <= (1 << 63) - 1:
+        raise ProfileError("Стартовый баланс должен быть целым числом от 0 до 9223372036854775807")
+    if type(wallet.get("applyStartingBalance", False)) is not bool:
+        raise ProfileError("wallet.applyStartingBalance должен быть boolean")
     scan(profile)
     return copy.deepcopy(profile)
 def load_profile(path: str|Path)->dict:

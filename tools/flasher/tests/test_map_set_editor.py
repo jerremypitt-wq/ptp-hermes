@@ -218,6 +218,57 @@ class MapSetTests(unittest.TestCase):
             self.assertEqual(restored.panel, "35")
             self.assertEqual(restored.tab(3).anchors, [])
 
+    def test_offline_settings_never_report_values(self):
+        import map_capacity
+        valid = b"masterPin=73156289\nuserPin=9264\nlockEnabled=1\nfavorites=1234abcd\n"
+        import zlib
+        body = valid + b"hzEnd=1\n"
+        checked = b"hzConfig1=%08x\n" % zlib.crc32(body) + body
+        for settings, expected in [
+            (checked, "structure_checked"),
+            (checked.replace(b"9264", b"9265"), "invalid_checksum"),
+            (valid, "structure_checked"),
+            (valid.replace(b"9264", b"").replace(b"=1\n", b"=0\n"), "structure_checked"),
+            (valid[:-1], "invalid_framing"),
+            (valid.split(b"favorites")[0], "incomplete_or_legacy"),
+            (valid + b"lockEnabled=0\n", "duplicate_key"),
+            (valid.replace(b"9264", b""), "invalid_lock_fields"),
+            (valid.replace(b"73156289", b"bad"), "invalid_lock_fields"),
+            (valid.replace(b"1234abcd", b"1234"), "invalid_favorites"),
+            (valid * 400, "oversized"),
+        ]:
+            with self.subTest(expected=expected):
+                report = map_capacity.inventory(image_with({"/horizon.cfg": settings}))
+                self.assertEqual(report["config_status"], expected)
+                for secret in ("73156289", "9264", "1234abcd"):
+                    self.assertNotIn(secret, str(report))
+
+    def test_offline_capacity_compares_two_maps_without_mutating_backup(self):
+        import map_capacity
+        project = editor_data.MapSetProject(editor_data.MapProject(jpg(size=(960, 640))), "Base", panel="35")
+        project.tab(0).preview = True
+        project.add_tab(1, "Floor", editor_data.MapProject(jpg((15, 99, 120), size=(960, 640))), preview=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            part, archive, backup = root / "part.bin", root / "maps.zip", root / "backup.bin"
+            part.write_bytes(PART)
+            editor_data.export_project(project, part, archive)
+            raw = image_with({"/chats/private": b"private", "/chats/file.bak": b"private"})
+            backup.write_bytes(raw)
+            result = map_capacity.inspect_backup(backup, archive)
+            self.assertNotIn("private", str(result))
+            self.assertEqual(backup.read_bytes(), raw)
+            self.assertEqual(len(result["before"]["files"]), 2)
+            self.assertTrue(all(f["same_content_group"] == 1 for f in result["before"]["files"]))
+            self.assertEqual(result["after"]["reserve_bytes"], 65536)
+            self.assertGreaterEqual(result["after"]["free_bytes"], 65536)
+            self.assertIn("/chats/private", str(map_capacity.inventory(raw, True)))
+            self.assertNotIn("private", str(map_capacity.inventory(raw)))
+            crowded = image_with({"/chats/old": b"x" * 650000})
+            backup.write_bytes(crowded)
+            self.assertIn("rejected", map_capacity.inspect_backup(backup, archive))
+            self.assertEqual(backup.read_bytes(), crowded)
+
     def test_zip_export_and_selective_littlefs_update(self):
         project = sample_set()
         with tempfile.TemporaryDirectory() as tmp:
@@ -232,12 +283,17 @@ class MapSetTests(unittest.TestCase):
                 files = pack.manifest["files"]
                 self.assertEqual(set(files), {"tabs.csv", "pois.csv", "map.rgb565", "map3.rgb565", "map3_preview.rgb565"})
                 self.assertEqual(files["map3_preview.rgb565"]["size"], 480 * 320 * 2)
+                self.assertEqual(editor_data.estimate_image_bytes(project),
+                                 sum(meta["size"] for name, meta in files.items() if name.endswith(".rgb565")))
                 rows = (Path(pack.pkgdir) / "pois.csv").read_text(encoding="utf-8").splitlines()
                 self.assertTrue(rows[0].startswith("B001|") and len(rows[0].split("|")) == 7)
                 self.assertTrue(rows[1].startswith("B100|") and rows[1].endswith("|3"))
                 self.assertTrue(rows[2].startswith("B101|") and rows[2].endswith("|3"))
                 original = image_with({"/gmmap/my.csv": b"personal", "/gmmap/net.csv": b"received",
-                                       "/gmmap/del.csv": b"B123\n", "/chat/history": b"private"})
+                                       "/gmmap/del.csv": b"B123\n", "/chat/history": b"private",
+                                       "/gmmap/tabs.csv": b"0|Ground\n4|Removed\n",
+                                       "/gmmap/map4.rgb565": b"removed",
+                                       "/gmmap/map4_preview.rgb565": b"removed preview"})
                 patched = data_update.patch_image(original, SIZE, pack.pkgdir, {"map", "points"}, pack.manifest)
                 fs, _ = data_update.mount_existing(patched, SIZE)
                 try:
@@ -245,6 +301,8 @@ class MapSetTests(unittest.TestCase):
                                        ("/gmmap/del.csv", b"B123\n"), ("/chat/history", b"private")):
                         with fs.open(name, "rb") as f:
                             self.assertEqual(f.read(), data)
+                    self.assertNotIn("map4.rgb565", fs.listdir("/gmmap"))
+                    self.assertNotIn("map4_preview.rgb565", fs.listdir("/gmmap"))
                     with fs.open("/gmmap/tabs.csv", "rb") as f:
                         self.assertEqual(data_update.parse_tabs(f.read()), {0: "Земля", 3: "Первый этаж"})
                 finally:

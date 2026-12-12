@@ -1,10 +1,12 @@
-// Настоящие методы GermesView вставляются тестом между каркасом и main.
+// Настоящие методы HorizonView вставляются тестом между каркасом и main.
 // Нет реального контроллера, файловой системы, шифрования или радио.
-#include "germes/GermesMeshtasticRx.h"
-#include "germes/GermesTimeSync.h"
-#include "germes/HzDossierIdentity.h"
-#include "germes/HzPendingTextAuth.h"
-#include "germes/IHzNodeWriter.h"
+#include "horizon/HzWalletPresence.h"
+#include "horizon/HorizonMeshtasticRx.h"
+#include "horizon/HorizonTimeSync.h"
+#include "horizon/HzDossierIdentity.h"
+#include "horizon/HzPendingTextAuth.h"
+#include "horizon/IHzNodeWriter.h"
+#include "horizon/IHzRadioTx.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -16,6 +18,8 @@
 
 #define ILOG_INFO(...) ((void)0)
 #define ILOG_DEBUG(...) ((void)0)
+#define ILOG_WARN(...) do { if (false) std::printf(__VA_ARGS__); } while (0)
+static uint32_t millis() { return 1000; }
 constexpr size_t messagePayloadSize = 233;
 constexpr int c_max_channels = 8;
 constexpr uint8_t kHzSendOk = 0;
@@ -37,17 +41,21 @@ struct LogMessage {
     size_t _size = 0;
     uint8_t bytes[messagePayloadSize]{};
 };
-struct GermesConfig {
+struct HorizonConfig {
     uint32_t dmsClearedAt = 0;
-    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
+    bool walletEnabled = false;
+    bool walletAcceptPayments = true;
+    uint8_t generalCh = 0;
+    static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
-struct GermesSound {
+
+struct HorizonSound {
     enum Tone { DIRECT, MESSAGE };
     std::vector<Tone> played;
-    static GermesSound &instance() { static GermesSound sound; return sound; }
+    static HorizonSound &instance() { static HorizonSound sound; return sound; }
     void play(Tone tone) { played.push_back(tone); }
 };
-struct GermesUI {
+struct HorizonUI {
     int messages = 0, toasts = 0;
     uint32_t from = 0, to = 0, time = 0;
     uint8_t channel = 0;
@@ -66,7 +74,7 @@ struct SavedMessage {
     std::string text;
     bool unread, persist;
 };
-struct GermesDossierInfo {
+struct HorizonDossierInfo {
     std::string callsign;
     uint8_t rank = 0, group = 0;
     uint32_t timestamp = 0;
@@ -75,7 +83,7 @@ struct GermesDossierInfo {
 };
 struct FakeStore {
     std::vector<SavedMessage> messages;
-    std::map<uint32_t, GermesDossierInfo> dossiers;
+    std::map<uint32_t, HorizonDossierInfo> dossiers;
     void addMessage(uint32_t from, uint32_t to, uint8_t ch, uint32_t ts, const char *text,
                     bool unread, uint8_t status, uint32_t request, bool persist)
     {
@@ -90,7 +98,7 @@ struct FakeStore {
         d.timestamp = timestamp;
         d.hasStableKeys = true;
     }
-    const GermesDossierInfo *findDossier(uint32_t id) const {
+    const HorizonDossierInfo *findDossier(uint32_t id) const {
         auto it = dossiers.find(id);
         return it == dossiers.end() ? nullptr : &it->second;
     }
@@ -149,7 +157,7 @@ struct FakeNodeDB {
         for (size_t i = 0; i < 32; ++i) out.bytes[i] = static_cast<uint8_t>(i + 1);
         return true;
     }
-    bool isVerifiedSignerForKey(uint32_t, const uint8_t *) const { return true; }
+    bool isVerifiedSignerForKey(uint32_t node, const uint8_t *key) const { return node == 42 && key[0] == 1; }
 };
 struct MeshtasticView {
     int basePackets = 0;
@@ -157,9 +165,9 @@ struct MeshtasticView {
     FakeNodeDB *nodeDB = &fakeNodeDB;
     void packetReceived(const meshtastic_MeshPacket &) { ++basePackets; }
 };
-class GermesView : public MeshtasticView, public IHzRadioRx {
+class HorizonView : public MeshtasticView, public IHzRadioRx {
 public:
-    GermesUI *ui = nullptr;
+    HorizonUI *ui = nullptr;
     FakeStore store;
     FakeNodes nodeStore;
     IHzNodeWriter *nodeWriter = &nodeStore;
@@ -169,6 +177,9 @@ public:
     int battery = -1;
     bool nodesDirty = false, msgsDirty = false, timeStale = false;
     int packetsNoted = 0, configsSynced = 0, persisted = 0, timeSets = 0;
+    IHzRadioTx *radioTx = nullptr;
+    bool radioConnected() const { return false; }
+    uint8_t nodeHopLimit(uint32_t) const { return 1; }
     int announcements = 0, poi = 0, deletes = 0;
     bool notify = false;
     uint32_t eventFrom = 0, eventTo = 0;
@@ -194,7 +205,12 @@ public:
     void updateHopsAway(uint32_t, uint8_t);
     void updateLastHeard(uint32_t);
     void onRadioText(HzRxText &) override;
+    HzWallet::RecipientDirectory walletRecipients;
+    uint32_t walletDiscoveryReplyAt = 0;
     bool onRadioPrivatePayload(const HzRxPrivatePayload &) override;
+    bool handleWalletPayload(const HzRxPrivatePayload &p) {
+        return p.size == 4 && p.bytes[0] == 1;
+    }
     HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &) override { return HzNodeWriteResult::Unavailable; }
     void onRadioNodeRemoved(uint32_t) override {}
     void onRadioPosition(const HzRxPosition &) override;
@@ -210,11 +226,28 @@ public:
 
 int main()
 {
+    {
+        HorizonView recipient;
+        uint8_t bytes[HzWallet::kPresenceWireSize]{};
+        HzWallet::encodePresence(bytes, 22, true);
+        auto &cfg = HorizonConfig::instance();
+        cfg.walletEnabled = true;
+        assert(recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, bytes, sizeof(bytes), false}));
+        assert(recipient.walletRecipients.contains(99, 22, millis()) && recipient.walletDiscoveryReplyAt);
+        assert(recipient.onRadioPrivatePayload({98, UINT32_MAX, uint8_t(cfg.generalCh + 1), bytes, sizeof(bytes), false}));
+        assert(!recipient.walletRecipients.contains(98, 22, millis()));
+        assert(!recipient.onRadioPrivatePayload({98, recipient.ownNode, cfg.generalCh, bytes, sizeof(bytes), true}));
+        HzWallet::encodePresence(bytes, 0, false);
+        assert(recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, bytes, sizeof(bytes), false}));
+        assert(!recipient.walletRecipients.contains(99, 22, millis()));
+        cfg.walletEnabled = false;
+    }
+
     constexpr uint32_t all = 0xFFFFFFFFu;
-    GermesView view;
-    GermesUI ui;
+    HorizonView view;
+    HorizonUI ui;
     view.ui = &ui;
-    auto &sound = GermesSound::instance();
+    auto &sound = HorizonSound::instance();
     meshtastic_MeshPacket packet;
     packet.from = 42; packet.to = all; packet.channel = 3;
     packet.which_payload_variant = meshtastic_MeshPacket_decoded_tag;
@@ -231,7 +264,7 @@ int main()
     assert(first.from == 42 && first.to == all && first.channel == 3 && first.timestamp == view.now);
     assert(first.text == "hello" && first.status == kHzSendOk && first.unread && first.persist);
     assert(ui.messages == 1 && ui.text == "hello" && ui.time == timestamp);
-    assert(sound.played.size() == 1 && sound.played.back() == GermesSound::MESSAGE);
+    assert(sound.played.size() == 1 && sound.played.back() == HorizonSound::MESSAGE);
     assert(view.msgsDirty);
 
     // Нейтральное событие можно передать независимо от protobuf; его метка
@@ -240,7 +273,7 @@ int main()
     HzRxText dm{43, view.ownNode, 2, "personal", 1, false, {}};
     rx.onRadioText(dm);
     assert(dm.timestamp == view.now && view.store.messages.size() == 2);
-    assert(sound.played.size() == 2 && sound.played.back() == GermesSound::DIRECT);
+    assert(sound.played.size() == 2 && sound.played.back() == HorizonSound::DIRECT);
     timestamp = view.now + 5;
     view.newMessage(view.ownNode, all, 0, "echo", timestamp);
     assert(timestamp == view.now + 5 && sound.played.size() == 2 && ui.messages == 3);
@@ -269,7 +302,7 @@ int main()
            view.store.findDossier(43)->groupId == "group.horizon.2");
     view.newMessage(42, view.ownNode, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:A", timestamp);
     assert(view.store.dossiers.size() == 2 && view.store.messages.size() == 3 &&
-           sound.played.size() == 2 && sound.played.back() == GermesSound::DIRECT);
+           sound.played.size() == 2 && sound.played.back() == HorizonSound::DIRECT);
     view.newMessage(42, all, 4, "GM:POI:x", timestamp);
     assert(view.poi == 1 && view.notify && view.eventFrom == 42 && view.eventTo == all && view.eventCh == 4);
     view.newMessage(42, view.ownNode, 4, "GM:POI2:x", timestamp, true);
@@ -282,7 +315,7 @@ int main()
     // История: старые лички отсекаются, общий канал восстанавливается тихо.
     LogMessage log; log.from = 42; log.to = view.ownNode; log.ch = 1; log.time = 100;
     std::memcpy(log.bytes, "old", 3); log._size = 3;
-    GermesConfig::instance().dmsClearedAt = 100;
+    HorizonConfig::instance().dmsClearedAt = 100;
     view.restoreMessage(log);
     assert(view.store.messages.size() == 3);
     log.to = all;
@@ -315,6 +348,32 @@ int main()
     assert(view.timeSets == 1 && view.basePackets == 3 && view.packetsNoted == 4);
     HzRxPrivatePayload nullData{42, all, 1, nullptr, 8};
     assert(!rx.onRadioPrivatePayload(nullData) && view.timeSets == 1);
+
+    // Wallet PRIVATE_APP is accepted only with the profile switch and a
+    // PKI decrypt key matches the sender identity verified by NodeDB.
+    HorizonConfig::instance().walletEnabled = true;
+    packet.which_payload_variant = meshtastic_MeshPacket_decoded_tag;
+    packet.decoded.portnum = meshtastic_PortNum_PRIVATE_APP;
+    packet.from = 42; packet.to = view.ownNode;
+    packet.pki_encrypted = true; packet.xeddsa_signed = false;
+    packet.public_key.size = 32; packet.public_key.bytes[0] = 1;
+    packet.decoded.payload.size = 4;
+    packet.decoded.payload.bytes[0] = 1; packet.decoded.payload.bytes[1] = 2;
+    packet.decoded.payload.bytes[2] = 3; packet.decoded.payload.bytes[3] = 4;
+#ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
+    assert(view.handleTimeSync(packet));
+    packet.public_key.bytes[0] = 2;
+    assert(!view.handleTimeSync(packet));
+    packet.public_key.bytes[0] = 1;
+    packet.pki_encrypted = false;
+    assert(!view.handleTimeSync(packet));
+#else
+    assert(!view.handleTimeSync(packet)); // no verified auth context => fail closed
+#endif
+    packet.pki_encrypted = true;
+    HorizonConfig::instance().walletEnabled = false;
+    assert(!view.handleTimeSync(packet));
+    HorizonConfig::instance().walletEnabled = true;
 
     // Метки узлов, координаты, RSSI и число хопов передаются по нейтральным
     // событиям, но текущий NodeStore по-прежнему владеет данными.

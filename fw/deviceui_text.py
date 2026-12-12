@@ -18,7 +18,7 @@ def patch(old, new):
 
 VIEW_PATCHES = (
     patch('        ILOG_INFO("received text message \'%s\'", (const char *)p.decoded.payload.bytes);',
-          '''        // Germes: protobuf bytes are not a C string. Reject ambiguous
+          '''        // Horizon: protobuf bytes are not a C string. Reject ambiguous
         // embedded NUL instead of displaying/logging different messages.
         const size_t textSize = p.decoded.payload.size;
         if (textSize > sizeof(p.decoded.payload.bytes) || textSize > messagePayloadSize) {
@@ -87,17 +87,17 @@ LOG_PATCHES = (
 # This is a task-context draw buffer, NOT an ISR allocation or the retired RGB patch.
 DRAW_HASH = '4a7086832dfd392fe6388f5374c0566291b1e9b8588ae7fe32847a7283adc0a0'
 DRAW_PATCHES = (patch('#elif defined(BOARD_HAS_PSRAM)\n    assert(ESP.getFreePsram());',
-'''#elif defined(GERMES_PANEL_50)
+'''#elif defined(HORIZON_PANEL_50)
     // RGB565: ten lines in SRAM, one synchronous flush into the PSRAM framebuffer.
     // Do not fall back to PSRAM: that silently restores the bandwidth contention.
-    static_assert(LV_COLOR_DEPTH == 16, "Germes RGB draw buffer requires RGB565");
+    static_assert(LV_COLOR_DEPTH == 16, "Horizon RGB draw buffer requires RGB565");
     bufsize = lgfx->screenWidth * 10u * sizeof(uint16_t);
     buf1 = (lv_color_t *)heap_caps_aligned_alloc(64, bufsize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (buf1 == nullptr) {
-        ILOG_CRIT("Germes: cannot allocate %u-byte internal RGB draw buffer", (unsigned)bufsize);
+        ILOG_CRIT("Horizon: cannot allocate %u-byte internal RGB draw buffer", (unsigned)bufsize);
         abort();
     }
-    ILOG_INFO("Germes: RGB draw buffer SRAM=%u bytes; scanout remains PSRAM", (unsigned)bufsize);
+    ILOG_INFO("Horizon: RGB draw buffer SRAM=%u bytes; scanout remains PSRAM", (unsigned)bufsize);
     lv_display_set_buffers(this->display, buf1, nullptr, bufsize, LV_DISPLAY_RENDER_MODE_PARTIAL);
 #elif defined(BOARD_HAS_PSRAM)
     assert(ESP.getFreePsram());'''),)
@@ -142,7 +142,7 @@ def prepare(root, manager, revert=False):
                                           LOG_HASH, LOG_PATCHES, revert=revert)]
     draw = root / 'include/graphics/driver/LGFXDriver.h'
     # Minimal historical fixtures may omit the graphics driver entirely.
-    if draw.exists() or Path(str(draw) + '.stock-germes').exists():
+    if draw.exists() or Path(str(draw) + '.stock-horizon').exists():
         items.append(prepare_draw(draw, manager, revert=revert))
     return items
 
@@ -158,7 +158,7 @@ if __name__ == '__main__':
     parser.add_argument('root', help='installed device-ui root')
     parser.add_argument('--revert', action='store_true')
     args = parser.parse_args()
-    spec = importlib.util.spec_from_file_location('germes_text_manager', Path(__file__).with_name('overlay.py'))
+    spec = importlib.util.spec_from_file_location('horizon_text_manager', Path(__file__).with_name('overlay.py'))
     manager = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(manager)
     items = prepare(args.root, manager, revert=args.revert)

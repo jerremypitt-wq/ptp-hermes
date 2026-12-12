@@ -13,7 +13,7 @@ import editor_data
 class MapEditor(tk.Frame):
     """До четырёх JPG и 50 стартовых точек; пользовательские файлы не трогает."""
 
-    def __init__(self, parent, on_upload):
+    def __init__(self, parent, on_upload, on_upload_zip=None):
         super().__init__(parent)
         self.map_set = None
         self.tab_id = 0
@@ -22,6 +22,7 @@ class MapEditor(tk.Frame):
         self.dirty = False
         self.busy = False
         self.on_upload = on_upload
+        self.on_upload_zip = on_upload_zip
         self.scale = 0.75
         self.photo = None
         self.source = None
@@ -46,6 +47,10 @@ class MapEditor(tk.Frame):
         ttk.Button(bar, text="+", width=3, command=lambda: self.zoom(1)).pack(side=tk.LEFT)
         self.upload_btn = ttk.Button(bar, text="ЗАЛИТЬ КАРТЫ И ТОЧКИ НА ПДА", command=self.upload)
         self.upload_btn.pack(side=tk.RIGHT, padx=3)
+        self.upload_zip_btn = None
+        if self.on_upload_zip:
+            self.upload_zip_btn = ttk.Button(bar, text="Загрузить ZIP данных…", command=self.on_upload_zip)
+            self.upload_zip_btn.pack(side=tk.RIGHT, padx=3)
 
         maps = ttk.Frame(self, padding=(8, 0, 8, 4))
         maps.pack(fill=tk.X)
@@ -62,9 +67,9 @@ class MapEditor(tk.Frame):
 
         options = ttk.Frame(self, padding=(8, 0, 8, 4))
         options.pack(fill=tk.X)
-        ttk.Label(options, text="Размер обзора под панель:").pack(side=tk.LEFT)
+        ttk.Label(options, text="Панель для экспорта ZIP:").pack(side=tk.LEFT)
         self.panel_combo = ttk.Combobox(options, state="readonly", width=4, values=("35", "50", "70"))
-        self.panel_combo.set("70")
+        self.panel_combo.set("35")
         self.panel_combo.pack(side=tk.LEFT, padx=5)
         self.panel_combo.bind("<<ComboboxSelected>>", self.change_panel)
         ttk.Label(options, text="(3.5 / 5 / 7 дюймов)").pack(side=tk.LEFT)
@@ -328,6 +333,8 @@ class MapEditor(tk.Frame):
     def set_busy(self, busy):
         self.busy = busy
         self.upload_btn.config(state=tk.DISABLED if busy else tk.NORMAL)
+        if self.upload_zip_btn:
+            self.upload_zip_btn.config(state=tk.DISABLED if busy else tk.NORMAL)
 
     def _form_changed(self):
         if not self.project:
@@ -347,7 +354,7 @@ class MapEditor(tk.Frame):
 
     def _set_project(self, project, path=None):
         if isinstance(project, editor_data.MapProject):
-            project = editor_data.MapSetProject(project)
+            project = editor_data.MapSetProject(project, panel=self.panel_combo.get())
         self.map_set = project
         self.project_path = path
         self.dirty = path is None
@@ -814,11 +821,8 @@ class MapEditor(tk.Frame):
         if self.busy or not self.project or not self._commit_form():
             return
         if not messagebox.askyesno("Отправить на ПДА",
-                                   "Записать набор карт и заменить ВСЕ стартовые точки на ПДА точками проекта? "
-                                   "Чаты, свои и принятые точки и отметки удаления сохранятся. "
-                                   "Для вкладок нужна прошивка 2.5.0 или новее. "
-                                   "Перед записью программа сохранит резервную копию; при обрыве "
-                                   "записи может понадобиться восстановление из неё.", parent=self):
+                                   "Заменить карты и ВСЕ стартовые точки на подключённом ПДА? "
+                                   "Сервисный Центр определит размер панели и сохранит резервную копию данных.", parent=self):
             return
         self.on_upload(self.map_set.snapshot())
 

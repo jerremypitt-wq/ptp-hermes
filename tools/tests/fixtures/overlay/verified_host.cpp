@@ -1,6 +1,6 @@
 // Checked NodeDB writer with actual pinned nanopb, generated descriptors and
 // patched NodeDB callback. Filesystem and locks are host doubles, not ESP/VFS.
-#include "germes/GermesNodeDBSave.h"
+#include "horizon/HorizonNodeDBSave.h"
 #include "meshtastic/deviceonly.pb.h"
 #include "meshtastic/deviceonly_legacy.pb.h"
 #include <pb_decode.h>
@@ -188,7 +188,7 @@ int main(int argc, char **argv)
     const char *path = test == "null-path" ? nullptr : name;
     const pb_msgdesc_t *fields = test == "null-descriptor" ? nullptr : meshtastic_NodeDatabase_fields;
     const void *message = test == "null-message" ? nullptr : &db;
-    const bool ok = GermesNodeDBSave::save(path, requested, fields, message);
+    const bool ok = HorizonNodeDBSave::save(path, requested, fields, message);
     assert(!spiLock->held);
     if (test == "success") {
         assert(ok && fakeFS.files.at(name) == expected && fakeFS.renames == 1 && !fakeFS.files.count(temp));
@@ -204,6 +204,6 @@ int main(int argc, char **argv)
     fakeFS.corruptReadback = false; fakeFS.badTempSize = false; fakeFS.tempIsDirectory = false;
     fakeFS.xorCollision = false; appendOnClose = false; mutateMessage = nullptr;
     expected = encode(db);
-    assert(GermesNodeDBSave::save(name, expected.size(), meshtastic_NodeDatabase_fields, &db));
+    assert(HorizonNodeDBSave::save(name, expected.size(), meshtastic_NodeDatabase_fields, &db));
     assert(fakeFS.files.at(name) == expected && !fakeFS.files.count(temp) && !spiLock->held);
 }

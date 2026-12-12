@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Оверлей ПДА «Гермес» поверх дерева прошивки Meshtastic.
+"""Оверлей ПДА «Горизонт» поверх дерева прошивки Meshtastic.
 
 Копирование файлов + точечные патчи FSCommon.h, NodeDB.cpp,
 NodeDBLegacyMigration.cpp, WarmNodeStore.cpp, CryptoEngine.cpp и
 TextMessageModule.cpp - БЕЗ правок platformio.ini и БЕЗ форка прошивки.
-Оригиналы сохраняются в .stock-germes;
+Оригиналы сохраняются в .stock-horizon;
 неизвестный исходник или повреждённая копия останавливают наложение.
 Сборка после наложения - стоковым env Meshtastic для нужной панели Elecrow.
 Раньше это был 3.5", теперь проект живёт на планшетах: env и класс панели
 активные панели выбираются флагом --panel (35/50); 7.0" временно отключена.
 
 Что копируется (подробности в fw/README.md):
- 1. src/germes/*.h|*.cpp|*.c       -> <fw>/src/germes/
- 2. fw/vendor/**                     -> <fw>/src/germes/** (NodeStore, с подпапками)
- 3. variants/elecrow-adv-{35,50,70}/config.h -> <fw>/src/germes/config.h (класс панели)
- 4. fw/germes_target_firmware.h      -> <fw>/src/germes/germes_target.h (вкус!)
- 5. fw/tftSetup_germes.cpp          -> <fw>/src/graphics/tftSetup.cpp (бекап .stock)
+ 1. src/horizon/*.h|*.cpp|*.c       -> <fw>/src/horizon/
+ 2. fw/vendor/**                     -> <fw>/src/horizon/** (NodeStore, с подпапками)
+ 3. variants/elecrow-adv-{35,50,70}/config.h -> <fw>/src/horizon/config.h (класс панели)
+ 4. fw/horizon_target_firmware.h      -> <fw>/src/horizon/horizon_target.h (вкус!)
+ 5. fw/tftSetup_horizon.cpp          -> <fw>/src/graphics/tftSetup.cpp (бекап .stock)
  6. FSCommon.h: не форматировать ФС при сбое монтирования (с бекапом).
  7. NodeDB, миграция и WarmNodeStore: ограничение вытеснения и проверка
     загрузки/записи (с бекапом исходников; не гарантия сохранности данных).
@@ -25,7 +25,7 @@ TextMessageModule.cpp - БЕЗ правок platformio.ini и БЕЗ форка 
 
 Использование (Windows, PowerShell, из клона прошивки на теге v2.8.1):
   pio pkg install -e elecrow-adv-35-tft
-  python C:\\path\\to\\ptp-germes\\fw\\overlay.py --fw . --panel 35 --env elecrow-adv-35-tft
+  python C:\\path\\to\\ptp-horizon\\fw\\overlay.py --fw . --panel 35 --env elecrow-adv-35-tft
   pio run -e elecrow-adv-35-tft
 
 Откат: overlay.py --fw . --revert
@@ -48,14 +48,14 @@ ENVS = {
     "50": "elecrow-adv1-43-50-70-tft",
     "70": "elecrow-adv1-43-50-70-tft",
 }
-# Свои env Гермеса (в его platformio.ini): три отдельные сборки - три разные
+# Свои env Горизонта (в его platformio.ini): три отдельные сборки - три разные
 # прошивки, а не один образ с рантайм-выбором панели. Внутри env разница
-# только в -D GERMES_PANEL_* и -I variants/...; собранный образ надо лить
+# только в -D HORIZON_PANEL_* и -I variants/...; собранный образ надо лить
 # ТОЛЬКО на свою диагональ.
-GERMES_ENVS = {
-    "35": "elecrow-adv-35-germes",
-    "50": "elecrow-adv-50-germes",
-    "70": "elecrow-adv-70-germes",
+HORIZON_ENVS = {
+    "35": "elecrow-adv-35-horizon",
+    "50": "elecrow-adv-50-horizon",
+    "70": "elecrow-adv-70-horizon",
 }
 VARIANTS = {
     "35": "elecrow-adv-35",
@@ -86,7 +86,7 @@ def detect_panel(path):
 BOOT_OLD = "color565(0x3D, 0xDA, 0x83)"
 BOOT_NEW = "color565(0x00, 0x00, 0x00)"
 FS_OLD = b"#define FSBegin() FSCom.begin(true) // format on failure"
-FS_SAFE = b"#define FSBegin() FSCom.begin(false) // Germes: preserve user data on mount failure"
+FS_SAFE = b"#define FSBegin() FSCom.begin(false) // Horizon: preserve user data on mount failure"
 
 # Проверяем не только кусок для замены: иначе изменённый апстрим мог бы
 # добавить другой путь форматирования и при этом «успешно» пройти патч.
@@ -96,10 +96,34 @@ FS_SHA256 = "cdbe60c178bb075127ed2c2c0f77a5350591fe2c34119fd1711136a856b6a042"
 NODEDB_SHA256 = "82c1491c1542fb96e28a653b1e8e381f44996ff67d5c2256d3564bf990f9534c"
 LEGACY_SHA256 = "193d3865f7d95488bd61e2ec154d02051ebd0b870f0ce1478a204a4135d45ec9"
 WARM_SHA256 = "7254a96955a7af0510f4a675276b31ca26aebe7cc751db32ff22460f5b099d47"
+ADMIN_SHA256 = "ee758ed26686b718f592d7a9df048cefecfca13a2c7a5d01fd11192b0de73a28"
+ADMIN_OWNER_PATCHES = (
+    (b'        handleSetOwner(r->set_owner);',
+     b'        if (mp.from != 0 && strcmp(r->set_owner.id, "HZ-DOSSIER") == 0) r->set_owner.id[0] = 0;\n'
+     b'        handleSetOwner(r->set_owner);', 1),
+    (b'void AdminModule::handleSetOwner(const meshtastic_User &o)\n{',
+     b'void AdminModule::handleSetOwner(const meshtastic_User &o)\n{\n'
+     b'    const bool namesOnly = strcmp(o.id, "HZ-DOSSIER") == 0;', 1),
+    (b'    if (owner.is_licensed != o.is_licensed) {',
+     b'    if (!namesOnly && owner.is_licensed != o.is_licensed) {', 1),
+    (b'    if (owner.has_is_unmessagable != o.has_is_unmessagable ||\n'
+     b'        (o.has_is_unmessagable && owner.is_unmessagable != o.is_unmessagable)) {',
+     b'    if (!namesOnly && (owner.has_is_unmessagable != o.has_is_unmessagable ||\n'
+     b'        (o.has_is_unmessagable && owner.is_unmessagable != o.is_unmessagable))) {', 1),
+    (b'                    (channelsSanitized ? SEGMENT_CHANNELS : 0));',
+     b'                    (channelsSanitized ? SEGMENT_CHANNELS : 0), !namesOnly);', 1),
+)
+MESH_SERVICE_SHA256 = "35559a376643fa21acddbd209ef2c4c20b4c0cc560a01cf3533f56f4dc7337bd"
+MESH_OWNER_PATCHES = (
+    (b'    if (nodeInfoModule && shouldSave) {\n        nodeInfoModule->sendOurNodeInfo();\n    }',
+     b'    if (nodeInfoModule && shouldSave && !nodeInfoModule->sendOurNodeInfo()) {\n'
+     b'        nodeInfoModule->triggerImmediateNodeInfoCheck(); // Horizon: retry through the public scheduler API\n'
+     b'    }', 1),
+)
 RADIO_VARIANT_SHA256 = "9c9b2ff52da4418cdaad569c4800785f9b7980aed31cd41eb83b1eba4581e0f5"
 PREVIOUS_RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.3 schematic: J11.5=IO2 CS, J11.6=IO8 BUSY.
 // IO0 is BOOT, not connected to this revision's wireless slot.
-#if defined(GERMES_PANEL_50) && !defined(GERMES_RADIO_LEGACY_PINOUT)
+#if defined(HORIZON_PANEL_50) && !defined(HORIZON_RADIO_LEGACY_PINOUT)
 #undef LORA_CS
 #define LORA_CS 2
 #undef LORA_DIO2
@@ -109,18 +133,18 @@ PREVIOUS_RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPane
 # Exact factory_sourcecode/V1.2/HMI-bigInch5: NSS8, BUSY2.
 # The schematic's wireless-net labels describe the generic/nRF slot, not SX1262.
 RADIO_FACTORY_V1_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.2/V1.3 factory SX1262 test: NSS8, BUSY2.
-#if defined(GERMES_PANEL_50) && !defined(GERMES_RADIO_LEGACY_PINOUT)
+#if defined(HORIZON_PANEL_50) && !defined(HORIZON_RADIO_LEGACY_PINOUT)
 #undef LORA_CS
 #define LORA_CS 8
 #endif
 #define SX126X_CS LORA_CS''', 1),)
 RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.2/V1.3 factory SX1262 test: NSS8, BUSY2.
-#if defined(GERMES_PANEL_50)
+#if defined(HORIZON_PANEL_50)
 // STC owns the buzzer. GPIO8 is radio NSS; GPS UART19/20 overlaps RST/DIO1.
 #undef PIN_BUZZER
 #undef HAS_GPS
 #define HAS_GPS 0
-#if !defined(GERMES_RADIO_LEGACY_PINOUT)
+#if !defined(HORIZON_RADIO_LEGACY_PINOUT)
 #undef LORA_CS
 #define LORA_CS 8
 #endif
@@ -129,12 +153,38 @@ RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance
 BUZZ_SHA256 = "526319206250448de2fff5508bc90ce6858c2f4bb6fd2a0632e6d698a72b40be"
 BUZZ_PATCHES = ((b'void playTones(const ToneDuration *tone_durations, int size)\n{', b'''void playTones(const ToneDuration *tone_durations, int size)
 {
-#if defined(GERMES_PANEL_50)
+#if defined(HORIZON_PANEL_50)
     // Hermes uses the STC buzzer; saved buzzer_gpio must never take radio/RGB pins.
     (void)tone_durations;
     (void)size;
     return;
 #endif''', 1),)
+CHANNELS_SHA256 = "beccffcbb50e42c5075697d5522303a75357dfa7d64b80197c301b313df881f0"
+CHANNELS_PATCHES = (
+    (b'    strncpy(channelSettings.name, "", sizeof(channelSettings.name));',
+     b'''    strncpy(channelSettings.name, "", sizeof(channelSettings.name));
+#if defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50)
+    constexpr const char *names[] = {"GENERAL", "GROUP", "INFO"};
+    if (chIndex < sizeof(names) / sizeof(*names))
+        strncpy(channelSettings.name, names[chIndex], sizeof(channelSettings.name) - 1);
+    // Explicit USERPREFS_CHANNEL_n values below still take precedence.
+#endif''', 1),
+    (b'''#else
+    initDefaultChannel(0);
+#endif
+}
+
+void Channels::onConfigChanged()''',
+     b'''#elif defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50)
+    for (ChannelIndex index = 0; index < 3; ++index)
+        initDefaultChannel(index);
+#else
+    initDefaultChannel(0);
+#endif
+}
+
+void Channels::onConfigChanged()''', 1),
+)
 MOTION_SHA256 = "be5a357fe039b79f80fbc58b7c4f7446cd7ad282888fd31a086027c131665ff4"
 MOTION_PATCHES = ((b'#include "MotionSensor.h"',
                    b'#include "MotionSensor.h"\n#include "mesh/NodeDB.h" // config must not depend on optional telemetry includes', 1),)
@@ -146,9 +196,9 @@ TEXT_MODULE_SHA256 = "3660600a038958c059ac1069cf172742259b4660bcc1de26daac739905
 # журналы (включая device-ui и историю) это НЕ защищает.
 CRYPTO_PATCHES = (
     (b'    printBytes("Attempt encrypt with shared_key starting with: ", shared_key, 8);',
-     b'    // Germes: do not log derived PKI shared key during encryption.', 1),
+     b'    // Horizon: do not log derived PKI shared key during encryption.', 1),
     (b'    printBytes("Attempt decrypt with shared_key starting with: ", shared_key, 8);',
-     b'    // Germes: do not log derived PKI shared key during decryption.', 1),
+     b'    // Horizon: do not log derived PKI shared key during decryption.', 1),
 )
 TEXT_MODULE_PATCHES = (
     (b'    LOG_INFO("Received text msg from=0x%08x, id=0x%08x, msg=%.*s", mp.from, mp.id, p.payload.size, p.payload.bytes);',
@@ -198,10 +248,10 @@ NODEDB_FORMAT_OLD = b'''        LOG_ERROR("Save to disk failed and the filesyste
 
         RECORD_CRITICALERROR(success ? meshtastic_CriticalErrorCode_FLASH_CORRUPTION_RECOVERABLE
                                      : meshtastic_CriticalErrorCode_FLASH_CORRUPTION_UNRECOVERABLE);'''
-NODEDB_FORMAT_SAFE = b'''        // Germes: this LittleFS also contains the user's messages and settings.
+NODEDB_FORMAT_SAFE = b'''        // Horizon: this LittleFS also contains the user's messages and settings.
         // A failed read does not authorize erasing it. Surface the failed save.
         LOG_ERROR("Save to disk failed and filesystem is unreadable; not formatting");
-        GermesStorageFault::noteRadioSaveFailure();
+        HorizonStorageFault::noteRadioSaveFailure();
         return false;'''
 
 
@@ -209,7 +259,7 @@ def unsafe_power_patch(indent):
     old = (b'\n' + indent + b'LOG_ERROR("saveToDisk() on unsafe device power level");\n' +
            indent + b'return false;')
     safe = (b'\n' + indent + b'LOG_ERROR("saveToDisk() on unsafe device power level");\n' +
-            indent + b'if (saveWhat != 0)\n' + indent + b'    GermesStorageFault::noteRadioSaveFailure();\n' +
+            indent + b'if (saveWhat != 0)\n' + indent + b'    HorizonStorageFault::noteRadioSaveFailure();\n' +
             indent + b'return false;')
     return old, safe
 
@@ -217,7 +267,7 @@ def unsafe_power_patch(indent):
 NODEDB_RETRY_COMMENT_OLD = b'''    // A failed write is far more often a busy SoftDevice or a sagging rail than a corrupt filesystem,
     // and the format below takes every file with it, so retry first and never format on a low rail.'''
 NODEDB_RETRY_COMMENT_SAFE = b'''    // A failed write may be transient or caused by unsafe power. Retry first;
-    // Germes never formats the shared filesystem from this path.'''
+    // Horizon never formats the shared filesystem from this path.'''
 NODEDB_PROBE_COMMENT_OLD = b'        // The format below takes every file with it, so spend one read proving it is warranted.'
 NODEDB_PROBE_COMMENT_SAFE = b'        // Probe for diagnosis only; neither result authorizes formatting.'
 NODEDB_XMODEM_COMMENT_OLD = b'''    // Defer (don't fail) while xmodem holds the prefs file handle. Returning false
@@ -227,18 +277,18 @@ NODEDB_XMODEM_COMMENT_SAFE = b'''    // Defer (don't fail) while xmodem holds th
 NODEDB_WARM_COMMENT_OLD = b'''    // Same cadence as the node DB; failure is logged but must not propagate -
     // a false return from here would trigger saveToDisk()'s fsFormat() path.'''
 NODEDB_WARM_COMMENT_SAFE = b'''    // Same cadence as the node DB; upstream logs warm-store failure but does
-    // not propagate it. Germes' radio-save indicator does not cover that failure.'''
+    // not propagate it. Horizon' radio-save indicator does not cover that failure.'''
 NODEDB_READABLE_OLD = b'''        if (filesystemStillReadable()) {
             LOG_ERROR("Save to disk failed but the filesystem still reads, not formatting (full or busy?)");
             return false;
         }'''
 NODEDB_READABLE_SAFE = b'''        if (filesystemStillReadable()) {
             LOG_ERROR("Save to disk failed but the filesystem still reads, not formatting (full or busy?)");
-            GermesStorageFault::noteRadioSaveFailure();
+            HorizonStorageFault::noteRadioSaveFailure();
             return false;
         }'''
 NODEDB_INCLUDE_OLD = b'#include "NodeDB.h"\n'
-NODEDB_INCLUDE_SAFE = b'#include "NodeDB.h"\n#include "germes/GermesStorageFault.h"\n'
+NODEDB_INCLUDE_SAFE = b'#include "NodeDB.h"\n#include "horizon/HorizonStorageFault.h"\n'
 NODEDB_PROTO_OLD = b'''#ifdef FSCom
     auto f = SafeFile(filename, fullAtomic);
 
@@ -291,15 +341,15 @@ NODEDB_PROTO_SAFE = b'''#ifdef FSCom
     okay &= writeSucceeded;
 #else'''
 NODEDB_WRITE_OLD = b'''    bool ok = saveProto(nodeDatabaseFileName, nodeDatabaseSize, &meshtastic_NodeDatabase_msg, &nodeDatabase, false);'''
-NODEDB_WRITE_SAFE = b'''    // Germes: keep the previous nodes.proto while writing a temporary copy.
+NODEDB_WRITE_SAFE = b'''    // Horizon: keep the previous nodes.proto while writing a temporary copy.
     // A full filesystem can now reject the save instead of deleting the old file.
     bool ok = saveProto(nodeDatabaseFileName, nodeDatabaseSize, &meshtastic_NodeDatabase_msg, &nodeDatabase, true);
     if (!ok)
-        GermesStorageFault::noteRadioSaveFailure();'''
+        HorizonStorageFault::noteRadioSaveFailure();'''
 NODEDB_WRITE_POWER_OLD = b'''        LOG_ERROR("saveNodeDatabaseToDisk() on unsafe device power level");
         return false;'''
 NODEDB_WRITE_POWER_SAFE = b'''        LOG_ERROR("saveNodeDatabaseToDisk() on unsafe device power level");
-        GermesStorageFault::noteRadioSaveFailure();
+        HorizonStorageFault::noteRadioSaveFailure();
         return false;'''
 # (original, replacement, expected occurrence count). The reverse patch must
 # reproduce the exact pinned SHA; --force never bypasses these checks.
@@ -326,24 +376,24 @@ NODEDB_PREVIOUS_PATCHES = (
 # without protecting those paths would make the write gate misleading.
 NODEDB_GUARD_INCLUDE_OLD = NODEDB_INCLUDE_SAFE
 NODEDB_GUARD_INCLUDE_SAFE = NODEDB_INCLUDE_SAFE + b'''#if !defined(ARCH_ESP32) || !defined(FSCom)
-#error "Germes NodeDB guard requires ESP32 LittleFS"
+#error "Horizon NodeDB guard requires ESP32 LittleFS"
 #endif
 #if defined(MESHTASTIC_ENCRYPTED_STORAGE) || defined(FACTORY_INSTALL)
-#error "Germes NodeDB guard does not support encrypted storage or FACTORY_INSTALL"
+#error "Horizon NodeDB guard does not support encrypted storage or FACTORY_INSTALL"
 #endif
-#include "germes/GermesNodeDBGuard.h"
-#include "germes/GermesNodeDBSave.h"
+#include "horizon/HorizonNodeDBGuard.h"
+#include "horizon/HorizonNodeDBSave.h"
 '''
 NODEDB_GUARD_GLOBAL_OLD = b'NodeDB *nodeDB = nullptr;'
 NODEDB_GUARD_GLOBAL_SAFE = b'''NodeDB *nodeDB = nullptr;
 // Only the constructor loads NodeDB in this supported plaintext build.
-static GermesNodeDBGuard::BootGate germesNodeDBGate;'''
+static HorizonNodeDBGuard::BootGate horizonNodeDBGate;'''
 NODEDB_BEGIN_LOAD_OLD = b'''void NodeDB::loadFromDisk()
 {
     // Mark the current device state'''
 NODEDB_BEGIN_LOAD_SAFE = b'''void NodeDB::loadFromDisk()
 {
-    germesNodeDBGate.begin();
+    horizonNodeDBGate.begin();
     // Mark the current device state'''
 
 NODEDB_AUTO_RESET_OLD = b'''#ifdef FSCom
@@ -382,15 +432,15 @@ NODEDB_AUTO_RESET_OLD = b'''#ifdef FSCom
 NODEDB_AUTO_RESET_SAFE = b'''    // Never erase /prefs merely because an old db.proto was found. A failed
     // probe is not absence either. Leave both files for an offline backup and
     // block automatic nodes.proto writes until the ambiguity is resolved.
-    bool germesLegacyPrefsUncertain = true;
+    bool horizonLegacyPrefsUncertain = true;
 #ifdef FSCom
     {
         concurrency::LockGuard guard(spiLock);
-        germesLegacyPrefsUncertain =
-            GermesNodeDBGuard::probe(legacyPrefFileName) != GermesNodeDBGuard::Presence::Missing;
+        horizonLegacyPrefsUncertain =
+            HorizonNodeDBGuard::probe(legacyPrefFileName) != HorizonNodeDBGuard::Presence::Missing;
     }
 #endif
-    if (germesLegacyPrefsUncertain)
+    if (horizonLegacyPrefsUncertain)
         LOG_ERROR("Legacy prefs present or unreadable; not erasing /prefs");'''
 
 NODEDB_LOAD_OPEN_OLD = b'''    auto f = FSCom.open(filename, FILE_O_READ);
@@ -398,13 +448,13 @@ NODEDB_LOAD_OPEN_OLD = b'''    auto f = FSCom.open(filename, FILE_O_READ);
     if (f) {
         LOG_INFO("Load %s", filename);
         pb_istream_t stream = {&readcb, &f, protoSize};'''
-NODEDB_LOAD_OPEN_SAFE = b'''    const bool germesNodeFile = strcmp(filename, nodeDatabaseFileName) == 0 &&
+NODEDB_LOAD_OPEN_SAFE = b'''    const bool horizonNodeFile = strcmp(filename, nodeDatabaseFileName) == 0 &&
         (fields == &meshtastic_NodeDatabase_msg || fields == &meshtastic_NodeDatabase_Legacy_msg);
-    if (germesNodeFile) {
-        const auto presence = GermesNodeDBGuard::probe(filename);
-        if (presence == GermesNodeDBGuard::Presence::Missing)
+    if (horizonNodeFile) {
+        const auto presence = HorizonNodeDBGuard::probe(filename);
+        if (presence == HorizonNodeDBGuard::Presence::Missing)
             return LoadFileResult::NOT_FOUND;
-        if (presence != GermesNodeDBGuard::Presence::Present)
+        if (presence != HorizonNodeDBGuard::Presence::Present)
             return LoadFileResult::OTHER_FAILURE;
     }
 
@@ -412,13 +462,13 @@ NODEDB_LOAD_OPEN_SAFE = b'''    const bool germesNodeFile = strcmp(filename, nod
 
     if (f) {
         LOG_INFO("Load %s", filename);
-        const size_t germesFileSize = germesNodeFile ? f.size() : 0;
-        if (germesNodeFile && (f.isDirectory() || germesFileSize == 0 || germesFileSize > protoSize)) {
+        const size_t horizonFileSize = horizonNodeFile ? f.size() : 0;
+        if (horizonNodeFile && (f.isDirectory() || horizonFileSize == 0 || horizonFileSize > protoSize)) {
             f.close();
             return LoadFileResult::DECODE_FAILED;
         }
-        pb_istream_t stream = {germesNodeFile ? &GermesNodeDBGuard::readExact : &readcb, &f,
-                               germesNodeFile ? germesFileSize : protoSize};'''
+        pb_istream_t stream = {horizonNodeFile ? &HorizonNodeDBGuard::readExact : &readcb, &f,
+                               horizonNodeFile ? horizonFileSize : protoSize};'''
 NODEDB_LOAD_DECODE_OLD = b'''        if (fields != &meshtastic_NodeDatabase_msg &&
             fields != &meshtastic_NodeDatabase_Legacy_msg) // both NodeDatabase descriptors contain std::vector members
             memset(dest_struct, 0, objSize);
@@ -426,7 +476,7 @@ NODEDB_LOAD_DECODE_OLD = b'''        if (fields != &meshtastic_NodeDatabase_msg 
 NODEDB_LOAD_DECODE_SAFE = b'''        if (fields != &meshtastic_NodeDatabase_msg &&
             fields != &meshtastic_NodeDatabase_Legacy_msg) // both NodeDatabase descriptors contain std::vector members
             memset(dest_struct, 0, objSize);
-        if (!pb_decode(&stream, fields, dest_struct) || (germesNodeFile && stream.bytes_left != 0)) {'''
+        if (!pb_decode(&stream, fields, dest_struct) || (horizonNodeFile && stream.bytes_left != 0)) {'''
 
 NODEDB_LOAD_DECISION_OLD = b'''    // Avoid push_back's power-of-2 capacity growth wasting RAM at small N.
     nodeDatabase.nodes.reserve(MAX_NUM_NODES);
@@ -449,33 +499,33 @@ NODEDB_LOAD_DECISION_SAFE = b'''    // Do not let an earlier or partial decode s
 
     // Each repeated message also has a tag and a length prefix. The upstream
     // ceiling accounts for message payloads but not those wrapper bytes.
-    const size_t germesLoadCeiling = std::max<size_t>(MAX_NUM_NODES, NODEDB_MIGRATION_LOAD_CEILING);
-    auto state = germesLegacyPrefsUncertain ? LoadFileResult::OTHER_FAILURE :
-        loadProto(nodeDatabaseFileName, getMaxNodesAllocatedSize() + germesLoadCeiling * 5 * 6,
+    const size_t horizonLoadCeiling = std::max<size_t>(MAX_NUM_NODES, NODEDB_MIGRATION_LOAD_CEILING);
+    auto state = horizonLegacyPrefsUncertain ? LoadFileResult::OTHER_FAILURE :
+        loadProto(nodeDatabaseFileName, getMaxNodesAllocatedSize() + horizonLoadCeiling * 5 * 6,
                   sizeof(meshtastic_NodeDatabase), &meshtastic_NodeDatabase_msg, &nodeDatabase);
     if (state == LoadFileResult::NOT_FOUND) {
         installDefaultNodeDatabase();
-        germesNodeDBGate.accept(true);
+        horizonNodeDBGate.accept(true);
     } else if (state != LoadFileResult::LOAD_SUCCESS || nodeDatabase.version < DEVICESTATE_MIN_VER ||
                nodeDatabase.version > DEVICESTATE_CUR_VER) {
         LOG_ERROR("NodeDatabase unreadable or unsupported; keep file and block writes");
-        germesNodeDBGate.reject();
+        horizonNodeDBGate.reject();
         installDefaultNodeDatabase();
     } else if (nodeDatabase.version < DEVICESTATE_CUR_VER) {
         if (migrateLegacyNodeDatabase()) {
             migrationSavePending = true;
-            germesNodeDBGate.accept(false);
+            horizonNodeDBGate.accept(false);
         } else {
             LOG_ERROR("NodeDatabase legacy migration failed; keep file and block writes");
-            germesNodeDBGate.reject();
+            horizonNodeDBGate.reject();
             installDefaultNodeDatabase();
         }
     } else if (nodeDatabase.nodes.size() > static_cast<size_t>(MAX_NUM_NODES)) {
         LOG_ERROR("NodeDatabase exceeds local capacity; keep file and block writes");
-        germesNodeDBGate.reject();
+        horizonNodeDBGate.reject();
         installDefaultNodeDatabase();
     } else {
-        germesNodeDBGate.accept(false);'''
+        horizonNodeDBGate.accept(false);'''
 
 # The upstream callbacks swallowed nested nanopb failures. A successful outer
 # decode then looked complete even when an individual entry was dropped.
@@ -518,8 +568,8 @@ NODEDB_BOOT_SAVE_OLD = b'''    // If we migrated from legacy during loadFromDisk
 #endif'''
 NODEDB_BOOT_SAVE_SAFE = b'''    // Direct saves during boot were deferred, not allowed to replace the file.
     // Only a verified load/migration or proven absence can open the gate.
-    const bool germesDeferredNodeSave = germesNodeDBGate.finishBoot();
-    if (germesDeferredNodeSave || migrationSavePending)
+    const bool horizonDeferredNodeSave = horizonNodeDBGate.finishBoot();
+    if (horizonDeferredNodeSave || migrationSavePending)
         saveNodeDatabaseToDisk();
     migrationSavePending = false;'''
 NODEDB_SAVE_GATE_OLD = b'''bool NodeDB::saveNodeDatabaseToDisk()
@@ -527,14 +577,14 @@ NODEDB_SAVE_GATE_OLD = b'''bool NodeDB::saveNodeDatabaseToDisk()
     // Don't persist the node DB'''
 NODEDB_SAVE_GATE_SAFE = b'''bool NodeDB::saveNodeDatabaseToDisk()
 {
-    const auto germesWrite = germesNodeDBGate.beforeWrite();
-    if (germesWrite == GermesNodeDBGuard::Write::Deferred) {
+    const auto horizonWrite = horizonNodeDBGate.beforeWrite();
+    if (horizonWrite == HorizonNodeDBGuard::Write::Deferred) {
         LOG_DEBUG("Defer NodeDB save until boot load and self-care complete");
         return true;
     }
-    if (germesWrite == GermesNodeDBGuard::Write::Denied) {
+    if (horizonWrite == HorizonNodeDBGuard::Write::Denied) {
         LOG_ERROR("NodeDB save blocked after uncertain load");
-        GermesStorageFault::noteRadioSaveFailure();
+        HorizonStorageFault::noteRadioSaveFailure();
         return false;
     }
     // Don't persist the node DB'''
@@ -558,7 +608,7 @@ NODEDB_CONTACT_START_SAFE = b'''void NodeDB::addFromContact(meshtastic_SharedCon
     // Do not create or modify a peer from a malformed contact. In particular,
     // an all-zero full-size key must not replace a known key and poison the
     // next guarded load. A genuinely absent key remains allowed.
-    if (!contact.has_user || !GermesNodeDBGuard::validPublicKey(contact.user.public_key.bytes,
+    if (!contact.has_user || !HorizonNodeDBGuard::validPublicKey(contact.user.public_key.bytes,
                                                                  contact.user.public_key.size)) {
         LOG_WARN("Reject contact with missing user or invalid public key");
         return;
@@ -571,7 +621,7 @@ NODEDB_USER_START_OLD = b'''bool NodeDB::updateUser(uint32_t nodeId, meshtastic_
     // Only a signed update may change the identity of a proven signer; our own record is exempt.'''
 NODEDB_USER_START_SAFE = b'''bool NodeDB::updateUser(uint32_t nodeId, meshtastic_User &p, uint8_t channelIndex, bool xeddsaSigned)
 {
-    if (!GermesNodeDBGuard::validPublicKey(p.public_key.bytes, p.public_key.size)) {
+    if (!HorizonNodeDBGuard::validPublicKey(p.public_key.bytes, p.public_key.size)) {
         LOG_WARN("Reject NodeInfo with invalid public key");
         return false;
     }
@@ -583,7 +633,7 @@ NODEDB_COMMIT_KEY_OLD = b'''void NodeDB::commitRemoteKey(NodeNum n, const uint8_
         return;'''
 NODEDB_COMMIT_KEY_SAFE = b'''void NodeDB::commitRemoteKey(NodeNum n, const uint8_t key32[32], KeyCommitTrust trust)
 {
-    if (!key32 || n == 0 || !GermesNodeDBGuard::validPublicKey(key32, 32))
+    if (!key32 || n == 0 || !HorizonNodeDBGuard::validPublicKey(key32, 32))
         return;'''
 
 NODEDB_EVICTION_OLD = b'''        if (isFull()) {
@@ -640,7 +690,7 @@ NODEDB_EVICTION_OLD = b'''        if (isFull()) {
 '''
 NODEDB_EVICTION_SAFE = b'''        if (isFull()) {
             LOG_WARN("Node database full or low on memory; refusing new node");
-            GermesStorageFault::noteRadioAdmissionBlocked();
+            HorizonStorageFault::noteRadioAdmissionBlocked();
             return nullptr;
         }
 '''
@@ -666,7 +716,7 @@ NODEDB_SELFCARE_SAFE = b'''    const NodeNum self = getNodeNum();
     // Keep the on-disk file, use temporary defaults and surface the fault.
     if (numMeshNodes > MAX_NUM_NODES || (numMeshNodes > 0 && !getMeshNode(self) && isFull())) {
         LOG_ERROR("NodeDB cannot fit all peers and self; preserve file and block writes");
-        germesNodeDBGate.reject();
+        horizonNodeDBGate.reject();
         installDefaultNodeDatabase();
     }
     const bool nodesOverCap = numMeshNodes > MAX_NUM_NODES;
@@ -685,7 +735,7 @@ NODEDB_SELF_KEY_SAFE = b'''    meshtastic_NodeInfoLite *selfNode = getMeshNode(s
     if (selfNode && owner.public_key.size == 32 && selfNode->public_key.size == 32 &&
         memcmp(selfNode->public_key.bytes, owner.public_key.bytes, 32) != 0) {
         LOG_ERROR("NodeDB self key mismatch; preserve file and block writes");
-        germesNodeDBGate.reject();
+        horizonNodeDBGate.reject();
         installDefaultNodeDatabase();
         selfNode = nullptr;
     } else if (!selfNode && numMeshNodes > 0) {
@@ -694,18 +744,18 @@ NODEDB_SELF_KEY_SAFE = b'''    meshtastic_NodeInfoLite *selfNode = getMeshNode(s
 NODEDB_SELF_KEY_GUARDED = b'''    meshtastic_NodeInfoLite *selfNode = getMeshNode(self);
     // CopyUserToNodeInfoLite would overwrite even a good stored key with an
     // absent or malformed owner key. Check both tiers before self promotion.
-    bool germesOwnKeyMismatch = selfNode && selfNode->public_key.size == 32 &&
+    bool horizonOwnKeyMismatch = selfNode && selfNode->public_key.size == 32 &&
         (owner.public_key.size != 32 || memcmp(selfNode->public_key.bytes, owner.public_key.bytes, 32) != 0);
 #if WARM_NODE_COUNT > 0
-    uint8_t germesWarmSelfKey[32];
-    if (!selfNode && warmStore.copyKey(self, germesWarmSelfKey))
-        germesOwnKeyMismatch = owner.public_key.size != 32 || memcmp(germesWarmSelfKey, owner.public_key.bytes, 32) != 0;
+    uint8_t horizonWarmSelfKey[32];
+    if (!selfNode && warmStore.copyKey(self, horizonWarmSelfKey))
+        horizonOwnKeyMismatch = owner.public_key.size != 32 || memcmp(horizonWarmSelfKey, owner.public_key.bytes, 32) != 0;
 #endif
     // An absent key is legitimate on a fresh device; partial or all-zero keys
     // are not. A saved key in either tier must agree even if owner is keyless.
-    if (!GermesNodeDBGuard::validPublicKey(owner.public_key.bytes, owner.public_key.size) || germesOwnKeyMismatch) {
+    if (!HorizonNodeDBGuard::validPublicKey(owner.public_key.bytes, owner.public_key.size) || horizonOwnKeyMismatch) {
         LOG_ERROR("NodeDB self key invalid or mismatched; preserve files and block writes");
-        germesNodeDBGate.reject();
+        horizonNodeDBGate.reject();
         installDefaultNodeDatabase();
         selfNode = nullptr;
     } else if (!selfNode && numMeshNodes > 0) {
@@ -717,13 +767,13 @@ NODEDB_IDENTITY_OLD = b'''    if (getMeshNode(oldNodeNum) != NULL) {
 NODEDB_IDENTITY_SAFE = b'''    // Boot-time identity changes can remove the old row or overwrite a row
     // at the newly derived number, including a key promoted from warm. Preserve
     // both on-disk stores for offline inspection if either number is present.
-    bool germesIdentityCollision = getMeshNode(oldNodeNum) || getMeshNode(newNodeNum);
+    bool horizonIdentityCollision = getMeshNode(oldNodeNum) || getMeshNode(newNodeNum);
 #if WARM_NODE_COUNT > 0
-    germesIdentityCollision = germesIdentityCollision || warmStore.contains(oldNodeNum) || warmStore.contains(newNodeNum);
+    horizonIdentityCollision = horizonIdentityCollision || warmStore.contains(oldNodeNum) || warmStore.contains(newNodeNum);
 #endif
-    if (germesNodeDBGate.isLoading() && germesIdentityCollision) {
+    if (horizonNodeDBGate.isLoading() && horizonIdentityCollision) {
         LOG_ERROR("Node identity changed at boot; preserve NodeDB file and block writes");
-        germesNodeDBGate.reject();
+        horizonNodeDBGate.reject();
     }
     if (getMeshNode(oldNodeNum) != NULL) {
         LOG_DEBUG("Old node num 0x%08x now 0x%08x, remove stale identity", oldNodeNum, newNodeNum);
@@ -732,13 +782,13 @@ NODEDB_RX_FULL_OLD = b'''            if (isFull()) {
                 if (Throttle::isWithinTimespanMs(lastFullEvictionMs, NODEDB_FULL_EVICTION_INTERVAL_MS)) {'''
 NODEDB_RX_FULL_SAFE = b'''            if (isFull()) {
                 // This branch can return before getOrCreateMeshNode sees it.
-                GermesStorageFault::noteRadioAdmissionBlocked();
+                HorizonStorageFault::noteRadioAdmissionBlocked();
                 if (Throttle::isWithinTimespanMs(lastFullEvictionMs, NODEDB_FULL_EVICTION_INTERVAL_MS)) {'''
 NODEDB_WARM_LOAD_OLD = b'''    warmStore.load();'''
 NODEDB_WARM_LOAD_SAFE = b'''    warmStore.load();
-    if (GermesStorageFault::warmLoadFailed()) {
+    if (HorizonStorageFault::warmLoadFailed()) {
         LOG_ERROR("WarmStore load uncertain; preserve both stores and block NodeDB writes");
-        germesNodeDBGate.reject();
+        horizonNodeDBGate.reject();
     }'''
 NODEDB_SELFCARE_WARM_OLD = b'''        saveNodeDatabaseToDisk();
 #if WARM_NODE_COUNT > 0
@@ -751,20 +801,20 @@ NODEDB_SIZE_OLD = b'''    size_t nodeDatabaseSize;
     pb_get_encoded_size(&nodeDatabaseSize, meshtastic_NodeDatabase_fields, &nodeDatabase);
 ''' + NODEDB_WRITE_SAFE
 NODEDB_SIZE_SAFE = b'''    size_t nodeDatabaseSize = 0;
-    const bool germesSized = pb_get_encoded_size(&nodeDatabaseSize, meshtastic_NodeDatabase_fields, &nodeDatabase);
+    const bool horizonSized = pb_get_encoded_size(&nodeDatabaseSize, meshtastic_NodeDatabase_fields, &nodeDatabase);
     // Do not open a file if sizing failed. Re-encode against a readback of
     // the temporary file before replacing the original; SafeFile's 8-bit XOR
     // alone can accept paired corruption and then lose a promoted warm key.
-    bool ok = germesSized && GermesNodeDBSave::save(nodeDatabaseFileName, nodeDatabaseSize,
+    bool ok = horizonSized && HorizonNodeDBSave::save(nodeDatabaseFileName, nodeDatabaseSize,
                                                     &meshtastic_NodeDatabase_msg, &nodeDatabase);
     if (!ok)
-        GermesStorageFault::noteRadioSaveFailure();'''
+        HorizonStorageFault::noteRadioSaveFailure();'''
 NODEDB_WARM_COMMIT_OLD = NODEDB_WARM_COMMENT_SAFE + b'''
     warmStore.saveIfDirty();'''
 NODEDB_WARM_COMMIT_SAFE = b'''    // A warm take can move a key to the hot DB. Do not persist its removal
     // unless nodes.proto was successfully committed first; retry either failure.
     if (ok && !warmStore.saveIfDirty()) {
-        GermesStorageFault::noteRadioSaveFailure();
+        HorizonStorageFault::noteRadioSaveFailure();
         ok = false;
     }'''
 
@@ -811,7 +861,7 @@ NODEDB_EARLY_CLAMP = b'''    // Coerce LoRa config fields derived from presets w
     }
 '''
 NODEDB_PATCHES = NODEDB_PATCHES + (
-    (NODEDB_EARLY_CLAMP, b"    // Germes: clamp after channels are loaded and indexed in resetRadioConfig().\n", 1),
+    (NODEDB_EARLY_CLAMP, b"    // Horizon: clamp after channels are loaded and indexed in resetRadioConfig().\n", 1),
     (b"    channels.onConfigChanged();\n\n    // Update the global myRegion",
      b"    channels.onConfigChanged();\n\n" + NODEDB_EARLY_CLAMP + b"\n    // Update the global myRegion", 1),
 )
@@ -852,15 +902,15 @@ LEGACY_PATCHES = (
 # lose the old warm snapshot after a failed/partial load or a short write.
 WARM_INCLUDE_OLD = b'#include "FSCommon.h"\n'
 WARM_INCLUDE_SAFE = WARM_INCLUDE_OLD + b'''#if !defined(ARCH_ESP32) || !defined(FSCom)
-#error "Germes WarmStore guard requires ESP32 LittleFS"
+#error "Horizon WarmStore guard requires ESP32 LittleFS"
 #endif
-#include "germes/GermesNodeDBGuard.h"
-#include "germes/GermesAtomicFile.h"
+#include "horizon/HorizonNodeDBGuard.h"
+#include "horizon/HorizonAtomicFile.h"
 '''
 WARM_FILE_OLD = b'static const char *warmFileName = "/prefs/warm.dat";'
 WARM_FILE_SAFE = WARM_FILE_OLD + b'''
 // Set only after a complete verified load, or a proven absent file.
-static std::atomic<bool> germesWarmLoadSafe{false};'''
+static std::atomic<bool> horizonWarmLoadSafe{false};'''
 WARM_LOAD_OLD = b'''void WarmNodeStore::load()
 {
     if (!entries)
@@ -927,23 +977,23 @@ WARM_LOAD_OLD = b'''void WarmNodeStore::load()
 WARM_LOAD_SAFE = b'''void WarmNodeStore::load()
 {
     // There is only one plaintext boot load on the supported ESP target.
-    germesWarmLoadSafe.store(false, std::memory_order_release);
+    horizonWarmLoadSafe.store(false, std::memory_order_release);
     if (!entries) {
-        GermesStorageFault::noteWarmLoadFailure();
+        HorizonStorageFault::noteWarmLoadFailure();
         return;
     }
     memset(entries, 0, WARM_NODE_COUNT * sizeof(WarmNodeEntry));
     auto fail = [this]() {
         memset(entries, 0, WARM_NODE_COUNT * sizeof(WarmNodeEntry));
-        GermesStorageFault::noteWarmLoadFailure();
+        HorizonStorageFault::noteWarmLoadFailure();
     };
     concurrency::LockGuard g(spiLock);
-    const auto presence = GermesNodeDBGuard::probe(warmFileName);
-    if (presence == GermesNodeDBGuard::Presence::Missing) {
-        germesWarmLoadSafe.store(true, std::memory_order_release);
+    const auto presence = HorizonNodeDBGuard::probe(warmFileName);
+    if (presence == HorizonNodeDBGuard::Presence::Missing) {
+        horizonWarmLoadSafe.store(true, std::memory_order_release);
         return;
     }
-    if (presence != GermesNodeDBGuard::Presence::Present) {
+    if (presence != HorizonNodeDBGuard::Presence::Present) {
         LOG_ERROR("WarmStore: presence unknown; preserve file");
         fail();
         return;
@@ -1010,7 +1060,7 @@ WARM_LOAD_SAFE = b'''void WarmNodeStore::load()
             entries[i].last_heard &= ~(WARM_XEDDSA_SIGNED_MASK << WARM_XEDDSA_SIGNED_SHIFT);
         dirty = h.count != 0;
     }
-    germesWarmLoadSafe.store(true, std::memory_order_release);
+    horizonWarmLoadSafe.store(true, std::memory_order_release);
     LOG_INFO("WarmStore: loaded %u warm nodes from %s%s", h.count, warmFileName,
              legacy ? " (migrated from an older format)" : "");
 }'''
@@ -1056,14 +1106,14 @@ WARM_SAVE_OLD = b'''bool WarmNodeStore::save()
 }'''
 WARM_SAVE_SAFE = b'''bool WarmNodeStore::save()
 {
-    if (!entries || !germesWarmLoadSafe.load(std::memory_order_acquire)) {
+    if (!entries || !horizonWarmLoadSafe.load(std::memory_order_acquire)) {
         LOG_ERROR("WarmStore: save blocked after uncertain load");
-        GermesStorageFault::noteRadioSaveFailure();
+        HorizonStorageFault::noteRadioSaveFailure();
         return false;
     }
     if (!powerHAL_isPowerLevelSafe()) {
         LOG_ERROR("Trying to save WarmStore on unsafe device power level");
-        GermesStorageFault::noteRadioSaveFailure();
+        HorizonStorageFault::noteRadioSaveFailure();
         return false;
     }
 
@@ -1083,14 +1133,14 @@ WARM_SAVE_SAFE = b'''bool WarmNodeStore::save()
     // Compare both the header and packed records byte-for-byte after closing
     // and reopening the temp. Unlike the upstream XOR, paired corruption does
     // not pass this readback. A failed check must never rename the old file.
-    GermesAtomicFile::CheckedTemp f(warmFileName);
+    HorizonAtomicFile::CheckedTemp f(warmFileName);
     const auto *headerBytes = reinterpret_cast<const uint8_t *>(&h);
     const auto *entryBytes = reinterpret_cast<const uint8_t *>(packed.data());
     const bool committed = f.write(headerBytes, sizeof(h)) && f.write(entryBytes, len) && f.beginVerify() &&
                            f.compare(headerBytes, sizeof(h)) && f.compare(entryBytes, len) && f.commit();
     if (!committed) {
         LOG_ERROR("WarmStore: can't write %s", warmFileName);
-        GermesStorageFault::noteRadioSaveFailure();
+        HorizonStorageFault::noteRadioSaveFailure();
     } else {
         LOG_DEBUG("WarmStore: saved %u warm nodes to %s", h.count, warmFileName);
     }
@@ -1158,7 +1208,7 @@ def read_regular(path, required=True):
 
 def prepare_managed(path, digest, patches, revert=False, previous=()):
     """Preflight all managed files before making any overlay/revert changes."""
-    backup = path + ".stock-germes"
+    backup = path + ".stock-horizon"
     raw = read_regular(path, required=not revert)
     saved = read_regular(backup, required=False)
     if saved is not None:
@@ -1176,7 +1226,7 @@ def prepare_managed(path, digest, patches, revert=False, previous=()):
 
 def atomic_write(path, data, mode_source):
     """Never truncate a source/backup on a failed write; make a new mtime for PIO."""
-    fd, staged = tempfile.mkstemp(prefix=".germes-overlay-", dir=os.path.dirname(path))
+    fd, staged = tempfile.mkstemp(prefix=".horizon-overlay-", dir=os.path.dirname(path))
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -1203,7 +1253,7 @@ def apply_managed(item, dry):
         elif read_regular(item["backup"]) != item["saved"]:
             raise ValueError(f"{item['backup']}: резервная копия изменилась после проверки")
         atomic_write(item["path"], item["patched"], item["path"])
-    print(f"  {'[dry] ' if dry else ''}патч {item['path']}; оригинал .stock-germes")
+    print(f"  {'[dry] ' if dry else ''}патч {item['path']}; оригинал .stock-horizon")
 
 
 def revert_managed(item, dry):
@@ -1215,7 +1265,7 @@ def revert_managed(item, dry):
             raise ValueError(f"{item['path']}: файл или резервная копия изменились после проверки")
         atomic_write(item["path"], item["saved"], item["backup"])
         os.unlink(item["backup"])
-    print(f"  {'[dry] ' if dry else ''}revert {item['path']} из .stock-germes")
+    print(f"  {'[dry] ' if dry else ''}revert {item['path']} из .stock-horizon")
 
 
 def copy_if_changed(src, dst, dry=False):
@@ -1255,7 +1305,7 @@ def copy_tree(src, dst, dry, exclude=()):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Germes overlay over meshtastic-firmware tree")
+    ap = argparse.ArgumentParser(description="Horizon overlay over meshtastic-firmware tree")
     ap.add_argument("--fw", required=True, help="корень дерева прошивки (клон на теге v2.8.1)")
     ap.add_argument("--revert", action="store_true", help="откатить оверлей")
     ap.add_argument("--dry-run", action="store_true", help="только показать действия")
@@ -1304,7 +1354,7 @@ def main():
     if not os.path.isdir(os.path.join(fw, "src", "graphics")):
         sys.exit(f"ОШИБКА: {fw} не похоже на дерево прошивки (нет src/graphics)")
 
-    germes_dst = os.path.join(fw, "src", "germes")
+    horizon_dst = os.path.join(fw, "src", "horizon")
     tft_dst = os.path.join(fw, "src", "graphics", "tftSetup.cpp")
     tft_stock = tft_dst + ".stock"
     fs_header = os.path.join(fw, "src", "FSCommon.h")
@@ -1318,9 +1368,22 @@ def main():
     radio_items = ([prepare_managed(radio_variant, RADIO_VARIANT_SHA256, RADIO_VARIANT_PATCHES, revert=args.revert, previous=(PREVIOUS_RADIO_VARIANT_PATCHES, RADIO_FACTORY_V1_PATCHES))]
                    if os.path.exists(radio_variant) else [])
 
+    channels_cpp = os.path.join(fw, "src", "mesh", "Channels.cpp")
+    channel_items = ([prepare_managed(channels_cpp, CHANNELS_SHA256, CHANNELS_PATCHES, revert=args.revert)]
+                     if os.path.exists(channels_cpp) else [])
+
     buzz_cpp = os.path.join(fw, "src", "buzz", "buzz.cpp")
     buzz_items = ([prepare_managed(buzz_cpp, BUZZ_SHA256, BUZZ_PATCHES, revert=args.revert)]
                   if os.path.exists(buzz_cpp) else [])
+
+    owner_items = [
+        prepare_managed(path, digest, patches, revert=args.revert)
+        for relative, digest, patches in (
+            ("src/modules/AdminModule.cpp", ADMIN_SHA256, ADMIN_OWNER_PATCHES),
+            ("src/mesh/MeshService.cpp", MESH_SERVICE_SHA256, MESH_OWNER_PATCHES),
+        )
+        if os.path.exists(path := os.path.join(fw, relative))
+    ]
 
     # Explicit dependency revealed by removing environmental telemetry on35.
     # Older test/minimal trees may have no motion subsystem at all.
@@ -1333,7 +1396,7 @@ def main():
     # after pio pkg install (the build helper already enforces that order).
     import importlib.util
     from types import SimpleNamespace
-    spec = importlib.util.spec_from_file_location("germes_deviceui_text", os.path.join(REPO, "fw", "deviceui_text.py"))
+    spec = importlib.util.spec_from_file_location("horizon_deviceui_text", os.path.join(REPO, "fw", "deviceui_text.py"))
     deviceui_text = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(deviceui_text)
     ui_manager = SimpleNamespace(prepare_managed=prepare_managed)
@@ -1343,7 +1406,7 @@ def main():
     # Retire the 2.8.2 RGB patch in existing libdeps, not just clean installs.
     rgb_items = []
     if panel in ("50", "70"):
-        rgb_spec = importlib.util.spec_from_file_location("germes_rgb_cache", os.path.join(REPO, "fw", "rgb_cache.py"))
+        rgb_spec = importlib.util.spec_from_file_location("horizon_rgb_cache", os.path.join(REPO, "fw", "rgb_cache.py"))
         rgb_cache = importlib.util.module_from_spec(rgb_spec)
         rgb_spec.loader.exec_module(rgb_cache)
         rgb_roots = rgb_cache.installed(os.path.join(fw, ".pio", "libdeps", ENV))
@@ -1364,7 +1427,7 @@ def main():
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
         text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
-        for item in ui_items + rgb_items + motion_items + radio_items + buzz_items:
+        for item in ui_items + rgb_items + motion_items + radio_items + buzz_items + channel_items + owner_items:
             revert_managed(item, args.dry_run)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
@@ -1379,10 +1442,10 @@ def main():
         revert_managed(warm_item, args.dry_run)
         revert_managed(crypto_item, args.dry_run)
         revert_managed(text_item, args.dry_run)
-        if os.path.isdir(germes_dst):
+        if os.path.isdir(horizon_dst):
             if not args.dry_run:
-                shutil.rmtree(germes_dst)
-            print("  удалён src/germes")
+                shutil.rmtree(horizon_dst)
+            print("  удалён src/horizon")
         print("Готово. Boot-патч в .pio/libdeps НЕ откатывается (безвреден для стока).")
         return
 
@@ -1419,39 +1482,40 @@ def main():
 
     for item in rgb_items:
         revert_managed(item, args.dry_run)
-    for item in ui_items + motion_items + radio_items + buzz_items:
+    for item in ui_items + motion_items + radio_items + buzz_items + channel_items + owner_items:
         apply_managed(item, args.dry_run)
 
     total = 0
-    print("1) src/germes -> src/germes:")
-    total += copy_tree(os.path.join(REPO, "src", "germes"), germes_dst, args.dry_run,
-                       exclude=("germes_target.h",))
-    print("2) fw/vendor -> src/germes (NodeStore):")
-    total += copy_tree(os.path.join(REPO, "fw", "vendor"), germes_dst, args.dry_run)
+    print("1) src/horizon -> src/horizon:")
+    total += copy_tree(os.path.join(REPO, "src", "horizon"), horizon_dst, args.dry_run,
+                       exclude=("horizon_target.h",))
+    print("2) fw/vendor -> src/horizon (NodeStore):")
+    total += copy_tree(os.path.join(REPO, "fw", "vendor"), horizon_dst, args.dry_run)
     print(f"3) config.h (класс панели из {variant}):")
     copy_if_changed(os.path.join(REPO, "variants", variant, "config.h"),
-                    os.path.join(germes_dst, "config.h"), args.dry_run)
+                    os.path.join(horizon_dst, "config.h"), args.dry_run)
     print("  copy config.h")
     total += 1
     print("4) вкус прошивки и профиль панели:")
-    target_template = os.path.join(REPO, "fw", "germes_target_firmware.h")
+    target_template = os.path.join(REPO, "fw", "horizon_target_firmware.h")
     with open(target_template, encoding="utf-8") as f:
         target = f.read()
-    marker = "// @GERMES_OVERLAY_PANEL@"
+    marker = "// @HORIZON_OVERLAY_PANEL@"
     if target.count(marker) != 1:
-        sys.exit("ОШИБКА: в шаблоне germes_target_firmware.h нет единственного маркера панели")
+        sys.exit("ОШИБКА: в шаблоне horizon_target_firmware.h нет единственного маркера панели")
     # Конфликт с чужим -D должен оборвать сборку, а не дать прошивку для
     # неправильной платы. Стоковые env Meshtastic эти флаги не задают.
-    profile = (f"#if (defined(GERMES_PANEL_35) || defined(GERMES_PANEL_50) || "
-               f"defined(GERMES_PANEL_70)) && !defined(GERMES_PANEL_{panel})\n"
-               f"#error \"Гермес: панель оверлея {panel} не совпадает с флагом сборки\"\n"
-               f"#endif\n#ifndef GERMES_PANEL_{panel}\n#define GERMES_PANEL_{panel}\n#endif")
-    write_if_changed(os.path.join(germes_dst, "germes_target.h"),
+    profile = (f"#if (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50) || "
+               f"defined(HORIZON_PANEL_70)) && !defined(HORIZON_PANEL_{panel})\n"
+               f"#error \"Горизонт: панель оверлея {panel} не совпадает с флагом сборки\"\n"
+               f"#endif\n#ifndef HORIZON_PANEL_{panel}\n#define HORIZON_PANEL_{panel}\n#endif")
+    profile += f'\n#define HORIZON_RADIO_BASE "{FW_PIN_TAG}"'
+    write_if_changed(os.path.join(horizon_dst, "horizon_target.h"),
                      target.replace(marker, profile).encode("utf-8"), args.dry_run)
-    print(f"  write germes_target.h (firmware, панель {panel})")
+    print(f"  write horizon_target.h (firmware, панель {panel})")
     total += 1
     print("5) клей tftSetup:")
-    glue = os.path.join(REPO, "fw", "tftSetup_germes.cpp")
+    glue = os.path.join(REPO, "fw", "tftSetup_horizon.cpp")
     need_backup = os.path.isfile(tft_dst) and not os.path.isfile(tft_stock)
     if need_backup and not args.dry_run:
         with open(tft_dst, "rb") as f:

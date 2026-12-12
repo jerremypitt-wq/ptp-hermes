@@ -1,7 +1,7 @@
 // Actual patched pinned NodeDB admission, cleanup, self-care and identity
 // methods with host doubles and pinned generated protobuf types. This does not
 // execute the full firmware, real radio stack, ESP filesystem or power cuts.
-#include "germes/GermesNodeDBGuard.h"
+#include "horizon/HorizonNodeDBGuard.h"
 #include "meshtastic/deviceonly.pb.h"
 #include <algorithm>
 #include <cassert>
@@ -43,7 +43,7 @@ template <typename... Args> static void logSink(const char *, Args &&...) {}
 
 // @PINNED_WARM_ENTRY_DEFINITIONS@
 
-static GermesNodeDBGuard::BootGate germesNodeDBGate;
+static HorizonNodeDBGuard::BootGate horizonNodeDBGate;
 static meshtastic_NodeDatabase nodeDatabase;
 static meshtastic_User owner = meshtastic_User_init_zero;
 static struct { NodeNum my_node_num = 1; } myNodeInfo;
@@ -152,9 +152,9 @@ class NodeDB {
     }
     bool saveNodeDatabaseToDisk()
     {
-        const auto decision = germesNodeDBGate.beforeWrite();
-        if (decision == GermesNodeDBGuard::Write::Deferred) return true;
-        if (decision == GermesNodeDBGuard::Write::Denied) return false;
+        const auto decision = horizonNodeDBGate.beforeWrite();
+        if (decision == HorizonNodeDBGuard::Write::Deferred) return true;
+        if (decision == HorizonNodeDBGuard::Write::Denied) return false;
         ++writes;
         return true;
     }
@@ -186,13 +186,13 @@ static void loaded(NodeDB &db, std::vector<meshtastic_NodeInfoLite> values)
     db.numMeshNodes = static_cast<pb_size_t>(nodeDatabase.nodes.size());
     owner.public_key.size = 32;
     std::memset(owner.public_key.bytes, 9, 32);
-    germesNodeDBGate.begin();
-    germesNodeDBGate.accept(false);
+    horizonNodeDBGate.begin();
+    horizonNodeDBGate.accept(false);
 }
 static void blocked(NodeDB &db)
 {
-    assert(GermesStorageFault::radioSaveFailed());
-    assert(!germesNodeDBGate.finishBoot());
+    assert(HorizonStorageFault::radioSaveFailed());
+    assert(!horizonNodeDBGate.finishBoot());
     assert(!db.saveNodeDatabaseToDisk() && writes == 0);
 }
 
@@ -217,7 +217,7 @@ int main(int argc, char **argv)
         const auto original = nodeDatabase.nodes;
         assert(db.getOrCreateMeshNode(1) != nullptr); // existing nodes remain accessible
         for (unsigned i = 0; i < 100; ++i) assert(db.getOrCreateMeshNode(100 + i) == nullptr);
-        assert(GermesStorageFault::radioAdmissionBlocked());
+        assert(HorizonStorageFault::radioAdmissionBlocked());
         assert(db.numMeshNodes == original.size() && nodeDatabase.nodes.size() == original.size());
         for (size_t i = 0; i < original.size(); ++i)
             assert(std::memcmp(&nodeDatabase.nodes[i], &original[i], sizeof(original[i])) == 0);
@@ -229,7 +229,7 @@ int main(int argc, char **argv)
     }
     if (test == "invalid-inbound") {
         loaded(db, {node(1, 9), node(2, 7)});
-        assert(!germesNodeDBGate.finishBoot());
+        assert(!horizonNodeDBGate.finishBoot());
         const auto before = nodeDatabase.nodes;
         assert(!db.getOrCreateMeshNode(0) && !db.getOrCreateMeshNode(UINT32_MAX));
         meshtastic_SharedContact c{};
@@ -251,7 +251,7 @@ int main(int argc, char **argv)
         assert(db.numMeshNodes == before.size() && !db.getMeshNode(3));
         for (size_t i = 0; i < before.size(); ++i)
             assert(std::memcmp(&nodeDatabase.nodes[i], &before[i], sizeof(before[i])) == 0);
-        assert(copyUserCount == 0 && writes == 0 && !GermesStorageFault::radioSaveFailed());
+        assert(copyUserCount == 0 && writes == 0 && !HorizonStorageFault::radioSaveFailed());
 
         // An absent key is different from an invalid one: the upstream
         // contact path must retain the previously saved valid key.
@@ -270,7 +270,7 @@ int main(int argc, char **argv)
     if (test == "space") {
         loaded(db, {node(1, 9)});
         for (NodeNum i = 2; i <= 4; ++i) assert(db.getOrCreateMeshNode(i)->num == i);
-        assert(!GermesStorageFault::radioAdmissionBlocked() && db.numMeshNodes == MAX_NUM_NODES);
+        assert(!HorizonStorageFault::radioAdmissionBlocked() && db.numMeshNodes == MAX_NUM_NODES);
         return 0;
     }
 #if WARM_NODE_COUNT > 0
@@ -307,8 +307,8 @@ int main(int argc, char **argv)
         else loaded(db, {node(2, 2), node(3, 3)});
         db.nodeDBSelfCare();
         assert(db.meshNodes->at(0).num == 1 && db.getMeshNode(2)->public_key.bytes[0] == 2);
-        assert(defaultInstalls == 0 && demotions == 0 && !GermesStorageFault::radioSaveFailed());
-        assert(!germesNodeDBGate.finishBoot());
+        assert(defaultInstalls == 0 && demotions == 0 && !HorizonStorageFault::radioSaveFailed());
+        assert(!horizonNodeDBGate.finishBoot());
         assert(db.saveNodeDatabaseToDisk() && writes == 1);
         return 0;
     }
@@ -318,8 +318,8 @@ int main(int argc, char **argv)
         owner.public_key.size = 0; // expected on a fresh/keyless device
         db.nodeDBSelfCare();
         assert(db.getMeshNode(1) && db.getMeshNode(1)->public_key.size == 0);
-        assert(defaultInstalls == 0 && !GermesStorageFault::radioSaveFailed());
-        assert(!germesNodeDBGate.finishBoot());
+        assert(defaultInstalls == 0 && !HorizonStorageFault::radioSaveFailed());
+        assert(!horizonNodeDBGate.finishBoot());
         // This fake checks the gate only; actual firmware can skip keyless saves.
         assert(db.saveNodeDatabaseToDisk() && writes == 1);
         return 0;
@@ -336,10 +336,10 @@ int main(int argc, char **argv)
         if (test == "self-warm-owner-zero") std::memset(owner.public_key.bytes, 0, 32);
         db.nodeDBSelfCare();
         if (test == "self-warm-match" || test == "self-warm-keyless") {
-            assert(defaultInstalls == 0 && !GermesStorageFault::radioSaveFailed());
+            assert(defaultInstalls == 0 && !HorizonStorageFault::radioSaveFailed());
             assert(db.getMeshNode(1));
             assert(db.getMeshNode(1)->public_key.size == (test == "self-warm-match" ? 32u : 0u));
-            assert(!germesNodeDBGate.finishBoot());
+            assert(!horizonNodeDBGate.finishBoot());
             assert(db.saveNodeDatabaseToDisk() && writes == 1);
         } else {
             assert(defaultInstalls == 1 && db.warmStore.saves == 0);
@@ -372,9 +372,9 @@ int main(int argc, char **argv)
 #endif
     if (test == "fresh-identity") {
         loaded(db, {}); derivedNum = 500;
-        assert(db.createNewIdentity() && !GermesStorageFault::radioSaveFailed());
+        assert(db.createNewIdentity() && !HorizonStorageFault::radioSaveFailed());
         assert(db.getMeshNode(500));
-        assert(!germesNodeDBGate.finishBoot());
+        assert(!horizonNodeDBGate.finishBoot());
         assert(db.saveNodeDatabaseToDisk() && writes == 1);
         return 0;
     }

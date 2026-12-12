@@ -25,21 +25,21 @@ class RadioBoundaryRuntime(unittest.TestCase):
                     with self.subTest(panel=panel, firmware=firmware):
                         binary = Path(directory) / f"radio-{panel}-{int(firmware)}"
                         cmd = [cxx, "-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror",
-                               "-DARDUINO_ARCH_ESP32", f"-DGERMES_PANEL_{panel}", "-I", str(FIXTURES),
-                               "-I", str(ROOT / "src"), str(ROOT / "src/germes/GermesMeshtasticRadio.cpp"),
+                               "-DARDUINO_ARCH_ESP32", f"-DHORIZON_PANEL_{panel}", "-I", str(FIXTURES),
+                               "-I", str(ROOT / "src"), str(ROOT / "src/horizon/HorizonMeshtasticRadio.cpp"),
                                str(FIXTURES / "adapter.cpp"), "-o", str(binary)]
-                        cmd.insert(6, "-DGERMES_PACKET_LINK" if firmware else "-DARCH_ESP32")
+                        cmd.insert(6, "-DHORIZON_PACKET_LINK" if firmware else "-DARCH_ESP32")
                         built = subprocess.run(cmd, capture_output=True, text=True)
                         self.assertEqual(built.returncode, 0, built.stderr)
                         result = subprocess.run([str(binary)], capture_output=True, text=True)
                         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_view_routes_messages_through_the_boundary(self):
-        source = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
-        header = (ROOT / "src/germes/GermesView.h").read_text(encoding="utf-8")
-        settings = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
-        interface = (ROOT / "src/germes/IHzRadioTx.h").read_text(encoding="utf-8")
-        adapter_header = (ROOT / "src/germes/GermesMeshtasticRadio.h").read_text(encoding="utf-8")
+        source = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
+        header = (ROOT / "src/horizon/HorizonView.h").read_text(encoding="utf-8")
+        settings = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
+        interface = (ROOT / "src/horizon/IHzRadioTx.h").read_text(encoding="utf-8")
+        adapter_header = (ROOT / "src/horizon/HorizonMeshtasticRadio.h").read_text(encoding="utf-8")
         self.assertNotIn("bindNodeStore", source + adapter_header)
         self.assertIn("NodeStore nodes_", adapter_header)
         self.assertNotIn("NodeStore", header)
@@ -56,19 +56,19 @@ class RadioBoundaryRuntime(unittest.TestCase):
         self.assertNotIn('"graphics/', interface)
 
     def test_private_chat_warning_stays_visible_instead_of_security_claim(self):
-        chat = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
-        ui = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
-        build = chat[chat.index("void GermesUI::buildChat(void)"):chat.index("// ---------------- навигация")]
+        chat = (ROOT / "src/horizon/HorizonChatUI.cpp").read_text(encoding="utf-8")
+        ui = (ROOT / "src/horizon/HorizonUI.cpp").read_text(encoding="utf-8")
+        build = chat[chat.index("void HorizonUI::buildChat(void)"):chat.index("// ---------------- навигация")]
         self.assertIn('gsnprintf(sub, sizeof(sub), "Защита не подтверждена")', build)
         self.assertIn("if (!chatIsChannel && chatSub)", build)
-        self.assertIn("GermesTheme::current().text", build)
+        self.assertIn("HorizonTheme::current().text", build)
         self.assertIn("view->channelIsLocked(chatCh)", build)  # lock is channel-only
         self.assertNotIn("lv_label_set_text(chatSub, buf)", ui)  # node refresh cannot overwrite warning
 
     def test_real_header_checks_follow_project_pins(self):
         script = (ROOT / "tools/tests/check_radio_real_headers.sh").read_text(encoding="utf-8")
         overlay = (ROOT / "fw/overlay.py").read_text(encoding="utf-8")
-        firmware_ci = (ROOT / ".github/workflows/germes-firmware-build.yml").read_text(encoding="utf-8")
+        firmware_ci = (ROOT / ".github/workflows/horizon-firmware-build.yml").read_text(encoding="utf-8")
         standalone = (ROOT / "platformio.ini").read_text(encoding="utf-8")
         patterns = (
             (overlay, r'DEVICEUI_PIN\s*=\s*"([0-9a-f]{40})"'),

@@ -1,8 +1,8 @@
 // Host-only calculator and accounting simulation. No RF, modem, crypto,
 // regional-law validation, or production backend is involved.
-#include "germes/HzLoRaAirtime.h"
-#include "germes/HzTxAirtimeBudget.h"
-#include "germes/HzMeshRelay.h"
+#include "horizon/HzLoRaAirtime.h"
+#include "horizon/HzTxAirtimeBudget.h"
+#include "horizon/HzMeshRelay.h"
 
 #include <array>
 #include <cassert>

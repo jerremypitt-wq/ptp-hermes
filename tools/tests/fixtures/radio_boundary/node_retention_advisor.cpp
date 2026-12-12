@@ -1,7 +1,7 @@
 // Host-only tests for a read-only experimental suggestion. No cache eviction,
 // radio, files, keys, authentication or concurrent callbacks are exercised.
-#include "germes/HzMemoryNodeCache.h"
-#include "germes/HzNodeRetentionAdvisor.h"
+#include "horizon/HzMemoryNodeCache.h"
+#include "horizon/HzNodeRetentionAdvisor.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>

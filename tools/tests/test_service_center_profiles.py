@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
-from tools.service_center.horizon_profiles import (ACCESS_PERMISSION_BITS,ACCESS_PERMISSION_LABELS,ProfileError,add_dossier_option,add_theme,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,rename_theme,remove_dossier_option,remove_theme,save_profile,update_access_profile,update_theme_palette,validate_profile)
+from tools.service_center.horizon_profiles import (ACCESS_PERMISSION_BITS,ACCESS_PERMISSION_LABELS,ProfileError,add_dossier_option,add_theme,builtin_profiles,delete_custom_profile,export_profile,import_profile,list_custom_profiles,rename_dossier_option,rename_theme,remove_dossier_option,remove_theme,save_profile,update_access_profile,update_theme_palette,set_wallet_options,validate_profile)
 from tools.service_center.device_service import DeviceWorker,QueueWriter,resolve_serial_port
 class PermissionMatrixTests(unittest.TestCase):
     def test_profile_permissions_have_firmware_bit_mapping(self):
@@ -22,6 +22,16 @@ class ProfileStoreTests(unittest.TestCase):
  def test_builtins_and_fixed_settings(self):
   self.assertEqual({p["profileId"] for p in self.profiles},{"builtin.hermes","builtin.horizon"})
   for p in self.profiles: self.assertEqual(p["ui"]["fixedOsSection"]["id"],"os.settings")
+
+ def test_builtin_profiles_keep_distinct_product_identities(self):
+  by_id={profile["profileId"]:profile for profile in self.profiles}
+  self.assertEqual(by_id["builtin.hermes"]["name"],"Гермес")
+  self.assertEqual(by_id["builtin.hermes"]["boot"]["profileName"],"ПТК «Гермес»")
+  self.assertEqual(by_id["builtin.hermes"]["ui"]["branding"]["appTitle"],"ПТК «Гермес»")
+  self.assertIn("ПТК «Гермес»",by_id["builtin.hermes"]["description"])
+  self.assertEqual(by_id["builtin.horizon"]["name"],"Горизонт")
+  self.assertEqual(by_id["builtin.horizon"]["boot"]["profileName"],"ПДА «ГОРИЗОНТ»")
+  self.assertNotEqual(by_id["builtin.hermes"]["name"],by_id["builtin.horizon"]["name"])
  def test_fixed_settings_immutable(self):
   bad=json.loads(json.dumps(self.profile)); bad["ui"]["fixedOsSection"]["removable"]=True
   with self.assertRaises(ProfileError): validate_profile(bad)
@@ -97,8 +107,16 @@ class ProfileStoreTests(unittest.TestCase):
   self.assertEqual(updated["dossier"]["permissionMigration"],"customized")
   custom=add_dossier_option(self.profile,"rank","Штабист")
   new_rank=custom["dossier"]["rankOptions"][-1]
-  custom=update_access_profile(custom,new_rank["legacyIndex"],"Штабист",["map.poi.publish.global"])
+  custom=update_access_profile(custom,new_rank["id"],"Штабист",["map.poi.publish.global"])
   created=next(x for x in custom["dossier"]["accessProfiles"] if x["legacyRankIndex"]==new_rank["legacyIndex"])
+  self.assertEqual(created["rankId"],new_rank["id"])
+  renamed=rename_dossier_option(custom,"rank",new_rank["id"],"Связист")
+  renamed["dossier"]["rankOptions"].reverse()
+  self.assertIn(created,validate_profile(renamed)["dossier"]["accessProfiles"])
+  invalid=json.loads(json.dumps(renamed))
+  access=next(x for x in invalid["dossier"]["accessProfiles"] if x.get("rankId")==new_rank["id"])
+  access["rankId"]="rank.somewhere.else"
+  with self.assertRaises(ProfileError): validate_profile(invalid)
   self.assertEqual(created["id"],f"access.rank.{new_rank['legacyIndex']}")
   self.assertEqual(created["permissions"],["map.poi.publish.global"])
 
@@ -150,6 +168,25 @@ class ProfileStoreTests(unittest.TestCase):
   with self.assertRaises(ProfileError): add_dossier_option(edited,"group","Ещё одно","NEW")
   with self.assertRaises(ProfileError): rename_dossier_option(edited,"group",first["id"],"Новое подразделение","")
 
+ def test_wallet_profile_toggle_and_currency_settings(self):
+  disabled=set_wallet_options(self.profile,False)
+  self.assertFalse(disabled["wallet"]["enabled"])
+  enabled=set_wallet_options(self.profile,True,"Жетон",0)
+  self.assertEqual(enabled["wallet"],{"enabled":True,"currencyLabel":"Жетон","decimalPlaces":0,
+                                     "startingBalance":0,"applyStartingBalance":False})
+  # Legacy profile without wallet field remains valid and is interpreted as disabled.
+  legacy=json.loads(json.dumps(self.profile)); legacy.pop("wallet",None)
+  self.assertEqual(validate_profile(legacy)["profileId"],self.profile["profileId"])
+
+ def test_wallet_profile_rejects_bad_values(self):
+  for wallet in ({"enabled":1},{"enabled":True,"currencyLabel":""},
+                 {"enabled":False,"decimalPlaces":True},
+                 {"enabled":False,"unexpected":True}):
+   bad=json.loads(json.dumps(self.profile)); bad["wallet"]=wallet
+   with self.subTest(wallet=wallet), self.assertRaises(ProfileError): validate_profile(bad)
+  with self.assertRaises(ProfileError): set_wallet_options(self.profile,1)
+  with self.assertRaises(ProfileError): set_wallet_options(self.profile,True,"Жетон",2)
+  with self.assertRaises(ProfileError): set_wallet_options(self.profile,True,"КР\nwalletEnabled=1")
  def test_schema_state_and_migration_enum_types_are_checked(self):
   for field,value in (("schemaVersion",True),("profileState",[])):
    bad=json.loads(json.dumps(self.profile)); bad[field]=value

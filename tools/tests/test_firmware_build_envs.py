@@ -23,7 +23,7 @@ class FirmwareBuildEnvs(unittest.TestCase):
     def test_envs_created_idempotently_and_refuse_foreign_file(self):
         with tempfile.TemporaryDirectory() as directory:
             fw = Path(directory)
-            path = fw / "variants/esp32s3/germes.ini"
+            path = fw / "variants/esp32s3/horizon.ini"
             build.ensure_firmware_envs(str(ROOT), str(fw))
             original = path.read_bytes()
             build.ensure_firmware_envs(str(ROOT), str(fw))
@@ -38,7 +38,10 @@ class FirmwareBuildEnvs(unittest.TestCase):
 
     def test_hybrid_flags_are_normalized_before_idf_clears_unflags(self):
         import runpy
-        configure = runpy.run_path(str(ROOT / 'src/germes/germes_build_flags.py'))['configure']
+        configure = runpy.run_path(str(ROOT / 'src/horizon/horizon_build_flags.py'))['configure']
+        class Board(dict):
+            def update(self, path, value):
+                self[path] = value
         class Env(dict):
             def GetProjectOption(self, key):
                 return self[key]
@@ -46,13 +49,18 @@ class FirmwareBuildEnvs(unittest.TestCase):
                 self.update(kw)
             def GetProjectConfig(self):
                 return self
+            def BoardConfig(self):
+                return self["board_config"]
             def set(self, section, option, value):
                 self[section + '.' + option] = value
         for panel in ('50', '70'):
             arena = 2048 if panel == '50' else 3072
-            env = Env(PIOENV='elecrow-adv-' + panel + '-germes',
+            env = Env(PIOENV='elecrow-adv-' + panel + '-horizon',
                       build_flags=['-D CROW_SELECT=2', '-D RAM_SIZE=6144', '-D RAM_SIZE=' + str(arena),
-                                   '-D HAS_SDCARD', '-D USE_PIN_BUZZER', '-D GERMES_PANEL_' + panel, '-D LOG_DEBUG_INC=\"DebugConfiguration.h\"'])
+                                   '-D HAS_SDCARD', '-D USE_PIN_BUZZER', '-D HORIZON_PANEL_' + panel, '-D LOG_DEBUG_INC=\"DebugConfiguration.h\"'],
+                      board_config=Board({"build.extra_flags": [
+                          "-DBOARD_HAS_PSRAM", "-DARDUINO_USB_CDC_ON_BOOT=0", "-DARDUINO_USB_MODE=1",
+                      ]}))
             configure(env)
             flags = env['BUILD_FLAGS']
             self.assertNotIn('6144', flags)
@@ -60,13 +68,18 @@ class FirmwareBuildEnvs(unittest.TestCase):
             self.assertNotIn('USE_PIN_BUZZER', flags)
             self.assertEqual(flags.count('RAM_SIZE=' + str(arena)), 1)
             self.assertIn('LOG_DEBUG_INC=', flags)
+            self.assertNotIn('ARDUINO_USB_CDC_ON_BOOT', flags)
             self.assertEqual(flags, env['env:' + env['PIOENV'] + '.build_flags'])
             env['build_flags'] = flags
             configure(env)  # safe when the hybrid build re-enters
+            board_flags = " ".join(env["board_config"]["build.extra_flags"]) if panel == "70" else env["board_config"]["build.extra_flags"]
+            self.assertEqual(board_flags.count("ARDUINO_USB_CDC_ON_BOOT"), 1)
+            self.assertIn("ARDUINO_USB_CDC_ON_BOOT=" + ("1" if panel == "50" else "0"), board_flags)
+            self.assertIn("ARDUINO_USB_MODE=1", board_flags)
             env['build_flags'] = flags + '\n-D RAM_SIZE=4096'
             with self.assertRaises(RuntimeError):
                 configure(env)
-        env = Env(PIOENV='elecrow-adv-35-germes')
+        env = Env(PIOENV='elecrow-adv-35-horizon')
         configure(env)
         self.assertNotIn('BUILD_FLAGS', env)
 
@@ -103,7 +116,7 @@ build_flags = -D CROW_SELECT=2
             for panel, env in build.ENVS.items():
                 cfg = sections["env:" + env]
                 self.assertEqual(cfg["board"], "crowpanel")
-                self.assertIn("-D GERMES_PANEL_" + panel, cfg["build_flags"])
+                self.assertIn("-D HORIZON_PANEL_" + panel, cfg["build_flags"])
                 self.assertIn("-D CROW_SELECT=" + ("1" if panel == "35" else "2"), cfg["build_flags"])
                 if panel != "35":
                     self.assertIn("-std=gnu++11", cfg["build_unflags"])
@@ -131,13 +144,13 @@ build_flags = -D CROW_SELECT=2
         defines = env.get("CPPDEFINES", [])
         self.assertEqual([d for d in defines if isinstance(d, (tuple, list)) and d[0] == "RAM_SIZE"],
                          [("RAM_SIZE", 2048 if panel == "50" else 3072)])
-        self.assertIn("GERMES_PANEL_" + panel, defines)
+        self.assertIn("HORIZON_PANEL_" + panel, defines)
         self.assertFalse(env.get("LIBS"))
         self.assertNotIn("-std=gnu++11", env.get("CXXFLAGS", []))
         flags = shlex.split(env.subst("$_CPPDEFFLAGS"))
         self.assertFalse(any(flag.startswith("-U") for flag in flags))
         result = subprocess.run(["g++", "-std=c++17", "-Werror", *flags, "-x", "c++", "-fsyntax-only", "-"],
-                                input="static_assert(RAM_SIZE == " + ("2048" if panel == "50" else "3072") + ");\nstatic_assert(GERMES_PANEL_" + panel + " == 1);\n",
+                                input="static_assert(RAM_SIZE == " + ("2048" if panel == "50" else "3072") + ");\nstatic_assert(HORIZON_PANEL_" + panel + " == 1);\n",
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Сборка таблицы перевода GermesLang.cpp из пар (ru, en).
+"""Сборка таблицы перевода HorizonLang.cpp из пар (ru, en).
 
-Таблица живёт в исходнике (src/germes/GermesLang.cpp), а этот скрипт - только
+Таблица живёт в исходнике (src/horizon/HorizonLang.cpp), а этот скрипт - только
 генератор: экранирование кавычек и переводы в одном месте, руками не
 ошибиться. Правки переводов - здесь, затем перегенерировать.
 """
@@ -305,6 +305,120 @@ PAIRS = [
     ("Версия и состояние", "Version and state"),
     ("О приборе", "About"),
     ("Версия", "Version"),
+    ("Сетевой узел: !%08x", "Network node: !%08x"),
+    ("Сетевой узел: нет данных", "Network node: unknown"),
+    ("Позывной: %s", "Callsign: %s"),
+    ("не задан", "unset"),
+    ("ID прибора: нет данных", "Device ID: unknown"),
+    ("ID прибора: %04X%08X", "Device ID: %04X%08X"),
+    ("Техническая информация", "Technical information"),
+    ("Аппаратная ревизия: нет данных", "Hardware revision: unknown"),
+    ("Сборка (ELF): %02x%02x%02x%02x", "Build (ELF): %02x%02x%02x%02x"),
+    ("LittleFS: свободно %u из %u КиБ", "LittleFS: %u of %u KiB free"),
+    ("LittleFS: нет данных", "LittleFS: unknown"),
+    ("Flash: %u КиБ", "Flash: %u KiB"),
+    ("PSRAM: %u КиБ", "PSRAM: %u KiB"),
+    ("RTC: не обнаружены", "RTC: not detected"),
+    ("RTC: проверьте время и батарейку", "RTC: check time and battery"),
+    ("RTC: обнаружены", "RTC: detected"),
+    ("Аккумулятор: есть измерение", "Battery: reading available"),
+    ("Аккумулятор: нет измерения", "Battery: no reading"),
+    ("Безопасность", "Security"),
+    ("Блокировка при простое — в разделе «Безопасность».", "Idle screen lock is configured under Security."),
+    ("Тихое затемнение изображения. Подсветка работает на полной мощности.", "Quiet image dimming. Backlight stays at full power."),
+    ("Стартовый баланс", "Starting balance"),
+    ("Данные записаны.\nПерезапуск через %u с", "Data saved.\nRestarting in %u s"),
+    ("Данные записаны.", "Data saved."),
+    ("Перезапуск через %u с", "Restarting in %u s"),
+    ("Терминал", "Terminal"),
+    ("Белый терминал", "White terminal"),
+    ("Красный терминал", "Red terminal"),
+    ("Стальной терминал", "Steel terminal"),
+    ("Матрица", "Matrix"),
+    ("Янтарь", "Amber"),
+    ("Светлая", "Light"),
+    ("Стальная", "Steel"),
+    ("Тема профиля", "Profile theme"),
+    ("%llu КР", "%llu CR"),
+    ("%s · %llu КР · %08lX", "%s · %llu CR · %08lX"),
+    ("ДОСТУПНЫЙ БАЛАНС", "AVAILABLE BALANCE"),
+    ("Завершена", "Completed"),
+    ("Завершено: %s", "Completed: %s"),
+    ("Неизвестно", "Unknown"),
+    ("Не удалось зарезервировать перевод", "Could not reserve the transfer"),
+    ("Перевод отменен. Пользователь недоступен.", "Transfer cancelled. Recipient unavailable."),
+    ("Не удалось подтвердить резерв перевода (%u)", "Could not confirm the reservation (%u)"),
+    ("Не удалось сохранить отмену перевода", "Could not save the transfer cancellation"),
+    ("Зачислена", "Credited"),
+    ("История операций", "Transaction history"),
+    ("PIN для подтверждения", "Confirmation PIN"),
+    ("В резерве: %s %s", "Reserved: %s %s"),
+    ("Нет доступных получателей", "No recipients available"),
+    ("Выберите получателя", "Select a recipient"),
+    ("Доступный баланс", "Available balance"),
+    ("КР", "CR"),
+    ("Начисление", "Wallet credit"),
+    ("Новее", "Newer"),
+    ("Новое мероприятие с нуля", "New event with zero balance"),
+    ("Новое мероприятие с переносом", "New event with carried balance"),
+    ("Настройки сброшены. Очистка данных не завершена.", "Settings reset. Data cleanup incomplete."),
+    ("Не удалось очистить историю", "Could not clear history"),
+    ("Ошибка настроек. Нужна копия.", "Config error. Restore backup."),
+    ("Ошибка сохранения настроек кошелька", "Could not save wallet settings"),
+    ("Ошибка чтения истории", "Could not read wallet history"),
+    ("Перевести", "Transfer"),
+    ("Принимать платежи", "Accept payments"),
+    ("Проверьте получателя и сумму", "Check the recipient and amount"),
+    ("Старее", "Older"),
+    ("Сумма перевода", "Transfer amount"),
+    ("Уведомления о переводах", "Transfer notifications"),
+    ("Кошелёк или радиосвязь недоступны", "Wallet or radio unavailable"),
+    ("Проверка получателя уже выполняется", "Checking recipient availability"),
+    ("Необходимо установить пинкод для подтверждений транзакции", "Set a PIN to confirm transactions"),
+    ("Слишком много попыток. Подождите 30 секунд", "Too many attempts. Wait 30 seconds"),
+    ("Недостаточно средств", "Insufficient funds"),
+    ("Не удалось запросить доступность получателя", "Could not reach the recipient"),
+    ("Проверяем доступность получателя…", "Checking recipient availability…"),
+    ("Не удалось зарезервировать перевод (%u)", "Could not reserve the transfer (%u)"),
+    ("Перевод ожидает подтверждения", "Transfer awaiting confirmation"),
+    ("Получено %s %s", "Received %s %s"),
+    ("Переведено %s %s", "Sent %s %s"),
+    ("Получатель недоступен. Перевод не начат", "Recipient unavailable. Transfer did not start"),
+    ("Кошелёк", "Wallet"),
+    ("Кошелёк принадлежит другому устройству", "Wallet belongs to another device"),
+    ("Личный игровой счёт", "Personal game account"),
+    ("Не подтверждена запись. Кошелёк заблокирован", "Write not confirmed. Wallet locked"),
+    ("Ожидает подтверждения", "Awaiting confirmation"),
+    ("Ожидается идентификатор устройства", "Waiting for device ID"),
+    ("Операций пока нет", "No transactions yet"),
+    ("Отклонена", "Rejected"),
+    ("Ошибка чтения хранилища кошелька", "Wallet storage read error"),
+    ("Подтверждена", "Confirmed"),
+    ("Хранилище кошелька недоступно", "Wallet storage unavailable"),
+    ("Хранилище повреждено. Операции заблокированы", "Wallet storage is corrupted. Operations disabled"),
+    ("Одиночки", "Loners"),
+    ("Долг", "Duty"),
+    ("Свобода", "Freedom"),
+    ("Наёмники", "Mercenaries"),
+    ("Учёные", "Scientists"),
+    ("Бандиты", "Bandits"),
+    ("Монолит", "Monolith"),
+    ("Грех", "Sin"),
+    ("Военные", "Military"),
+    ("Чистое небо", "Clear Sky"),
+    ("Загрузите карту из Сервисного Центра", "Upload a map from Service Center"),
+    ("Информация о переводе", "Transfer details"),
+    ("Комментарий перевода", "Transfer comment"),
+    ("Комментарий слишком длинный", "Transfer comment is too long"),
+    ("Настройки кошелька", "Wallet settings"),
+    ("Некорректный комментарий", "Invalid transfer comment"),
+    ("Отправитель: %s", "Sender: %s"),
+    ("Получатель: %s", "Recipient: %s"),
+    ("Поменять PIN", "Change PIN"),
+    ("Таймаут блокировки", "Lock timeout"),
+    ("Удалить PIN", "Remove PIN"),
+    ("Установить PIN", "Set PIN"),
+    ("Установить PIN для переводов?", "Set a PIN for transfers?"),
     ("Плата: %s", "Board: %s"),
     ("Узел", "Node"),
     ("Позывной", "Callsign"),
@@ -350,6 +464,15 @@ PAIRS = [
     ("Вы · %s", "You · %s"),
     ("Вы · %s · не доставлено", "You · %s · not delivered"),
     ("История личных сообщений", "Direct message history"),
+    ("В чат", "Chat"),
+    ("Собеседник", "Peer"),
+    ("Вы", "You"),
+    ("В архиве нет сообщений", "No archived messages"),
+    ("Архив недоступен или изменился. Откройте его снова.", "Archive unavailable or changed. Reopen it."),
+    ("Чтение архива…", "Reading archive…"),
+    ("По номеру узла", "By node ID"),
+    ("Сначала новые", "Newest first"),
+    ("Архив личных сообщений", "Direct message archive"),
     ("Личные", "Direct"),
     ("Избранное", "Favorites"),
     ("Все", "All"),
@@ -478,7 +601,7 @@ PAIRS = [
     ("Сессия: %d%% → %d%% · %d–%d мВ", "Session: %d%% → %d%% · %d–%d mV"),
     ("пока недостаточно данных", "not enough data yet"),
 
-    # --- таблицы строк (GermesStrings) ---
+    # --- таблицы строк (HorizonStrings) ---
     ("Ночная", "Night"),
     ("Ночная (так)", "Night (yes)"),
     ("Дневная", "Day"),
@@ -552,8 +675,8 @@ PAIRS = [
     ("Лого: %s", "Logo: %s"),
     ("Язык: русский", "Language: Russian"),
     ("Переключить на CFT \"Hermes\"?", "Switch to CFT \"Hermes\"?"),
-    ("Переключить на ПТК «Гермес»?", "Switch to PTK «Hermes»?"),
-    ("Светлая сторона: ПТК «Гермес» (полевой тактический комплекс).", "Light side: PTK «Hermes» (field tactical complex)."),
+    ("Переключить на ПТК «Горизонт»?", "Switch to PTK «Hermes»?"),
+    ("Светлая сторона: ПТК «Горизонт» (полевой тактический комплекс).", "Light side: PTK «Hermes» (field tactical complex)."),
     ("Тёмная сторона: CFT \"Hermes\" (Combat Field Tablet).", "Dark side: CFT \"Hermes\" (Combat Field Tablet)."),
     ("Переключить интерфейс на English?", "Switch the interface to English?"),
     ("Переключить язык устройства на русский?", "Switch the device language to Russian?"),
@@ -568,7 +691,7 @@ PAIRS = [
     ("Публичная", "Public"),
     ("Отправить контакту", "Send to contact"),
     ("Прибор, NodeDB, заводской", "Device, NodeDB, factory"),
-    ("ПТК «Гермес», прошивка %s", "PTK «Hermes», firmware %s"),
+    ("ПТК «Горизонт», прошивка %s", "PTK «Hermes», firmware %s"),
     ("UART от радио: %u байт / %u кадров", "UART from radio: %u bytes / %u frames"),
     ("%s %s>%s ch%u %s %uБ", "%s %s>%s ch%u %s %uB"),
     ("%s %s>all ch%u %s %uБ", "%s %s>all ch%u %s %uB"),
@@ -663,32 +786,32 @@ def main():
         raise SystemExit("ОШИБКА: разные переводы для одного ключа: %s" % ", ".join(sorted(set(dupes))))
 
     lines = []
-    lines.append('#include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)')
-    lines.append('// ПТК «Гермес» / CFT «Hermes» - таблица перевода интерфейса (RU -> EN).')
+    lines.append('#include "horizon_target.h" // целевые флаги сборки (вкус: standalone/прошивка)')
+    lines.append('// ПТК «Горизонт» / CFT «Hermes» - таблица перевода интерфейса (RU -> EN).')
     lines.append('// СГЕНЕРИРОВАНО tools/build/gen_lang.py - правки делать там и перегенерировать.')
     lines.append('//')
     lines.append('// Ключ - русская строка ровно в том виде, как она стоит в коде. Если')
     lines.append('// литерал в экране изменили, а ключ нет - строка останется русской на')
     lines.append('// английском; это ловит tools/build/tests/test_lang.py.')
-    lines.append('#ifdef GERMES_UI')
+    lines.append('#ifdef HORIZON_UI')
     lines.append('')
     lines.append('')
     lines.append('#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)')
     lines.append('#include <Arduino.h> // раньше lvgl.h: IRAM_ATTR для LV_ATTRIBUTE_FAST_MEM')
     lines.append('#endif')
     lines.append('')
-    lines.append('#include "germes/GermesLang.h"')
+    lines.append('#include "horizon/HorizonLang.h"')
     lines.append('#include "lvgl.h" // ДО обёрток: макросы не должны ломать объявления LVGL')
-    lines.append('#include "germes/GermesLangWrap.h"')
+    lines.append('#include "horizon/HorizonLangWrap.h"')
     lines.append('#include <stdarg.h>')
     lines.append('#include <stdio.h>')
     lines.append('#include <string.h>')
     lines.append('')
-    lines.append('namespace GermesLang {')
+    lines.append('namespace HorizonLang {')
     lines.append('')
     lines.append('const char *const kNames[(int)Lang::COUNT] = {"Русский", "English"};')
     lines.append('')
-    lines.append('static Lang gLang = Lang::RU; // по умолчанию русский (ПТК «Гермес»)')
+    lines.append('static Lang gLang = Lang::RU; // по умолчанию русский (ПТК «Горизонт»)')
     lines.append('')
     lines.append('Lang current(void)')
     lines.append('{')
@@ -707,7 +830,7 @@ def main():
     lines.append('};')
     lines.append('const size_t kTableCount = sizeof(kTable) / sizeof(kTable[0]);')
     lines.append('')
-    lines.append('} // namespace GermesLang')
+    lines.append('} // namespace HorizonLang')
     lines.append('')
     lines.append('namespace {')
     lines.append('')
@@ -718,9 +841,9 @@ def main():
     lines.append('        return nullptr;')
     lines.append('    // Линейный поиск: таблица отсортирована по частоте использования,')
     lines.append('    // а строк на экране единицы - на 240 МГц это доли микросекунды.')
-    lines.append('    for (size_t i = 0; i < GermesLang::kTableCount; i++) {')
-    lines.append('        if (!strcmp(GermesLang::kTable[i].ru, s))')
-    lines.append('            return GermesLang::kTable[i].en;')
+    lines.append('    for (size_t i = 0; i < HorizonLang::kTableCount; i++) {')
+    lines.append('        if (!strcmp(HorizonLang::kTable[i].ru, s))')
+    lines.append('            return HorizonLang::kTable[i].en;')
     lines.append('    }')
     lines.append('    return nullptr;')
     lines.append('}')
@@ -747,7 +870,7 @@ def main():
     lines.append('{')
     lines.append('    if (!s || !*s)')
     lines.append('        return s;')
-    lines.append('    if (GermesLang::current() == GermesLang::Lang::RU)')
+    lines.append('    if (HorizonLang::current() == HorizonLang::Lang::RU)')
     lines.append('        return s; // русский - это язык исходных литералов, поиск не нужен')
     lines.append('')
     lines.append('    // Многострочные строки (опции dropdown) переводим построчно:')
@@ -797,7 +920,7 @@ def main():
     lines.append('    return out;')
     lines.append('}')
     lines.append('')
-    lines.append('// --- транспорт: обёртки вызываются из GermesLangWrap.h ---')
+    lines.append('// --- транспорт: обёртки вызываются из HorizonLangWrap.h ---')
     lines.append('int gmVSPrintf(char *buf, size_t cap, const char *fmt, va_list ap)')
     lines.append('{')
     lines.append('    if (!buf || cap == 0)')
@@ -826,13 +949,13 @@ def main():
     lines.append('    (lv_label_set_text)(obj, buf);')
     lines.append('}')
     lines.append('')
-    lines.append('#endif // GERMES_UI')
+    lines.append('#endif // HORIZON_UI')
     lines.append('')
 
     src = "\n".join(lines)
-    with io.open("src/germes/GermesLang.cpp", "w", encoding="utf-8", newline="\n") as f:
+    with io.open("src/horizon/HorizonLang.cpp", "w", encoding="utf-8", newline="\n") as f:
         f.write(src)
-    print("GermesLang.cpp: %d строк таблицы, %d символов" % (len(PAIRS), len(src)))
+    print("HorizonLang.cpp: %d строк таблицы, %d символов" % (len(PAIRS), len(src)))
 
 
 if __name__ == "__main__":

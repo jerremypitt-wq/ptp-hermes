@@ -10,7 +10,7 @@
 - Horizon: `jerremypitt-wq/pda-horizon`, ветка `master`, commit `5cd3fcbba45924c12eabe6c2f344db992b60a2ff`.
 
 Основные файлы:
-- Hermes: `GermesStrings.h/.cpp`, `GermesChatUI.cpp`, `GermesMapUI.cpp`, `GermesConfig.h/.cpp`, `GermesSecurity.h`.
+- Hermes: `HorizonStrings.h/.cpp`, `HorizonChatUI.cpp`, `HorizonMapUI.cpp`, `HorizonConfig.h/.cpp`, `HorizonSecurity.h`.
 - Horizon: `HorizonStrings.h/.cpp`, `HorizonChatUI.cpp`, `HorizonMapUI.cpp`, `HorizonConfig.h/.cpp`, `HorizonSecurity.h`.
 
 Это аудит найденных UI-проверок и протокола маяков досье/удаления точек. В текущем коде ранг — локальная настройка, которую можно изменить после ввода локального Master-PIN; это не доказывает, что ранг назначен организатором игры. Сетевой маяк досье не имеет подписи или иного доказательства полномочий отправителя.
@@ -30,8 +30,8 @@
 
 | Стабильный ID для Horizon OS | Hermes | Horizon | Предлагаемая семантика |
 |---|---|---|---|
-| `chat.announcements.send` | `GermesChatUI.cpp`: отправка в `announceCh` отклоняется при `rank < kRankOfficer` | `HorizonChatUI.cpp`: отправка в `announceCh` отклоняется при `rank < kRankVeteran` | Отправлять сообщения в канал объявлений |
-| `map.poi.publish.global` | `GermesMapUI.cpp`: низшему рангу запрещён общий канал; при сохранении проверяется и попытка отправить старую общую точку после понижения ранга | `HorizonMapUI.cpp`: аналогичная проверка для `rank < kRankVeteran` | Публиковать точку в общий канал |
+| `chat.announcements.send` | `HorizonChatUI.cpp`: отправка в `announceCh` отклоняется при `rank < kRankOfficer` | `HorizonChatUI.cpp`: отправка в `announceCh` отклоняется при `rank < kRankVeteran` | Отправлять сообщения в канал объявлений |
+| `map.poi.publish.global` | `HorizonMapUI.cpp`: низшему рангу запрещён общий канал; при сохранении проверяется и попытка отправить старую общую точку после понижения ранга | `HorizonMapUI.cpp`: аналогичная проверка для `rank < kRankVeteran` | Публиковать точку в общий канал |
 | `map.poi.delete.any` | `mapOpenPopup()`: чужую точку можно удалить при `rank == 3` | `mapOpenPopup()`: та же проверка `rank == 3` | Удалять точки, созданные другими участниками |
 
 ### Владение точкой — отдельное правило
@@ -55,7 +55,7 @@
 
 Обе прошивки защищают экран редактирования собственного досье запросом локального Master-PIN. После сохранения устройство рассылает широковещательный маяк с собственными `rank`, `group`, временем и позывным:
 
-- Hermes: `GermesSetupUI.cpp::cbDossierEdit/saveDossier`, `GermesView.cpp::announceDossier/handleDossierBeacon`, формат `GM:DOSSIER:<rank>:<group>:<epoch>:<callsign>`.
+- Hermes: `HorizonSetupUI.cpp::cbDossierEdit/saveDossier`, `HorizonView.cpp::announceDossier/handleDossierBeacon`, формат `GM:DOSSIER:<rank>:<group>:<epoch>:<callsign>`.
 - Horizon: `HorizonSetupUI.cpp::cbDossierEdit/saveDossier`, `HorizonView.cpp::announceDossier/handleDossierBeacon`, формат `HZ:DOSSIER:<rank>:<group>:<epoch>:<callsign>`.
 
 Приёмник проверяет только диапазон rank 0..3 и group 0..9, после чего без проверки доверия записывает присланные значения в локальный справочник досье. То есть PIN защищает редактирование на самом устройстве от случайного доступа, но не делает сетевой ранг подтверждённым организатором.
@@ -67,7 +67,7 @@
 ## Что не следует ошибочно считать правами
 
 - Просмотр и чтение канала объявлений не блокируются найденной проверкой; проверка стоит именно на отправке.
-- Настройки PIN/автоблокировки в `GermesSecurity.h` и `HorizonSecurity.h` — локальная блокировка интерфейса, не система игровых ролей и не ACL.
+- Настройки PIN/автоблокировки в `HorizonSecurity.h` и `HorizonSecurity.h` — локальная блокировка интерфейса, не система игровых ролей и не ACL.
 - Избранное, фильтры контактов, просмотр карточек и отображение чужих досье не обнаружили в просмотренных участках проверок по рангу.
 - Сохранённый `rank` — локальное значение конфигурации устройства, диапазон 0..3. Экран его изменения запрашивает Master-PIN, но ранг затем объявляется устройством самостоятельно и принимается соседями без подписи.
 

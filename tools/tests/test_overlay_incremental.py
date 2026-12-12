@@ -21,8 +21,8 @@ class IncrementalOverlay(unittest.TestCase):
    for p in files:
     if p.is_file():self.assertEqual(p.stat().st_mtime_ns,stamp,str(p))
    run('35')
-   self.assertIn('define GERMES_PANEL_35',(fw/'src/germes/germes_target.h').read_text())
-   self.assertNotEqual((fw/'src/germes/config.h').stat().st_mtime_ns,stamp)
+   self.assertIn('define HORIZON_PANEL_35',(fw/'src/horizon/horizon_target.h').read_text())
+   self.assertNotEqual((fw/'src/horizon/config.h').stat().st_mtime_ns,stamp)
  def test_comparison_uses_bytes_not_size_or_timestamp_and_dry_is_readonly(self):
   with tempfile.TemporaryDirectory() as d:
    src=Path(d)/'a';dst=Path(d)/'b';src.write_bytes(b'new');dst.write_bytes(b'old')

@@ -260,7 +260,7 @@ Profile package operations do not apply a profile to a connected PDA. They only 
 
 - The Profile Designer, Map Studio and rank/group dictionary editor are hosted in the same Service Center window; the dictionary editor is a tab in Profile Designer, not a detached Toplevel window.
 - Preview logical framebuffers follow the firmware board metrics: 3.5-inch portrait 320×480, 3.5-inch landscape 480×320, and both 5-inch and 7-inch landscape 800×480. The 7-inch option is preview-only; the current firmware build/catalog intentionally supports 3.5-inch and 5-inch targets only.
-- Preview layout and typography are checked against GermesBoard::uiFor(), GermesUI menu/status/chat builders and GermesTheme font tiers. It remains a faithful desktop renderer, not a direct LVGL runtime; current interactive screen previews cover the main menu and chat, while other firmware screens still need dedicated renderers.
+- Preview layout and typography are checked against HorizonBoard::uiFor(), HorizonUI menu/status/chat builders and HorizonTheme font tiers. It remains a faithful desktop renderer, not a direct LVGL runtime; current interactive screen previews cover the main menu and chat, while other firmware screens still need dedicated renderers.
 - Firmware target selection is a separate control from Profile Designer preview. A live service handshake locks the target to the detected panel; for first installation without a handshake, the user selects 3.5-inch SPI or 5-inch RGB explicitly. Changing preview geometry cannot change the firmware package.
 - The firmware page reads a hash-validated embedded catalog and supports multiple bundled versions per panel, defaulting to the newest numeric version. The current repository catalog has no firmware ZIPs yet; a production offline release is gated until real 3.5-inch/5-inch packages are staged.
 - A one-file Windows EXE build and frozen GUI/CLI smoke have passed on an earlier UI-branch commit. The latest typography, target-selection and multi-version catalog changes are undergoing a fresh Windows CI run; no clean offline-VM or physical-device claim is made.
@@ -268,11 +268,11 @@ Profile package operations do not apply a profile to a connected PDA. They only 
 
 ## Current USB service protocol implementation — 2026-12-08
 
-The firmware-side service endpoint is currently a small line-oriented HZSC/1 command parser in src/germes/GermesUsbService.cpp. It runs on native USB Serial/JTAG at 115200 baud when GERMES_UI and USB CDC mode are enabled. Commands are newline-terminated ASCII; the firmware uses a 64-byte command buffer and silently drops overlong/unknown commands.
+The firmware-side service endpoint is currently a small line-oriented HZSC/1 command parser in src/horizon/HorizonUsbService.cpp. It runs on native USB Serial/JTAG at 115200 baud when HORIZON_UI and USB CDC mode are enabled. Commands are newline-terminated ASCII; the firmware uses a 64-byte command buffer and silently drops overlong/unknown commands.
 
 Implemented commands:
 - INFO — returns panel ID and firmware version. The host accepts panel IDs 35 and 50; unknown/unsupported IDs do not authorize a flash target.
-- RIGHTS — accepts exactly four comma-separated masks (0..15), validates the rank count/known permission bits and persists them through GermesConfig::save(). Host retries while USB is re-enumerating.
+- RIGHTS — accepts exactly four comma-separated masks (0..15), validates the rank count/known permission bits and persists them through HorizonConfig::save(). Host retries while USB is re-enumerating.
 - BOOT — returns READY, waits briefly for the host to close the port, sets the ESP32-S3 ROM download boot bit and restarts.
 
 The desktop host opens the native USB port with DTR/RTS disabled, sends the line commands, validates the response and closes the handle. These commands are control-plane operations; the separate EspToolTransport owns ROM-loader read/erase/write commands.
@@ -280,3 +280,17 @@ The desktop host opens the native USB port with DTR/RTS disabled, sends the line
 Not implemented yet: protocol negotiation/version capability response, framed payloads, sequence/request IDs, CRC, bounded diagnostic/log streams, GET_DIAGNOSTICS, GET_PARTITIONS, GET_LOG, full profile transfer/application, OTA begin/data/finish, rollback state, authenticated recovery authorization and explicit device-side operation status. The current line protocol is not a general-purpose update protocol and must not be described as complete diagnostics or safe-recovery support.
 
 Next protocol stage should introduce a versioned, bounded frame format and host simulator/tests before enabling new firmware commands. Preserve NVS/LittleFS on normal updates; destructive recovery must remain a separate explicit operation with a device/board compatibility check.
+
+## USB identity and the dossier catalog — 2026-12-10
+
+The running HZSC/1 device reports its applied profile and may return the
+32-byte **public** Meshtastic key as hexadecimal in `INFO`. The Service Center
+derives its SHA-256 fingerprint, displays it in Overview and rechecks the
+selected device on the open serial connection before writing a profile,
+provisioning a character or asking the device to enter ROM for a map update.
+Older devices still report panel/version and may report a node number.
+The host compares the fields the selected device actually supplied.
+
+This identifies the USB target. Authorization of network actions still depends
+on the separately verified MeshPacket signature and organizer grant.
+[Game authorization protocol](GAME_AUTHORIZATION_PROTOCOL.md)

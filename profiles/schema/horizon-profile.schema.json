@@ -344,6 +344,29 @@
           }
         }
       }
+    },
+    "wallet": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional wallet feature switch. Wallet ledger and funds are device-persistent; ordinary profile application must not reset or grant balance.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "currencyLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "default": "КР"
+        },
+        "decimalPlaces": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "default": 0
+        }
+      }
     }
   },
   "$defs": {

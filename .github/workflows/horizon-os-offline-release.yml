@@ -8,8 +8,10 @@ on:
         required: false
         default: "CI"
   push:
-    branches: [horizon-os]
+    branches: [horizon-os, feat/horizon-wallet-foundation]
     paths:
+      # On the wallet branch a milestone updates this workflow and carries
+      # [horizon build]. The firmware matrix supplies the Windows catalog.
       - ".github/workflows/horizon-os-offline-release.yml"
 
 permissions:
@@ -17,8 +19,14 @@ permissions:
 
 jobs:
   firmware:
+    if: github.event_name != 'push' || github.ref_name == 'horizon-os' || contains(github.event.head_commit.message, '[horizon build]')
     name: Firmware package · panel ${{ matrix.panel }}
     runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
+      PLATFORMIO_RUN_JOBS: "2"
+      PIP_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
+      UV_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
     strategy:
       fail-fast: false
       matrix:
@@ -34,8 +42,7 @@ jobs:
         shell: bash
         run: |
           python -m venv "$HOME/.platformio/penv"
-          "$HOME/.platformio/penv/bin/python" -m pip install "pioarduino==6.1.19"
-          "$HOME/.platformio/penv/bin/python" -m pip install "click>=8.0.4,<8.4"
+          "$HOME/.platformio/penv/bin/python" -m pip install "pioarduino==6.1.19" "click>=8.0.4,<8.4"
           "$HOME/.platformio/penv/bin/python" -m pip check
       - name: Verify target and authorization-context regression tests
         run: |
@@ -50,15 +57,21 @@ jobs:
           revision=$(git -C firmware-hz rev-parse HEAD)
           test "$revision" = "8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c"
           python -u tools/build/package.py --panel "${{ matrix.panel }}"
-          python tools/build/audit_firmware.py --build-dir "firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes"
+          python tools/build/audit_firmware.py --build-dir "firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon"
           echo "CI package only; not hardware tested." > CI-FIRMWARE-UNTESTED.txt
       - uses: actions/upload-artifact@v4
         with:
           name: HorizonOS-firmware-${{ matrix.panel }}-CI-UNTESTED
           path: |
-            germes-*-${{ matrix.panel }}in.zip
+            horizon-*-${{ matrix.panel }}in.zip
             CI-FIRMWARE-UNTESTED.txt
-            firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-germes/germes-audit.json
+            firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/horizon-audit.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HorizonOS-ELF-${{ matrix.panel }}
+          path: firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/firmware.elf
           if-no-files-found: error
           retention-days: 7
 
@@ -69,7 +82,7 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUTF8: "1"
-      GERMES_REQUIRE_TK: "1"
+      HORIZON_REQUIRE_TK: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

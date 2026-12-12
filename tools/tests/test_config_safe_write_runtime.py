@@ -12,12 +12,78 @@ from test_persisted_files_runtime import FS_STUB
 
 HARNESS = r'''
 #include "PortduinoFS.h"
-#include "germes/GermesConfig.h"
+#include "horizon/HorizonConfig.h"
+#include "horizon/HorizonProfileRuntime.h"
 #include <cassert>
 #include <cstring>
 fs::FS PortduinoFS;
 int main() {
-    GermesConfig identity;
+    const uint8_t bundle[] = {PROFILE_VECTOR};
+    const uint32_t crc = HorizonProfileRuntime::checksum(bundle, sizeof(bundle));
+    auto &profileConfig = HorizonConfig::instance();
+    assert(HorizonProfileRuntime::stage(0, bundle, sizeof(bundle), crc));
+    assert(HorizonProfileRuntime::active() == nullptr);
+    profileConfig.profileSlot = 0;
+    profileConfig.profileCrc = crc;
+    const auto *installed = HorizonProfileRuntime::active();
+    assert(installed && installed->groupCount == HorizonStrings::kGroupCount);
+    for (uint8_t index = 0; index < HorizonStrings::kGroupCount; ++index) {
+        const auto *group = HorizonProfileRuntime::groupByIndex(index);
+        assert(group);
+        assert(!strcmp(group->label, HorizonStrings::kHorizonGroups[index]));
+        assert(!strcmp(group->tag, HorizonStrings::kHorizonGroupTags[index]));
+    }
+    PortduinoFS.writeLimits["/horizon.profile.b"] = 4;
+    assert(!HorizonProfileRuntime::stage(1, bundle, sizeof(bundle), crc));
+    assert(!HorizonProfileRuntime::stage(1, bundle, sizeof(bundle), crc ^ 1));
+    assert(HorizonProfileRuntime::active() != nullptr);
+    assert(profileConfig.profileSlot == 0);
+    PortduinoFS.writeLimits.clear();
+    const uint8_t expanded[] = {EXPANDED_VECTOR};
+    const auto expandedCrc = HorizonProfileRuntime::checksum(expanded, sizeof(expanded));
+    profileConfig.characterGroupId = HorizonProfileRuntime::characterGroupKey();
+    profileConfig.characterRankId = "rank.warden";
+    assert(HorizonProfileRuntime::stage(1, expanded, sizeof(expanded), expandedCrc));
+    profileConfig.profileSlot = 1;
+    profileConfig.profileCrc = expandedCrc;
+    assert(HorizonProfileRuntime::characterGroupKey() == "group.horizon.0");
+    assert(HorizonProfileRuntime::characterRankKey() == "rank.warden");
+    assert(!strcmp(HorizonProfileRuntime::characterRankLabel(), "Хранитель"));
+    assert(!profileConfig.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(),
+                                            HorizonConfig::kPermAnnouncements));
+    const auto options = HorizonProfileRuntime::characterGroupOptions();
+    assert(options.back().id == "group.horizon.0");
+    assert(!strcmp(options.back().label, "Подразделение другого профиля"));
+    profileConfig.characterGroupId = "group.forest";
+    profileConfig.rank = 10;
+    assert(!strcmp(HorizonProfileRuntime::characterGroupLabel(), "Лесные"));
+    assert(!strcmp(HorizonProfileRuntime::characterGroupTag(), "ЛЕС"));
+    assert(profileConfig.save());
+    profileConfig.load();
+    assert(profileConfig.characterGroupId == "group.forest" && profileConfig.characterRankId == "rank.warden");
+    assert(profileConfig.rank == 0);
+    assert(HorizonProfileRuntime::characterRankKey() == "rank.warden");
+    PortduinoFS = fs::FS{};
+    HorizonConfig factory;
+    factory.load();
+    assert(!factory.legacyHermesGroups);
+    assert(!strcmp(factory.builtinGroupLabel(2), "Свобода"));
+    assert(factory.meshLongName().find("[ОДН]") != std::string::npos);
+    assert(factory.save());
+    HorizonConfig factoryReloaded;
+    factoryReloaded.load();
+    assert(!factoryReloaded.legacyHermesGroups);
+    PortduinoFS.seed("/horizon.cfg", "group=2\nbrand=0\n");
+    HorizonConfig existing;
+    existing.load();
+    assert(existing.group == 2 && existing.legacyHermesGroups);
+    assert(!strcmp(existing.builtinGroupLabel(2), "2-я рота"));
+    assert(existing.meshLongName().find("[2Р]") != std::string::npos);
+    assert(existing.save());
+    existing.load();
+    assert(existing.group == 2 && existing.legacyHermesGroups);
+    PortduinoFS = fs::FS{};
+    HorizonConfig identity;
     std::strcpy(identity.charName, "Персонаж");
     std::strcpy(identity.callsign, "Alpha");
     identity.group = 1;
@@ -33,60 +99,89 @@ int main() {
     std::strcpy(identity.callsign, "Bravo");
     assert(identity.meshLongName() != groupLong && identity.meshShortName() != oldShort);
 
-    GermesConfig fresh;
-    assert(fresh.theme == GermesStrings::kDefaultTheme && fresh.theme == 4);
+    HorizonConfig fresh;
+    assert(fresh.theme == HorizonStrings::kDefaultTheme && fresh.theme == 4);
     fresh.resetToDefaults(); assert(fresh.theme == 4);
     for(int saved=0; saved<=5; ++saved) {
         PortduinoFS=fs::FS{};
-        PortduinoFS.seed("/germes.cfg", "theme=" + std::to_string(saved) + "\n");
-        GermesConfig loaded;loaded.load();
+        PortduinoFS.seed("/horizon.cfg", "theme=" + std::to_string(saved) + "\n");
+        HorizonConfig loaded;loaded.load();
         assert(loaded.theme == (saved == 5 ? 3 : saved));
     }
     for(int appearance=0;appearance<10;++appearance) {
         PortduinoFS=fs::FS{};
-        GermesConfig saved;saved.resetToDefaults();
-        saved.theme=appearance;saved.themeColors[0]=1;saved.themeColors[1]=2;
-        saved.themeColors[appearance<5 ? 1 : 0]=appearance%5;
+        HorizonConfig saved;saved.resetToDefaults();
+        saved.theme=appearance;
         assert(saved.save());
-        GermesConfig loaded;loaded.load();assert(loaded.theme==appearance);
-        assert(loaded.themeColors[0]==saved.themeColors[0]);
-        assert(loaded.themeColors[1]==saved.themeColors[1]);
+        HorizonConfig loaded;loaded.load();assert(loaded.theme==appearance);
     }
     PortduinoFS=fs::FS{};
-    GermesConfig initial; initial.resetToDefaults(); initial.setPin("1234");
+    HorizonConfig initial; initial.resetToDefaults(); initial.setPin("1234");
     initial.setUserPin("5678"); initial.lockEnabled=true;
     assert(initial.save());
-    const std::string original=*PortduinoFS.files.at("/germes.cfg");
+    const std::string original=*PortduinoFS.files.at("/horizon.cfg");
     initial.brightness=99; assert(initial.save());
-    const size_t wanted=PortduinoFS.files.at("/germes.cfg")->size();
+    const size_t wanted=PortduinoFS.files.at("/horizon.cfg")->size();
+    for(size_t n=0;n<original.size();++n) {
+        PortduinoFS.seed("/horizon.cfg",original.substr(0,n));
+        HorizonConfig damaged; damaged.load();
+        assert(damaged.loadFailed() && damaged.lockEnabled);
+        assert(!damaged.checkUnlockPin("0000") && !damaged.save());
+        assert(*PortduinoFS.files.at("/horizon.cfg")==original.substr(0,n));
+    }
+    auto damagedBytes=original;
+    damagedBytes[original.find("5678")]='9';
+    PortduinoFS.seed("/horizon.cfg",damagedBytes);
+    HorizonConfig corrupted; corrupted.load(); assert(corrupted.loadFailed());
+    PortduinoFS.seed("/horizon.cfg",original);
+    PortduinoFS.failReads.insert("/horizon.cfg");
+    corrupted.load(); assert(corrupted.loadFailed() && !corrupted.save());
+    PortduinoFS.failReads.clear();
+    corrupted.load(); assert(!corrupted.loadFailed() && corrupted.checkUnlockPin("5678"));
     for(size_t limit=0;limit<wanted;++limit) {
-        PortduinoFS=fs::FS{}; PortduinoFS.seed("/germes.cfg",original);
-        GermesConfig cfg; cfg.load(); cfg.brightness=99;
-        PortduinoFS.writeLimits["/germes.cfg.tmp"]=limit;
+        PortduinoFS=fs::FS{}; PortduinoFS.seed("/horizon.cfg",original);
+        HorizonConfig cfg; cfg.load(); cfg.brightness=99;
+        PortduinoFS.writeLimits["/horizon.cfg.tmp"]=limit;
         assert(!cfg.save() && cfg.saveFailed());
-        assert(*PortduinoFS.files.at("/germes.cfg")==original);
-        GermesConfig reboot; reboot.load();
+        assert(*PortduinoFS.files.at("/horizon.cfg")==original);
+        HorizonConfig reboot; reboot.load();
         assert(reboot.lockEnabled && reboot.checkPin("1234") && reboot.checkUnlockPin("5678"));
     }
     for(int fault=0;fault<3;++fault) {
-        PortduinoFS=fs::FS{}; PortduinoFS.seed("/germes.cfg",original);
-        GermesConfig cfg;cfg.load();cfg.brightness=99;
-        if(fault==0) PortduinoFS.failWriteOpen.insert("/germes.cfg.tmp");
-        if(fault==1) PortduinoFS.failReads.insert("/germes.cfg.tmp");
-        if(fault==2) PortduinoFS.failRename.insert("/germes.cfg.tmp");
+        PortduinoFS=fs::FS{}; PortduinoFS.seed("/horizon.cfg",original);
+        HorizonConfig cfg;cfg.load();cfg.brightness=99;
+        if(fault==0) PortduinoFS.failWriteOpen.insert("/horizon.cfg.tmp");
+        if(fault==1) PortduinoFS.failReads.insert("/horizon.cfg.tmp");
+        if(fault==2) PortduinoFS.failRename.insert("/horizon.cfg.tmp");
         assert(!cfg.save() && cfg.saveFailed());
-        assert(*PortduinoFS.files.at("/germes.cfg")==original);
+        assert(*PortduinoFS.files.at("/horizon.cfg")==original);
         PortduinoFS.failWriteOpen.clear();PortduinoFS.failReads.clear();PortduinoFS.failRename.clear();
         assert(cfg.save() && cfg.saveFailed()); // sticky warning
-        GermesConfig reboot;reboot.load();assert(reboot.brightness==99 && reboot.checkPin("1234"));
+        HorizonConfig reboot;reboot.load();assert(reboot.brightness==99 && reboot.checkPin("1234"));
     }
-    PortduinoFS=fs::FS{};GermesConfig cfg;cfg.resetToDefaults();assert(cfg.save());
-    auto before=*PortduinoFS.files.at("/germes.cfg");
+    PortduinoFS=fs::FS{};HorizonConfig cfg;cfg.resetToDefaults();assert(cfg.save());
+    cfg.profileSlot = 1;
+    cfg.profileCrc = 0xff00ff00u;
+    cfg.walletProfilePending = true;
+    cfg.walletProfileOwner = 0xfff00000u;
+    cfg.walletProfileBalance = INT64_MAX;
+    strcpy(cfg.walletProfileOperation, "0123456789abcdef0123456789abcdef");
+    assert(cfg.save());
+    HorizonConfig interrupted; interrupted.load();
+    assert(interrupted.profileSlot == 1 && interrupted.profileCrc == 0xff00ff00u);
+    assert(interrupted.walletProfilePending && interrupted.walletProfileOwner == cfg.walletProfileOwner);
+    assert(interrupted.walletProfileBalance == cfg.walletProfileBalance);
+    assert(!strcmp(interrupted.walletProfileOperation, cfg.walletProfileOperation));
+    interrupted.walletProfilePending = false;
+    assert(interrupted.save());
+    interrupted.load();
+    assert(!interrupted.walletProfilePending);
+    auto before=*PortduinoFS.files.at("/horizon.cfg");
     strcpy(cfg.callsign,"name\nlockEnabled=0");assert(!cfg.save());
-    assert(*PortduinoFS.files.at("/germes.cfg")==before);
-    assert(cfg.saveTime(1700000000,123));before=*PortduinoFS.files.at("/germes.time");
-    PortduinoFS.writeLimits["/germes.time.tmp"]=3;
-    assert(!cfg.saveTime(1800000000,321));assert(*PortduinoFS.files.at("/germes.time")==before);
+    assert(*PortduinoFS.files.at("/horizon.cfg")==before);
+    assert(cfg.saveTime(1700000000,123));before=*PortduinoFS.files.at("/horizon.time");
+    PortduinoFS.writeLimits["/horizon.time.tmp"]=3;
+    assert(!cfg.saveTime(1800000000,321));assert(*PortduinoFS.files.at("/horizon.time")==before);
     cfg.loadTime();assert(cfg.savedEpoch==1700000000 && cfg.savedMs==123);
 }
 '''
@@ -95,17 +190,40 @@ class ConfigSafeWrite(unittest.TestCase):
     def test_actual_config_and_time_writers(self):
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
-            (tmp / 'PortduinoFS.h').write_text(FS_STUB)
+            file_methods = """
+    void flush() {}
+    size_t write(const uint8_t *bytes, size_t n) {
+        if (!data) return 0;
+        const size_t count = n < writeLimit ? n : writeLimit;
+        data->append(reinterpret_cast<const char *>(bytes), count);
+        writeLimit -= count;
+        return count;
+    }
+"""
+            (tmp / 'PortduinoFS.h').write_text(FS_STUB.replace('    void close() {}', file_methods + '    void close() {}'))
+            sys.path.insert(0, str(ROOT / 'tools'))
+            from service_center.horizon_profiles import builtin_profiles
+            from service_center.profile_bundle import encode_dossier_bundle
+            horizon = next(profile for profile in builtin_profiles()
+                           if profile["profileId"] == "builtin.horizon")
+            bundle = encode_dossier_bundle(horizon)
+            dossier = horizon["dossier"]
+            dossier["rankOptions"].append({"id": "rank.warden", "legacyIndex": 10, "label": "Хранитель"})
+            dossier["groupOptions"][0] = {"id": "group.forest", "legacyIndex": 0, "label": "Лесные", "tag": "ЛЕС"}
+            dossier["defaults"]["groupId"] = "group.forest"
+            expanded = encode_dossier_bundle(horizon)
             (tmp / 'util').mkdir()
             (tmp / 'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n')
-            (tmp / 'main.cpp').write_text(HARNESS)
+            source = HARNESS.replace('PROFILE_VECTOR', ','.join(map(str, bundle)))
+            (tmp / 'main.cpp').write_text(source.replace('EXPANDED_VECTOR', ','.join(map(str, expanded))))
             binary = tmp / 'config'
             flags = ['-std=c++17', '-DARCH_PORTDUINO', '-Wall', '-Wextra', '-Werror']
-            if os.getenv('GERMES_CHAT_SANITIZE') == '1':
+            if os.getenv('HORIZON_CHAT_SANITIZE') == '1':
                 flags += ['-O1', '-g', '-fno-pie', '-no-pie', '-fsanitize=address,undefined']
             subprocess.run(['g++', *flags, '-I', str(tmp), '-I', str(ROOT / 'src'),
-                            str(ROOT / 'src/germes/GermesConfig.cpp'),
-                            str(ROOT / 'src/germes/GermesStrings.cpp'), str(tmp / 'main.cpp'),
+                            str(ROOT / 'src/horizon/HorizonConfig.cpp'),
+                            str(ROOT / 'src/horizon/HorizonProfileRuntime.cpp'),
+                            str(ROOT / 'src/horizon/HorizonStrings.cpp'), str(tmp / 'main.cpp'),
                             '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
@@ -113,7 +231,7 @@ class ConfigSafeWrite(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
             (tmp / 'main.cpp').write_text(r'''
-#include "germes/HzDossierBeaconGate.h"
+#include "horizon/HzDossierBeaconGate.h"
 #include <cassert>
 #include <cstdint>
 int main() {
@@ -144,9 +262,9 @@ int main() {
                             '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
-    def test_dossier_owner_change_is_confirmed_and_never_issues_second_reboot(self):
-        ui = (ROOT / 'src/germes/GermesSetupUI.cpp').read_text(encoding='utf-8')
-        start = ui.index('void GermesUI::saveDossier(void)')
+    def test_dossier_owner_change_is_saved_before_queueing(self):
+        ui = (ROOT / 'src/horizon/HorizonSetupUI.cpp').read_text(encoding='utf-8')
+        start = ui.index('void HorizonUI::saveDossier(void)')
         brace = ui.index('{', start)
         depth = 0
         end = None
@@ -161,20 +279,21 @@ int main() {
         self.assertIsNotNone(end, 'saveDossier block is not balanced')
         save = ui[start:end]
         self.assertLess(save.index('oldMeshLongName'), save.index('strcpy(cfg.charName'))
-        self.assertIn('oldMeshLongName != cfg.meshLongName()', save)
+        self.assertIn('oldMeshLongName != cfg.meshLongName(HorizonProfileRuntime::characterGroupTag())', save)
         self.assertIn('oldMeshShortName != cfg.meshShortName()', save)
-        self.assertLess(save.index('view->announceDossier()'), save.index('askConfirm('))
-        self.assertIn('if (!meshOwnerChanged)', save)
-        self.assertIn('view->applyOwnerFromDossier()', save)
+        self.assertIn('cfg.meshOwnerManaged |= meshOwnerChanged;', save)
+        self.assertLess(save.index('if (!cfg.save())'), save.index('view->syncDossierOwner()'))
+        self.assertIn('if (meshOwnerChanged)', save)
+        self.assertNotIn('askConfirm(', save)
         self.assertNotIn('view->rebootNode()', save)
 
-        view_h = (ROOT / 'src/germes/GermesView.h').read_text(encoding='utf-8')
-        view_cpp = (ROOT / 'src/germes/GermesView.cpp').read_text(encoding='utf-8')
+        view_h = (ROOT / 'src/horizon/HorizonView.h').read_text(encoding='utf-8')
+        view_cpp = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding='utf-8')
         self.assertIn('bool applyOwnerFromDossier(void);', view_h)
         self.assertIn('void flushDossierBeacon(uint32_t nowMs);', view_h)
         self.assertIn('if (dossierBeaconGate.pending())', view_cpp)
         self.assertIn('dossierBeaconGate.noteAttempt(nowMs, accepted);', view_cpp)
-        announce_start = view_cpp.index('void GermesView::announceDossier(void)')
+        announce_start = view_cpp.index('void HorizonView::announceDossier(void)')
         announce = view_cpp[announce_start:view_cpp.index('\n}', announce_start) + 2]
         self.assertIn('dossierBeaconGate.request();', announce)
         self.assertIn('flushDossierBeacon(millis());', announce)

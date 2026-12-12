@@ -1,7 +1,7 @@
 # PlatformIO pre-script: счётчики UART-трафика панель<-радио для диагностики.
 # Патчит ИСХОДНИКИ device-ui в libdeps: байты в UARTClient::receive,
 # валидные кадры в SerialClient::handlePacketReceived. Сами счётчики живут
-# в Germes (GermesView.cpp), здесь только инкремент через block-scope
+# в Horizon (HorizonView.cpp), здесь только инкремент через block-scope
 # extern - никаких заголовков править не надо. Идемпотентно. Fail-open:
 # если якоря не найдены (обновление device-ui) - предупреждение в лог,
 # сборка продолжается, счётчики останутся нулями.
@@ -22,21 +22,21 @@ PATCHES = [
 
 libdeps = env.subst(os.path.join("$PROJECT_LIBDEPS_DIR", "$PIOENV"))
 if not glob.glob(os.path.join(libdeps, "*")):
-    print("Germes: WARNING: libdeps empty, uart monitor not patched")
+    print("Horizon: WARNING: libdeps empty, uart monitor not patched")
 for sub, anchor, inject, marker in PATCHES:
     cands = glob.glob(os.path.join(libdeps, "*", sub))
     if not cands:
-        print(f"Germes: WARNING: {sub} not found in libdeps, uart monitor partial")
+        print(f"Horizon: WARNING: {sub} not found in libdeps, uart monitor partial")
         continue
     for path in cands:
         with open(path, encoding="utf-8") as f:
             s = f.read()
         if marker in s:
-            print(f"Germes: uart monitor already in {path}")
+            print(f"Horizon: uart monitor already in {path}")
         elif anchor in s:
             s = s.replace(anchor, anchor + inject, 1)
             with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write(s)
-            print(f"Germes: uart monitor patched {path}")
+            print(f"Horizon: uart monitor patched {path}")
         else:
-            print(f"Germes: WARNING: anchor not found in {path}, uart monitor skipped")
+            print(f"Horizon: WARNING: anchor not found in {path}, uart monitor skipped")

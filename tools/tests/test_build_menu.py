@@ -49,7 +49,7 @@ class BuildMenuTests(unittest.TestCase):
         }
         for answer, (panels, package_args) in options.items():
             with self.subTest(answer=answer):
-                # The interactive choice must override a different GERMES_ENV.
+                # The interactive choice must override a different HORIZON_ENV.
                 code, trace, output, calls = run_build(
                     ["--choose"], [answer], default_env=build.ENVS["50"])
                 self.assertEqual(code, 0)
@@ -131,7 +131,7 @@ class BuildMenuTests(unittest.TestCase):
                 self.assertIn(f"package.bat --panel {panel}", output)
 
     def test_dormant_7_inch_environment_is_rejected_before_build(self):
-        code, trace, output, calls = run_build([], default_env="elecrow-adv-70-germes")
+        code, trace, output, calls = run_build([], default_env="elecrow-adv-70-horizon")
         self.assertEqual(code, 1)
         self.assertEqual(trace, [])
         self.assertEqual(calls, 0)

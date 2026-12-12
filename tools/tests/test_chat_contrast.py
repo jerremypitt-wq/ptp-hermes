@@ -19,7 +19,7 @@ def contrast(a, b):
 
 class ChatContrast(unittest.TestCase):
     def test_all_palettes(self):
-        theme = (ROOT / "src/germes/GermesTheme.cpp").read_text(encoding="utf-8")
+        theme = (ROOT / "src/horizon/HorizonTheme.cpp").read_text(encoding="utf-8")
         blocks = re.findall(r"\{(\.bg = .*?)\},", theme, re.S)
         self.assertEqual(len(blocks), 5)
         for index, block in enumerate(blocks):
@@ -33,9 +33,9 @@ class ChatContrast(unittest.TestCase):
                                            ("textDim", "headerBg"), ("textDim", "outgoing")):
                 with self.subTest(palette=index, foreground=foreground, background=background):
                     self.assertGreaterEqual(contrast(colors[foreground], colors[background]), 4.5)
-        chat = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
-        start = chat.index("void GermesUI::appendChatBubble(")
-        end = chat.index("void GermesUI::cbMapChatLink(", start)
+        chat = (ROOT / "src/horizon/HorizonChatUI.cpp").read_text(encoding="utf-8")
+        start = chat.index("void HorizonUI::appendChatBubble(")
+        end = chat.index("void HorizonUI::cbMapChatLink(", start)
         bubble = chat[start:end]
         self.assertIn("gmColor(failed ? p.dangerText : p.text)", bubble)
         self.assertIn("lv_color_t mg = fg;", bubble)
@@ -43,31 +43,31 @@ class ChatContrast(unittest.TestCase):
         self.assertIn("lv_obj_set_style_text_color(body, fg", bubble)
 
     def test_tablet_channel_chat_uses_two_pane_navigation(self):
-        chat = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
-        start = chat.index("int16_t GermesUI::chatPaneX(void) const")
-        end = chat.index("void GermesUI::buildChat(void)", start)
+        chat = (ROOT / "src/horizon/HorizonChatUI.cpp").read_text(encoding="utf-8")
+        start = chat.index("int16_t HorizonUI::chatPaneX(void) const")
+        end = chat.index("void HorizonUI::buildChat(void)", start)
         pane = chat[start:end]
-        self.assertIn("return GermesBoard::ui().twoPane ? GermesBoard::ui().paneSplit : 0;", pane)
+        self.assertIn("return HorizonBoard::ui().twoPane ? HorizonBoard::ui().paneSplit : 0;", pane)
         self.assertIn("if (chatPaneX() > 0)", chat)
         self.assertIn("buildChatNav(top);", chat)
-        board = (ROOT / "src/germes/GermesBoard.cpp").read_text(encoding="utf-8")
+        board = (ROOT / "src/horizon/HorizonBoard.cpp").read_text(encoding="utf-8")
         self.assertIn("m.twoPane = (w > h)", board)
         self.assertIn("m.paneSplit = (int16_t)(w * 30 / 100)", board)
 
     def test_tactical_settings_wiring_and_memory_budget(self):
-        setup = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
-        sound = setup.split("void GermesUI::cbSoundSet(", 1)[1].split("void GermesUI::cbSoundTest(", 1)[0]
+        setup = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
+        sound = setup.split("void HorizonUI::cbSoundSet(", 1)[1].split("void HorizonUI::cbSoundTest(", 1)[0]
         self.assertNotIn("settingsOpen(SetSel::SOUND)", sound)
         self.assertNotIn("buildSetSound()", sound)
         self.assertIn("lv_obj_add_event_cb(setTheme, cbThemeChanged, LV_EVENT_VALUE_CHANGED", setup)
-        display = setup.split("void GermesUI::buildSetDisplay(",1)[1].split("void GermesUI::cbBrightness(",1)[0]
+        display = setup.split("void HorizonUI::buildSetDisplay(",1)[1].split("void HorizonUI::cbBrightness(",1)[0]
         self.assertNotIn('"Применить"', display)
         self.assertIn('cbSetApplyDisplay, LV_EVENT_RELEASED', display)
-        apply = setup.split("void GermesUI::cbSetApplyDisplay(",1)[1].split("// ---------------- настройки: батарея",1)[0]
+        apply = setup.split("void HorizonUI::cbSetApplyDisplay(",1)[1].split("// ---------------- настройки: батарея",1)[0]
         self.assertNotIn('showSettings()', apply)
         self.assertNotIn('setBrightness(', apply)
         self.assertNotIn('lv_label_set_text(bl, "< Назад")', setup)
-        fw = (ROOT / "fw/germes_envs.ini").read_text(encoding="utf-8")
+        fw = (ROOT / "fw/horizon_envs.ini").read_text(encoding="utf-8")
         self.assertEqual(fw.count("-D RAM_SIZE=3072"), 1)
         self.assertEqual(fw.count("-D RAM_SIZE=2048"), 1)
         standalone = (ROOT / "platformio.ini").read_text(encoding="utf-8")
@@ -75,18 +75,18 @@ class ChatContrast(unittest.TestCase):
         self.assertNotIn("-D RAM_SIZE=6144", standalone)
 
     def test_vector_buttons_and_terminal_variants(self):
-        theme = (ROOT / "src/germes/GermesTheme.cpp").read_text()
-        header = (ROOT / "src/germes/GermesTheme.h").read_text()
+        theme = (ROOT / "src/horizon/HorizonTheme.cpp").read_text()
+        header = (ROOT / "src/horizon/HorizonTheme.h").read_text()
         self.assertNotIn("return isMatrix() ?", header)
         self.assertNotIn("isMatrix() ? 0 :", theme)
-        setup = (ROOT / "src/germes/GermesSetupUI.cpp").read_text()
-        self.assertIn("GermesTheme::icon(edit, GermesIcon::Edit, 24, p.accentText)", setup)
+        setup = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text()
+        self.assertIn("HorizonTheme::icon(edit, HorizonIcon::Edit, 24, p.accentText)", setup)
         self.assertNotIn("lv_label_set_text(el, kGlyphSettings)", setup)
-        chat = (ROOT / "src/germes/GermesChatUI.cpp").read_text()
-        self.assertIn("GermesTheme::icon(clr, GermesIcon::Trash, 24, p.dangerFg)", chat)
-        ui = (ROOT / "src/germes/GermesUI.cpp").read_text()
-        confirm = ui.split("void GermesUI::askConfirm", 1)[1].split("void GermesUI::cbConfirmOk", 1)[0]
-        self.assertIn("GermesTheme::styleAttentionButton(ok)", confirm)
+        chat = (ROOT / "src/horizon/HorizonChatUI.cpp").read_text()
+        self.assertIn("HorizonTheme::icon(clr, HorizonIcon::Trash, 24, p.dangerFg)", chat)
+        ui = (ROOT / "src/horizon/HorizonUI.cpp").read_text()
+        confirm = ui.split("void HorizonUI::askConfirm", 1)[1].split("void HorizonUI::cbConfirmOk", 1)[0]
+        self.assertIn("HorizonTheme::styleAttentionButton(ok)", confirm)
 
 
 if __name__ == "__main__":

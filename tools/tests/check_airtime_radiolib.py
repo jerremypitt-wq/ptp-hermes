@@ -38,7 +38,7 @@ def main():
     body = body[:-len("    }\n")]
 
     harness = r'''
-#include "germes/HzLoRaAirtime.h"
+#include "horizon/HzLoRaAirtime.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -91,11 +91,11 @@ int main() {
         source.write_text(harness, encoding="utf-8")
         flags = ["-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-Werror", "-O1"]
         env = os.environ.copy()
-        if env.get("GERMES_RADIO_SANITIZE") == "1":
+        if env.get("HORIZON_RADIO_SANITIZE") == "1":
             flags += ["-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
             env["ASAN_OPTIONS"] = "detect_leaks=1:halt_on_error=1"
             env["UBSAN_OPTIONS"] = "halt_on_error=1"
-        result = subprocess.run([cxx, *flags, "-I", str(ROOT / "src"), str(ROOT / "src/germes/HzLoRaAirtime.cpp"),
+        result = subprocess.run([cxx, *flags, "-I", str(ROOT / "src"), str(ROOT / "src/horizon/HzLoRaAirtime.cpp"),
                                  str(source), "-o", str(binary)], capture_output=True, text=True)
         if result.returncode:
             raise SystemExit(result.stdout + result.stderr)

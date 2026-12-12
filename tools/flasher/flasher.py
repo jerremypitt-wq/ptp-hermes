@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""GermesFlasher - полевая прошивка ПДА «Гермес» (ESP32-S3) без VSCode и интернета.
+"""HorizonFlasher - полевая прошивка ПДА «Горизонт» (ESP32-S3) без VSCode и интернета.
 
 В поле рядом с программой лежит папка пакета прошивки (flash.json + .bin,
 готовится дома через make_package.py), плата подключена к своему USB-разъёму прошивки кабелем с данными.
 Запуск - дальше всё само: порт определяется автоматически, прошивка льётся
 по манифесту. Сборка одного .exe для поля: build_exe.bat.
 """
+import re
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import PurePosixPath, PureWindowsPath
 import sys
 import tempfile
+import time
 
 from partition_table import BLOCK, find_data_partition, read_partition_table
 
-APP = "GermesFlasher"
+APP = "HorizonFlasher"
 MANIFEST = "flash.json"
 # Диагонали, под которые собираются разные образы (см. tools/build/build.py).
 # Образ 3.5" (SPI-панель) не работает на 5"/7" (RGB) и наоборот, поэтому
@@ -40,7 +43,8 @@ VID_CH340 = 0x1A86  # USB-UART (в т.ч. CH340K на Advance 5") — подде
 VID_CP210X = 0x10C4
 VID_ESP_JTAG = 0x303A  # встроенный USB ESP32-S3; не обязательный VID платы
 # VID — эвристика выбора, а не доказательство модели платы/разъёма.
-VID_PREFERRED = (VID_ESP_JTAG, VID_CH340, VID_CP210X)
+VID_USB_UART = (VID_CH340, VID_CP210X)
+VID_PREFERRED = (VID_ESP_JTAG, *VID_USB_UART)
 HINT_USB = ("подсказка: USB-UART CH340/CP210x и встроенный USB ESP32-S3 поддерживают прошивку; "
             "на Advance 5\" используется USB-C платы, порт CH340 допустим")
 PREFLIGHT_BAUD = 115200  # маленькую таблицу читаем надёжно, независимо от write baud
@@ -55,12 +59,12 @@ HINT_BUSY = ("порт занят другой программой: закро�
 
 def fail_text(lead, code, err, buttonless=False):
     """Diagnose esptool failures; never tell an already provisioned J2 device to press buttons."""
-    msg = f"{lead}: {err or f'esptool код {code}'}. "
+    reason = err.rstrip(". ") if err else f"esptool код {code}"
+    msg = f"{lead}: {reason}. "
     low = (err or "").lower()
     if any(p in low for p in CONNECT_PATTERNS):
         if buttonless:
-            msg += ("ПДА уже переведено в ROM Download Mode по USB OTG J2. "
-                    "Проверь кабель, порт и соединение; BOOT/RESET не нужны. ")
+            msg += ("ПДА подтвердил переход в загрузчик. Проверь кабель, порт и соединение. ")
         else:
             msg += HINT_DANCE
     elif any(p in low for p in BUSY_PATTERNS):
@@ -342,7 +346,18 @@ def _fatal_line(text):
     return None
 
 
-def run_esptool(argv):
+def _verified_write_lost_port_during_reset(argv, output, error):
+    """Recognize Windows USB re-enumeration after all image hashes verified."""
+    if "write-flash" not in argv or "Cannot configure port" not in str(error) or ", 433)" not in str(error):
+        return False
+    if "Hard resetting with a watchdog" not in output:
+        return False
+    images = sum(bool(re.fullmatch(r"0x[0-9a-fA-F]+", value))
+                 for value in argv[argv.index("write-flash") + 1:])
+    return images > 0 and output.count("Hash of data verified.") == images
+
+
+def run_esptool(argv, esp=None):
     try:
         import esptool
     except ImportError:
@@ -351,7 +366,10 @@ def run_esptool(argv):
     old_out, old_err = sys.stdout, sys.stderr
     sys.stdout, sys.stderr = tee_out, tee_err
     try:
-        esptool.main(argv)
+        if esp is None:
+            esptool.main(argv)
+        else:
+            esptool.main(argv, esp=esp)
     except SystemExit as e:
         code = e.code
         code = 0 if code in (None, 0) else int(code)
@@ -360,6 +378,10 @@ def run_esptool(argv):
         out = "".join(tee_out.buf) + "".join(tee_err.buf)
         return code, _fatal_line(out) or f"esptool завершён с кодом {code}"
     except Exception as e:
+        output = "".join(tee_out.buf) + "".join(tee_err.buf)
+        if _verified_write_lost_port_during_reset(argv, output, e):
+            print("Все образы проверены. USB-порт отключился во время перезапуска ПДА.")
+            return 0, None
         return None, f"esptool: {e}"
     finally:
         sys.stdout, sys.stderr = old_out, old_err
@@ -502,6 +524,38 @@ def validate_layout_images(parts):
         raise ValueError("для записи разметки нужны bootloader.bin и partitions.bin")
 
 
+def read_device_table(base, path, execute, port, panel, preentered_download, port_vid):
+    """Retry reads only on the same confirmed transport, never a write."""
+    read_command = base + ["read-flash", "0x8000", "0x1000", path]
+    confirmed = preentered_download and port_vid in VID_PREFERRED
+    link = "USB-C (CH340K)" if panel == "50" else "USB J2"
+    for attempt in range(3):
+        if attempt:
+            print(f"{link}: повтор чтения таблицы {attempt + 1}/3 на {port}.")
+            time.sleep(0.25 * attempt)
+            if os.path.exists(path):
+                os.unlink(path)
+        code, err = execute(read_command)
+        if err or code != 0:
+            reason = str(err).casefold()
+            if confirmed and attempt < 2 and any(token in reason for token in
+                    ("write timeout", "read timeout", "expected 0x1000", "incomplete", "short read",
+                     "digest mismatch", "expected digest", "read more than expected")):
+                continue
+            raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err,
+                                         buttonless=preentered_download) +
+                               f" Проверьте подключение {link}. Не включайте стирание для обхода проверки.")
+        try:
+            size = os.path.getsize(path)
+            if size != BLOCK:
+                raise ValueError(f"таблица разделов прочитана не полностью ({size:#x} из {BLOCK:#x})")
+            return read_partition_table(path)
+        except (OSError, ValueError) as error:
+            if not confirmed or attempt == 2:
+                raise ValueError(f"{link}: {error}; запись запрещена") from error
+            print(error)
+
+
 def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False,
                      port_vid=None, preentered_download=False, transport_class=None):
     """Preflight before any erase/write; return whether ESP is left in download mode.
@@ -524,7 +578,7 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     m["_reset_modes"] = (("no-reset", "watchdog-reset") if preentered_download
                          else reset_modes_for_port(port, vid_hint=port_vid))
     if preentered_download:
-        print("ПДА переведён в ROM Download Mode командой через USB J2; повторный reset не выполняется.")
+        print("Переход в загрузчик уже выполнен; повторный сброс пропускается.")
 
     if erase_all:
         if skip_fs:
@@ -549,15 +603,9 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
           f"--after {base[base.index('--after') + 1]}")
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
         path = os.path.join(tmp, "device-partitions.bin")
-        code, err = execute(base + ["read-flash", "0x8000", "0x1000", path])
-        if err or code != 0:
-            raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err,
-                                 buttonless=preentered_download) +
-                               " Не включайте стирание для обхода этой проверки. Если на плате установлена старая версия без USB-сервисного обработчика, для первого обновления потребуется один раз войти в ROM Download Mode через BOOT/RESET. После установки новой версии повторные обновления выполняются без кнопок через USB J2.")
+        device_entries = read_device_table(base, path, execute, port, m.get("panel"),
+                                           preentered_download, port_vid)
         try:
-            if os.path.getsize(path) != BLOCK:
-                raise ValueError("таблица разделов прочитана не полностью")
-            device_entries = read_partition_table(path)
             device_fs = find_data_partition(device_entries)
             if any(offset + size > 0x1000000 for offset, size, *_ in device_entries):
                 raise ValueError("раздел на ПДА выходит за границы flash 16 МБ")
@@ -591,7 +639,7 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     return True
 
 
-def build_write_argv(m, port, baud, skip_fs, write_layout=False, initial_no_reset=False):
+def build_write_argv(m, port, baud, skip_fs, write_layout=False, initial_no_reset=False, *, erase_all=False):
     base = global_argv(m, port, baud)
     if initial_no_reset:
         base[base.index("--before") + 1] = "no-reset"
@@ -604,6 +652,10 @@ def build_write_argv(m, port, baud, skip_fs, write_layout=False, initial_no_rese
         "--flash-freq", str(m.get("flash_freq", "80m")),
         "--flash-size", str(m.get("flash_size", "16MB")),
     ]
+    if erase_all:
+        if skip_fs or not write_layout:
+            raise ValueError("Полное стирание требует записи загрузчика, разметки и LittleFS.")
+        argv.append("--erase-all")
     for p in m["parts"]:
         name = os.path.basename(p["file"]).lower()
         if skip_fs and p["tag"] == "fs":
@@ -614,6 +666,59 @@ def build_write_argv(m, port, baud, skip_fs, write_layout=False, initial_no_rese
             continue
         argv += [hex(p["offset"]), p["file"]]
     return argv
+
+
+class PreflightRejected(RuntimeError):
+    """Firmware write has not started. The serial session closes before GUI probing."""
+
+
+def program_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False, *,
+                     port_vid=None, preentered_download=False, writing=None):
+    from device_transport import EspToolTransport
+
+    uart_board = m.get("panel") == "50"
+    api = sys.modules[__name__]
+    with ExitStack() as stack:
+        transport = None
+
+        def preflight_transport(api, manifest, selected_port, read_baud, vid):
+            nonlocal transport
+            if not uart_board:
+                return EspToolTransport(api, manifest, selected_port, read_baud, vid)
+            transport = stack.enter_context(EspToolTransport(
+                api, manifest, selected_port, read_baud, vid, keep_uart_session=True,
+            ).session())
+            return transport
+
+        try:
+            initial_no_reset = prepare_firmware(
+                m, port, baud, skip_fs, write_layout, erase_all, port_vid=port_vid,
+                preentered_download=preentered_download, transport_class=preflight_transport,
+            )
+            if transport is not None:
+                transport.select_write_baud(baud)
+        except (RuntimeError, ValueError, OSError) as error:
+            if transport is not None and transport.can_restart():
+                try:
+                    transport.restart_without_write()
+                except Exception as reset_error:
+                    print(f"Не удалось перезапустить ПДА: {reset_error}")
+            if preentered_download:
+                raise PreflightRejected(str(error)) from error
+            raise
+        if writing:
+            writing()
+        argv = build_write_argv(m, port, baud, skip_fs, write_layout, initial_no_reset, erase_all=erase_all)
+        if transport is None and uart_board:
+            transport = stack.enter_context(EspToolTransport(
+                api, m, port, baud, port_vid, keep_uart_session=True,
+            ).session())
+        if transport is None:
+            return run_esptool(argv)
+        # Raise on a failed write inside the session so it closes without
+        # resetting into an unverified application.
+        transport.run_checked(argv, "Запись прошивки")
+        return 0, None
 
 
 def pause_if_needed(args):
@@ -628,7 +733,7 @@ def pause_if_needed(args):
 def main(argv=None):
     win_console_utf8()
     ap = argparse.ArgumentParser(
-        prog=APP, description="Полевая прошивка ПДА «Гермес» через USB платы, без VSCode и интернета."
+        prog=APP, description="Полевая прошивка ПДА «Горизонт» через USB платы, без VSCode и интернета."
     )
     ap.add_argument("--package", help="папка пакета прошивки (по умолчанию - автопоиск рядом)")
     ap.add_argument("--port", help="COM-порт (по умолчанию - автоопределение)")
@@ -643,6 +748,8 @@ def main(argv=None):
                     help="ОПАСНО: переписать загрузчик и таблицу разделов (для восстановления/смены разметки)")
     ap.add_argument("--erase-all", action="store_true",
                     help="стереть весь чип перед записью (только чистая/восстанавливаемая плата)")
+    ap.add_argument("--manual-boot", action="store_true",
+                    help="ПДА уже переведён в ROM через BOOT+RESET")
     ap.add_argument("--no-pause", action="store_true", help="не ждать Enter в конце (для скриптов)")
     args = ap.parse_args(argv)
 
@@ -657,7 +764,7 @@ def main(argv=None):
             print(f"  {describe(p)}")
         return 0
 
-    print(f"{APP}: прошивка ПДА «Гермес»")
+    print(f"{APP}: прошивка ПДА «Горизонт»")
     pkgdir, err = find_package(args.package)
     if err:
         print(f"ОШИБКА: {err}")
@@ -704,34 +811,29 @@ def main(argv=None):
         print(f"  {p['offset']:#08x}  {os.path.basename(p['file'])}{tag}")
 
     try:
-        initial_no_reset = prepare_firmware(
-            m, port, baud, not args.write_fs, args.write_layout, args.erase_all
+        entered = args.manual_boot
+        if m.get("panel") == "50" and not entered:
+            tools_folder = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            if tools_folder not in sys.path:
+                sys.path.insert(0, tools_folder)
+            from service_center.device_service import enter_uart_download
+
+            entered = enter_uart_download(port, "50")
+        code, err = program_firmware(
+            m, port, baud, not args.write_fs, args.write_layout, args.erase_all,
+            preentered_download=entered, writing=lambda: print("Записываю прошивку…"),
         )
     except (OSError, ValueError, RuntimeError) as e:
         print(f"ОШИБКА: {e}")
         pause_if_needed(args)
         return 1
 
-    if args.erase_all:
-        print("Стираю весь чип...")
-        code, err = run_esptool(global_argv(m, port, baud, after="no-reset") + ["erase-flash"])
-        if err or code != 0:
-            print(f"ОШИБКА: стирание не удалось: {err or f'esptool код {code}'}")
-            pause_if_needed(args)
-            return 1
-        # erase-flash deliberately leaves the chip in ROM download mode.
-        initial_no_reset = True
-
-    print("Записываю прошивку...")
-    code, err = run_esptool(build_write_argv(
-        m, port, baud, not args.write_fs, args.write_layout, initial_no_reset
-    ))
     if err or code != 0:
         print(f"ОШИБКА: запись не удалась: {err or f'esptool код {code}'}")
         print("Подсказки: другой кабель/порт USB, --baud 460800, зажать BOOT на время старта.")
         pause_if_needed(args)
         return 1
-    print("ГОТОВО: прошивка записана, устройство перезапущено.")
+    print("ГОТОВО: прошивка записана. Проверь запуск устройства.")
     pause_if_needed(args)
     return 0
 

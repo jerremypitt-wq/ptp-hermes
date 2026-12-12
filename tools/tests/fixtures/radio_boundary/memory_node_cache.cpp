@@ -1,6 +1,6 @@
 // Самостоятельный host-тест оперативного кэша. Это не радиостек, не ФС и не
 // подтверждение сетевой ёмкости/криптографии. Используются реальные классы.
-#include "germes/HzMemoryNodeCache.h"
+#include "horizon/HzMemoryNodeCache.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -171,7 +171,7 @@ static void testValidationIsTransactional()
 
     // UTF-8 передаётся побайтно без усечения; это не проверка корректности
     // произвольного текста и не обещание формата будущего радиопротокола.
-    const char utf8[] = "Гермес";
+    const char utf8[] = "Горизонт";
     bad = original; bad.user.longName = {utf8, sizeof(utf8) - 1}; bad.user.hardwareModel = 0;
     assert(cache.upsertNode(bad, 1, 10, nullptr, nullptr) == HzNodeWriteResult::Updated);
     assert(cache.findNode(10, out) && out.hasContactName && std::strcmp(out.longName, utf8) == 0);

@@ -1,0 +1,76 @@
+"""Authenticated offline backups. No serial ports or user data."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "audit"))
+import protect_backup as backup
+from cryptography.exceptions import InvalidTag
+
+
+class Backup(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.raw = self.root / "source.bin"
+        self.data = b"synthetic-private-content" + bytes(range(256))*64
+        self.raw.write_bytes(self.data)
+        self.sealed = self.root / "first.hzb"
+        self.new = self.root / "second.hzb"
+        self.out = self.root / "recovery.bin"
+        self.one = "тестовая фраза номер один"
+        self.two = "тестовая фраза номер два"
+
+    def test_roundtrip_and_rotation(self):
+        backup.process("seal", self.raw, self.sealed, self.one)
+        original = self.sealed.read_bytes()
+        self.assertNotIn(self.data[:24], original)
+        backup.process("check", self.sealed, None, self.one)
+        backup.process("rekey", self.sealed, self.new, self.one, self.two)
+        with self.assertRaises(InvalidTag):
+            backup.process("restore", self.new, self.out, self.one)
+        self.assertFalse(self.out.exists())
+        backup.process("restore", self.new, self.out, self.two)
+        self.assertEqual(self.data, self.out.read_bytes())
+        self.assertEqual(self.data, self.raw.read_bytes())
+        self.assertEqual(original, self.sealed.read_bytes())
+        self.assertNotEqual(original[9:37], self.new.read_bytes()[9:37])
+
+    def test_tampering_and_truncation(self):
+        blob = backup._seal(self.data, self.one)
+        self.assertNotEqual(blob[9:37], backup._seal(self.data, self.one)[9:37])
+        variants = [blob[:4], blob[:-1], blob+b"x"]
+        for pos in (4, 8, 9, 25, backup.HEADER.size, len(blob)-1):
+            variants.append(blob[:pos] + bytes([blob[pos] ^ 1]) + blob[pos+1:])
+        for damaged in variants:
+            self.sealed.write_bytes(damaged)
+            with self.assertRaises((InvalidTag, ValueError)):
+                backup.process("restore", self.sealed, self.out, self.one)
+            self.assertFalse(self.out.exists())
+
+    def test_fail_closed(self):
+        for phrase in ("1234", "1"*24, " " * 22, "short"):
+            with self.assertRaises(ValueError):
+                backup.process("seal", self.raw, self.sealed, phrase)
+        with self.assertRaises(FileExistsError):
+            backup.process("seal", self.raw, self.raw, self.one)
+        with patch.object(backup, "LIMIT", 100), self.assertRaises(ValueError):
+            backup.process("seal", self.raw, self.sealed, self.one)
+        with patch.object(backup.os, "fsync", side_effect=OSError()), self.assertRaises(OSError):
+            backup.process("seal", self.raw, self.sealed, self.one)
+        self.assertEqual(list(self.root.iterdir()), [self.raw])
+        self.assertEqual(self.raw.read_bytes(), self.data)
+
+    def test_secret_input(self):
+        with patch.object(sys.stdin, "isatty", return_value=False), self.assertRaises(ValueError):
+            backup._prompt(False)
+        with patch.object(sys.stdin, "isatty", return_value=True), \
+             patch.object(backup.getpass, "getpass", side_effect=[self.one, self.two]), self.assertRaises(ValueError):
+            backup._prompt(True)
+
+
+if __name__ == "__main__":
+    unittest.main()

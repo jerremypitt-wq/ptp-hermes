@@ -83,6 +83,7 @@ struct HorizonDossierInfo {
     bool hasStableKeys = false;
 };
 struct FakeStore {
+    bool lastRestored = false;
     std::vector<SavedMessage> messages;
     std::map<uint32_t, HorizonDossierInfo> dossiers;
     void addMessage(uint32_t from, uint32_t to, uint8_t ch, uint32_t ts, const char *text,
@@ -91,7 +92,8 @@ struct FakeStore {
         assert(request == 0);
         messages.push_back({from, to, ts, ch, status, text, unread, persist});
     }
-    void upsertDossierStable(uint32_t id, const char *callsign, const char *rankId, const char *groupId, uint32_t timestamp) {
+    void upsertDossierStable(uint32_t id, const char *callsign, const char *rankId, const char *groupId, uint32_t timestamp, bool restored) {
+        lastRestored = restored;
         auto &d = dossiers[id];
         d.callsign = callsign;
         d.rankId = rankId;
@@ -312,7 +314,7 @@ int main()
            view.store.findDossier(42)->groupId == "group.hermes.2" &&
            view.announcements == 1 && timestamp == 44);
     view.newMessage(42, all, 1, "GM:DOSSIER2:rank.3:group.hermes.9:0:Replay", timestamp, true);
-    assert(view.store.findDossier(42)->callsign == "Replay" && view.store.findDossier(42)->rankId == "rank.3" &&
+    assert(view.store.lastRestored && view.store.findDossier(42)->callsign == "Replay" && view.store.findDossier(42)->rankId == "rank.3" &&
            view.announcements == 1 && sound.played.size() == 2);
     // Unknown but syntactically valid IDs are preserved, not remapped to rank/group zero.
     view.newMessage(43, all, 1, "GM:DOSSIER2:rank.future:group.horizon.2:0:OtherProfile", timestamp);

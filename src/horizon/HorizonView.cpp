@@ -267,8 +267,11 @@ void HorizonView::init(IClientBase *client)
     // по собеседникам, а не в «чат с собой» (0 на первом запуске - не беда,
     // лог тогда пуст, а setMyNode позже всё равно переразложит).
     store.setMyNode(HorizonConfig::instance().meshNode);
+    const uint32_t archiveStart = millis();
     store.loadMessages(); // история с прошлого запуска: свой лог + штатный /messages
     // (в журнале есть и свои сообщения; кратные копии давит дедуп в addMessage)
+    ILOG_INFO("HZSTART archive ms=%u", unsigned(millis() - archiveStart));
+    (void)archiveStart;
     store.loadDossier();  // справочник досье (имена свои сразу, не «Meshtastic ****»)
     mapStore.loadAll();     // точки карты /gmmap
     ui = new HorizonUI(this);
@@ -875,6 +878,8 @@ void HorizonView::notifyDisconnected(const char *info)
 
 void HorizonView::notifyMessagesRestored(void)
 {
+    if (!store.flushRestoredDossiers())
+        ILOG_ERROR("Horizon: restored dossier save failed");
     MeshtasticView::notifyMessagesRestored();
     msgsDirty = true;
 }
@@ -1494,7 +1499,7 @@ void HorizonView::handleDossierBeacon(uint32_t from, const char *msg, bool canRe
         return;
 
     const bool known = store.findDossier(from) != nullptr;
-    store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime());
+    store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime(), !canReply);
     if (beacon.epoch > 1000000 && beacon.epoch > getActTime() &&
         (getActTime() < 1000000 || timeStale)) {
         setActTime(beacon.epoch);

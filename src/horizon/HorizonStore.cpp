@@ -7,6 +7,8 @@
 #include "horizon/HzDossierProfileMap.h"
 #include "util/ILog.h" // счётчик загрузки сообщений в лог
 #include <algorithm>
+#include <memory>
+#include <new>
 #include <string.h>
 
 #if defined(ARCH_PORTDUINO)
@@ -73,9 +75,52 @@ size_t encodeRecord(uint8_t *hdr, const HorizonMessage &m)
         memcpy(hdr + 17, m.text.data(), tn);
     return 17 + tn;
 }
+// Cold replay is sequential. Avoid two FS/VFS calls per record without
+// moving a full page onto the UI stack. Low heap uses the original reader.
+class HistoryReader {
+    static constexpr size_t capacity = 1024;
+    File &file;
+    std::unique_ptr<uint8_t[]> buffer;
+    size_t remaining, pos = 0, end = 0;
+  public:
+    HistoryReader(File &f, size_t total) : file(f),
+        buffer(total >= capacity ? new (std::nothrow) uint8_t[capacity] : nullptr), remaining(total) {}
+    size_t read(uint8_t *out, size_t count)
+    {
+        if (!buffer) return file.read(out, count);
+        size_t copied = 0;
+        while (copied < count) {
+            if (pos == end) {
+                if (!remaining) break;
+                const size_t request = remaining < capacity ? remaining : capacity;
+                end = file.read(buffer.get(), request);
+                pos = 0;
+                if (end > request) return copied;
+                // Keep the readable prefix but never retry past a short read.
+                remaining = end == request ? remaining - end : 0;
+                if (!end) break;
+            }
+            const size_t n = count - copied < end - pos ? count - copied : end - pos;
+            memcpy(out + copied, buffer.get() + pos, n);
+            copied += n;
+            pos += n;
+        }
+        return copied;
+    }
+};
+
+void orderRestored(HorizonConvo &c)
+{
+    if (!c.restoreHead) return;
+    auto &v = c.messages;
+    std::rotate(v.begin(), v.begin() + c.restoreHead, v.end());
+    c.restoreHead = 0;
+}
+
 // Bounded raw iterator: distinguish EOF (by size) from a failed read.
 // Preserve original bytes rather than re-encoding uncached archive records.
-bool readRecord(File &f, size_t total, size_t &offset, uint8_t *record, size_t &size)
+template <class Reader>
+bool readRecord(Reader &f, size_t total, size_t &offset, uint8_t *record, size_t &size)
 {
     if (offset > total || total - offset < 3 || f.read(record, 3) != 3 || record[0] != 'M')
         return false;
@@ -438,13 +483,18 @@ bool HorizonStore::loadHistory(bool onlyPeer, uint32_t peer)
         return true;
     }
     const size_t total = f.size();
+    HistoryReader reader(f, total);
+    // A cold pass visits each archive position exactly once. Replays into
+    // an existing cache must keep the original deduplication semantics.
+    bool cold = !onlyPeer && dms.empty();
+    for (const auto &c : chanConvos) cold = cold && c.messages.empty();
     size_t offset = 0;
     uint8_t record[3 + kMsgRecordMax];
     bool ok = true;
     while (offset < total) {
         const size_t position = offset;
         size_t size = 0;
-        if (!readRecord(f, total, offset, record, size)) {
+        if (!readRecord(reader, total, offset, record, size)) {
             ok = false;
             break;
         }
@@ -458,9 +508,43 @@ bool HorizonStore::loadHistory(bool onlyPeer, uint32_t peer)
         const size_t length = size - 17;
         memcpy(text, record + 17, length);
         text[length] = '\0';
-        addMessage(from, to, record[11], getU32(record + 12), text, false, status, 0, false, position);
+        const uint32_t time = getU32(record + 12);
+        if (cold) {
+            const bool broadcast = to == UINT32_MAX;
+            auto &c = broadcast ? channelConvo(record[11]) : dmConvo(from == myNode ? to : from);
+            auto &v = c.messages;
+            // Keep a rolling window while timestamps are ordered. Reuse
+            // the evicted string allocation and avoid shifting 60 objects.
+            if (v.empty() || time >= c.lastActivity) {
+                static_assert(kMaxPerConvo <= UINT8_MAX, "restore head overflow");
+                const bool full = v.size() == kMaxPerConvo;
+                if (!full) v.emplace_back();
+                auto &m = full ? v[c.restoreHead] : v.back();
+                if (full) c.restoreHead = (c.restoreHead + 1) % kMaxPerConvo;
+                m.from = from;
+                m.to = to;
+                m.ch = record[11];
+                m.time = time;
+                m.text = text;
+                m.outgoing = from == myNode;
+                m.sendStatus = status;
+                m.archiveOffset = position;
+                m.reqId = 0;
+                c.lastActivity = time;
+                ++c.rev;
+                if (!broadcast) ++dmRev;
+                continue;
+            }
+            // Clock correction: switch back to stable sorted insertion.
+            orderRestored(c);
+        }
+        addMessage(from, to, record[11], time, text, false, status, 0, false, position);
     }
     f.close();
+    if (cold) {
+        for (auto &c : chanConvos) orderRestored(c);
+        for (auto &c : dms) orderRestored(c);
+    }
     if (!ok) {
         messageSaveFailure = messageWritesBlocked = true;
         ILOG_ERROR("Horizon: history read failed; original retained, writes blocked");
@@ -584,11 +668,16 @@ std::vector<const HorizonConvo *> HorizonStore::dmList(void) const
 }
 
 void HorizonStore::upsertDossierStable(uint32_t node, const char *callsign, const char *rankId,
-                                      const char *groupId, uint32_t now)
+                                      const char *groupId, uint32_t now, bool restored)
 {
     if (!node || !callsign || !*callsign || !stableDossierKey(rankId) || !stableDossierKey(groupId))
         return;
     HorizonDossierInfo &d = dossierDir[node];
+    // Replayed beacons are historical, not a new sighting. Preserve the
+    // actual last-seen time and avoid rewriting the entire directory.
+    if (restored && d.hasStableKeys && !strcmp(d.callsign, callsign) &&
+        !strcmp(d.rankId, rankId) && !strcmp(d.groupId, groupId))
+        return;
     HorizonStrings::copyUtf8(d.callsign, sizeof(d.callsign), callsign);
     strncpy(d.rankId, rankId, sizeof(d.rankId) - 1);
     d.rankId[sizeof(d.rankId) - 1] = '\0';
@@ -609,7 +698,10 @@ void HorizonStore::upsertDossierStable(uint32_t node, const char *callsign, cons
         if (victim != dossierDir.end())
             dossierDir.erase(victim);
     }
-    if (!saveDossier())
+    // Controller log remains the recovery source until the end of replay.
+    // Live updates still commit immediately, including any pending changes.
+    dossierDirty = true;
+    if (!restored && !saveDossier())
         ILOG_ERROR("Horizon: dossier save failed");
 }
 
@@ -658,8 +750,10 @@ bool HorizonStore::saveDossier(void)
             return false;
         }
     }
-    if (msgFs.rename(kDosTemp, kDosPath))
+    if (msgFs.rename(kDosTemp, kDosPath)) {
+        dossierDirty = false;
         return true;
+    }
     msgFs.remove(kDosTemp);
     return false;
 }
@@ -793,6 +887,7 @@ bool HorizonStore::clearDossiers(void)
         return false;
     }
     dossierDir.clear();
+    dossierDirty = false;
     dossierReadFailed = false;
     return true;
 }

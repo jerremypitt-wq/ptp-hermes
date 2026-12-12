@@ -37,6 +37,7 @@ struct HorizonConvo {
     uint8_t ch = 0;       // для канала
     uint32_t peer = 0;    // для лички
     std::vector<HorizonMessage> messages;
+    uint8_t restoreHead = 0; // nonzero only during a synchronous cold replay
     uint32_t unread = 0;
     uint32_t lastActivity = 0;
     uint32_t rev = 0; // счётчик изменений (гвард перестроений UI)
@@ -114,8 +115,9 @@ class HorizonStore
 
     // Справочник досье (стабильные профильные ID): запомнить/найти по номеру узла.
     void upsertDossierStable(uint32_t node, const char *callsign, const char *rankId,
-                             const char *groupId, uint32_t now);
+                             const char *groupId, uint32_t now, bool restored = false);
     const HorizonDossierInfo *findDossier(uint32_t node) const;
+    bool flushRestoredDossiers() { return !dossierDirty || saveDossier(); }
     bool saveDossier(void); // справочник в /horizon.dos (зовётся из upsert)
     void loadDossier(void); // справочник из /horizon.dos (раз при старте)
 
@@ -150,6 +152,7 @@ class HorizonStore
     std::vector<HorizonConvo> dms;
     std::map<uint32_t, HorizonDossierInfo> dossierDir;
     bool dossierReadFailed = false;
+    bool dossierDirty = false;
 
     HorizonStore(const HorizonStore &) = delete;
     HorizonStore &operator=(const HorizonStore &) = delete;

@@ -72,6 +72,26 @@ VIEW_PATCHES = VIEW_PATCHES + (
 #endif'''),
 )
 
+PREVIOUS_REPLAY_PATCHES = VIEW_PATCHES
+VIEW_PATCHES += (
+    patch('''        if (configCompleted && !messagesRestored)
+            restoreTextMessages();
+        else {''', '''        if (configCompleted && !messagesRestored) {
+            // Horizon 13-02. Keep one log reader and original callback order.
+            // Yield between batches, also when a single FS operation is slow.
+            const uint32_t started = millis();
+            for (unsigned i = 0; i < 8 && !messagesRestored && configCompleted; ++i) {
+                restoreTextMessages();
+                if (uint32_t(millis() - started) >= 4u)
+                    break;
+            }
+        } else {'''),
+    patch('        view->notifyRestoreMessages(msgTotalSize * 100 / log.size());',
+          '''        const auto total = log.size();
+        if (total)
+            view->notifyRestoreMessages(uint64_t(msgTotalSize) * 100 / total);'''),
+)
+
 LOG_PATCHES = (
     patch('uint8_t bytes[messagePayloadSize];', 'uint8_t bytes[messagePayloadSize + 1]; // RAM terminator, not serialized'),
     patch('assert(_len < messagePayloadSize);', 'assert(_len <= messagePayloadSize);'),
@@ -132,7 +152,7 @@ def prepare(root, manager, revert=False):
     for digest in VIEW_HASHES:
         try:
             item = manager.prepare_managed(view, digest, VIEW_PATCHES, revert=revert,
-                                           previous=(PREVIOUS_DIAGNOSTIC_PATCHES, PREVIOUS_VIEW_PATCHES))
+                                           previous=(PREVIOUS_REPLAY_PATCHES, PREVIOUS_DIAGNOSTIC_PATCHES, PREVIOUS_VIEW_PATCHES))
             break
         except ValueError as exc:
             errors.append(str(exc))

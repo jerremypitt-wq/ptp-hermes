@@ -18,6 +18,47 @@ FIX = ROOT / 'tools/tests/fixtures/deviceui_text'
 
 
 class TextPatch(unittest.TestCase):
+    def test_replay_budget_and_completion(self):
+        branch = patch.VIEW_PATCHES[-2][1].decode()
+        source = """
+#include <cstdint>
+#include <cassert>
+uint32_t now, cost;
+uint32_t millis() { return now; }
+bool configCompleted=true, messagesRestored=false;
+unsigned reads=0, receives=0;
+void restoreTextMessages() {
+    assert(!messagesRestored);
+    now += cost;
+    if (++reads == 78) messagesRestored=true;
+}
+void tick() {
+""" + branch + """
+            ++receives;
+        }
+}
+int main() {
+    for (int i=0;i<10;++i) tick();
+    assert(reads==78 && messagesRestored && !receives);
+    tick();
+    assert(reads==78 && receives==1);
+    messagesRestored=false;
+    reads=0;
+    now=UINT32_MAX-1;
+    cost=2;
+    tick();
+    assert(reads==2);
+    cost=5;
+    tick();
+    assert(reads==3);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / 'boot'
+            subprocess.run([os.environ.get('CXX', 'g++'), '-std=c++11', '-x', 'c++', '-', '-o', str(exe)],
+                           input=source, text=True, check=True)
+            subprocess.run([str(exe)], check=True)
+
     def populate(self, root, flavor, crlf=False):
         source = gzip.decompress((ROOT / f'tools/tests/fixtures/meshtastic_pki/ViewController-{flavor}.cpp.gz').read_bytes())
         for path, content in [('source/graphics/common/ViewController.cpp', source),

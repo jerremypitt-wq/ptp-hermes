@@ -12,6 +12,12 @@ FIX = ROOT / 'tools/tests/fixtures/radio_boundary/persistence'
 
 class HistoryArchive(unittest.TestCase):
     def test_archive_independent_of_ram(self):
+        self.compile_and_run("history_archive.cpp")
+
+    def test_cold_start(self):
+        self.compile_and_run("history_boot.cpp")
+
+    def compile_and_run(self, fixture):
         cxx = shutil.which('g++')
         if not cxx:
             self.skipTest('g++ unavailable')
@@ -25,7 +31,7 @@ class HistoryArchive(unittest.TestCase):
             subprocess.run([cxx, *flags, '-I', str(FIX), '-I', str(ROOT / 'src'),
                             str(ROOT / 'src/horizon/HorizonStore.cpp'),
                             str(ROOT / 'src/horizon/HorizonStrings.cpp'),
-                            str(FIX / 'history_archive.cpp'), '-o', binary], check=True)
+                            str(FIX / fixture), '-o', binary], check=True)
             subprocess.run([binary], check=True)
 
 

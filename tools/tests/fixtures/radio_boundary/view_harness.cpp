@@ -1,5 +1,6 @@
 // Тестовый каркас для реальных методов HorizonView.cpp, вставляемых скриптом.
 #include "horizon/HzWalletPresence.h"
+#include "horizon/HzWalletKeyExchange.h"
 #include "horizon/IHzRadioTx.h"
 #include "horizon/HorizonMeshtasticRx.h"
 #include "horizon/HorizonTimeSync.h"

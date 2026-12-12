@@ -16,6 +16,8 @@ _EVENT = re.compile(
     r"|HZWP (tx|rx|ledger) t=([0-9]{1,10}) tag=([0-9a-f]{8}) "
     r"(?:type=([1-9]|10|11)(?: queued=([01]))?|result=([0-5]) reply=([01])))$"
 )
+_ARCHIVE = re.compile(r"(?:^|\s)HZSTART archive ms=([0-9]{1,10})$")
+_REPLAY = re.compile(r"(?:^|\s)\[DeviceUI\] restoring ([0-9]{1,10}) messages completed in ([0-9]{1,10})ms\.$")
 _KEY_REQUEST = re.compile(r"(?:^|\s)HZKEY request t=([0-9]{1,10}) queued=([01])$")
 _SGR = re.compile(r"\x1b\[[0-9;]{0,20}m")
 
@@ -23,6 +25,14 @@ _SGR = re.compile(r"\x1b\[[0-9;]{0,20}m")
 def _safe_events(log):
     for line in log.splitlines():
         clean = _SGR.sub("", line).rstrip()
+        archive = _ARCHIVE.search(clean)
+        if archive and int(archive[1]) <= 0xffffffff:
+            yield f"HZSTART archive ms={int(archive[1])}"
+            continue
+        replay = _REPLAY.search(clean)
+        if replay and max(int(replay[1]), int(replay[2])) <= 0xffffffff:
+            yield f"HZSTART replay records={int(replay[1])} ms={int(replay[2])}"
+            continue
         key_request = _KEY_REQUEST.search(clean)
         if key_request and int(key_request[1]) <= 0xffffffff:
             yield f"HZKEY request t={int(key_request[1])} queued={key_request[2]}"

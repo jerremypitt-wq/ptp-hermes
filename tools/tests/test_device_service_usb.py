@@ -264,6 +264,17 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertEqual(anonymous_summary({"version": "2.10.0\nPIN=123", "panel": "unknown"}, ""),
                          anonymous_summary(None, ""))
 
+    def test_anonymous_startup_timings(self):
+        from service_center.usb_diagnostics import anonymous_summary
+        valid = "INFO  | ??:??:?? 9 [DeviceUI] restoring 77 messages completed in 5378ms."
+        log = "\n".join(["private HZSTART archive ms=0", valid, valid+" secret", valid.replace("77", "4294967296"),
+                        "HZSTART archive ms=1 private", "HZSTART archive ms=-1", "HZSTART archive ms=4294967296"])
+        report = anonymous_summary(None, log)
+        self.assertEqual([x for x in report.splitlines() if x.startswith("HZ")],
+                         ["HZSTART archive ms=0", "HZSTART replay records=77 ms=5378"])
+        self.assertNotIn("private", report)
+        self.assertNotIn("secret", report)
+
     def test_safe_wallet_trace(self):
         from service_center.usb_diagnostics import anonymous_summary
         valid = ["HZBOOT t=32 ELF file SHA256: " + "ab"*32,

@@ -109,8 +109,8 @@ class HorizonStore
     bool clearConvo(HorizonConvo &c);
     bool clearAllDms(void);
     uint32_t maxDmTime(void) const; // макс. время в личках (метка для корзины)
-    void clearAll(void); // лички + каналы (память;persisted чистит контроллер)
-    void clearDossiers(void); // забыть чужие досье (память + файл)
+    bool clearAll(void); // файл истории, затем кэш
+    bool clearDossiers(void); // забыть чужие досье (память + файл)
 
     // Справочник досье (стабильные профильные ID): запомнить/найти по номеру узла.
     void upsertDossierStable(uint32_t node, const char *callsign, const char *rankId,

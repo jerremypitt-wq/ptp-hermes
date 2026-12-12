@@ -68,7 +68,7 @@ namespace fs {
 class FS {
   public:
     std::map<std::string, std::shared_ptr<std::string>> files;
-    std::set<std::string> failRenames;
+    std::set<std::string> failRenames, failRemoves;
     std::set<std::string> corruptOnRead;
     std::set<std::string> failOpenReads;
     std::set<std::string> failOpenWrites;
@@ -78,7 +78,7 @@ class FS {
     void reset()
     {
         files.clear(); failOpenReads.clear(); failOpenWrites.clear();
-        failRenames.clear(); corruptOnRead.clear();
+        failRenames.clear(); failRemoves.clear(); corruptOnRead.clear();
         failReadAfter.clear(); failWriteAfter.clear();
     }
     File open(const char *name, const char *mode)
@@ -109,7 +109,7 @@ class FS {
         files.erase(from);
         return true;
     }
-    bool remove(const char *name) { return files.erase(name) != 0; }
+    bool remove(const char *name) { return !failRemoves.count(name) && files.erase(name) != 0; }
 };
 } // namespace fs
 extern fs::FS PortduinoFS;

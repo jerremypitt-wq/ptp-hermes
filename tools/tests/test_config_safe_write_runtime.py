@@ -122,6 +122,22 @@ int main() {
     const std::string original=*PortduinoFS.files.at("/horizon.cfg");
     initial.brightness=99; assert(initial.save());
     const size_t wanted=PortduinoFS.files.at("/horizon.cfg")->size();
+    for(size_t n=0;n<original.size();++n) {
+        PortduinoFS.seed("/horizon.cfg",original.substr(0,n));
+        HorizonConfig damaged; damaged.load();
+        assert(damaged.loadFailed() && damaged.lockEnabled);
+        assert(!damaged.checkUnlockPin("0000") && !damaged.save());
+        assert(*PortduinoFS.files.at("/horizon.cfg")==original.substr(0,n));
+    }
+    auto damagedBytes=original;
+    damagedBytes[original.find("5678")]='9';
+    PortduinoFS.seed("/horizon.cfg",damagedBytes);
+    HorizonConfig corrupted; corrupted.load(); assert(corrupted.loadFailed());
+    PortduinoFS.seed("/horizon.cfg",original);
+    PortduinoFS.failReads.insert("/horizon.cfg");
+    corrupted.load(); assert(corrupted.loadFailed() && !corrupted.save());
+    PortduinoFS.failReads.clear();
+    corrupted.load(); assert(!corrupted.loadFailed() && corrupted.checkUnlockPin("5678"));
     for(size_t limit=0;limit<wanted;++limit) {
         PortduinoFS=fs::FS{}; PortduinoFS.seed("/horizon.cfg",original);
         HorizonConfig cfg; cfg.load(); cfg.brightness=99;

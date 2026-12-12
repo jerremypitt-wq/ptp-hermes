@@ -67,7 +67,8 @@ struct HorizonConfig {
         return index < 4 && (rankPermissions[index] & permission) == permission;
     }
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
-    void save() {}
+    bool writable = true;
+    bool save() { return writable; }
 };
 struct HorizonDossierInfo { uint8_t rank = 0; };
 namespace HorizonProfileRuntime {
@@ -171,6 +172,11 @@ int main() {
     assert(dossierRx.dossierBeacons == 3 && !dossierRx.lastDossierCanReply);
 
     HorizonView tx; tx.ownNode = 42;
+    char candidate[24] = "stale";
+    HorizonConfig::instance().writable = false;
+    assert(!tx.mapAllocId(candidate, sizeof(candidate)) && !candidate[0]);
+    HorizonConfig::instance().writable = true;
+    assert(tx.mapAllocId(candidate, sizeof(candidate)) && candidate[0]);
     GmPoi p; strcpy(p.id, "42-7"); p.type = 1; p.tab = 77; p.name = "Roof";
     p.sender = "Sender"; p.x = 200; p.y = 300; p.ch = 0; p.comment = std::string(150, 'x');
     tx.rejectBroadcast = true;

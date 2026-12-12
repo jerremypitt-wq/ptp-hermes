@@ -3025,19 +3025,26 @@ void HorizonUI::buildSetReset(void)
     }
 }
 
-void HorizonUI::wipeLocalData(bool full)
+bool HorizonUI::wipeLocalData(bool full)
 {
+    HorizonConfig defaults;
+    defaults.resetToDefaults();
+    if (HorizonConfig::instance().loadFailed() || !defaults.save()) {
+        toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return false;
+    }
     HorizonConfig::instance().resetToDefaults();
-    HorizonConfig::instance().save();
-    view->getStore().clearAll();
+    if (!view->getStore().clearAll() || (full && !view->getStore().clearDossiers())) {
+        toast("Настройки сброшены. Очистка данных не завершена.");
+        return false;
+    }
     view->clearTransportHistory();
-    if (full)
-        view->getStore().clearDossiers();
     DisplayDriver *dd = view->getDisplayDriver();
     if (dd) {
         dd->setBrightness(HorizonConfig::instance().brightness);
         dd->setScreenTimeout(HorizonConfig::instance().timeoutSec);
     }
+    return true;
 }
 
 void HorizonUI::cbSetReset(lv_event_t *e)
@@ -3047,7 +3054,7 @@ void HorizonUI::cbSetReset(lv_event_t *e)
     if (id == 0) {
         self->askConfirm("Сбросить все настройки прибора к заводским?", "Сбросить", [self]() {
             uint8_t oldOrient = HorizonConfig::instance().orientation;
-            self->wipeLocalData(false); // конфиг+чаты; чужие досье живут дальше
+            if (!self->wipeLocalData(false)) return; // конфиг+чаты; чужие досье живут дальше
             if (oldOrient != 0) {
                 self->askConfirm("Нужна перезагрузка прибора. Перезагрузить?", "Да", [self]() {
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
@@ -3072,14 +3079,17 @@ void HorizonUI::cbSetReset(lv_event_t *e)
 #else
         self->askConfirm("ПОЛНЫЙ сброс радиомодуля? Всё сотрётся!", "Сбросить", [self]() {
 #endif
-            self->wipeLocalData(true); // «Всё сотрётся» - включая локальное
+            if (!self->wipeLocalData(true)) return; // «Всё сотрётся» - включая локальное
             self->view->factoryResetNode();
             self->toast("Прибор сброшен");
             self->showMenu();
         });
     } else if (id == 3) {
         self->askConfirm("Удалить ВСЮ историю сообщений на этом приборе?", "Удалить", [self]() {
-            self->view->getStore().clearAll();
+            if (!self->view->getStore().clearAll()) {
+                self->toast("Не удалось очистить историю");
+                return;
+            }
             self->view->clearTransportHistory();
             self->refreshStatus();
             self->refreshMenuBadges();

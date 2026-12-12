@@ -221,7 +221,12 @@ class MapSetTests(unittest.TestCase):
     def test_offline_settings_never_report_values(self):
         import map_capacity
         valid = b"masterPin=73156289\nuserPin=9264\nlockEnabled=1\nfavorites=1234abcd\n"
+        import zlib
+        body = valid + b"hzEnd=1\n"
+        checked = b"hzConfig1=%08x\n" % zlib.crc32(body) + body
         for settings, expected in [
+            (checked, "structure_checked"),
+            (checked.replace(b"9264", b"9265"), "invalid_checksum"),
             (valid, "structure_checked"),
             (valid.replace(b"9264", b"").replace(b"=1\n", b"=0\n"), "structure_checked"),
             (valid[:-1], "invalid_framing"),

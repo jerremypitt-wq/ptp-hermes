@@ -121,6 +121,7 @@ class HorizonConfig
     HorizonConfig() = default;
 
     void load(void);
+    bool loadFailed() const { return loadFailure; }
     bool save(void) const;
     bool saveFailed() const { return saveFailure; } // sticky this boot
     void loadTime(void);  // прочитать /horizon.time в savedEpoch/savedMs
@@ -140,6 +141,7 @@ class HorizonConfig
     static HorizonConfig &instance(void);
 
   private:
+    bool loadFailure = false;
     mutable bool saveFailure = false;
     HorizonConfig(const HorizonConfig &) = delete;
     HorizonConfig &operator=(const HorizonConfig &) = delete;

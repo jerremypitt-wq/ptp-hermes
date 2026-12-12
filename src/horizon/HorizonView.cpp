@@ -786,7 +786,8 @@ void HorizonView::persistTime(void)
     uint32_t now = getActTime();
     if (now <= 1000000)
         return;
-    HorizonConfig::instance().saveTime(now, millis());
+    if (!HorizonConfig::instance().saveTime(now, millis()))
+        ILOG_ERROR("Horizon: time not persisted");
     // RTC пишем реже (внутри своего класса - раз в 15 с): у BM8563 ресурс
     // записей ограничен, а точность до минут полевому планшету достаточна.
     if (!timeStale)
@@ -1449,7 +1450,10 @@ bool HorizonView::mapAllocId(char *out, size_t cap)
         snprintf(out, cap, "%u-%u", (unsigned)node, (unsigned)cfg.poiSeq);
         // Счётчик мог сброситься (вайп конфига) - занятые ID пропускаем.
         if (!mapStore.find(out)) {
-            cfg.save();
+            if (!cfg.save()) {
+                out[0] = 0;
+                return false;
+            }
             return true;
         }
     }

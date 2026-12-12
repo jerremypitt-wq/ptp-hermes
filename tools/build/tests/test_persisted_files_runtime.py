@@ -68,6 +68,7 @@ public:
     std::set<std::string> failReads, failWriteOpen, failRename;
     std::map<std::string, size_t> writeLimits;
     std::map<std::string, int> opens, failFromOpen;
+    bool exists(const char *path) { return files.count(path); }
     bool mkdir(const char *) { return true; }
     File open(const char *path, const char *mode) {
         if (mode[0] == 'w' && failWriteOpen.count(path)) return {};
@@ -199,7 +200,7 @@ static void test_config() {
 
     PortduinoFS.seed("/horizon.cfg", "masterPin=1234\nlockEnabled=1\nlockTimeoutSec=600\n");
     c.load();
-    assert(!c.lockEnabled && !c.userPin[0] && c.lockTimeoutSec == 600 && c.checkPin("1234"));
+    assert(c.loadFailed() && c.lockEnabled && !c.checkPin("1234") && !c.checkUnlockPin("0000"));
     c.lockEnabled = true;
     assert(!c.save() && c.saveFailed());
 

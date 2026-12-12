@@ -1802,6 +1802,11 @@ void HorizonUI::tick(void)
     }
 
     if (current == Screen::BOOT) {
+        if (HorizonConfig::instance().loadFailed()) {
+            if (bootStatus && lv_obj_is_valid(bootStatus))
+                lv_label_set_text(bootStatus, "Ошибка настроек. Нужна копия.");
+            return;
+        }
         if (bootBar && lv_obj_is_valid(bootBar)) {
             int v = (int)((now - bootMs) / 40) % 100;
             lv_bar_set_value(bootBar, v, LV_ANIM_OFF);

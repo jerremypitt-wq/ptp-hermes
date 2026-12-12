@@ -1050,8 +1050,13 @@ void HorizonUI::cbCardFav(lv_event_t *e)
 {
     HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
     HorizonConfig &cfg = HorizonConfig::instance();
+    auto previous = cfg.favorites;
     cfg.toggleFavorite(self->cardNode);
-    cfg.save();
+    if (!cfg.save()) {
+        cfg.favorites.swap(previous);
+        self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+        return;
+    }
     self->toast(cfg.isFavorite(self->cardNode) ? "В избранном" : "Убрано из избранного");
     // В двухпанельном режиме карточка - часть экрана «Контакты»: перерисовка
     // только карточки оставила бы список отдельным вызовом и разъехалась.
@@ -1304,11 +1309,12 @@ void HorizonUI::cbClearChats(lv_event_t *e)
             return;
         }
         cfg.dmsClearedAt = cut > mt ? cut : mt;
-        cfg.save();
+        const bool markerSaved = cfg.save();
         self->buildOpenChats();
         self->refreshStatus();
         self->refreshMenuBadges();
-        self->toast("Личные чаты очищены");
+        if (markerSaved) self->toast("Личные чаты очищены");
+        else self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
     });
 }
 

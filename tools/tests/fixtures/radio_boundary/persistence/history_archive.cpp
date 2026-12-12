@@ -137,6 +137,13 @@ int main() {
     assert(channels.findChannelConvo(0)->messages.size()==60);
     assert(channels.clearConvo(channels.channelConvo(0)));
     assert(PortduinoFS.files.at(path)->empty());
+    channels.addMessage(2,1,0,20,"retain",true);
+    PortduinoFS.failRemoves.insert(path);
+    assert(!channels.clearAll() && !channels.dmList().empty());
+    assert(!PortduinoFS.files.at(path)->empty());
+    PortduinoFS.failRemoves.clear();
+    assert(channels.clearAll() && channels.dmList().empty());
+    assert(!PortduinoFS.files.count(path) && channels.clearAll());
     // Source read failure during rewrite must retain the entire original.
     PortduinoFS.reset();HorizonStore broken;broken.setMyNode(1);
     broken.addMessage(2,1,0,1,"kept",false);

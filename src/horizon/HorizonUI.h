@@ -276,7 +276,7 @@ class HorizonUI
     lv_obj_t *lockTimeoutControls = nullptr;
     void buildSetLock(void); // запор экрана: PIN пользователя и таймаут
     void buildSetReset(void);
-    void wipeLocalData(bool full); // сброс локального: конфиг+чаты (+досье при full)
+    bool wipeLocalData(bool full); // сброс локального: конфиг+чаты (+досье при full)
     void buildSetAbout(void);
     void buildSetTime(void);
     void buildSetSound(void);

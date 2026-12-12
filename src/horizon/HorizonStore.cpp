@@ -765,8 +765,14 @@ uint32_t HorizonStore::maxDmTime(void) const
     return m;
 }
 
-void HorizonStore::clearAll(void)
+bool HorizonStore::clearAll(void)
 {
+    if ((msgFs.exists(kMsgTempPath) && !msgFs.remove(kMsgTempPath)) ||
+        (msgFs.exists(kMsgPath) && !msgFs.remove(kMsgPath))) {
+        messageSaveFailure = true;
+        return false;
+    }
+    messageWritesBlocked = rewritePending = false;
     dms.clear();
     dmUnreadIncomplete_ = false;
     dmRev++;
@@ -776,16 +782,19 @@ void HorizonStore::clearAll(void)
         chanConvos[i].rev++;
     }
     ++archiveRevision;
-    msgFs.remove(kMsgPath);
+    return true;
 }
 
-void HorizonStore::clearDossiers(void)
+bool HorizonStore::clearDossiers(void)
 {
+    if ((msgFs.exists(kDosTemp) && !msgFs.remove(kDosTemp)) ||
+        (msgFs.exists(kDosPath) && !msgFs.remove(kDosPath))) {
+        ILOG_ERROR("Horizon: dossier clear failed");
+        return false;
+    }
     dossierDir.clear();
     dossierReadFailed = false;
-    msgFs.remove(kDosTemp);
-    if (msgFs.exists(kDosPath) && !msgFs.remove(kDosPath))
-        ILOG_ERROR("Horizon: dossier clear failed");
+    return true;
 }
 
 uint32_t HorizonStore::unreadTotal(void) const

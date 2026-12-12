@@ -13,6 +13,9 @@
 #include "horizon/HzDossierIdentity.h"
 #include "util/ILog.h"
 #include <errno.h>
+#if defined(ESP32) && !defined(ARCH_PORTDUINO)
+#include <sys/stat.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h> // strtol
 #include <string.h>
@@ -197,14 +200,77 @@ bool HorizonConfig::validWalletCurrency(const char *label)
     return visible;
 }
 
+namespace {
+// CRC-32/ISO-HDLC detects accidental corruption, not intentional modification.
+std::string configHeader(const std::string &body)
+{
+    uint32_t crc = 0xffffffffu;
+    for (unsigned char byte : body) {
+        crc ^= byte;
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0u);
+    }
+    char header[32];
+    snprintf(header, sizeof(header), "hzConfig1=%08lx\n", (unsigned long)~crc);
+    return header;
+}
+
+struct ConfigSnapshot {
+    std::string bytes;
+    size_t pos = 0;
+    bool available() const { return pos < bytes.size(); }
+    int read() { return available() ? (unsigned char)bytes[pos++] : -1; }
+};
+
+bool missingConfig()
+{
+#if defined(ESP32) && !defined(ARCH_PORTDUINO)
+    // Arduino LittleFS.begin(false) uses /littlefs. Distinguish ENOENT
+    // from a missing mount or an unreadable file before using defaults.
+    struct stat info{};
+    if (!LittleFS.totalBytes()) return false;
+    return stat("/littlefs/horizon.cfg", &info) != 0 && errno == ENOENT;
+#else
+    return !cfgFs.exists(kPath);
+#endif
+}
+}
+
 void HorizonConfig::load(void)
 {
     resetToDefaults();
-    File f = cfgFs.open(kPath, "r");
-    if (!f) {
-        ILOG_INFO("Horizon: no config file, using defaults");
+    loadFailure = false;
+    auto reject = [this]() {
+        resetToDefaults();
+        loadFailure = true;
+        lockEnabled = true;
+        masterPin[0] = userPin[0] = 0;
+        ILOG_ERROR("Horizon: config unreadable, restore verified backup");
+    };
+    File source = cfgFs.open(kPath, "r");
+    if (!source) {
+        if (!missingConfig() || cfgFs.exists("/horizon.cfg.tmp")) reject();
         return;
     }
+    ConfigSnapshot f;
+    const size_t size = source.size();
+    if (!size || size > 4096) return reject();
+    f.bytes.resize(size);
+    if (source.read(reinterpret_cast<uint8_t *>(&f.bytes[0]), size) != size ||
+        source.size() != size || f.bytes.find('=') == std::string::npos) return reject();
+    source.close();
+    const bool versioned = f.bytes.compare(0, 8, "hzConfig") == 0;
+    if (versioned) {
+        const size_t first = f.bytes.find('\n');
+        if (first != 18 || f.bytes.substr(0, first+1) != configHeader(f.bytes.substr(first+1)))
+            return reject();
+        f.pos = first+1;
+    } else if (f.bytes.find("\nhzEnd=") != std::string::npos) {
+        return reject();
+    }
+    bool masterSeen = false, userSeen = false, lockSeen = false, endSeen = false;
+    bool currentLayout = versioned;
+    bool favoritesSeen = false;
     // Старые файлы сохраняли только числовой индекс подразделения Hermes.
     // Явная запись каталога появляется при следующем обычном сохранении.
     legacyHermesGroups = true;
@@ -212,14 +278,25 @@ void HorizonConfig::load(void)
     while (f.available()) {
         // Не применять префикс повреждённой строки и не трактовать её хвост
         // как отдельный ключ (например, silent=0 или lockEnabled=0).
-        if (!HorizonFileParsing::readLine(f, line))
+        const size_t lineStart = f.pos;
+        if (!HorizonFileParsing::readLine(f, line)) {
+            if (versioned || f.bytes.compare(lineStart, 10, "masterPin=") == 0 ||
+                f.bytes.compare(lineStart, 8, "userPin=") == 0 ||
+                (!lockSeen && f.bytes.compare(lineStart, 12, "lockEnabled=") == 0)) return reject();
             continue;
+        }
         char *eq = strchr(line, '=');
         if (!eq)
             continue;
         *eq = '\0';
         const char *key = line;
         const char *val = eq + 1;
+        if (!strcmp(key, "hzEnd")) {
+            if (!versioned || strcmp(val, "1") || f.available()) return reject();
+            endSeen = true;
+        }
+        if (!strcmp(key, "favorites")) favoritesSeen = true;
+        if (!strcmp(key, "walletEnabled")) currentLayout = true;
         if (!strcmp(key, "walletEnabled"))
             walletEnabled = parseInt(val, 0, 0, 1) != 0;
         else if (!strcmp(key, "profileTheme"))
@@ -269,17 +346,19 @@ void HorizonConfig::load(void)
             bool digits = len >= 4 && len <= 8;
             for (const char *c = val; digits && *c; ++c)
                 digits = *c >= '0' && *c <= '9';
-            if (digits)
-                copyField(masterPin, sizeof(masterPin), val);
+            if (!digits || masterSeen) return reject();
+            masterSeen = true;
+            copyField(masterPin, sizeof(masterPin), val);
         }
-        // PIN пользователя - только 4 цифры. Испорченную строку в файле
-        // молча пропускаем: запор останется выключенным, прибор не залипнет.
         else if (!strcmp(key, "userPin")) {
-            if (HorizonSecurity::validFourDigitPin(val))
-                memcpy(userPin, val, 5);
+            if (userSeen || (*val && !HorizonSecurity::validFourDigitPin(val))) return reject();
+            userSeen = true;
+            if (*val) memcpy(userPin, val, 5);
+        } else if (!strcmp(key, "lockEnabled")) {
+            if (lockSeen || (strcmp(val, "0") && strcmp(val, "1"))) return reject();
+            lockSeen = true;
+            lockEnabled = *val == '1';
         }
-        else if (!strcmp(key, "lockEnabled"))
-            lockEnabled = parseInt(val, 0, 0, 1) != 0;
         else if (!strcmp(key, "lockTimeoutSec"))
             lockTimeoutSec = HorizonSecurity::normalizeLockTimeout(parseInt(val, 300, 60, 1800));
         else if (!strcmp(key, "brightness"))
@@ -357,14 +436,17 @@ void HorizonConfig::load(void)
             }
         }
     }
-    f.close();
-    if (!userPin[0]) lockEnabled = false;
+    if ((versioned && !endSeen) ||
+        (currentLayout && (!favoritesSeen || !masterSeen || !userSeen || !lockSeen || f.bytes.back() != '\n')) ||
+        (lockEnabled && (!masterSeen || !userPin[0])) ||
+        (userPin[0] && (!masterSeen || !lockSeen))) return reject();
     ILOG_INFO("Horizon: config loaded (ch %u/%u/%u, theme %u, orient %u)", generalCh, groupCh, announceCh, theme,
               orientation);
 }
 
 bool HorizonConfig::save(void) const
 {
+    if (loadFailure) { saveFailure = true; return false; }
     // Names are values in a line-based format, not new configuration lines.
     if ((lockEnabled && !HorizonSecurity::validFourDigitPin(userPin)) ||
         strpbrk(charName, "\r\n") || strpbrk(callsign, "\r\n")) {
@@ -424,7 +506,8 @@ bool HorizonConfig::save(void) const
     for (size_t i = 0; i < favorites.size(); i++)
         f.printf(i ? ",%08x" : "%08x", (unsigned)favorites[i]);
     f.printf("\n");
-    if (!f.ok() || !HorizonCheckedTextFile::replace(cfgFs, kPath, "/horizon.cfg.tmp", f.text())) {
+    f.printf("hzEnd=1\n");
+    if (!f.ok() || !HorizonCheckedTextFile::replace(cfgFs, kPath, "/horizon.cfg.tmp", configHeader(f.text()) + f.text())) {
         saveFailure = true;
         ILOG_ERROR("Horizon: config save failed; original retained");
         return false;
@@ -479,12 +562,12 @@ bool HorizonConfig::saveTime(uint32_t epoch, uint32_t ms) const
 
 bool HorizonConfig::checkPin(const char *pin) const
 {
-    return pin && !strcmp(pin, masterPin);
+    return !loadFailure && pin && !strcmp(pin, masterPin);
 }
 
 bool HorizonConfig::checkUnlockPin(const char *pin) const
 {
-    return checkPin(pin) || (pin && HorizonSecurity::validFourDigitPin(userPin) && !strcmp(pin, userPin));
+    return !loadFailure && (checkPin(pin) || (pin && HorizonSecurity::validFourDigitPin(userPin) && !strcmp(pin, userPin)));
 }
 
 void HorizonConfig::setUserPin(const char *pin)

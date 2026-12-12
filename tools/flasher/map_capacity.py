@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import zlib
 from pathlib import Path
 
 import data_update
@@ -15,6 +16,11 @@ def config_status(raw):
         return "oversized"
     if not raw.endswith(b"\n") or b"\0" in raw:
         return "invalid_framing"
+    if raw.startswith(b"hzConfig") or b"hzEnd=" in raw:
+        header, _, body = raw.partition(b"\n")
+        if (header != b"hzConfig1=%08x" % zlib.crc32(body)
+                or not body.endswith(b"\nhzEnd=1\n")):
+            return "invalid_checksum"
     fields = {}
     for line in raw[:-1].split(b"\n"):
         line = line.removesuffix(b"\r")

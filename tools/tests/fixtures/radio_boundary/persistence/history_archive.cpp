@@ -5,7 +5,76 @@
 #include <string>
 fs::FS PortduinoFS;
 constexpr const char *path="/horizon.msg", *temp="/horizon.msg.tmp";
+static void scan(HorizonStore &store, HzArchivePage &page) {
+    do {
+        const auto start = page.offset;
+        store.scanArchive(page, 11);
+        assert(page.offset - start <= 11 * 250);
+        assert(page.rows.size() <= HzArchivePage::Limit);
+    } while (page.state == HzArchivePage::State::Scanning);
+    assert(page.state == HzArchivePage::State::Ready);
+}
+
+static void testPages() {
+    PortduinoFS.reset();
+    HorizonStore s;
+    s.setMyNode(1);
+    HzArchivePage page;
+    scan(s,page);
+    assert(page.rows.empty());
+    for (uint32_t peer=2050; peer>1; --peer)
+        s.addMessage(peer,1,0,0,"inbound",true);
+    s.addMessage(1,0x80000007u,0,0,"high node",false);
+    s.addMessage(2,0xffffffffu,0,123,"channel",true);
+    for (unsigned i=0;i<80;i++)
+        s.addMessage(i%2?1:2,i%2?2:1,0,0,std::to_string(i).c_str(),true);
+    const auto unread=s.unreadTotal();
+    const auto original=*PortduinoFS.files.at(path);
+    uint32_t expected=2;
+    page.start();
+    for (;;) {
+        scan(s,page);
+        assert(page.previous == (expected>2));
+        for (const auto &row:page.rows) {
+            assert(row.key == (expected==2051 ? 0x80000007u : expected));
+            ++expected;
+        }
+        if (!page.next) break;
+        page.start(0,page.rows.back().key);
+    }
+    assert(expected==2052);
+    page.start(0,page.rows.front().key,true);
+    scan(s,page);
+    assert(page.rows.size()==12 && page.rows.front().key==2030 && page.next && page.previous);
+    page.start(2);
+    int index=79;
+    for (;;) {
+        scan(s,page);
+        for (const auto &row:page.rows) {
+            assert(row.text == (index<0 ? "inbound" : std::to_string(index)));
+            assert(row.outgoing == (index>=0 && index%2!=0));
+            --index;
+        }
+        if (!page.next) break;
+        page.start(2,page.rows.back().key);
+    }
+    assert(index==-2);
+    page.start(2,page.rows.front().key,true);
+    scan(s,page);
+    assert(page.rows.front().text=="19" && page.rows.back().text=="8");
+    assert(*PortduinoFS.files.at(path)==original && s.unreadTotal()==unread);
+    page.start();
+    s.scanArchive(page,1);
+    assert(s.rewriteMessages());
+    s.scanArchive(page);
+    assert(page.state==HzArchivePage::State::Error && page.rows.empty());
+    page.start();
+    PortduinoFS.failReadAfter[path]=500;
+    s.scanArchive(page,100);
+    assert(page.state==HzArchivePage::State::Error && page.rows.empty());
+}
 int main() {
+    testPages();
     PortduinoFS.reset(); HorizonStore s;s.setMyNode(1);
     for (uint32_t peer=2;peer<42;++peer)
         for (unsigned i=0;i<80;++i)

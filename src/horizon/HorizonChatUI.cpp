@@ -1080,7 +1080,18 @@ void HorizonUI::buildOpenChats(void)
     openRevShown = st.dmRev;
 
     int16_t top = gStatusH() + gHeaderH() + 2;
-    int16_t bottomBar = dms.empty() ? 2 : 52;
+    const int16_t bottomBar = 52;
+    lv_obj_t *browse = lv_btn_create(scr);
+    HorizonTheme::styleButton(browse, false);
+    lv_obj_set_size(browse, W() - 80, 40);
+    lv_obj_align(browse, LV_ALIGN_BOTTOM_RIGHT, -8, -8);
+    lv_obj_t *caption = lv_label_create(browse);
+    lv_label_set_text(caption, "Архив личных сообщений");
+    lv_obj_set_style_text_font(caption, HorizonTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_center(caption);
+    lv_obj_add_event_cb(browse, [](lv_event_t *event) {
+        static_cast<HorizonUI *>(lv_event_get_user_data(event))->openArchive(0);
+    }, LV_EVENT_CLICKED, this);
     lv_obj_t *list = lv_obj_create(scr);
     HorizonTheme::styleList(list);
     lv_obj_set_pos(list, 0, top);
@@ -1166,6 +1177,109 @@ void HorizonUI::buildOpenChats(void)
     lv_obj_t *cl = HorizonTheme::icon(clr, HorizonIcon::Trash, 24, p.dangerFg);
     lv_obj_center(cl);
     lv_obj_add_event_cb(clr, cbClearChats, LV_EVENT_CLICKED, this);
+}
+
+void HorizonUI::openArchive(uint32_t peer, uint32_t cursor, bool reverse)
+{
+    clearScreen(Screen::DM_ARCHIVE);
+    if (!peer) {
+        archiveDirectoryCursor = cursor;
+        archiveDirectoryReverse = reverse;
+    }
+    archive.start(peer, cursor, reverse);
+    addStatusBar(scr);
+    char title[80] = {};
+    if (peer) formatSender(peer, title, sizeof(title));
+    addNavHeader(scr, peer ? title : "Архив личных сообщений", peer ? "Сначала новые" : "По номеру узла");
+    int16_t top = gStatusH() + gHeaderH() + 2;
+    archiveList = lv_obj_create(scr);
+    HorizonTheme::styleList(archiveList);
+    lv_obj_set_pos(archiveList, 0, top);
+    lv_obj_set_size(archiveList, lv_pct(100), H() - top - 52);
+    lv_obj_set_flex_flow(archiveList, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(archiveList, 6, LV_PART_MAIN);
+    lv_obj_t *loading = lv_label_create(archiveList);
+    lv_label_set_text(loading, "Чтение архива…");
+    lv_obj_set_style_text_font(loading, HorizonTheme::fontSmall(), LV_PART_MAIN);
+}
+
+void HorizonUI::pollArchive()
+{
+    auto &st = view->getStore();
+    st.scanArchive(archive);
+    if (archive.state == HzArchivePage::State::Scanning)
+        return;
+    auto *list = archiveList;
+    archiveList = nullptr; // stop polling and let clearScreen own the widget tree
+    lv_obj_clean(list);
+    const auto &p = HorizonTheme::current();
+    auto label = [&](lv_obj_t *parent) {
+        lv_obj_t *l = lv_label_create(parent);
+        lv_obj_set_width(l, lv_pct(100));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_font(l, HorizonTheme::fontSmall(), LV_PART_MAIN);
+        return l;
+    };
+    if (archive.rows.empty()) {
+        auto *l = label(list);
+        lv_label_set_text(l, archive.state == HzArchivePage::State::Error ?
+                           "Архив недоступен или изменился. Откройте его снова." : "В архиве нет сообщений");
+        return;
+    }
+    for (const auto &row : archive.rows) {
+        char date[16], time[8];
+        fmtDate(row.time, date, sizeof(date));
+        fmtTime(row.time, time, sizeof(time));
+        if (archive.peer) {
+            auto *header = label(list);
+            lv_label_set_text_fmt(header, "%s  %s  %s", date, time, row.outgoing ? gmTr("Вы") : gmTr("Собеседник"));
+            lv_obj_set_style_text_color(header, gmColor(p.accent), LV_PART_MAIN);
+            auto *text = label(list);
+            (lv_label_set_text)(text, row.text.c_str());
+            continue;
+        }
+        auto *button = lv_btn_create(list);
+        HorizonTheme::styleButton(button, false);
+        lv_obj_set_size(button, lv_pct(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_min_height(button, 52, LV_PART_MAIN);
+        char name[80];
+        formatSender(row.key, name, sizeof(name));
+        auto *caption = label(button);
+        lv_label_set_text_fmt(caption, "%s\n!%08x   %s  %s", name, (unsigned)row.key, date, time);
+        lv_obj_set_user_data(button, (void *)(uintptr_t)row.key);
+        lv_obj_add_event_cb(button, [](lv_event_t *event) {
+            auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+            auto *target = static_cast<lv_obj_t *>(lv_event_get_current_target(event));
+            self->openArchive((uint32_t)(uintptr_t)lv_obj_get_user_data(target));
+        }, LV_EVENT_CLICKED, this);
+    }
+    auto control = [&](const char *name, lv_align_t align, int x, lv_event_cb_t action) {
+        auto *button = lv_btn_create(scr);
+        HorizonTheme::styleButton(button, false);
+        lv_obj_set_size(button, (W() - 32) / 3, 40);
+        lv_obj_align(button, align, x, -6);
+        auto *caption = lv_label_create(button);
+        lv_label_set_text(caption, name);
+        lv_obj_set_style_text_font(caption, HorizonTheme::fontSmall(), LV_PART_MAIN);
+        lv_obj_center(caption);
+        lv_obj_add_event_cb(button, action, LV_EVENT_CLICKED, this);
+    };
+    if (archive.previous)
+        control("<", LV_ALIGN_BOTTOM_LEFT, 6, [](lv_event_t *event) {
+            auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+            self->openArchive(self->archive.peer, self->archive.rows.front().key, true);
+        });
+    if (archive.next)
+        control(">", LV_ALIGN_BOTTOM_RIGHT, -6, [](lv_event_t *event) {
+            auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+            self->openArchive(self->archive.peer, self->archive.rows.back().key);
+        });
+    if (archive.peer)
+        control("В чат", LV_ALIGN_BOTTOM_MID, 0, [](lv_event_t *event) {
+            auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+            self->showChatDm(self->archive.peer);
+        });
+    for (auto &row : archive.rows) std::string().swap(row.text);
 }
 
 void HorizonUI::cbOpenChat(lv_event_t *e)

@@ -25,6 +25,11 @@ class File {
     explicit operator bool() const { return !!data_; }
     size_t size() const { return data_ ? data_->size() : 0; }
     int available() const { return data_ && position_ < data_->size() ? 1 : 0; }
+    bool seek(size_t at) {
+        if (!data_ || at > data_->size()) return false;
+        position_ = at;
+        return true;
+    }
     size_t read(uint8_t *out, size_t count)
     {
         if (!data_ || position_ >= data_->size() || position_ >= readLimit_)

@@ -337,6 +337,86 @@ void HorizonStore::loadMessages(void)
     loadHistory(false, 0);
 }
 
+void HorizonStore::scanArchive(HzArchivePage &page, size_t budget) const
+{
+    using State = HzArchivePage::State;
+    if (page.state != State::Start && page.state != State::Scanning)
+        return;
+    if (!myNode || page.peer == myNode || page.peer == UINT32_MAX ||
+        (page.state == State::Scanning && (page.owner != myNode || page.revision != archiveRevision))) {
+        page.fail();
+        return;
+    }
+    File file = msgFs.open(kMsgPath, "r");
+    if (!file) {
+        if (page.state == State::Start && !msgFs.exists(kMsgPath))
+            page.state = State::Ready;
+        else
+            page.fail();
+        return;
+    }
+    if (page.state == State::Start) {
+        page.owner = myNode;
+        page.revision = archiveRevision;
+        page.total = file.size();
+        page.rows.reserve(HzArchivePage::Limit);
+        page.state = State::Scanning;
+    }
+    if (file.size() < page.total || (page.offset && !file.seek(page.offset))) {
+        file.close();
+        page.fail();
+        return;
+    }
+    const bool ascending = (page.peer == 0) != page.reverse;
+    auto before = [ascending](uint32_t a, uint32_t b) { return ascending ? a < b : a > b; };
+    uint8_t record[3 + kMsgRecordMax];
+    while (budget && page.offset < page.total) {
+        --budget;
+        const uint32_t position = (uint32_t)page.offset + 1;
+        size_t size = 0;
+        if (!readRecord(file, page.total, page.offset, record, size)) {
+            file.close();
+            page.fail();
+            return;
+        }
+        const uint32_t from = getU32(record + 3), to = getU32(record + 7);
+        if (to == UINT32_MAX || (from != myNode && to != myNode))
+            continue;
+        const uint32_t peer = from == myNode ? to : from;
+        if (!peer || peer == UINT32_MAX || peer == myNode || (page.peer && page.peer != peer))
+            continue;
+        const uint32_t key = page.peer ? position : peer;
+        if (page.cursor && !before(page.cursor, key)) {
+            (page.reverse ? page.next : page.previous) = true;
+            continue;
+        }
+        auto &rows = page.rows;
+        size_t at = 0;
+        while (at < rows.size() && before(rows[at].key, key))
+            ++at;
+        if (at == rows.size() || rows[at].key != key) {
+            if (rows.size() == HzArchivePage::Limit) {
+                (page.reverse ? page.previous : page.next) = true;
+                if (at == rows.size())
+                    continue;
+                rows.pop_back();
+            }
+            rows.insert(rows.begin() + at, HzArchivePage::Row{key, 0, false, {}});
+        }
+        auto &row = rows[at];
+        row.time = getU32(record + 12);
+        row.outgoing = from == myNode;
+        if (page.peer)
+            row.text.assign(reinterpret_cast<const char *>(record + 17), size - 17);
+    }
+    file.close();
+    if (page.offset == page.total) {
+        if (page.reverse)
+            std::reverse(page.rows.begin(), page.rows.end());
+        page.state = State::Ready;
+    }
+}
+
 bool HorizonStore::loadDmHistory(uint32_t peer)
 {
     // Existing cache may contain unsaved/pending messages: do not replace it.
@@ -482,6 +562,7 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
     });
     f.close();
     if (!ok || !msgFs.rename(kMsgTempPath, kMsgPath)) return fail();
+    ++archiveRevision;
     // Publish new positions only AFTER commit; failed replacement must not
     // attach later ACKs to positions in an uncommitted temporary file.
     for (auto &entry : cached) entry.message->archiveOffset = entry.newOffset;
@@ -694,6 +775,7 @@ void HorizonStore::clearAll(void)
         chanConvos[i].unread = 0;
         chanConvos[i].rev++;
     }
+    ++archiveRevision;
     msgFs.remove(kMsgPath);
 }
 

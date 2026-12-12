@@ -23,6 +23,14 @@ python3 "$ROOT/tools/tests/make_amount_lvgl.py" "$work/amount.cpp"
   -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" -I "$ROOT/src" \
   "$work/amount.cpp" "$work/cmake/lib/liblvgl.a" -lm -o "$work/amount"
 ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/amount"
+python3 "$ROOT/tools/tests/make_archive_lvgl.py" "$work/archive.cpp"
+"${CXX:-g++}" -std=c++17 -O1 -g -fno-pie -no-pie -fsanitize=address,undefined \
+  -DARCH_PORTDUINO -DARDUINO_ARCH_ESP32 -DHORIZON_PANEL_35 \
+  -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" -I "$ROOT/src" \
+  -I "$ROOT/tools/tests/fixtures/radio_boundary/persistence" \
+  "$ROOT/src/horizon/HorizonStore.cpp" "$ROOT/src/horizon/HorizonStrings.cpp" \
+  "$work/archive.cpp" "$work/cmake/lib/liblvgl.a" -lm -o "$work/archive"
+ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/archive"
 # Generated Matrix fonts must match the real LVGL ABI, not a fake struct.
 for font in "$ROOT"/src/horizon/fonts/ui_font_matrix_*.c "$ROOT"/src/horizon/fonts/ui_font_gm_*.c; do
   "${CC:-gcc}" -std=c99 -Werror -fsyntax-only \

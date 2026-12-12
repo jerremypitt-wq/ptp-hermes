@@ -10,6 +10,7 @@
 
 #include "lvgl.h"
 #include "horizon/HzWalletLedger.h"
+#include "horizon/HzArchivePage.h"
 #include <functional>
 #include <stdint.h>
 #include <string>
@@ -65,6 +66,7 @@ class HorizonUI
         CONTACTS,
         CONTACT_CARD,
         OPENCHATS,
+        DM_ARCHIVE,
         DOSSIER,
         DOSSIER_EDIT,
         WALLET,
@@ -224,6 +226,12 @@ class HorizonUI
 
     // --- Открытые чаты ---
     void buildOpenChats(void);
+    void openArchive(uint32_t peer, uint32_t cursor = 0, bool reverse = false);
+    void pollArchive();
+    HzArchivePage archive;
+    lv_obj_t *archiveList = nullptr;
+    uint32_t archiveDirectoryCursor = 0;
+    bool archiveDirectoryReverse = false;
 
     // --- Кошелёк ---
     void buildWallet(void);

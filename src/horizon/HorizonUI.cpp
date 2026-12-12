@@ -79,6 +79,9 @@ void HorizonUI::init(void)
 
 void HorizonUI::clearScreen(Screen s)
 {
+    archiveList = nullptr;
+    if (current == Screen::DM_ARCHIVE && s != Screen::DM_ARCHIVE)
+        archive = {};
     // Закрыть всё временное
     closeModal();
     if (toastBtn) {
@@ -1582,6 +1585,12 @@ void HorizonUI::cbBack(lv_event_t *e)
         return;
     }
     switch (self->current) {
+    case Screen::DM_ARCHIVE:
+        if (self->archive.peer)
+            self->openArchive(0, self->archiveDirectoryCursor, self->archiveDirectoryReverse);
+        else
+            self->buildOpenChats();
+        break;
     case Screen::WALLET_SEND:
     case Screen::WALLET_SETTINGS:
     case Screen::WALLET_DETAIL:
@@ -1766,6 +1775,7 @@ void HorizonUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *te
 void HorizonUI::tick(void)
 {
     if (current == Screen::PROFILE_RESTART) return;
+    if (current == Screen::DM_ARCHIVE && archiveList) pollArchive();
     uint32_t now = nowMs();
     if (now - lastTickMs < 200)
         return;

@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include "horizon/HzDossierIdentity.h"
+#include "horizon/HzArchivePage.h"
 
 // Статус исходящего (HorizonMessage::sendStatus).
 constexpr uint8_t kHzSendOk = 0;      // отправлено / входящее
@@ -90,6 +91,7 @@ class HorizonStore
 
     // Персист истории.
     void loadMessages(void);
+    void scanArchive(HzArchivePage &page, size_t budget = 32) const;
     bool loadDmHistory(uint32_t peer); // reopen archived peer; last 60 in RAM
 
     // Диалог канала (создаёт при необходимости)
@@ -141,6 +143,7 @@ class HorizonStore
     bool dmUnreadIncomplete_ = false; // sticky: unread badge covers RAM window only
     bool messageSaveFailure = false;
     bool messageWritesBlocked = false; // unreadable source or partial append
+    uint32_t archiveRevision = 0;
     uint32_t myNode = 0;
     bool rewritePending = false; // ACK просит перезапись лога (см. pollTools)
     HorizonConvo chanConvos[kMaxChannels];

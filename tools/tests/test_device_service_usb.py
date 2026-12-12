@@ -269,8 +269,9 @@ class UsbServiceHandshake(unittest.TestCase):
         valid = ["HZBOOT t=32 ELF file SHA256: " + "ab"*32,
                  "HZWP tx t=4294967295 tag=012345ef type=11 queued=0",
                  "HZWP rx t=2 tag=012345ef type=4",
-                 "HZWP ledger t=3 tag=012345ef result=0 reply=1"]
-        invalid = [valid[0]+"f", valid[1]+" PIN=1234", valid[2]+" queued=1",
+                 "HZWP ledger t=3 tag=012345ef result=0 reply=1",
+                 "HZKEY request t=4 queued=1"]
+        invalid = [valid[4]+" secret", valid[0]+"f", valid[1]+" PIN=1234", valid[2]+" queued=1",
                    "HZWP rx t=4294967296 tag=12345678 type=2",
                    "HZWP tx t=123 tag=12345678 type=1", valid[3]+"9",
                    "HZWP ledger t=2 tag=12345678 type=3", "PIN=1234 key=secret"]

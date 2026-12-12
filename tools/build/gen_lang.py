@@ -381,6 +381,8 @@ PAIRS = [
     ("Радио занято. Проверка будет повторена", "Radio busy. Checking again shortly"),
     ("Радио занято. Резерв сохранён", "Radio busy. Funds remain reserved"),
     ("Радио занято. Перевод отменён", "Radio busy. Transfer cancelled"),
+    ("Запрашиваем подписанный ключ получателя", "Requesting signed recipient key"),
+    ("Ключ получателя не подтверждён. Перевод отменён", "Recipient key unverified. Transfer cancelled"),
     ("Проверяем доступность получателя…", "Checking recipient availability…"),
     ("Не удалось зарезервировать перевод (%u)", "Could not reserve the transfer (%u)"),
     ("Перевод ожидает подтверждения", "Transfer awaiting confirmation"),

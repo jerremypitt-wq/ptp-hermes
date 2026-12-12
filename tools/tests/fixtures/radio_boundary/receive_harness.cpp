@@ -1,6 +1,7 @@
 // Настоящие методы HorizonView вставляются тестом между каркасом и main.
 // Нет реального контроллера, файловой системы, шифрования или радио.
 #include "horizon/HzWalletPresence.h"
+#include "horizon/HzWalletKeyExchange.h"
 #include "horizon/HorizonMeshtasticRx.h"
 #include "horizon/HorizonTimeSync.h"
 #include "horizon/HzDossierIdentity.h"
@@ -231,7 +232,29 @@ int main()
         uint8_t bytes[HzWallet::kPresenceWireSize]{};
         HzWallet::encodePresence(bytes, 22, true);
         auto &cfg = HorizonConfig::instance();
+        uint8_t query[HzWallet::kKeyQuerySize]{};
+        HzWallet::encodeKeyQuery(query, recipient.ownNode);
+        auto &mail = HzWallet::keyAnnouncement();
+        int calls = 0;
+        auto publish = [&](uint8_t channel) { assert(channel == cfg.generalCh); ++calls; return true; };
+        assert(recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, query, sizeof(query), false}));
+        mail.poll(1, publish);
         cfg.walletEnabled = true;
+        assert(recipient.onRadioPrivatePayload({99, UINT32_MAX, uint8_t(cfg.generalCh+1), query, sizeof(query), false}));
+        assert(recipient.onRadioPrivatePayload({recipient.ownNode, UINT32_MAX, cfg.generalCh, query, sizeof(query), false}));
+        assert(!recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, query, sizeof(query)-1, false}));
+        HzWallet::encodeKeyQuery(query, 77);
+        assert(!recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, query, sizeof(query), false}));
+        mail.poll(2, publish);
+        assert(calls == 0);
+        HzWallet::encodeKeyQuery(query, recipient.ownNode);
+        for (int i=0; i<10000; ++i) {
+            assert(recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, query, sizeof(query), false}));
+            mail.poll(3+i, publish);
+        }
+        assert(calls == 1 && !recipient.walletRecipients.contains(99, 22, millis()));
+        mail.poll(60003, publish);
+        assert(calls == 2);
         assert(recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, bytes, sizeof(bytes), false}));
         assert(recipient.walletRecipients.contains(99, 22, millis()) && recipient.walletDiscoveryReplyAt);
         assert(recipient.onRadioPrivatePayload({98, UINT32_MAX, uint8_t(cfg.generalCh + 1), bytes, sizeof(bytes), false}));

@@ -120,6 +120,29 @@ MESH_OWNER_PATCHES = (
      b'        nodeInfoModule->triggerImmediateNodeInfoCheck(); // Horizon: retry through the public scheduler API\n'
      b'    }', 1),
 )
+PREVIOUS_MESH_OWNER_PATCHES = MESH_OWNER_PATCHES
+MESH_OWNER_PATCHES += (
+    (b'#include "MeshService.h"', b'''#include "MeshService.h"
+#include "TransmitHistory.h"
+#include "horizon/HzWalletKeyExchange.h"''', 1),
+    (b'''void MeshService::loop()
+{''', b'''void MeshService::loop()
+{
+    // HZKQ only requests the normal signed broadcast. No client-supplied key.
+    HzWallet::keyAnnouncement().poll(Time::getMillis(), [](uint8_t channel) {
+        if (!nodeInfoModule || !airTime || !airTime->isTxAllowedAirUtil() ||
+            config.device.role == meshtastic_Config_DeviceConfig_Role_CLIENT_HIDDEN)
+            return false;
+        // sendOurNodeInfo cancels its previous packet BEFORE testing its floor.
+        // Leave an already queued announcement alone during that window.
+        if (transmitHistory) {
+            const uint32_t last = transmitHistory->getLastSentToMeshMillis(meshtastic_PortNum_NODEINFO_APP);
+            if (last && uint32_t(Time::getMillis() - last) < 60000u)
+                return false;
+        }
+        return nodeInfoModule->sendOurNodeInfo(NODENUM_BROADCAST, false, channel, true);
+    });''', 1),
+)
 RADIO_VARIANT_SHA256 = "9c9b2ff52da4418cdaad569c4800785f9b7980aed31cd41eb83b1eba4581e0f5"
 PREVIOUS_RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.3 schematic: J11.5=IO2 CS, J11.6=IO8 BUSY.
 // IO0 is BOOT, not connected to this revision's wireless slot.
@@ -1438,7 +1461,8 @@ def main():
         if os.path.exists(path := os.path.join(fw, relative))
     ]
     owner_items = [
-        prepare_managed(path, digest, patches, revert=args.revert)
+        prepare_managed(path, digest, patches, revert=args.revert,
+                        previous=(PREVIOUS_MESH_OWNER_PATCHES,) if patches is MESH_OWNER_PATCHES else ())
         for relative, digest, patches in (
             ("src/modules/AdminModule.cpp", ADMIN_SHA256, ADMIN_OWNER_PATCHES),
             ("src/mesh/MeshService.cpp", MESH_SERVICE_SHA256, MESH_OWNER_PATCHES),

@@ -418,6 +418,9 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     uint32_t lastPeriodicBeaconMs = 0; // переозвучка досье раз в 15 минут
     uint32_t lastWalletRetryMs = 0;
     HzWallet::RetryWindow walletRetryWindow;
+    uint32_t lastWalletKeyQueryMs = 0;
+    bool walletPeerVerified(uint32_t peer) const;
+    void requestWalletKey(uint32_t peer, uint8_t channel, uint32_t now);
     HzWallet::RecipientDirectory walletRecipients;
     HzDossierBeaconGate walletPresenceGate;
     bool advertisedWallet = false;
@@ -433,6 +436,8 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
         uint32_t lastProbeMs = 0;
         HzWallet::Comment comment{};
         bool probeQueued = false;
+        bool waitingKey = false;
+        uint32_t lastKeyCheckMs = 0;
     } walletRequest;
     HzWallet::PinGate walletPinGate;
     bool handleWalletPayload(const HzRxPrivatePayload &payload);

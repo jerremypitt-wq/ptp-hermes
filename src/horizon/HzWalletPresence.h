@@ -27,6 +27,22 @@ inline bool decodePresence(const uint8_t *bytes, size_t size, uint64_t &economy,
     return true;
 }
 
+// A public hint, never a credential. Only the requested device may publish
+// its own native signed NodeInfo. No wallet ID, nonce, amount or key on air.
+constexpr size_t kKeyQuerySize = 9;
+constexpr uint8_t kKeyQueryMagic[] = {'H', 'Z', 'K', 'Q', 1};
+inline void encodeKeyQuery(uint8_t (&bytes)[kKeyQuerySize], uint32_t peer)
+{
+    memcpy(bytes, kKeyQueryMagic, sizeof(kKeyQueryMagic));
+    wirePut32(bytes + sizeof(kKeyQueryMagic), peer);
+}
+inline bool isKeyQuery(const uint8_t *bytes, size_t size, uint32_t own)
+{
+    return own && own != UINT32_MAX && bytes && size == kKeyQuerySize &&
+           !memcmp(bytes, kKeyQueryMagic, sizeof(kKeyQueryMagic)) &&
+           wireGet32(bytes + sizeof(kKeyQueryMagic)) == own;
+}
+
 class RecipientDirectory
 {
 public:

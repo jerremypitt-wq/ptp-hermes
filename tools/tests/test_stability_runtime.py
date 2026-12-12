@@ -84,6 +84,17 @@ int main() {
 }
 ''')
 
+    def test_missing_wallet_key(self):
+        view = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding="utf-8")
+        header = (ROOT / 'src/horizon/HorizonView.h').read_text(encoding="utf-8")
+        request = header[header.index('struct WalletRequest {'):header.index('} walletRequest;')+len('} walletRequest;')]
+        start = view.rindex('namespace {', 0, view.index('constexpr uint32_t kWalletProbeTimeoutMs'))
+        tick = view.index('void HorizonView::walletRecoverTick(')
+        callbacks = (view[start:view.index('const char *HorizonView::walletCallsign(')] +
+                     view[tick:view.index('\n}\n', tick)+3])
+        fixture = (ROOT / 'tools/tests/fixtures/wallet/key_exchange.cpp').read_text(encoding="utf-8")
+        exercise(fixture.replace('// @REQUEST@', request).replace('// @CALLBACKS@', callbacks))
+
     def test_wallet(self):
         exercise((ROOT / "tools/tests/fixtures/wallet/stress.cpp").read_text())
 

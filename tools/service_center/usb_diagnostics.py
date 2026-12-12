@@ -16,12 +16,18 @@ _EVENT = re.compile(
     r"|HZWP (tx|rx|ledger) t=([0-9]{1,10}) tag=([0-9a-f]{8}) "
     r"(?:type=([1-9]|10|11)(?: queued=([01]))?|result=([0-5]) reply=([01])))$"
 )
+_KEY_REQUEST = re.compile(r"(?:^|\s)HZKEY request t=([0-9]{1,10}) queued=([01])$")
 _SGR = re.compile(r"\x1b\[[0-9;]{0,20}m")
 
 
 def _safe_events(log):
     for line in log.splitlines():
-        match = _EVENT.search(_SGR.sub("", line).rstrip())
+        clean = _SGR.sub("", line).rstrip()
+        key_request = _KEY_REQUEST.search(clean)
+        if key_request and int(key_request[1]) <= 0xffffffff:
+            yield f"HZKEY request t={int(key_request[1])} queued={key_request[2]}"
+            continue
+        match = _EVENT.search(clean)
         if not match:
             continue
         boot, digest, kind, tick, tag, frame, queued, result, reply = match.groups()

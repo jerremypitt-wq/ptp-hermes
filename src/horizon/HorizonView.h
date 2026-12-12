@@ -26,6 +26,7 @@
 #endif
 #include "horizon/IHzNodeSource.h"
 #include "horizon/HzWalletWire.h"
+#include "horizon/HzWalletRetry.h"
 #include "horizon/HzWalletUXPolicy.h"
 #include "horizon/IHzNodeWriter.h"
 #include "horizon/IHzRadioRx.h"
@@ -211,7 +212,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     // подключённым сразу после init), доказательство - пришедший my_info.
     // Без этого индикатор MESH врёт при мёртвой линии панель-радио.
     bool radioConnected(void) const { return connected && ownNode != 0; }
-    const char *requestWalletTransfer(uint32_t peer, uint64_t amount, const char *pin, const HzWallet::Comment &comment, bool &queued);
+    const char *requestWalletTransfer(uint32_t peer, uint64_t amount, const char *pin, const HzWallet::Comment &comment, bool &accepted);
     int myBattery(void) const { return battery; } // -1 - неизвестно
     void pollBattery(uint32_t nowMs);             // опрос делителя (из task_handler)
     int batteryMv(void) const;
@@ -416,6 +417,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void flushDossierOwner(uint32_t nowMs);
     uint32_t lastPeriodicBeaconMs = 0; // переозвучка досье раз в 15 минут
     uint32_t lastWalletRetryMs = 0;
+    HzWallet::RetryWindow walletRetryWindow;
     HzWallet::RecipientDirectory walletRecipients;
     HzDossierBeaconGate walletPresenceGate;
     bool advertisedWallet = false;
@@ -430,6 +432,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
         uint32_t startedMs = 0;
         uint32_t lastProbeMs = 0;
         HzWallet::Comment comment{};
+        bool probeQueued = false;
     } walletRequest;
     HzWallet::PinGate walletPinGate;
     bool handleWalletPayload(const HzRxPrivatePayload &payload);

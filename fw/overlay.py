@@ -150,6 +150,59 @@ RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance
 #endif
 #endif
 #define SX126X_CS LORA_CS''', 1),)
+# Horizon 10-53. Only the pinned PacketAPI firmware uses these drivers.
+TX_DRIVER_SHA256 = "0357d7603ee0f75e632805049c9ea4245c16911e6ba223c8f8500cfaee3f5f88"
+TX_DRIVER_PATCHES = (
+    (b'''                        startSend(txp);''',
+     b'''                        // A failed start cannot produce a TX_DONE to schedule the next frame.
+                        if (!startSend(txp))
+                            setTransmitDelay();''', 1),
+    (b'''            // This send failed, but make sure to 'complete' it properly
+            completeSending();''',
+     b'''            // beginSending owns txp. Detach before the hook: standby can re-enter
+            // completeSending(). Never count a failed start as airtime or txGood.
+            auto failed = sendingPacket;
+            sendingPacket = nullptr;
+            if (failed) {
+                ++txDrop;
+                RadioTxHooks::packetReleased(this, failed);
+                packetPool.release(failed);
+            }''', 1),
+    (b'''    if (iface->checkIrq(RADIOLIB_IRQ_TX_DONE)) {''',
+     b'''    // checkIrq returns int16_t. Negative errors are not completion.
+    const auto irq = iface->checkIrq(RADIOLIB_IRQ_TX_DONE);
+    if (irq == 1) {''', 1),
+    (b'''    if (iface->checkIrq(RADIOLIB_IRQ_RX_DONE)) {''',
+     b'''    if (iface->checkIrq(RADIOLIB_IRQ_RX_DONE) == 1) {''', 1),
+    (b'''            LOG_ERROR("Hardware Failure! busyTx >60s");''',
+     b'''            LOG_ERROR("Hardware Failure! busyTx >60s id=%08x elapsed=%u ms queued=%u",
+                      (unsigned)sendingPacket->id, (unsigned)(Time::getMillis() - lastTxStart),
+                      (unsigned)(txQueue.getMaxLen() - txQueue.getFree()));''', 1),
+)
+
+# 10-55. Preserve Russian letters, not arbitrary 8-bit data, isolated
+# continuation bytes or control sequences. Never read past a truncated line.
+LOG_DRIVER_SHA256 = "69400bb266060f1e4108f1490109bdcfd9ac778f8f503dfb23679c4304b8ff4d"
+LOG_DRIVER_PATCHES = (
+    (b'''    size_t len = vsnprintf(printBuf, sizeof(printBuf), format, copy);
+    va_end(copy);''',
+     b'''    const int formatted = vsnprintf(printBuf, sizeof(printBuf), format, copy);
+    va_end(copy);
+    if (formatted < 0)
+        return 0;
+    size_t len = static_cast<size_t>(formatted);''', 1),
+    (br'''    for (size_t f = 0; f < len; f++) {
+        if (!std::isprint(static_cast<unsigned char>(printBuf[f])) && printBuf[f] != '\n')''',
+     br'''    for (size_t f = 0; f < len; f++) {
+        const auto first = static_cast<unsigned char>(printBuf[f]);
+        if ((first == 0xd0 || first == 0xd1) && f + 1 < len &&
+            (static_cast<unsigned char>(printBuf[f + 1]) & 0xc0) == 0x80) {
+            ++f;
+            continue;
+        }
+        if (!std::isprint(first) && printBuf[f] != '\n')''', 1),
+)
+
 BUZZ_SHA256 = "526319206250448de2fff5508bc90ce6858c2f4bb6fd2a0632e6d698a72b40be"
 BUZZ_PATCHES = ((b'void playTones(const ToneDuration *tone_durations, int size)\n{', b'''void playTones(const ToneDuration *tone_durations, int size)
 {
@@ -1376,6 +1429,14 @@ def main():
     buzz_items = ([prepare_managed(buzz_cpp, BUZZ_SHA256, BUZZ_PATCHES, revert=args.revert)]
                   if os.path.exists(buzz_cpp) else [])
 
+    stability_items = [
+        prepare_managed(path, digest, patches, revert=args.revert)
+        for relative, digest, patches in (
+            ("src/mesh/RadioLibInterface.cpp", TX_DRIVER_SHA256, TX_DRIVER_PATCHES),
+            ("src/RedirectablePrint.cpp", LOG_DRIVER_SHA256, LOG_DRIVER_PATCHES),
+        )
+        if os.path.exists(path := os.path.join(fw, relative))
+    ]
     owner_items = [
         prepare_managed(path, digest, patches, revert=args.revert)
         for relative, digest, patches in (
@@ -1427,7 +1488,7 @@ def main():
         warm_item = prepare_managed(warm_cpp, WARM_SHA256, WARM_PATCHES, revert=True)
         crypto_item = prepare_managed(crypto_cpp, CRYPTO_SHA256, CRYPTO_PATCHES, revert=True)
         text_item = prepare_managed(text_module_cpp, TEXT_MODULE_SHA256, TEXT_MODULE_PATCHES, revert=True)
-        for item in ui_items + rgb_items + motion_items + radio_items + buzz_items + channel_items + owner_items:
+        for item in ui_items + rgb_items + motion_items + radio_items + buzz_items + channel_items + owner_items + stability_items:
             revert_managed(item, args.dry_run)
         if os.path.isfile(tft_stock):
             if not args.dry_run:
@@ -1482,7 +1543,7 @@ def main():
 
     for item in rgb_items:
         revert_managed(item, args.dry_run)
-    for item in ui_items + motion_items + radio_items + buzz_items + channel_items + owner_items:
+    for item in ui_items + motion_items + radio_items + buzz_items + channel_items + owner_items + stability_items:
         apply_managed(item, args.dry_run)
 
     total = 0

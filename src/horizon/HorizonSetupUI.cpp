@@ -733,9 +733,9 @@ void HorizonUI::buildWalletTransfer()
                     self->toast("Получатель недоступен. Перевод не начат");
                     return;
                 }
-                bool queued = false;
-                const char *status = self->view->requestWalletTransfer(peer, amount, pin.c_str(), comment, queued);
-                if (queued) {
+                bool accepted = false;
+                const char *status = self->view->requestWalletTransfer(peer, amount, pin.c_str(), comment, accepted);
+                if (accepted) {
                     self->walletHistoryOffset = 0;
                     self->showWallet();
                 }

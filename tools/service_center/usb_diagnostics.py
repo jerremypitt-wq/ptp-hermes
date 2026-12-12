@@ -9,8 +9,38 @@ import threading
 from .device_service import _open_usb_service_port
 
 
+# Keep the original text out of the report. Only fixed protocol tokens, a
+# public build digest, an opaque 32-bit correlation hint and counters survive.
+_EVENT = re.compile(
+    r"(?:^|\s)(?:HZBOOT t=([0-9]{1,10}) ELF file SHA256: ([0-9a-f]{64})"
+    r"|HZWP (tx|rx|ledger) t=([0-9]{1,10}) tag=([0-9a-f]{8}) "
+    r"(?:type=([1-9]|10|11)(?: queued=([01]))?|result=([0-5]) reply=([01])))$"
+)
+_SGR = re.compile(r"\x1b\[[0-9;]{0,20}m")
+
+
+def _safe_events(log):
+    for line in log.splitlines():
+        match = _EVENT.search(_SGR.sub("", line).rstrip())
+        if not match:
+            continue
+        boot, digest, kind, tick, tag, frame, queued, result, reply = match.groups()
+        if int(boot or tick) > 0xffffffff:
+            continue
+        if digest:
+            yield f"HZBOOT t={int(boot)} ELF file SHA256: {digest}"
+            continue
+        prefix = f"HZWP {kind} t={int(tick)} tag={tag}"
+        if kind == "ledger" and result is not None:
+            yield f"{prefix} result={result} reply={reply}"
+        elif kind == "tx" and queued is not None:
+            yield f"{prefix} type={frame} queued={queued}"
+        elif kind == "rx" and frame and queued is None:
+            yield f"{prefix} type={frame}"
+
+
 def anonymous_summary(info, log):
-    """Emit only known panel names, a numeric release and aggregate counts."""
+    """Export validated diagnostic fields without raw serial lines."""
     info = info or {}
     panel = {"35": "3,5″", "50": "5″"}.get(info.get("panel"), "нет данных")
     version = info.get("version")
@@ -30,6 +60,10 @@ def anonymous_summary(info, log):
     lines = log.casefold().splitlines()
     for title, marker in markers:
         rows.append(f"{title}: {sum(marker in line for line in lines)}")
+    events = list(_safe_events(log))
+    if events:
+        rows.append("События в порядке журнала. t — мс с запуска, tag — метка перевода.")
+        rows.extend(events)
     return "\n".join(rows)
 
 

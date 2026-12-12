@@ -160,11 +160,15 @@ class Protocol {
   return true;
  }
  bool nextRetryPacket(size_t &cursor, uint32_t localNode, WirePacket &out) const noexcept {
+  return nextRetryPacket(cursor, localNode, out, [](const WirePacket &) { return true; });
+ }
+ template <typename Due>
+ bool nextRetryPacket(size_t &cursor, uint32_t localNode, WirePacket &out, Due due) const noexcept {
   const size_t slots = ledger_.state().entries.size();
   for (size_t scanned = 0; scanned < slots; ++scanned) {
    const size_t index = cursor % slots;
    cursor = (index + 1) % slots;
-   if (makeRetryPacket(ledger_.state().entries[index], localNode, out)) return true;
+   if (makeRetryPacket(ledger_.state().entries[index], localNode, out) && due(out)) return true;
   }
   return false;
  }

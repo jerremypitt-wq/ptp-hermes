@@ -31,6 +31,10 @@
 #endif
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
 #include <esp_random.h>
+#if __has_include(<esp_app_desc.h>)
+#include <esp_app_desc.h>
+#define HORIZON_LOG_ELF_SHA 1
+#endif
 #endif
 #include "util/ILog.h"
 #include <stdlib.h> // strtoul для разбора маяков
@@ -173,6 +177,19 @@ void HorizonView::init(IClientBase *client)
 #endif
     ILOG_INFO("Horizon: v%s init, причина перезапуска=%s (%d)", HorizonStrings::kFirmwareVersion,
               resetReasonName(), lastResetReason);
+#ifdef HORIZON_LOG_ELF_SHA
+    if (const auto *desc = esp_app_get_description()) {
+        constexpr char hex[] = "0123456789abcdef";
+        char digest[65] = {};
+        static_assert(sizeof(desc->app_elf_sha256) == 32, "Unexpected ESP ELF digest size");
+        for (size_t i = 0; i < 32; ++i) {
+            const uint8_t byte = desc->app_elf_sha256[i];
+            digest[2*i] = hex[byte >> 4];
+            digest[2*i+1] = hex[byte & 15];
+        }
+        ILOG_INFO("HZBOOT t=%u ELF file SHA256: %s", (unsigned)millis(), digest);
+    }
+#endif
     MeshtasticView::init(client);
 #ifdef HORIZON_PACKET_LINK
     // В дереве прошивки нет ARCH_ESP32, поэтому TFTDriver не ставит esp_timer
@@ -1141,21 +1158,31 @@ bool HorizonView::handleTimeSync(const meshtastic_MeshPacket &p)
 namespace {
 constexpr uint32_t kWalletProbeTimeoutMs = 30000;
 constexpr uint32_t kWalletProbeRetryMs = 10000;
+// Non-secret correlation hint only. Never log the body, amount, PIN or key.
+unsigned walletTrace(const HzWallet::TxId &id)
+{
+    return (unsigned)HzWallet::wireCrc(id.bytes, sizeof(id.bytes));
+}
 }
 
 bool HorizonView::queueWalletPacket(const HzWallet::WirePacket &packet, uint8_t channel)
 {
     uint8_t bytes[HzWallet::kMaxWireBytes] = {};
     size_t used = 0;
-    return radioTx && HzWallet::encodeWire(packet, bytes, sizeof(bytes), used) &&
+    const bool queued = radioTx && HzWallet::encodeWire(packet, bytes, sizeof(bytes), used) &&
            radioTx->sendPrivatePayload(packet.receiver, channel, nodeHopLimit(packet.receiver), bytes, used) ==
                HzTxResult::Queued;
+    const uint32_t now = millis();
+    walletRetryWindow.attempted(packet, now, queued);
+    ILOG_INFO("HZWP tx t=%u tag=%08x type=%u queued=%u", (unsigned)now,
+              walletTrace(packet.id), (unsigned)packet.type, (unsigned)queued);
+    return queued;
 }
 
 const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, const char *pin,
-                                              const HzWallet::Comment &comment, bool &queued)
+                                              const HzWallet::Comment &comment, bool &accepted)
 {
-    queued = false;
+    accepted = false;
     const auto &cfg = HorizonConfig::instance();
     if (!cfg.walletEnabled || !radioConnected() || !radioTx) return "Кошелёк или радиосвязь недоступны";
     if (!peer || peer == ownNode || peer == UINT32_MAX || !amount || amount > HzWallet::kMaxBalance)
@@ -1188,9 +1215,10 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
     const auto reserved = wallet.reserveProbe(probe.id, peer, amount, comment);
     if (reserved != HzWallet::Result::Ok) return "Не удалось зарезервировать перевод";
     walletRequest = {probe.id, peer, amount, nowMs, nowMs, comment};
-    if (!queueWalletPacket(probe, cfg.generalCh))
-        ILOG_WARN("Horizon wallet: initial availability request not queued");
-    queued = true;
+    // The durable reservation is active even if the first probe cannot be queued.
+    accepted = true;
+    walletRequest.probeQueued = queueWalletPacket(probe, cfg.generalCh);
+    if (!walletRequest.probeQueued) return "Радио занято. Проверка будет повторена";
     return "Проверяем доступность получателя…";
 }
 
@@ -1284,6 +1312,8 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
 {
     HzWallet::WirePacket packet{};
     if (!HzWallet::decodeWire(payload.bytes, payload.size, packet)) return false;
+    ILOG_INFO("HZWP rx t=%u tag=%08x type=%u", (unsigned)millis(),
+              walletTrace(packet.id), (unsigned)packet.type);
     const auto &walletConfig = HorizonConfig::instance();
     const HzWallet::BootResult boot = HzWallet::runtime().openRadio(ownNode);
     if (boot != HzWallet::BootResult::Ready) {
@@ -1305,8 +1335,8 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
         }
         const HzWallet::WirePacket prepare{HzWallet::Message::Prepare, request.id, ownNode,
                                            request.peer, request.amount, packet.economy, request.comment};
-        queueWalletPacket(prepare, walletConfig.generalCh);
-        if (ui) ui->toast("Перевод ожидает подтверждения");
+        const bool queued = queueWalletPacket(prepare, walletConfig.generalCh);
+        if (ui) ui->toast(queued ? "Перевод ожидает подтверждения" : "Радио занято. Резерв сохранён");
         return true;
     }
 
@@ -1325,20 +1355,12 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
         ui->toast(received ? "Получено %s %s" : "Переведено %s %s",
                   HzWallet::decimalText(packet.amount, amount), walletConfig.walletCurrency);
     }
+    ILOG_INFO("HZWP ledger t=%u tag=%08x result=%u reply=%u", (unsigned)millis(), walletTrace(packet.id),
+              (unsigned)result, (unsigned)reply.send);
     if (reply.send) {
-        uint8_t bytes[meshtastic_Constants_DATA_PAYLOAD_LEN] = {};
-        size_t used = 0;
-        if (HzWallet::encodeWire(reply.packet, bytes, sizeof(bytes), used)) {
-            const HorizonConfig &cfg = HorizonConfig::instance();
-            const uint8_t channel = payload.channel < c_max_channels
-                                        ? (uint8_t)payload.channel : cfg.generalCh;
-            const HzTxResult tx = radioTx
-                ? radioTx->sendPrivatePayload(payload.from, channel, nodeHopLimit(payload.from), bytes, used)
-                : HzTxResult::Rejected;
-            if (tx != HzTxResult::Queued)
-                ILOG_WARN("Horizon wallet: response not queued (protocol=%u tx=%u)",
-                          (unsigned)result, (unsigned)tx);
-        }
+        const uint8_t channel = payload.channel < c_max_channels ? (uint8_t)payload.channel : walletConfig.generalCh;
+        if (!queueWalletPacket(reply.packet, channel))
+            ILOG_WARN("Horizon wallet: response not queued");
     }
     return true; // valid PKI wallet packet consumed even when a response cannot be queued
 }
@@ -1349,10 +1371,13 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
         const auto &cfg = HorizonConfig::instance();
         if (!cfg.walletEnabled || nowMs - walletRequest.startedMs >= kWalletProbeTimeoutMs) {
             const auto result = HzWallet::runtime().cancelProbes();
+            const bool sent = walletRequest.probeQueued;
             walletRequest = {};
-            if (ui) ui->toast(result == HzWallet::Result::Ok
-                                 ? "Перевод отменен. Пользователь недоступен."
-                                 : "Не удалось сохранить отмену перевода");
+            if (ui) {
+                if (result != HzWallet::Result::Ok) ui->toast("Не удалось сохранить отмену перевода");
+                else if (!sent) ui->toast("Радио занято. Перевод отменён");
+                else ui->toast("Перевод отменен. Пользователь недоступен.");
+            }
         } else if (radioConnected() && nowMs - walletRequest.lastProbeMs >= kWalletProbeRetryMs) {
             walletRequest.lastProbeMs = nowMs;
             HzWallet::WirePacket probe{};
@@ -1361,8 +1386,7 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
             probe.sender = ownNode;
             probe.receiver = walletRequest.peer;
             probe.economy = HzWallet::runtime().ledger().state().economy;
-            if (!queueWalletPacket(probe, cfg.generalCh))
-                ILOG_WARN("Horizon wallet: availability retry not queued");
+            if (queueWalletPacket(probe, cfg.generalCh)) walletRequest.probeQueued = true;
         }
     }
     if (!HorizonConfig::instance().walletEnabled || !radioTx || !ownNode || !radioConnected() ||
@@ -1370,15 +1394,11 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
     lastWalletRetryMs = nowMs;
     if (HzWallet::runtime().openRadio(ownNode) != HzWallet::BootResult::Ready) return;
     HzWallet::WirePacket packet{};
-    if (!HzWallet::runtime().protocol().nextRetryPacket(walletRetryCursor, ownNode, packet)) return;
-    uint8_t bytes[HzWallet::kMaxWireBytes] = {};
-    size_t used = 0;
-    if (!HzWallet::encodeWire(packet, bytes, sizeof(bytes), used)) return;
-    const auto &cfg = HorizonConfig::instance();
-    const HzTxResult tx = radioTx->sendPrivatePayload(packet.receiver, cfg.generalCh,
-                                                       nodeHopLimit(packet.receiver), bytes, used);
-    if (tx != HzTxResult::Queued)
-        ILOG_WARN("Horizon wallet: retry not queued for %08x", (unsigned)packet.receiver);
+    const uint32_t retryNow = millis();
+    if (!HzWallet::runtime().protocol().nextRetryPacket(walletRetryCursor, ownNode, packet,
+            [this, retryNow](const HzWallet::WirePacket &p) { return walletRetryWindow.due(p, retryNow); })) return;
+    if (!queueWalletPacket(packet, HorizonConfig::instance().generalCh))
+        ILOG_WARN("Horizon wallet: retry not queued");
 }
 
 bool HorizonView::handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len)

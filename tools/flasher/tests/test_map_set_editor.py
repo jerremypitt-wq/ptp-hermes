@@ -232,6 +232,8 @@ class MapSetTests(unittest.TestCase):
                 files = pack.manifest["files"]
                 self.assertEqual(set(files), {"tabs.csv", "pois.csv", "map.rgb565", "map3.rgb565", "map3_preview.rgb565"})
                 self.assertEqual(files["map3_preview.rgb565"]["size"], 480 * 320 * 2)
+                self.assertEqual(editor_data.estimate_image_bytes(project),
+                                 sum(meta["size"] for name, meta in files.items() if name.endswith(".rgb565")))
                 rows = (Path(pack.pkgdir) / "pois.csv").read_text(encoding="utf-8").splitlines()
                 self.assertTrue(rows[0].startswith("B001|") and len(rows[0].split("|")) == 7)
                 self.assertTrue(rows[1].startswith("B100|") and rows[1].endswith("|3"))

@@ -6,13 +6,13 @@
 #include "horizon/HzWalletDecimal.h"
 #include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HorizonBoard.h"
-#include "horizon/HorizonBrand.h"
 #include "horizon/HorizonLang.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonSecurity.h"
 #include "horizon/HorizonDisplay.h"
 #include "horizon/HorizonStc.h"
 #include "horizon/HorizonSound.h"
+#include "horizon/HorizonRtc.h"
 #include "horizon/HorizonStrings.h"
 #include "horizon/HorizonTheme.h"
 #include "horizon/HorizonUI.h"
@@ -30,6 +30,10 @@
 
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
 #include "Arduino.h"
+#if __has_include(<esp_app_desc.h>)
+#include <esp_app_desc.h>
+#define HZ_HAS_APP_DESC 1
+#endif
 #endif
 
 namespace {
@@ -1391,8 +1395,7 @@ void HorizonUI::settingsOpen(SetSel sel)
             return;
         case SetSel::ABOUT:
             if (screenFor(SetSel::ABOUT) != Screen::SETTINGS)
-                openSetScreen(SetSel::ABOUT, "О приборе",
-                              HorizonBrand::title((HorizonBrand::Id)HorizonConfig::instance().brand));
+                openSetScreen(SetSel::ABOUT, "О приборе", "");
             buildSetAbout();
             return;
         case SetSel::LOCK:
@@ -3107,18 +3110,15 @@ void HorizonUI::buildSetAbout(void)
     }
 
     HorizonConfig &cfg = HorizonConfig::instance();
-    char lines[11][96];
-    // Название и расшифровка - от бренда: «ПТК «Горизонт» (полевой тактический
-    // комплекс)» или «CFT "Hermes" (Combat Field Tablet)».
-    const HorizonBrand::Id brand = (HorizonBrand::Id)cfg.brand;
-    gsnprintf(lines[0], sizeof(lines[0]), "%s (%s)", HorizonBrand::title(brand), HorizonBrand::meaning(brand));
+    char lines[11][128];
+    gsnprintf(lines[0], sizeof(lines[0]), "Horizon OS v.%s", HorizonStrings::kFirmwareVersion);
     // Плата - из профиля сборки (3.5"/5.0"/7.0"), а не строкой-константой:
     // экран «О приборе» - первое, куда смотрят при путанице с образом.
     gsnprintf(lines[1], sizeof(lines[1]), "Плата: %s", HorizonBoard::profileName());
     if (view->getMyNodeNum())
-        gsnprintf(lines[2], sizeof(lines[2]), "Узел: !%08x (%s)", (unsigned)view->getMyNodeNum(), cfg.callsign);
+        gsnprintf(lines[2], sizeof(lines[2]), "Сетевой узел: !%08x", (unsigned)view->getMyNodeNum());
     else
-        gsnprintf(lines[2], sizeof(lines[2]), "Узел: неизвестен - радио молчит");
+        gsnprintf(lines[2], sizeof(lines[2]), "Сетевой узел: нет данных");
     gsnprintf(lines[3], sizeof(lines[3]), "Узлов в базе: %u, в сети: %u", (unsigned)view->nodeCount(),
              (unsigned)view->onlineCount());
     gsnprintf(lines[4], sizeof(lines[4]), "Чаты: общий %u, группа %u, инфо %u", cfg.generalCh, cfg.groupCh,
@@ -3189,19 +3189,83 @@ void HorizonUI::buildSetAbout(void)
                   "Батарея: наблюдений пока нет (зарядов %u, разрядов %u)",
                   (unsigned)bs.chargeStarts, (unsigned)bs.dischargeStarts);
 
-    for (int i = 0; i < 11; i++) {
-        lv_obj_t *l = lv_label_create(body);
-        lv_label_set_text(l, lines[i]);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(l, lv_pct(100));
-        if (i == 0)
-            lv_obj_set_style_text_color(l, gmColor(p.accent), LV_PART_MAIN);
-        else if (i == 5 && airBad)
-            lv_obj_set_style_text_color(l, gmColor(p.dangerFg), LV_PART_MAIN);
+    auto addLine = [&](lv_obj_t *parent, const char *text, bool heading = false, bool warning = false) {
+        lv_obj_t *label = lv_label_create(parent);
+        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(label, lv_pct(100));
+        lv_label_set_text(label, text);
+        lv_obj_set_style_text_color(label, gmColor(warning ? p.dangerFg : heading ? p.accent : p.textDim), LV_PART_MAIN);
+        lv_obj_set_style_text_font(label, heading ? HorizonTheme::fontNormal() : HorizonTheme::fontSmall(), LV_PART_MAIN);
+    };
+    addLine(body, lines[0], true);
+    addLine(body, lines[1]);
+    char info[128];
+    gsnprintf(info, sizeof(info), "Позывной: %s", cfg.callsign[0] ? cfg.callsign : gmTr("не задан"));
+    addLine(body, info);
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+    const uint64_t chip = ESP.getEfuseMac();
+    if (chip) {
+        gsnprintf(info, sizeof(info), "ID прибора: %04X%08X", (unsigned)((chip >> 32) & 0xffff), (unsigned)chip);
+        addLine(body, info);
+    } else
+#endif
+        addLine(body, "ID прибора: нет данных");
+
+    lv_obj_t *toggle = lv_button_create(body);
+    HorizonTheme::styleButton(toggle, true);
+    lv_obj_set_size(toggle, lv_pct(100), 44);
+    lv_obj_t *caption = lv_label_create(toggle);
+    lv_label_set_text(caption, "Техническая информация");
+    lv_obj_set_style_text_font(caption, HorizonTheme::fontSmall(), LV_PART_MAIN);
+    lv_obj_center(caption);
+    lv_obj_t *details = lv_obj_create(body);
+    lv_obj_remove_style_all(details);
+    lv_obj_set_size(details, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(details, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(details, 5, LV_PART_MAIN);
+    lv_obj_add_flag(details, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(toggle, [](lv_event_t *event) {
+        auto *panel = static_cast<lv_obj_t *>(lv_event_get_user_data(event));
+        if (lv_obj_has_flag(panel, LV_OBJ_FLAG_HIDDEN))
+            lv_obj_remove_flag(panel, LV_OBJ_FLAG_HIDDEN);
         else
-            lv_obj_set_style_text_color(l, gmColor(p.textDim), LV_PART_MAIN);
-        lv_obj_set_style_text_font(l, HorizonTheme::fontSmall(), LV_PART_MAIN);
+            lv_obj_add_flag(panel, LV_OBJ_FLAG_HIDDEN);
+    }, LV_EVENT_CLICKED, details);
+
+    addLine(details, "Аппаратная ревизия: нет данных");
+#ifdef HZ_HAS_APP_DESC
+    const auto *sha = esp_app_get_description()->app_elf_sha256;
+    gsnprintf(info, sizeof(info), "Сборка (ELF): %02x%02x%02x%02x", sha[0], sha[1], sha[2], sha[3]);
+    addLine(details, info);
+#endif
+#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+    const size_t total = LittleFS.totalBytes();
+    const size_t used = LittleFS.usedBytes();
+    if (total && used <= total) {
+        gsnprintf(info, sizeof(info), "LittleFS: свободно %u из %u КиБ", (unsigned)((total - used) / 1024),
+                  (unsigned)(total / 1024));
+        addLine(details, info);
+    } else
+        addLine(details, "LittleFS: нет данных");
+    if (ESP.getFlashChipSize()) {
+        gsnprintf(info, sizeof(info), "Flash: %u КиБ", (unsigned)(ESP.getFlashChipSize() / 1024));
+        addLine(details, info);
     }
+    if (ESP.getPsramSize()) {
+        gsnprintf(info, sizeof(info), "PSRAM: %u КиБ", (unsigned)(ESP.getPsramSize() / 1024));
+        addLine(details, info);
+    }
+#endif
+#ifdef HORIZON_RADIO_BASE
+    addLine(details, "Meshtastic " HORIZON_RADIO_BASE);
+#endif
+    const auto &rtc = HorizonRtc::instance();
+    addLine(details, !rtc.present() ? "RTC: не обнаружены" :
+                     rtc.voltageLow() ? "RTC: проверьте время и батарейку" : "RTC: обнаружены");
+    addLine(details, view->batteryRawMv() > 0 ? "Аккумулятор: есть измерение" : "Аккумулятор: нет измерения");
+    for (int i = 2; i < 11; ++i)
+        addLine(details, lines[i], false, i == 5 && airBad);
+
 }
 
 #endif // HORIZON_UI

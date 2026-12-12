@@ -35,7 +35,7 @@ if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
 from service_center.device_service import (  # noqa: E402
-    CHANNEL_KEYS, DeviceWorker, apply_device_configuration, apply_profile_settings,
+    CHANNEL_KEYS, DeviceWorker, ServiceRejected, apply_device_configuration, apply_profile_settings,
     device_configuration_command, enter_uart_download, probe_device_info, read_device_configuration,
     request_rom_download, resolve_serial_port,
 )
@@ -159,7 +159,10 @@ def map_write_session(transport, port, expected):
 
 def upload_map_data(events, manifest, directory, selected, port, baud, vid):
     data_update.validate_manifest(manifest, directory)
-    data_update.check_package_fits(manifest, directory)
+    try:
+        data_update.check_package_fits(manifest, directory)
+    except ValueError as error:
+        raise data_update.MapPatchRejected(f"{error}. Запись не начата.") from error
     info, transport = map_transport(manifest, port, baud, vid)
     events.put(("progress", "marquee"))
     with map_write_session(transport, port, info):
@@ -170,12 +173,21 @@ def upload_map_data(events, manifest, directory, selected, port, baud, vid):
         )
 
 
-class MapDataWorker(DeviceWorker):
+class MapWorker(DeviceWorker):
+    def go(self):
+        try:
+            return self.upload()
+        except data_update.MapPatchRejected as error:
+            print(f"Отказ подготовки карт: {error}")
+            raise ServiceRejected(str(error)) from error
+
+
+class MapDataWorker(MapWorker):
     def __init__(self, events, filename, port, vid):
         super().__init__(events)
         self.filename, self.port, self.vid = filename, port, vid
 
-    def go(self):
+    def upload(self):
         with zpkg.ZipPackage(self.filename) as package:
             if not package.ok:
                 raise ValueError(package.error)
@@ -281,6 +293,25 @@ class FlashWorker(DeviceWorker):
                 port_vid=port_vid, preentered_download=preentered_download,
                 writing=writing,
             )
+        except flasher.PreflightRejected as error:
+            if not service_ack:
+                self.fail(str(error))
+                return
+            link = "USB-C (CH340K)" if uart_target else "USB J2"
+            if not uart_target:
+                from device_transport import EspToolTransport
+                try:
+                    EspToolTransport(flasher, m, port, flasher.PREFLIGHT_BAUD, port_vid).restart_without_write()
+                except (OSError, ValueError, RuntimeError) as reset_error:
+                    print(f"{link}: ошибка перезапуска: {reset_error}")
+            try:
+                running = probe_restarted_device(port, m.get("panel"), expected_device)
+            except (OSError, ValueError) as probe_error:
+                print(probe_error)
+                running = None
+            status = "Запуск прежней прошивки подтверждён." if running else "Запуск не подтверждён. Проверьте подключение и нажмите RST."
+            self.fail(f"{error} {link}. {status}")
+            return
         except (OSError, ValueError, RuntimeError) as e:
             self.fail(str(e))
             return
@@ -355,7 +386,7 @@ class DeviceReadWorker(DeviceWorker):
         return True, f"Данные ПДА прочитаны · {self.port}."
 
 
-class MapUploadWorker(DeviceWorker):
+class MapUploadWorker(MapWorker):
     """Upload a desktop map project using the main Service Center queue."""
 
     def __init__(self, q, project, port, baud, vid_hint=None):
@@ -365,11 +396,15 @@ class MapUploadWorker(DeviceWorker):
         self.baud = baud
         self.vid_hint = vid_hint
 
-    def go(self):
+    def upload(self):
         self.q.put(("stage", "Проверка ПДА и проекта карт…"))
         info = service_device(self.port, self.vid_hint)
         self.project.panel = info["panel"]
         self.project.validate()
+        estimate = editor_data.estimate_image_bytes(self.project)
+        reserve = data_update.MIN_FREE_BLOCKS * data_update.BLOCK // 1024
+        self.q.put(("stage", f"Оценка до ROM: изображения {estimate} байт без CSV и служебных блоков. "
+                             f"Обязательный резерв {reserve} КиБ. Свободное место пока неизвестно."))
         _, transport = map_transport({"chip": "esp32s3"}, self.port, self.baud, self.vid_hint, info)
         with map_write_session(transport, self.port, info):
             backup = editor_data.upload_project(
@@ -1029,6 +1064,8 @@ class App(tk.Tk):
         page.rowconfigure(0, weight=1)
         self.map_editor = MapEditor(page, self.start_map_upload, self.start_map_zip_upload)
         self.map_editor.grid(row=0, column=0, sticky="nsew")
+        self.map_space = tk.StringVar(value="LittleFS: объём будет измерен при чтении ПДА.")
+        ttk.Label(page, textvariable=self.map_space, wraplength=760).grid(row=1, column=0, sticky="ew")
 
     def show_page(self, page):
         if page == "device":
@@ -2639,6 +2676,7 @@ class App(tk.Tk):
         self.bar.stop()
         self.bar.config(mode="indeterminate")
         self.bar.start(20)
+        self.map_space.set("LittleFS: ожидание данных ПДА.")
         self.status_var.set("Подготовка карт и резервного копирования...")
         self.worker = create_worker(port, port_vid)
         self.worker.start()
@@ -2656,6 +2694,10 @@ class App(tk.Tk):
                             self.status_var.set(f"Запись прошивки... {pct}%")
                 elif kind == "stage":
                     self.status_var.set(rest[0])
+                    if rest[0].startswith(("Оценка до ROM:", "LittleFS:")):
+                        self.map_space.set(rest[0])
+                    elif rest[0].startswith("LittleFS после замены"):
+                        self.map_space.set(self.map_space.get() + "\n" + rest[0])
                     self.log_line(f"--- {rest[0]} ---\n")
                     self.write_stage = rest[0].startswith("Запись")
                 elif kind == "progress":

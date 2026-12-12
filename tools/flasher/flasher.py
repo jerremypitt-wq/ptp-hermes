@@ -572,24 +572,34 @@ def prepare_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
     with tempfile.TemporaryDirectory(prefix="hz-fw-check-") as tmp:
         path = os.path.join(tmp, "device-partitions.bin")
         read_command = base + ["read-flash", "0x8000", "0x1000", path]
-        code, err = execute(read_command)
-        if preentered_download and port_vid == VID_ESP_JTAG:
-            for delay in (0.25, 0.5):
-                if "write timeout" not in str(err).casefold():
-                    break
-                print("USB J2 ещё не готов после перехода в ROM. Повторяю только чтение таблицы.")
-                time.sleep(delay)
+        confirmed = preentered_download and port_vid in VID_PREFERRED
+        link = "USB-C (CH340K)" if m.get("panel") == "50" else "USB J2"
+        for attempt in range(3):
+            if attempt:
+                print(f"{link}: повтор чтения таблицы {attempt + 1}/3 на {port}.")
+                time.sleep(0.25 * attempt)
                 if os.path.exists(path):
                     os.unlink(path)
-                code, err = execute(read_command)
-        if err or code != 0:
-            raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err,
-                                 buttonless=preentered_download) +
-                               " Не включайте стирание для обхода этой проверки. Если на плате установлена старая версия без USB-сервисного обработчика, для первого обновления потребуется один раз войти в ROM Download Mode через BOOT/RESET. После установки новой версии повторные обновления выполняются без кнопок через USB J2.")
+            code, err = execute(read_command)
+            if err or code != 0:
+                reason = str(err).casefold()
+                if confirmed and attempt < 2 and any(token in reason for token in
+                        ("write timeout", "read timeout", "expected 0x1000", "incomplete", "short read")):
+                    continue
+                raise RuntimeError(fail_text("Не удалось прочитать таблицу ПДА; запись запрещена", code, err,
+                                             buttonless=preentered_download) +
+                                   f" Проверьте подключение {link}. Не включайте стирание для обхода проверки.")
+            try:
+                size = os.path.getsize(path)
+                if size != BLOCK:
+                    raise ValueError(f"таблица разделов прочитана не полностью ({size:#x} из {BLOCK:#x})")
+                device_entries = read_partition_table(path)
+                break
+            except (OSError, ValueError) as error:
+                if not confirmed or attempt == 2:
+                    raise ValueError(f"{link}: {error}; запись запрещена") from error
+                print(error)
         try:
-            if os.path.getsize(path) != BLOCK:
-                raise ValueError("таблица разделов прочитана не полностью")
-            device_entries = read_partition_table(path)
             device_fs = find_data_partition(device_entries)
             if any(offset + size > 0x1000000 for offset, size, *_ in device_entries):
                 raise ValueError("раздел на ПДА выходит за границы flash 16 МБ")
@@ -652,6 +662,10 @@ def build_write_argv(m, port, baud, skip_fs, write_layout=False, initial_no_rese
     return argv
 
 
+class PreflightRejected(RuntimeError):
+    """Firmware write has not started. The serial session closes before GUI probing."""
+
+
 def program_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False, *,
                      port_vid=None, preentered_download=False, writing=None):
     from device_transport import EspToolTransport
@@ -666,14 +680,26 @@ def program_firmware(m, port, baud, skip_fs, write_layout=False, erase_all=False
             if not uart_board:
                 return EspToolTransport(api, manifest, selected_port, read_baud, vid)
             transport = stack.enter_context(EspToolTransport(
-                api, manifest, selected_port, baud, vid, keep_uart_session=True,
+                api, manifest, selected_port, read_baud, vid, keep_uart_session=True,
             ).session())
             return transport
 
-        initial_no_reset = prepare_firmware(
-            m, port, baud, skip_fs, write_layout, erase_all, port_vid=port_vid,
-            preentered_download=preentered_download, transport_class=preflight_transport,
-        )
+        try:
+            initial_no_reset = prepare_firmware(
+                m, port, baud, skip_fs, write_layout, erase_all, port_vid=port_vid,
+                preentered_download=preentered_download, transport_class=preflight_transport,
+            )
+        except (RuntimeError, ValueError, OSError) as error:
+            if transport is not None and transport.can_restart():
+                try:
+                    transport.restart_without_write()
+                except Exception as reset_error:
+                    print(f"Не удалось перезапустить ПДА: {reset_error}")
+            if preentered_download:
+                raise PreflightRejected(str(error)) from error
+            raise
+        if transport is not None:
+            transport.select_write_baud(baud)
         if writing:
             writing()
         argv = build_write_argv(m, port, baud, skip_fs, write_layout, initial_no_reset, erase_all=erase_all)

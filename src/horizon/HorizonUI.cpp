@@ -966,11 +966,15 @@ void HorizonUI::kbdSetLayout(uint8_t layout)
     else if (kbdShift)
         map = kKbdEnShift;
 
+    const bool walletDigits = current == Screen::WALLET_SEND && kbdTarget && kbdTarget == walletAmount;
+    static const char *const amountKeys[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "<<", "0", "OK"};
+    const int columns = walletDigits ? 3 : kKbdCols;
+    const int cells = columns * kKbdRows;
     static lv_coord_t col_dsc[kKbdCols + 1];
     static lv_coord_t row_dsc[kKbdRows + 1];
-    for (int i = 0; i < kKbdCols; i++)
+    for (int i = 0; i < columns; i++)
         col_dsc[i] = LV_GRID_FR(1);
-    col_dsc[kKbdCols] = LV_GRID_TEMPLATE_LAST;
+    col_dsc[columns] = LV_GRID_TEMPLATE_LAST;
     for (int i = 0; i < kKbdRows; i++)
         row_dsc[i] = LV_GRID_FR(1);
     row_dsc[kKbdRows] = LV_GRID_TEMPLATE_LAST;
@@ -979,13 +983,10 @@ void HorizonUI::kbdSetLayout(uint8_t layout)
     lv_obj_set_style_grid_column_dsc_array(kbd, col_dsc, LV_PART_MAIN);
     lv_obj_set_style_grid_row_dsc_array(kbd, row_dsc, LV_PART_MAIN);
 
-    // Эффективная раскладка: сокращаем пробел на одну ячейку, но сохраняем
-    // знаки препинания; при склейке пробела сравнивать именно итоговые клавиши.
-    const bool walletDigits = current == Screen::WALLET_SEND && kbdTarget && kbdTarget == walletAmount;
     const char *keys[kKbdCols * kKbdRows];
-    for (int i = 0; i < kKbdCols * kKbdRows; i++) {
+    for (int i = 0; i < cells; i++) {
         if (walletDigits) {
-            keys[i] = i < 10 ? kKbdNum[i] : i == 38 ? "<<" : i == 39 ? "OK" : nullptr;
+            keys[i] = amountKeys[i];
             continue;
         }
         keys[i] = map[i];
@@ -1002,18 +1003,17 @@ void HorizonUI::kbdSetLayout(uint8_t layout)
         else if (kbdLayout == 2 && i == 37)
             keys[i] = "^";
     }
-    int cells = kKbdCols * kKbdRows;
     for (int i = 0; i < cells; i++) {
         const char *key = keys[i];
         if (!key || !*key)
             continue;
         bool wide = !strcmp(key, " ");
-        int col = i % kKbdCols;
-        int row = i / kKbdCols;
+        int col = i % columns;
+        int row = i / columns;
         if (col > 0 && keys[i - 1] && !strcmp(keys[i - 1], key))
             continue; // хвост широкой кнопки
         int span = 1;
-        for (int j = i + 1; j < (row + 1) * kKbdCols && keys[j] && !strcmp(keys[j], key); j++)
+        for (int j = i + 1; j < (row + 1) * columns && keys[j] && !strcmp(keys[j], key); j++)
             span++;
         lv_obj_t *b = lv_btn_create(kbd);
         // Служебные клавиши - акцентным цветом, как раньше OK. Взведённый
@@ -1026,7 +1026,7 @@ void HorizonUI::kbdSetLayout(uint8_t layout)
         lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICK_FOCUSABLE);
         lv_obj_set_grid_cell(b, LV_GRID_ALIGN_STRETCH, col, span, LV_GRID_ALIGN_STRETCH, row, 1);
         lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, !strcmp(key, " ") ? "ПРОБЕЛ" : key);
+        lv_label_set_text(l, walletDigits && !strcmp(key, "<<") ? "<" : !strcmp(key, " ") ? "ПРОБЕЛ" : key);
         // Служебные клавиши - мелким шрифтом (длинные подписи), буквы - основным.
         // На планшете буква должна быть крупной: по ней палец и попадает.
         if (service)

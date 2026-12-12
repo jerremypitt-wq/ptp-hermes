@@ -39,7 +39,8 @@ class DesktopIntegration(unittest.TestCase):
         self.assertIn("selected_label = labels[-1]", source)
         self.assertNotIn("def _profile_target_panel", source)
         self.assertIn("Preview geometry is presentation only. It must never choose a flash target.", source)
-        self.assertIn("class MapUploadWorker(DeviceWorker)", source)
+        self.assertIn("class MapWorker(DeviceWorker)", source)
+        self.assertIn("class MapUploadWorker(MapWorker)", source)
         self.assertIn("class FlashWorker(DeviceWorker)", source)
         self.assertIn("resolve_serial_port", source)
         self.assertIn("vid_hint=self.vid_hint", source)
@@ -81,15 +82,15 @@ class DesktopIntegration(unittest.TestCase):
         gui_tree = ast.parse((APPS / "flasher_gui.py").read_text(encoding="utf-8"))
         map_class = [node for node in gui_tree.body
                      if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and
-                     node.name in ("MapUploadWorker", "service_device", "map_transport", "map_write_session")]
-        transport = SimpleNamespace(upload_project=Mock(return_value="backup.bin"))
+                     node.name in ("MapWorker", "MapUploadWorker", "service_device", "map_transport", "map_write_session")]
+        transport = SimpleNamespace(estimate_image_bytes=Mock(return_value=1000), upload_project=Mock(return_value="backup.bin"))
         transport_adapter = Mock(return_value=SimpleNamespace(session=nullcontext))
         class MapPatchRejected(ValueError):
             pass
 
         scope = {
             "contextmanager": contextmanager,
-            "data_update": SimpleNamespace(MapPatchRejected=MapPatchRejected),
+            "data_update": SimpleNamespace(MapPatchRejected=MapPatchRejected, BLOCK=4096, MIN_FREE_BLOCKS=16),
             "threading": threading,
             "sys": sys,
             "traceback": traceback,

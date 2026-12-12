@@ -5,6 +5,7 @@ Elecrow touch controller must still be tested on the device.
 """
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 import unittest
@@ -149,6 +150,17 @@ class MapUiContracts(unittest.TestCase):
         self.assertNotIn('"Плата: Elecrow CrowPanel Advance 3.5', setup)
         self.assertIn('"CrowPanel Advance 5.0\\"', BOARD)
         self.assertIn('"CrowPanel Advance 7.0\\"', BOARD)
+
+    def test_about_uses_build_version_and_only_public_device_fields(self):
+        about = SETUP.split("void HorizonUI::buildSetAbout(void)", 1)[1].split("\n}", 1)[0]
+        self.assertIn('"Horizon OS v.%s", HorizonStrings::kFirmwareVersion', about)
+        self.assertIn("HorizonRtc::instance()", about)
+        self.assertIn("used <= total", about)
+        self.assertIn("LV_LABEL_LONG_WRAP", about)
+        self.assertIn("LV_OBJ_FLAG_HIDDEN", about)
+        self.assertNotIn("HorizonBrand::meaning", about)
+        self.assertEqual(set(re.findall(r"cfg\.(\w+)", about)),
+                         {"callsign", "generalCh", "groupCh", "announceCh", "lang"})
 
     def test_fs_mount_must_not_format_user_data_on_error(self):
         main = (ROOT / "src/main.cpp").read_text(encoding="utf-8")

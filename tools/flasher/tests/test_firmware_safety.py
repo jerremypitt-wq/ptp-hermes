@@ -799,6 +799,38 @@ class FirmwareSafety(unittest.TestCase):
         self.assertFalse(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
         self.assertEqual([call.kwargs["esp"] for call in run.call_args_list], [chip, chip])
 
+    def test_map_refusal_is_logged_without_traceback(self):
+        events = queue.Queue()
+        worker = flasher_gui.MapUploadWorker(events, Mock(), "COM3", 115200)
+        with patch.object(worker, "upload", side_effect=flasher_gui.data_update.MapPatchRejected("недостаточно места")):
+            worker.run()
+        messages = list(events.queue)
+        self.assertEqual(messages[-1], ("done", False, "недостаточно места"))
+        self.assertIn("недостаточно места", str(messages[:-1]))
+        self.assertNotIn("Traceback", str(messages))
+
+    def test_uart_retries_corrupt_table_before_increasing_speed(self):
+        manifest, _ = flasher.load_manifest(self.root)
+        manifest["panel"] = "50"
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        esp = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                    run_stub=Mock(return_value=chip), reset_chip=Mock())
+        valid = self.device_table
+        def run(argv, **kwargs):
+            if "read-flash" in argv:
+                chip.change_baud.assert_not_called()
+                self.device_table = [valid[:0xf57], bytes(4096), valid][len(self.calls)]
+            else:
+                chip.change_baud.assert_called_once_with(921600)
+            return self.mock_esptool(argv)
+        with patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher.time, "sleep"), patch.object(
+                flasher, "run_esptool", side_effect=run):
+            flasher.program_firmware(manifest, "COM3", 921600, True,
+                                     port_vid=0x1A86, preentered_download=True)
+        self.assertEqual(len(self.calls), 4)
+        esp.detect_chip.assert_called_once()
+        esp.reset_chip.assert_called_once()
+
     def test_gui_worker_refuses_mismatch_with_fs_replacement(self):
         manifest, error = flasher.load_manifest(self.root)
         self.assertIsNone(error)
@@ -816,7 +848,10 @@ class FirmwareSafety(unittest.TestCase):
         while not q.empty():
             events.append(q.get_nowait())
         self.assertTrue(any(item[0] == "done" and item[1] is False for item in events), events)
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("flash-id", self.calls[1])
+        self.assertIn("watchdog-reset", self.calls[1])
+        self.assertIn("Запуск прежней прошивки подтверждён", str(events))
         self.assertIn("read-flash", self.calls[0])
 
     def test_gui_worker_refuses_mismatch_before_write(self):
@@ -836,7 +871,10 @@ class FirmwareSafety(unittest.TestCase):
         while not q.empty():
             events.append(q.get_nowait())
         self.assertTrue(any(item[0] == "done" and item[1] is False for item in events), events)
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("flash-id", self.calls[1])
+        self.assertIn("watchdog-reset", self.calls[1])
+        self.assertIn("Запуск прежней прошивки подтверждён", str(events))
         self.assertIn("read-flash", self.calls[0])
 
 

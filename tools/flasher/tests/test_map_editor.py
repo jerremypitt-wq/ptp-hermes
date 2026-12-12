@@ -133,9 +133,12 @@ class MapEditorTests(unittest.TestCase):
         flasher.run_esptool = mock_esptool
         try:
             with tempfile.TemporaryDirectory() as tmp:
+                stages = []
                 backup = editor_data.upload_project(
                     editor_data.MapProject(blank_jpg(), [sample_point()]),
-                    "COM8", 921600, backup_dir=Path(tmp) / "backups")
+                    "COM8", 921600, backup_dir=Path(tmp) / "backups", progress=stages.append)
+                self.assertIn("LittleFS: всего", str(stages))
+                self.assertIn("после замены в копии", str(stages))
                 self.assertEqual(Path(backup).read_bytes(), original)
             self.assertEqual([name for name, _ in calls],
                              ["read-flash", "read-flash", "read-flash", "write-flash", "read-flash"])

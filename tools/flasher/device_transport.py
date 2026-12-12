@@ -37,12 +37,23 @@ class EspToolTransport:
                 self._loader._port.close()
                 self._loader = None
 
+    def can_restart(self):
+        return self._loader is not None and self._loader.CHIP_NAME == "ESP32-S3"
+
     def restart_without_write(self):
         if self._loader is not None:
             from esptool import reset_chip
             reset_chip(self._loader, "watchdog-reset")
         else:
             self.run_checked(self.argv(after="watchdog-reset") + ["flash-id"], "Перезапуск ПДА")
+
+    def select_write_baud(self, baud):
+        # The CLI gets an external stub, so only its loader can change the line rate.
+        if self._loader is None:
+            raise RuntimeError("Нет активной UART-сессии")
+        if baud != self.baud:
+            self._loader.change_baud(baud)
+            self.baud = baud
 
     def run(self, argv):
         argv = list(argv)
@@ -58,7 +69,7 @@ class EspToolTransport:
             self._loader = run_stub(self._loader)
             if not self._loader.IS_STUB:
                 raise ValueError("ESP32-S3 не запустил загрузчик esptool.")
-            if self.baud > 115200:
+            if self.baud != 115200:
                 self._loader.change_baud(self.baud)
         # Reuse the same serial connection and baud across read/patch/write/verify.
         # Only the outer session reboots, once full verification has succeeded.

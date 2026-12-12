@@ -1509,6 +1509,7 @@ def main():
                f"defined(HORIZON_PANEL_70)) && !defined(HORIZON_PANEL_{panel})\n"
                f"#error \"Горизонт: панель оверлея {panel} не совпадает с флагом сборки\"\n"
                f"#endif\n#ifndef HORIZON_PANEL_{panel}\n#define HORIZON_PANEL_{panel}\n#endif")
+    profile += f'\n#define HORIZON_RADIO_BASE "{FW_PIN_TAG}"'
     write_if_changed(os.path.join(horizon_dst, "horizon_target.h"),
                      target.replace(marker, profile).encode("utf-8"), args.dry_run)
     print(f"  write horizon_target.h (firmware, панель {panel})")

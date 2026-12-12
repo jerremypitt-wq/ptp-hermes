@@ -23,7 +23,7 @@ MIN_FREE_BLOCKS = 16  # 64 KiB для метаданных и дальнейше
 
 
 class MapPatchRejected(RuntimeError):
-    """The backup is durable and no flash write has been attempted."""
+    """Map preparation stopped before any flash write."""
 
 MAX_TABS = 4
 MAX_POINTS = 50
@@ -248,7 +248,7 @@ def export_data_zip(manifest, pkgdir, destination):
     return out
 
 
-def patch_image(image, size, pkgdir, selected, manifest=None):
+def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
     from littlefs.errors import LittleFSError
     selected = set(selected)
     if not selected or not selected <= set(FILES):
@@ -279,6 +279,12 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
                 if "map" in selected else set())
     fs, ctx = mount_existing(image, size)
     try:
+        free_before = _free_blocks(fs) * BLOCK
+        package_bytes = sum(len(payload[name]) for name in target_names)
+        if progress:
+            progress(f"LittleFS: всего {size // 1024} КиБ, занято {(size - free_before) // 1024} КиБ, "
+                     f"свободно {free_before // 1024} КиБ. Пакет {package_bytes} байт. "
+                     f"Обязательный резерв {MIN_FREE_BLOCKS * BLOCK // 1024} КиБ.")
         # Only known tabs can be removed, and only during a complete project update.
         if selected == {"map", "points"} and "tabs.csv" in payload:
             try:
@@ -324,7 +330,8 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
                     raise ValueError(f"карта вкладки {tab} отсутствует: выбери также карты") from e
                 if digest != manifest["files"][map_name(tab)]["sha256"]:
                     raise ValueError(f"карта вкладки {tab} отличается: выбери также карты")
-        for name in sorted(obsolete):
+        # Release all replaced resources in the backup copy before allocating new ones.
+        for name in sorted(obsolete | target_names):
             try:
                 fs.remove("/gmmap/" + name)
             except FileNotFoundError:
@@ -334,13 +341,14 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
         # уже сохранён, исходный байтовый образ и все прочие файлы нетронуты.
         for name in sorted(target_names):
             path = "/gmmap/" + name
-            try:
-                fs.remove(path)
-            except FileNotFoundError:
-                pass
             with fs.open(path, "wb") as f:
                 f.write(payload[name])
             expected[name] = manifest["files"][name]["sha256"]
+        if progress:
+            remaining = _free_blocks(fs) * BLOCK // 1024
+            reserve = MIN_FREE_BLOCKS * BLOCK // 1024
+            progress(f"LittleFS после замены в копии: свободно {remaining} КиБ, резерв {reserve} КиБ, "
+                     f"остаток сверх резерва {remaining - reserve:+d} КиБ.")
         require_free_space(fs)
         for name, digest in expected.items():
             with fs.open("/gmmap/" + name, "rb") as f:
@@ -421,7 +429,7 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         try:
             if progress:
                 progress("Обновление файлов в копии ФС...")
-            patched.write_bytes(patch_image(original.read_bytes(), size, pkgdir, selected, manifest=m))
+            patched.write_bytes(patch_image(original.read_bytes(), size, pkgdir, selected, manifest=m, progress=progress))
         except Exception as e:
             raise MapPatchRejected(f"{e}. Запись не начата. Резервная копия: {backup}.") from e
         try:

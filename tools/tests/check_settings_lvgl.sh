@@ -18,6 +18,11 @@ cmake --build "$work/cmake" --target lvgl -j 4 >/dev/null
   -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" -I "$ROOT/src" \
   "$ROOT/tools/tests/fixtures/ui_layout/touch_tap.cpp" "$work/cmake/lib/liblvgl.a" -lm -o "$work/touch-tap"
 ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/touch-tap"
+python3 "$ROOT/tools/tests/make_amount_lvgl.py" "$work/amount.cpp"
+"${CXX:-g++}" -std=c++17 -O1 -g -fno-pie -no-pie -fsanitize=address,undefined \
+  -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" -I "$ROOT/src" \
+  "$work/amount.cpp" "$work/cmake/lib/liblvgl.a" -lm -o "$work/amount"
+ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/amount"
 # Generated Matrix fonts must match the real LVGL ABI, not a fake struct.
 for font in "$ROOT"/src/horizon/fonts/ui_font_matrix_*.c "$ROOT"/src/horizon/fonts/ui_font_gm_*.c; do
   "${CC:-gcc}" -std=c99 -Werror -fsyntax-only \

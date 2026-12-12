@@ -9,7 +9,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import tempfile
 import zipfile
 from datetime import datetime
@@ -393,6 +392,34 @@ def read_map_partition(transport, base, part):
     return flasher.find_data_partition(entries)
 
 
+def _save_backup(destination, data):
+    """Publish only a closed, synced and byte-checked copy, never replace a backup."""
+    target = tempfile.NamedTemporaryFile(dir=destination.parent, prefix="hz-", suffix=".partial",
+                                         delete=False)
+    pending = Path(target.name)
+    try:
+        with target:
+            if target.write(data) != len(data):
+                raise OSError("Неполная запись резервной копии")
+            target.flush()
+            os.fsync(target.fileno())
+        if pending.read_bytes() != data:
+            raise OSError("Содержимое резервной копии отличается от исходного образа")
+        if os.name == "nt":
+            # Windows rename fails if the destination already exists.
+            pending.rename(destination)
+        else:
+            os.link(pending, destination)
+            pending.unlink()
+            fd = os.open(destination.parent, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=None,
                   initial_no_reset=False, vid_hint=None, transport=None):
     """Читать → backup → изменить RAM-копию → записать ФС → прочитать/сравнить."""
@@ -427,27 +454,37 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         if progress:
             progress("Чтение пользовательских данных...")
         _esptool(stay + ["read-flash", hex(offset), hex(size), str(original)], "Чтение ФС", transport)
-        if original.stat().st_size != size:
+        snapshot = original.read_bytes()
+        if len(snapshot) != size:
             raise ValueError("ФС прочитана не полностью; запись запрещена")
-        with original.open("rb") as source, backup.open("xb") as target:
-            shutil.copyfileobj(source, target)
-            target.flush()
-            os.fsync(target.fileno())
+        try:
+            _save_backup(backup, snapshot)
+        except OSError as exc:
+            raise OSError("Не удалось сохранить и проверить резервную копию. Запись на ПДА запрещена.") from exc
         print(f"Резервная копия данных: {backup}")
         try:
             if progress:
                 progress("Обновление файлов в копии ФС...")
-            patched.write_bytes(patch_image(original.read_bytes(), size, pkgdir, selected, manifest=m, progress=progress))
+            image = patch_image(snapshot, size, pkgdir, selected, manifest=m, progress=progress)
+            if len(image) != size or patched.write_bytes(image) != size:
+                raise ValueError("Неполный образ данных")
         except Exception as e:
             raise MapPatchRejected(f"{e}. Запись не начата. Резервная копия: {backup}.") from e
         try:
             if progress:
-                progress("Запись только раздела данных...")
+                progress("Сверка резервной копии и подготовленного образа...")
+            if backup.read_bytes() != snapshot:
+                raise ValueError("Резервная копия изменилась")
+            if patched.read_bytes() != image:
+                raise ValueError("Подготовленный образ изменился")
+        except (OSError, ValueError) as exc:
+            raise RuntimeError("Не удалось подтвердить целостность файлов. Запись на ПДА не начата.") from exc
+        try:
             _esptool(stay + ["write-flash", hex(offset), str(patched)], "Запись ФС", transport)
             if progress:
                 progress("Повторное чтение и сравнение...")
             _esptool(finish + ["read-flash", hex(offset), hex(size), str(verify)], "Проверка ФС", transport)
-            if verify.read_bytes() != patched.read_bytes():
+            if verify.read_bytes() != image:
                 raise RuntimeError("Образ после записи отличается от подготовленного")
         except Exception as e:
             raise RuntimeError(f"{e}. Резервная копия: {backup}. Не отключай ПДА до выяснения причины.") from e

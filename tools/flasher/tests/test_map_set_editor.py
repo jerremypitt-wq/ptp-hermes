@@ -218,6 +218,29 @@ class MapSetTests(unittest.TestCase):
             self.assertEqual(restored.panel, "35")
             self.assertEqual(restored.tab(3).anchors, [])
 
+    def test_backup_comparison_and_history_privacy(self):
+        import map_capacity
+        record = b"M" + struct.pack("<H", 20) + bytes(14) + b"secret"
+        before = image_with({"/horizon.msg": record, "/private": b"old",
+                             "/map.rgb565": b"abc", "/gone": b"gone"})
+        after = image_with({"/horizon.msg": record + record[:-1], "/private": b"new",
+                            "/map.rgb565": b"abc", "/map_preview.rgb565": bytes(4096)})
+        with tempfile.TemporaryDirectory() as folder:
+            a, b = Path(folder)/"a", Path(folder)/"b"
+            a.write_bytes(before)
+            b.write_bytes(after)
+            result = map_capacity.compare_snapshots(a, b)
+            self.assertEqual(len(result["changed_files"]), 4)
+            self.assertEqual(result["delta"]["file_bytes"], 4096 + len(record) - 1 - 4)
+            self.assertIn("preview", str(result))
+            self.assertNotIn("private", str(result))
+            self.assertNotIn("secret", str(result))
+            self.assertIn("/private", str(map_capacity.compare_snapshots(a, b, True)))
+            self.assertEqual(map_capacity.inventory(before)["history"]["valid_records"], 1)
+            self.assertEqual(map_capacity.inventory(after)["history"],
+                             {"status": "invalid_record", "valid_records": 1, "offset": len(record)})
+            self.assertEqual((a.read_bytes(), b.read_bytes()), (before, after))
+
     def test_offline_settings_never_report_values(self):
         import map_capacity
         valid = b"masterPin=73156289\nuserPin=9264\nlockEnabled=1\nfavorites=1234abcd\n"

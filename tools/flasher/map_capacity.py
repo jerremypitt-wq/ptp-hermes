@@ -42,7 +42,59 @@ def config_status(raw):
     return "structure_checked"
 
 
-def inventory(image, include_paths=False):
+def archive_structure(stream, expected_bytes):
+    """Match HorizonStore::readRecord without retaining any message text."""
+    offset = count = 0
+    while offset < expected_bytes:
+        header = stream.read(3)
+        size = int.from_bytes(header[1:], "little")
+        if (len(header) != 3 or header[:1] != b"M" or not 14 <= size <= 14 + 233
+                or offset + 3 + size > expected_bytes or len(stream.read(size)) != size):
+            return {"status": "invalid_record", "valid_records": count, "offset": offset}
+        offset += 3 + size
+        count += 1
+    return {"status": "structure_checked", "valid_records": count}
+
+
+def compare_snapshots(previous, current, include_paths=False):
+    """Deltas are current minus previous. Do not expose content hashes."""
+    def scan(filename):
+        with Path(filename).open("rb") as source:
+            image = source.read(0x1000000 + 1)
+        index = {}
+        summary = inventory(image, _index=index)
+        return summary, index
+
+    old, left = scan(previous)
+    new, right = scan(current)
+    diff = {key: new[key] - old[key] for key in
+            ("total_bytes", "file_bytes", "free_bytes", "used_blocks")}
+    diff["allocation_overhead_bytes"] = (diff["used_blocks"] * data_update.BLOCK
+                                         - diff["file_bytes"])
+    changes = []
+    for path in sorted(left.keys() | right.keys()):
+        if left.get(path) == right.get(path):
+            continue
+        category = "other"
+        if re.fullmatch(r"/map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565", path):
+            category = "preview" if "_preview" in path else "map"
+        elif path in ("/tabs.csv", "/pois.csv"):
+            category = "map_metadata"
+        elif path.endswith((".tmp", ".bak", ".old")):
+            category = "possible_backup"
+        elif path == "/horizon.msg":
+            category = "history"
+        row = {"category": category,
+               "previous_bytes": left[path][0] if path in left else None,
+               "current_bytes": right[path][0] if path in right else None}
+        if include_paths:
+            row["path"] = path
+        changes.append(row)
+    return {"delta": diff, "changed_files": changes,
+            "same_partition_size": old["total_bytes"] == new["total_bytes"]}
+
+
+def inventory(image, include_paths=False, *, _index=None):
     size = len(image)
     block = data_update.BLOCK
     if not 4 * block <= size <= 0x1000000 or size % block:
@@ -50,6 +102,7 @@ def inventory(image, include_paths=False):
     fs, _ = data_update.mount_existing(image, size)
     try:
         config = "absent"
+        history = {"status": "absent"}
         groups = {}
         entries = []
         for directory, _, names in fs.walk("/"):
@@ -64,6 +117,13 @@ def inventory(image, include_paths=False):
                         digest.update(chunk)
                         if settings is not None:
                             settings.extend(chunk[:16385 - len(settings)])
+                if count != fs.stat(path).size:
+                    raise ValueError("Неполное чтение файла в образе LittleFS")
+                if path == "/horizon.msg":
+                    with fs.open(path, "rb") as stream:
+                        history = archive_structure(stream, count)
+                if _index is not None:
+                    _index[path] = (count, digest.digest())
                 if settings is not None:
                     config = config_status(bytes(settings))
                 item = {"bytes": count}
@@ -79,7 +139,7 @@ def inventory(image, include_paths=False):
             for item in items:
                 item["same_content_group"] = number
         used = fs.used_block_count
-        return {"config_status": config, "block_bytes": block, "total_bytes": size, "used_blocks": used,
+        return {"history": history, "config_status": config, "block_bytes": block, "total_bytes": size, "used_blocks": used,
                 "free_bytes": size - used * block, "reserve_bytes": data_update.MIN_FREE_BLOCKS * block,
                 "file_bytes": sum(item["bytes"] for item in entries), "files": entries}
     finally:
@@ -111,11 +171,14 @@ def inspect_backup(filename, archive=None, include_paths=False):
 def main():
     parser = argparse.ArgumentParser(description="Анализ копии LittleFS без записи на ПДА")
     parser.add_argument("backup")
+    parser.add_argument("--compare", metavar="PREVIOUS", help="сравнить с более ранней копией")
     parser.add_argument("--maps", help="проверить замену карт из ZIP на копии")
     parser.add_argument("--paths", action="store_true", help="включить имена файлов только для локального анализа")
     args = parser.parse_args()
     try:
         report = inspect_backup(args.backup, args.maps, args.paths)
+        if args.compare:
+            report["comparison"] = compare_snapshots(args.compare, args.backup, args.paths)
     except Exception as error:
         parser.error(str(error))
     print(json.dumps(report, ensure_ascii=False, indent=2))

@@ -128,6 +128,7 @@ public:
     uint32_t getActTime() const { return 0; }
     void setActTime(uint32_t) {}
     void persistTime() {}
+    bool consumedPrivate_ = false;
     bool handleTimeSync(const meshtastic_MeshPacket &) { return false; }
     void notePacketTools(const meshtastic_MeshPacket &);
     void syncGroupContacts();

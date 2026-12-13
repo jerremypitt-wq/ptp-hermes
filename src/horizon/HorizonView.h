@@ -325,6 +325,8 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
 
   private:
     static HorizonView *gui;
+    friend bool horizonUiConsumedPrivate(const void *);
+    bool consumedPrivate_ = false;
 
     HorizonUI *ui = nullptr;
     // Заимствованы у controller базового вида; чтение и запись должны

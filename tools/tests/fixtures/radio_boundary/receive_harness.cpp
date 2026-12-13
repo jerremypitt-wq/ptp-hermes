@@ -200,6 +200,7 @@ public:
     { ++poi; eventFrom = from; eventTo = to; eventCh = ch; notify = canNotify; }
     void handlePoiDelete(uint32_t from, uint32_t to, uint8_t, const char *, bool canNotify)
     { ++deletes; eventFrom = from; eventTo = to; notify = canNotify; }
+    bool consumedPrivate_ = false;
     void packetReceived(const meshtastic_MeshPacket &);
     void newMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t &, bool restore = false);
     void restoreMessage(const LogMessage &);
@@ -363,10 +364,12 @@ int main()
     HzTimeSync::encode(kTimeSyncMinEpoch + 500, packet.decoded.payload.bytes);
     const auto before = view.store.messages.size();
     view.packetReceived(packet);
+    assert(view.consumedPrivate_);
     assert(view.timeSets == 1 && view.now == kTimeSyncMinEpoch + 500 && view.basePackets == 1);
     assert(view.packetsNoted == 2 && view.store.messages.size() == before && ui.toasts == 1);
     packet.decoded.payload.bytes[0] = 'X';
     view.packetReceived(packet);
+    assert(!view.consumedPrivate_);
     assert(view.timeSets == 1 && view.basePackets == 2 && view.packetsNoted == 3);
     packet.which_payload_variant = meshtastic_MeshPacket_encrypted_tag;
     view.packetReceived(packet);

@@ -19,7 +19,7 @@ FIX = ROOT / 'tools/tests/fixtures/deviceui_text'
 
 class TextPatch(unittest.TestCase):
     def test_replay_budget_and_completion(self):
-        branch = patch.VIEW_PATCHES[-2][1].decode()
+        branch = patch.PREVIOUS_QUEUE_PATCHES[-2][1].decode()
         source = """
 #include <cstdint>
 #include <cassert>
@@ -116,6 +116,11 @@ int main() {
                     self.assertIn('case meshtastic_ModuleConfig_' + tag + '_tag:', text)
                 self.assertIn('case meshtastic_FromRadio_region_presets_tag:', text)
                 self.assertIn('q.mesh_packet_id', text)
+                self.assertEqual(text.count('horizonUiQueueStatus(q.free, q.maxlen);'), 1)
+                self.assertEqual(text.count('view->packetReceived(p);'), 1)
+                self.assertLess(text.index('view->packetReceived(p);'), text.index('horizonUiConsumedPrivate(view)'))
+                self.assertLess(text.index('meshtastic_PortNum_PRIVATE_APP && horizonHandled'),
+                                text.index('ILOG_ERROR("unhandled meshpacket portnum'))
                 # Compile and execute the actual inserted switch branches,
                 # including fallthrough guards and queue-status field names.
                 module = text[text.index('                case meshtastic_ModuleConfig_statusmessage_tag:'):text.index('                default:', text.index('                case meshtastic_ModuleConfig_statusmessage_tag:'))]

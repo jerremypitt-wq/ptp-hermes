@@ -361,6 +361,7 @@ const Pair kTable[] = {
     {"Неизвестно", "Unknown"},
     {"Не удалось зарезервировать перевод", "Could not reserve the transfer"},
     {"Нет ответа за время проверки. Резерв снят", "No response during verification. Reservation released"},
+    {"Очередь радио занята. Повторите позже", "Radio queue busy. Try again later"},
     {"Такой перевод уже ожидает подтверждения", "This transfer is already awaiting confirmation"},
     {"Восстановление подтверждения", "Recovering confirmation"},
     {"Зачислено. Ожидается ответ отправителя", "Credited. Waiting for sender acknowledgement"},

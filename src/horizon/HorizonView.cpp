@@ -62,6 +62,19 @@ static_assert(sizeof(((LogMessage *)nullptr)->bytes) == messagePayloadSize + 1,
 
 HorizonView *HorizonView::gui = nullptr;
 
+// Observe DeviceUI's existing feedback without touching Router or ACK handling.
+void horizonUiQueueStatus(unsigned freeSlots, unsigned capacity)
+{
+    HzWallet::queuePressure().observe(millis(), freeSlots, capacity);
+}
+
+// Called synchronously by DeviceUI immediately after packetReceived.
+bool horizonUiConsumedPrivate(const void *view)
+{
+    auto *gui = HorizonView::gui;
+    return gui && static_cast<MeshtasticView *>(gui) == view && gui->consumedPrivate_;
+}
+
 volatile uint32_t gmUartRxBytes = 0;
 volatile uint32_t gmUartRxFrames = 0;
 
@@ -632,6 +645,7 @@ void HorizonView::refreshGroupContacts(void)
 
 void HorizonView::packetReceived(const meshtastic_MeshPacket &p)
 {
+    consumedPrivate_ = false;
 #ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
     // ViewController вызывает текстовый callback синхронно после этого метода.
     // Связываем доверие только с тем же payload-буфером и тем же пакетом.
@@ -663,6 +677,7 @@ void HorizonView::packetReceived(const meshtastic_MeshPacket &p)
         nodesDirty = true;
     if (p.which_payload_variant == meshtastic_MeshPacket_decoded_tag &&
         p.decoded.portnum == meshtastic_PortNum_PRIVATE_APP && handleTimeSync(p)) {
+        consumedPrivate_ = true;
         notePacketTools(p); // в статистику пакет идёт, в чат/лог/звук - нет
         return;
     }
@@ -1087,7 +1102,7 @@ void HorizonView::sendChannelMessage(uint8_t ch, const char *text)
 
 void HorizonView::flushDossierBeacon(uint32_t nowMs)
 {
-    if (!dossierBeaconGate.due(nowMs, kBeaconMinIntervalMs))
+    if (HzWallet::queuePressure().defer(nowMs) || !dossierBeaconGate.due(nowMs, kBeaconMinIntervalMs))
         return;
     if (!radioConnected() || !radioTx)
         return; // сохранить pending до появления рабочего PacketAPI/радио
@@ -1227,6 +1242,8 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
     if (!HzWallet::validComment(comment)) return "Некорректный комментарий";
     if (walletRequest.peer) return "Проверка получателя уже выполняется";
     const uint32_t nowMs = millis();
+    if (HzWallet::queuePressure().defer(nowMs))
+        return "Очередь радио занята. Повторите позже";
     switch (walletPinGate.verify(pin, cfg.userPin, cfg.masterPin, nowMs)) {
     case HzWallet::PinDecision::Required: return "Необходимо установить пинкод для подтверждений транзакции";
     case HzWallet::PinDecision::Locked: return "Слишком много попыток. Подождите 30 секунд";
@@ -1314,7 +1331,8 @@ void HorizonView::announceWalletPresence(bool discover)
 
 void HorizonView::flushWalletPresence(uint32_t nowMs)
 {
-    if (!ownNode || !radioTx || !radioConnected() || !walletPresenceGate.due(nowMs, kBeaconMinIntervalMs))
+    if (HzWallet::queuePressure().defer(nowMs) || !ownNode || !radioTx || !radioConnected() ||
+        !walletPresenceGate.due(nowMs, kBeaconMinIntervalMs))
         return;
     const auto &cfg = HorizonConfig::instance();
     auto &wallet = HzWallet::runtime();
@@ -1439,7 +1457,8 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
                 else if (!sent) ui->toast("Радио занято. Перевод отменён");
                 else ui->toast("Нет ответа за время проверки. Резерв снят");
             }
-        } else if (radioConnected() && (nowMs - walletRequest.lastProbeMs >= kWalletProbeRetryMs ||
+        } else if (radioConnected() && !HzWallet::queuePressure().defer(nowMs) &&
+                   (nowMs - walletRequest.lastProbeMs >= kWalletProbeRetryMs ||
                    (walletRequest.waitingKey && nowMs - walletRequest.lastKeyCheckMs >= 1000u))) {
             const bool retry = nowMs - walletRequest.lastProbeMs >= kWalletProbeRetryMs;
             walletRequest.lastKeyCheckMs = nowMs;
@@ -1470,7 +1489,11 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
     HzWallet::WirePacket packet{};
     const uint32_t retryNow = millis();
     if (!HzWallet::runtime().protocol().nextRetryPacket(walletRetryCursor, ownNode, packet,
-            [this, retryNow](const HzWallet::WirePacket &p) { return walletRetryWindow.due(p, retryNow); })) return;
+            [this, retryNow](const HzWallet::WirePacket &p) {
+                if (p.type == HzWallet::Message::Prepare && HzWallet::queuePressure().defer(retryNow))
+                    return false;
+                return walletRetryWindow.due(p, retryNow);
+            })) return;
     if (!queueWalletPacket(packet, HorizonConfig::instance().generalCh))
         ILOG_WARN("Horizon wallet: retry not queued");
 }

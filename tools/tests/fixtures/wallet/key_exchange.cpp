@@ -51,7 +51,7 @@ struct Database {
 } db;
 enum class HzTxResult { Rejected, Queued };
 struct Radio {
-    int queries=0,probes=0;
+    int queries=0,probes=0, recovery=0;
     HzWallet::TxId expected{};
     bool broadcastPrivatePayload(uint8_t ch,uint8_t,const uint8_t *p,size_t size){
         assert(ch==2 && HzWallet::isKeyQuery(p,size,22) && size==9);
@@ -61,6 +61,11 @@ struct Radio {
         assert(n==22 && ch==2 && db.known && db.verified);
         HzWallet::WirePacket frame;
         assert(HzWallet::decodeWire(p,size,frame) && HzWallet::sameId(frame.id,expected));
+        if (frame.type==HzWallet::Message::StatusQuery) {
+            assert(frame.amount==5);
+            ++recovery;
+            return HzTxResult::Queued;
+        }
         assert(frame.type==HzWallet::Message::Probe && !frame.amount);
         ++probes;return HzTxResult::Queued;
     }
@@ -89,6 +94,18 @@ int main() {
     auto &ledger=HzWallet::runtime().ledger();
     tick=UINT32_MAX-4000;
     bool accepted=false;
+    auto &pressure = HzWallet::queuePressure();
+    pressure.observe(tick, 0, 16);
+    const auto busy = view.requestWalletTransfer(22,5,"1234",{},accepted);
+    assert(!accepted && std::strstr(busy, "Очередь") && !ledger.reserved());
+    assert(!radio.queries && !radio.probes);
+    pressure.observe(tick, 1, 16);
+    assert(pressure.defer(tick+4999) && !pressure.defer(tick+5000));
+    pressure.observe(tick, 0, 16);
+    pressure.observe(tick, 17, 16);
+    assert(pressure.defer(tick));
+    pressure.observe(tick, 3, 16);
+    assert(!pressure.defer(tick));
     view.requestWalletTransfer(22,5,"wrong",{},accepted);
     assert(!accepted && !ledger.reserved() && !radio.queries && !radio.probes);
     view.requestWalletTransfer(22,5,"1234",{},accepted);
@@ -117,4 +134,15 @@ int main() {
     const auto message=view.requestWalletTransfer(22,5,"1234",{},accepted);
     assert(!accepted && std::strstr(message,"уже") && ledger.reserved()==5);
     assert(ledger.state().sequence==before && radio.probes==2);
+    // Defer PREPARE without unlocking the funds. A later uncertain
+    // COMMIT still needs its status query even with another low sample.
+    tick+=5000;
+    pressure.observe(tick, 1, 16);
+    view.walletRecoverTick(tick);
+    assert(!radio.recovery && radio.probes==2 && ledger.reserved()==5);
+    assert(ledger.markReady(radio.expected)==HzWallet::Result::Ok);
+    tick+=5000;
+    pressure.observe(tick, 1, 16);
+    view.walletRecoverTick(tick);
+    assert(radio.recovery==1 && ledger.reserved()==5);
 }

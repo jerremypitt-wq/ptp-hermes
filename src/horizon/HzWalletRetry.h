@@ -2,6 +2,28 @@
 #include "horizon/HzWalletWire.h"
 
 namespace HzWallet {
+// DeviceUI processes QueueStatus and view callbacks on its event loop.
+// This hint only paces optional work. It cannot change a payment outcome.
+class QueuePressure {
+    uint32_t observed_ = 0;
+    bool low_ = false;
+  public:
+    void observe(uint32_t now, unsigned freeSlots, unsigned capacity) noexcept {
+        if (!capacity || freeSlots > capacity) return;
+        observed_ = now;
+        low_ = freeSlots <= (capacity >= 4 ? 1u : 0u);
+    }
+    bool defer(uint32_t now) noexcept {
+        // QueueStatus is lossy. Never keep a stale busy flag indefinitely.
+        if (low_ && uint32_t(now - observed_) >= 5000u) low_ = false;
+        return low_;
+    }
+};
+inline QueuePressure &queuePressure() {
+    static QueuePressure pressure;
+    return pressure;
+}
+
 // Volatile pacing only. Eviction or reboot may shorten a delay, but never
 // settles, rejects or releases a transaction. The ledger remains authoritative.
 class RetryWindow {

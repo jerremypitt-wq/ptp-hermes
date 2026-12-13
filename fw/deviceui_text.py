@@ -92,6 +92,21 @@ VIEW_PATCHES += (
             view->notifyRestoreMessages(uint64_t(msgTotalSize) * 100 / total);'''),
 )
 
+PREVIOUS_QUEUE_PATCHES = VIEW_PATCHES
+VIEW_PATCHES += (
+    patch('    view->packetReceived(p);',
+          '    view->packetReceived(p);\n'
+          '    extern bool horizonUiConsumedPrivate(const void *);\n'
+          '    const bool horizonHandled = horizonUiConsumedPrivate(view);'),
+    patch('        ILOG_ERROR("unhandled meshpacket portnum: %u", p.decoded.portnum);',
+          '        if (p.decoded.portnum == meshtastic_PortNum_PRIVATE_APP && horizonHandled) return true;\n'
+          '        ILOG_ERROR("unhandled meshpacket portnum: %u", p.decoded.portnum);'),
+    patch('                const meshtastic_QueueStatus &q = from.queueStatus;',
+          '                const meshtastic_QueueStatus &q = from.queueStatus;\n'
+          '                extern void horizonUiQueueStatus(unsigned, unsigned);\n'
+          '                horizonUiQueueStatus(q.free, q.maxlen);'),
+)
+
 LOG_PATCHES = (
     patch('uint8_t bytes[messagePayloadSize];', 'uint8_t bytes[messagePayloadSize + 1]; // RAM terminator, not serialized'),
     patch('assert(_len < messagePayloadSize);', 'assert(_len <= messagePayloadSize);'),
@@ -152,7 +167,7 @@ def prepare(root, manager, revert=False):
     for digest in VIEW_HASHES:
         try:
             item = manager.prepare_managed(view, digest, VIEW_PATCHES, revert=revert,
-                                           previous=(PREVIOUS_REPLAY_PATCHES, PREVIOUS_DIAGNOSTIC_PATCHES, PREVIOUS_VIEW_PATCHES))
+                                           previous=(PREVIOUS_QUEUE_PATCHES, PREVIOUS_REPLAY_PATCHES, PREVIOUS_DIAGNOSTIC_PATCHES, PREVIOUS_VIEW_PATCHES))
             break
         except ValueError as exc:
             errors.append(str(exc))

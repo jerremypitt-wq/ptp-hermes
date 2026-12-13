@@ -169,12 +169,29 @@ void GmMapStore::loadAll(void)
     // даже если в повреждённом/новом манифесте забыли её объявить.
     tabs_.push_back({0, "Карта"});
     bool zeroNamed = false;
+    customTypes_ = false;
+    unsigned nextType = 0;
+    bool validTypes = true, anyType = false;
     File tf = mapFs.open(kTabsPath, "r");
     if (tf) {
         char line[96];
         while (tf.available()) {
             if (!HorizonFileParsing::readLine(tf, line))
                 continue;
+            if (strncmp(line, "T1:", 3) == 0) {
+                if (nextType >= HZ_POI_COUNT || line[3] != '0' + int(nextType) ||
+                    line[4] != '|' || strlen(line + 5) > 48) {
+                    validTypes = false;
+                    continue;
+                }
+                for (const unsigned char *c = (const unsigned char *)(line + 5); *c; ++c)
+                    if (*c < 32 || *c == 127 || *c == '|') validTypes = false;
+                for (unsigned i = 0; i < nextType; ++i)
+                    if (line[5] && typeNames_[i] == line + 5) validTypes = false;
+                typeNames_[nextType++] = line + 5;
+                anyType |= line[5] != 0;
+                continue;
+            }
             char *sep = strchr(line, '|');
             if (!sep || sep == line || !sep[1] || strchr(sep + 1, '|') || strlen(sep + 1) > 64)
                 continue;
@@ -196,6 +213,7 @@ void GmMapStore::loadAll(void)
             }
         }
         tf.close();
+        customTypes_ = validTypes && anyType && nextType == HZ_POI_COUNT;
     }
     baked_.clear();
     net_.clear();

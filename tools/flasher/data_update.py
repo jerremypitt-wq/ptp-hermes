@@ -46,16 +46,39 @@ def _clean_text(text, max_bytes, allow_empty=False):
             not any(ord(c) < 32 or ord(c) == 127 or c == "|" for c in text))
 
 
+def validate_types(names):
+    if (not isinstance(names, list) or len(names) != 5 or
+            any(name is not None and (not _clean_text(name, 48) or name != name.strip() or
+                len(name.splitlines()) != 1 or any(c in name for c in "\x85\u2028\u2029")) for name in names)):
+        raise ValueError("Типы точек — пять кодов, название до 48 байт UTF-8 без разделителей")
+    active = [name.casefold() for name in names if name is not None]
+    if not active or len(active) != len(set(active)):
+        raise ValueError("Нужен хотя бы один тип, названия должны различаться")
+    return names
+
+
+def parse_types(data):
+    rows = [row for row in data.decode("utf-8").splitlines() if row.startswith("T1:")]
+    if not rows:
+        return None
+    if len(rows) != 5 or any(not row.startswith(f"T1:{i}|") for i, row in enumerate(rows)):
+        raise ValueError("Неполный справочник типов точек")
+    return validate_types([row[5:] or None for row in rows])
+
+
 def parse_tabs(data):
-    """Строгий вариант формата прошивки: явный 0, уникальные ID и до 4 строк."""
-    if len(data) > MAX_TABS * 96:
+    """До четырёх вкладок с обязательным ID 0 и необязательный справочник T1."""
+    if len(data) > MAX_TABS * 96 + 5 * 54:
         raise ValueError("tabs.csv слишком велик")
     try:
         lines = data.decode("utf-8").splitlines()
     except UnicodeError as e:
         raise ValueError(f"не прочитать tabs.csv: {e}") from e
+    parse_types(data)
     tabs = {}
     for line in lines:
+        if line.startswith("T1:"):
+            continue
         parts = line.split("|")
         if (len(parts) != 2 or not _ascii_uint(parts[0], 255) or
                 str(int(parts[0])) != parts[0] or not _clean_text(parts[1], 64)):
@@ -155,7 +178,13 @@ def validate_manifest(m, pkgdir):
                 raise ValueError(f"неверный размер обзора вкладки {tab}")
     if set(files) != allowed:
         raise ValueError("лишний файл или карта без соответствующей вкладки")
-    read_points(Path(pkgdir) / "pois.csv", tabs)
+    points_path = Path(pkgdir) / "pois.csv"
+    read_points(points_path, tabs)
+    if "tabs.csv" in files:
+        names = parse_types((Path(pkgdir) / "tabs.csv").read_bytes())
+        if names and any(names[int(row.split("|")[1])] is None
+                         for row in points_path.read_text(encoding="utf-8").splitlines()):
+            raise ValueError("Стартовая точка ссылается на удалённый тип")
     return m
 
 
@@ -284,6 +313,15 @@ def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
             progress(f"LittleFS: всего {size // 1024} КиБ, занято {(size - free_before) // 1024} КиБ, "
                      f"свободно {free_before // 1024} КиБ. Пакет {package_bytes} байт. "
                      f"Обязательный резерв {MIN_FREE_BLOCKS * BLOCK // 1024} КиБ.")
+        # Maps and points share type IDs. Never switch their meaning in a partial update.
+        if len(selected) == 1 and ("tabs.csv" in payload or "points" in selected):
+            try:
+                with fs.open("/gmmap/tabs.csv", "rb") as installed:
+                    previous_types = parse_types(installed.read())
+            except FileNotFoundError:
+                previous_types = None
+            if previous_types != parse_types(payload.get("tabs.csv", b"")):
+                raise ValueError("Справочник отличается. Загрузи карты и точки вместе")
         # Only known tabs can be removed, and only during a complete project update.
         if selected == {"map", "points"} and "tabs.csv" in payload:
             try:

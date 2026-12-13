@@ -255,6 +255,14 @@ static void test_tabs() {
     GmMapStore again; again.loadAll();
     assert(again.find("10-1")->tab == 0 && again.find("10-2")->tab == 200);
     assert(again.find("20-1")->tab == 0 && again.find("20-2")->tab == 77);
+    PortduinoFS.seed("/gmmap/tabs.csv", "0|Map\nT1:0|\nT1:1|Station\nT1:2|Park\nT1:3|\nT1:4|Cafe\n");
+    GmMapStore custom; custom.loadAll();
+    assert(!custom.typeActive(0) && custom.typeActive(1));
+    assert(std::string(custom.typeName(1,"Base")) == "Station");
+    assert(custom.find("10-1") && custom.find("10-1")->type == 0);
+    PortduinoFS.seed("/gmmap/tabs.csv", "0|Map\nT1:0|\n");
+    GmMapStore incomplete; incomplete.loadAll();
+    assert(incomplete.typeActive(0) && std::string(incomplete.typeName(1,"Base")) == "Base");
     PortduinoFS.files.erase("/gmmap/tabs.csv");
     GmMapStore legacy; legacy.loadAll();
     assert(legacy.tabs().size() == 1 && legacy.hasTab(0) && legacy.find("10-2")->tab == 200);

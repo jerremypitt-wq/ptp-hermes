@@ -59,6 +59,45 @@ def sample_set():
 
 
 class MapSetTests(unittest.TestCase):
+    def test_catalog_roundtrip_and_install(self):
+        project = sample_set()
+        names = [None, "Штаб", "Вход", "Парк", "Дом"]
+        project.replace_types(names)
+        for invalid in ([None]*5, [None, None, "A", "B", "C"],
+                        [None, "Штаб", "штаб", None, None], [None, "A|B", None, None, None]):
+            with self.assertRaises(ValueError):
+                project.replace_types(invalid)
+        self.assertEqual(project.types, names)
+        snapshot = project.snapshot()
+        project.replace_types(["Старт", *names[1:]])
+        self.assertEqual(snapshot.types, names)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "custom.hzmap"
+            snapshot.save(path)
+            restored = editor_data.MapSetProject.load(path)
+            self.assertEqual(restored.types, names)
+            self.assertEqual(restored.tab(3).project.points[0]["type"], 1)
+            part = root / "partitions.bin"
+            part.write_bytes(PART)
+            zpath = root / "data.zip"
+            editor_data.export_project(restored, part, zpath)
+            with package.ZipPackage(str(zpath)) as pack:
+                self.assertTrue(pack.ok, pack.error)
+                original = image_with({"/gmmap/tabs.csv": b"0|Ground\n"})
+                for partial in ({"points"}, {"map"}):
+                    with self.assertRaisesRegex(ValueError, "Справочник"):
+                        data_update.patch_image(original, SIZE, pack.pkgdir, partial, pack.manifest)
+                patched = data_update.patch_image(original, SIZE, pack.pkgdir, {"map","points"}, pack.manifest)
+                fs, _ = data_update.mount_existing(patched, SIZE)
+                try:
+                    with fs.open("/gmmap/tabs.csv", "rb") as file:
+                        self.assertEqual(data_update.parse_types(file.read()), names)
+                finally:
+                    fs.unmount()
+        with self.assertRaises(ValueError):
+            data_update.parse_tabs(b"0|Map\nT1:0|Name\n")
+
     def test_ids_stay_stable_across_deletion_save_and_reload(self):
         project = sample_set()
         self.assertEqual(project.tab(0).point_ids, [1])

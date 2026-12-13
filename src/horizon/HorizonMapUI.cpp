@@ -166,6 +166,7 @@ struct GmMapUi {
     int lastEmptyY = 0;
     lv_obj_t *formName = nullptr;
     lv_obj_t *formComment = nullptr;
+    uint8_t formTypeIds[HZ_POI_COUNT]{};
     lv_obj_t *formType = nullptr;
     lv_obj_t *formVis = nullptr;      // Публичная/Частная
     lv_obj_t *formDestRow = nullptr;  // строка списка назначения
@@ -1373,16 +1374,18 @@ void HorizonUI::buildMapForm(void)
     sectionLabel(body, "Тип");
     m->formType = lv_dropdown_create(body);
     HorizonTheme::styleField(m->formType);
-    {
-        char opts[128] = "";
-        for (uint8_t i = 0; i < kPoiTypeCount; i++) {
-            strcat(opts, kPoiTypes[i]);
-            if (i + 1 < kPoiTypeCount)
-                strcat(opts, "\n");
-        }
-        lv_dropdown_set_options(m->formType, opts);
+    std::string typeOptions;
+    uint8_t selectedType = 0, typeCount = 0;
+    for (uint8_t i = 0; i < kPoiTypeCount; ++i) {
+        // Preserve the ID on pre-existing local points from an older catalog.
+        if (!st.typeActive(i) && !(cur && cur->type == i)) continue;
+        if (typeCount) typeOptions += '\n';
+        if (i == vType) selectedType = typeCount;
+        m->formTypeIds[typeCount++] = i;
+        typeOptions += st.typeName(i, kPoiTypes[i]);
     }
-    lv_dropdown_set_selected(m->formType, vType);
+    lv_dropdown_set_options(m->formType, typeOptions.c_str());
+    lv_dropdown_set_selected(m->formType, selectedType);
     lv_obj_set_width(m->formType, lv_pct(100));
     styleDropdownListLocal(m->formType);
 
@@ -1499,8 +1502,8 @@ void HorizonUI::mapSaveForm(void)
         return;
     }
     uint8_t type = m->formType ? (uint8_t)lv_dropdown_get_selected(m->formType) : 0;
-    if (type >= HZ_POI_COUNT)
-        type = 0;
+    if (type >= HZ_POI_COUNT) return;
+    type = m->formTypeIds[type];
     // Видимость: 0 - публичная (в канал), 1 - только у меня, 2 - поделиться
     // с конкретным контактом (в канал не уходит).
     uint8_t vis = m->formVis ? (uint8_t)lv_dropdown_get_selected(m->formVis) : 0;
@@ -1881,7 +1884,8 @@ void HorizonUI::mapBuildFilterPanel(void)
             sectionLabel(panel, "По доступу");
         bool on = i < 5 ? m->fType[i] : (i == 5 ? m->fShared : m->fPriv);
         int cnt = i < 5 ? cntType[i] : (i == 5 ? cntShared : cntPriv);
-        const char *nm = i < 5 ? kPoiTypes[i] : (i == 5 ? "Общие" : "Личные");
+        if (i < 5 && !st.typeActive(i) && !cnt) continue;
+        const char *nm = i < 5 ? st.typeName(i, kPoiTypes[i]) : (i == 5 ? "Общие" : "Личные");
         char cap[64];
         gsnprintf(cap, sizeof(cap), "%s (%d)", nm, cnt);
         lv_obj_t *b = lv_btn_create(panel);
@@ -1997,6 +2001,7 @@ void HorizonUI::cbMapPeerPick(lv_event_t *e)
     m->draftDest = mapFormDestination(m, m->formDest);
     if (m->draftType >= HZ_POI_COUNT)
         m->draftType = 0;
+    m->draftType = m->formTypeIds[m->draftType];
     if (m->draftVis > 2)
         m->draftVis = 0;
     if (m->draftDest > 1)

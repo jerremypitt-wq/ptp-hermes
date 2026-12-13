@@ -66,6 +66,12 @@ class GmMapStore
 
     const std::vector<GmMapTab> &tabs(void) const { return tabs_; }
     bool hasTab(uint8_t id) const;
+    bool typeActive(uint8_t code) const {
+        return code < HZ_POI_COUNT && (!customTypes_ || !typeNames_[code].empty());
+    }
+    const char *typeName(uint8_t code, const char *fallback) const {
+        return customTypes_ && typeActive(code) ? typeNames_[code].c_str() : fallback;
+    }
     const std::vector<GmPoi> &baked(void) const { return baked_; }
     const std::vector<GmPoi> &net(void) const { return net_; }
     const std::vector<GmPoi> &my(void) const { return my_; }
@@ -84,6 +90,8 @@ class GmMapStore
     bool removeEverywhere(const char *id); // стереть отовсюду (+могила для запечённой)
 
   private:
+    bool customTypes_ = false;
+    std::string typeNames_[HZ_POI_COUNT];
     std::vector<GmMapTab> tabs_;
     std::vector<GmPoi> baked_;
     std::vector<GmPoi> net_;

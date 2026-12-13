@@ -1239,6 +1239,15 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
         return "Изменился номер узла. Завершите переводы с прежним номером";
     if (status != HzWallet::BootResult::Ready) return "Хранилище кошелька недоступно";
     if (peer == wallet.ledger().state().owner) return "Проверьте получателя и сумму";
+    // A second tap after PROBE completion must not reserve the same payment
+    // while the first one is awaiting a receipt, including after a reboot.
+    const auto &state = wallet.ledger().state();
+    for (const auto &entry : state.entries) {
+        if (entry.phase != HzWallet::Phase::Empty && !HzWallet::terminal(entry.phase) &&
+            entry.sender == state.owner && entry.receiver == peer &&
+            entry.amount == amount && entry.comment == comment)
+            return "Такой перевод уже ожидает подтверждения";
+    }
     if (amount > wallet.ledger().available()) return "Недостаточно средств";
 
     HzWallet::WirePacket probe{};
@@ -1428,7 +1437,7 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
                 if (result != HzWallet::Result::Ok) ui->toast("Не удалось сохранить отмену перевода");
                 else if (missingKey) ui->toast("Ключ получателя не подтверждён. Перевод отменён");
                 else if (!sent) ui->toast("Радио занято. Перевод отменён");
-                else ui->toast("Перевод отменен. Пользователь недоступен.");
+                else ui->toast("Нет ответа за время проверки. Резерв снят");
             }
         } else if (radioConnected() && (nowMs - walletRequest.lastProbeMs >= kWalletProbeRetryMs ||
                    (walletRequest.waitingKey && nowMs - walletRequest.lastKeyCheckMs >= 1000u))) {

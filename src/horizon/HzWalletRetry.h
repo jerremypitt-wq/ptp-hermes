@@ -7,6 +7,7 @@ namespace HzWallet {
 class RetryWindow {
     struct Slot {
         TxId id{};
+        uint32_t receiver = 0;
         uint32_t sent = 0;
         uint32_t wait = 0;
         Message phase{};
@@ -22,7 +23,7 @@ class RetryWindow {
     bool due(const WirePacket &packet, uint32_t now) const
     {
         for (const auto &s : slots_)
-            if (s.wait && sameId(s.id, packet.id) && s.phase == recoveryPhase(packet.type))
+            if (s.wait && s.receiver == packet.receiver && sameId(s.id, packet.id) && s.phase == recoveryPhase(packet.type))
                 return uint32_t(now - s.sent) >= s.wait;
         return true;
     }
@@ -34,7 +35,7 @@ class RetryWindow {
             phase != Message::Ready && phase != Message::Receipt) return;
         Slot *slot = &slots_[0];
         for (auto &s : slots_) {
-            if (s.wait && sameId(s.id, packet.id)) {
+            if (s.wait && s.receiver == packet.receiver && sameId(s.id, packet.id)) {
                 slot = &s;
                 break;
             }
@@ -43,10 +44,15 @@ class RetryWindow {
         }
         // Defer recovery after a direct send to give transport retries time.
         // On refusal give the queue more time to drain. Do not retry in a burst.
-        const bool repeat = slot->wait && sameId(slot->id, packet.id) && slot->phase == phase;
+        const bool repeat = slot->wait && slot->receiver == packet.receiver && sameId(slot->id, packet.id) && slot->phase == phase;
         uint32_t delay = repeat ? slot->wait * 2u : 15000u;
         if (!queued && delay < 30000u) delay = 30000u;
-        *slot = {packet.id, now, delay > 120000u ? 120000u : delay, phase};
+        // Spread synchronized retries across two recovery ticks. Keep the
+        // upper bound and never shorten the transport grace period.
+        uint32_t mix = packet.receiver ^ packet.sender ^ now;
+        for (auto byte : packet.id.bytes) mix = (mix ^ byte) * 16777619u;
+        if (packet.receiver && delay < 120000u) delay += mix % 10000u;
+        *slot = {packet.id, packet.receiver, now, delay > 120000u ? 120000u : delay, phase};
     }
 };
 } // namespace HzWallet

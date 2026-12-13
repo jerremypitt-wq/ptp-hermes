@@ -107,7 +107,14 @@ int main() {
     assert(radio.probes==1);
     view.walletRecoverTick(tick+=28000);
     assert(!ledger.reserved() && ledger.state().balance==500);
+    assert(std::strstr(screen.last,"Нет ответа"));
     memset(radio.expected.bytes,3,sizeof(radio.expected.bytes));
     view.requestWalletTransfer(22,5,"1234",{},accepted);
     assert(accepted && radio.queries==4 && radio.probes==2);
+    assert(ledger.confirmProbe(view.walletRequest.id)==HzWallet::Result::Ok);
+    view.walletRequest={};
+    const auto before=ledger.state().sequence;
+    const auto message=view.requestWalletTransfer(22,5,"1234",{},accepted);
+    assert(!accepted && std::strstr(message,"уже") && ledger.reserved()==5);
+    assert(ledger.state().sequence==before && radio.probes==2);
 }

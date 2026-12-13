@@ -500,8 +500,8 @@ static const char *walletPhase(HzWallet::Phase phase)
     switch (phase) {
     case HzWallet::Phase::Probing: return "Проверяем доступность получателя…";
     case HzWallet::Phase::Prepared: return "Ожидает подтверждения";
-    case HzWallet::Phase::Ready: return "Подтверждена";
-    case HzWallet::Phase::Committed: return "Зачислена";
+    case HzWallet::Phase::Ready: return "Восстановление подтверждения";
+    case HzWallet::Phase::Committed: return "Зачислено. Ожидается ответ отправителя";
     case HzWallet::Phase::Settled: return "Завершена";
     case HzWallet::Phase::Granted: return "Начисление";
     case HzWallet::Phase::ProfileBalance: return "Стартовый баланс";

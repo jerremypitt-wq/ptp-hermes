@@ -122,6 +122,12 @@ int main() {
         w.attempted(p,i*120000u,false);
         assert(!w.due(p,i*120000u+4999) && w.due(p,i*120000u+120000));
     }
+    p.receiver=100;
+    assert(w.due(p,t));
+    w.attempted(p,t,true);
+    assert(!w.due(p,t+14999) && w.due(p,t+25000));
+    p.receiver=101;
+    assert(w.due(p,t+1));
     Memory c(300);
     Ledger ledger(c); assert(ledger.load(c.state));
     TxId x{},y{}; x.bytes[0]=10;y.bytes[0]=11;

@@ -58,27 +58,29 @@ def archive_structure(stream, expected_bytes):
 
 def compare_snapshots(previous, current, include_paths=False):
     """Deltas are current minus previous. Do not expose content hashes."""
-    def scan(filename):
-        with Path(filename).open("rb") as source:
-            image = source.read(0x1000000 + 1)
-        index = {}
-        summary = inventory(image, _index=index)
-        return summary, index
+    return inspect_backup(current, include_paths=include_paths, previous=previous)["comparison"]
 
-    old, left = scan(previous)
-    new, right = scan(current)
+
+def _delta(old, new):
     diff = {key: new[key] - old[key] for key in
             ("total_bytes", "file_bytes", "free_bytes", "used_blocks")}
     diff["allocation_overhead_bytes"] = (diff["used_blocks"] * data_update.BLOCK
                                          - diff["file_bytes"])
+    return diff
+
+
+def _compare(old, left, new, right, include_paths):
+    diff = _delta(old, new)
     changes = []
     for path in sorted(left.keys() | right.keys()):
         if left.get(path) == right.get(path):
             continue
         category = "other"
-        if re.fullmatch(r"/map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565", path):
+        # Current packages install under /gmmap. Also recognize legacy root files.
+        resource = path.removeprefix("/gmmap/") if path.startswith("/gmmap/") else path.removeprefix("/")
+        if re.fullmatch(r"map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565", resource):
             category = "preview" if "_preview" in path else "map"
-        elif path in ("/tabs.csv", "/pois.csv"):
+        elif resource in ("tabs.csv", "pois.csv"):
             category = "map_metadata"
         elif path.endswith((".tmp", ".bak", ".old")):
             category = "possible_backup"
@@ -146,25 +148,49 @@ def inventory(image, include_paths=False, *, _index=None):
         fs.unmount()
 
 
-def inspect_backup(filename, archive=None, include_paths=False):
-    with Path(filename).open("rb") as source:
-        image = source.read(0x1000000 + 1)
-    report = {"before": inventory(image, include_paths)}
+def _simulate(image, report, package, include_paths):
+    manifest = package.manifest
+    if manifest.get("kind") != "map-data" or manifest.get("fs_size") != len(image):
+        raise ValueError("Нужен ZIP карт для раздела того же размера.")
+    report["simulation"] = []
+    try:
+        result = data_update.patch_image(image, len(image), package.pkgdir, {"map", "points"},
+                                         manifest=manifest, progress=report["simulation"].append)
+    except ValueError as error:
+        report["rejected"] = str(error)
+    else:
+        report["after"] = inventory(result, include_paths)
+
+
+def inspect_backup(filename, archive=None, include_paths=False, *, previous=None):
+    def load(path):
+        with Path(path).open("rb") as source:
+            image = source.read(0x1000000 + 1)
+        index = {}
+        return image, {"before": inventory(image, include_paths, _index=index)}, index
+
+    image, report, right = load(filename)
+    if previous is not None:
+        old, prior, left = load(previous)
+        report["comparison"] = _compare(prior["before"], left, report["before"], right, include_paths)
     if archive:
+        # Use the same extracted payload and the already inventoried bytes on both sides.
         with ZipPackage(archive) as package:
             if not package.ok:
                 raise ValueError(package.error)
-            m = package.manifest
-            if m.get("kind") != "map-data" or m.get("fs_size") != len(image):
-                raise ValueError("Нужен ZIP карт для раздела того же размера.")
-            report["simulation"] = []
-            try:
-                result = data_update.patch_image(image, len(image), package.pkgdir, {"map", "points"},
-                                                 manifest=m, progress=report["simulation"].append)
-            except ValueError as error:
-                report["rejected"] = str(error)
-            else:
-                report["after"] = inventory(result, include_paths)
+            _simulate(image, report, package, include_paths)
+            if previous is not None:
+                comparison = report["comparison"]
+                if not comparison["same_partition_size"]:
+                    comparison["simulation"] = "different_partition_size"
+                else:
+                    _simulate(old, prior, package, include_paths)
+                    report["previous"] = prior
+                    outcome = ("after" in prior, "after" in report)
+                    comparison["simulation"] = {(True, True): "both", (False, False): "neither",
+                                                (True, False): "previous_only", (False, True): "current_only"}[outcome]
+                    if all(outcome):
+                        comparison["after_delta"] = _delta(prior["after"], report["after"])
     return report
 
 
@@ -176,9 +202,7 @@ def main():
     parser.add_argument("--paths", action="store_true", help="включить имена файлов только для локального анализа")
     args = parser.parse_args()
     try:
-        report = inspect_backup(args.backup, args.maps, args.paths)
-        if args.compare:
-            report["comparison"] = compare_snapshots(args.compare, args.backup, args.paths)
+        report = inspect_backup(args.backup, args.maps, args.paths, previous=args.compare)
     except Exception as error:
         parser.error(str(error))
     print(json.dumps(report, ensure_ascii=False, indent=2))

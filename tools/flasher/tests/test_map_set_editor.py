@@ -218,6 +218,19 @@ class MapSetTests(unittest.TestCase):
             self.assertEqual(restored.panel, "35")
             self.assertEqual(restored.tab(3).anchors, [])
 
+    def test_installed_maps_are_recognized(self):
+        import map_capacity
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp)/"a", Path(tmp)/"b"
+            a.write_bytes(image_with({"/gmmap/map.rgb565": b"old"}))
+            b.write_bytes(image_with({"/gmmap/map.rgb565": b"new", "/gmmap/map3_preview.rgb565": b"px",
+                                      "/gmmap/tabs.csv": b"layout", "/gmmap/pois.csv": b"points",
+                                      "/private/map.rgb565": b"unrelated", "/gmmap/my.csv": b"my points"}))
+            result = map_capacity.compare_snapshots(a, b)
+            self.assertCountEqual([row["category"] for row in result["changed_files"]],
+                                  ["map", "preview", "map_metadata", "map_metadata", "other", "other"])
+            self.assertNotIn("private", str(result))
+
     def test_backup_comparison_and_history_privacy(self):
         import map_capacity
         record = b"M" + struct.pack("<H", 20) + bytes(14) + b"secret"
@@ -291,6 +304,19 @@ class MapSetTests(unittest.TestCase):
             backup.write_bytes(crowded)
             self.assertIn("rejected", map_capacity.inspect_backup(backup, archive))
             self.assertEqual(backup.read_bytes(), crowded)
+            previous = root / "previous.bin"
+            previous.write_bytes(raw)
+            report = map_capacity.inspect_backup(backup, archive, previous=previous)
+            self.assertEqual(report["comparison"]["simulation"], "previous_only")
+            self.assertIn("rejected", report)
+            self.assertEqual(result["after"], report["previous"]["after"])
+            self.assertNotIn("private", str(report))
+            reverse = map_capacity.inspect_backup(previous, archive, previous=backup)
+            self.assertEqual(reverse["comparison"]["simulation"], "current_only")
+            self.assertEqual((previous.read_bytes(), backup.read_bytes()), (raw, crowded))
+            same = map_capacity.inspect_backup(previous, archive, previous=previous)
+            self.assertEqual(same["comparison"]["simulation"], "both")
+            self.assertEqual(same["comparison"]["after_delta"]["free_bytes"], 0)
 
     def test_zip_export_and_selective_littlefs_update(self):
         project = sample_set()

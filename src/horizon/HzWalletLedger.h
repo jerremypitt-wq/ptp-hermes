@@ -77,6 +77,9 @@ struct State {
     uint64_t sequence = 0;
     uint64_t economy = kLegacyEconomy;
     uint32_t archived = 0;
+    // UI only. Protocol replay checks always search the complete archive.
+    uint32_t historyStart = 0;
+    uint32_t visibleArchiveCount() const noexcept { return archived - historyStart; }
     uint64_t device = 0;
     // The historical owner keys ledger/archive entries. A confirmed mesh
     // address may change without changing that owner or the physical device.
@@ -92,6 +95,7 @@ struct State {
     }
 };
 inline bool needsCurrentSnapshot(const State &state) noexcept {
+    if (state.historyStart) return true;
     for (const Entry &entry : state.entries)
         if (entry.completedAt || entry.phase == Phase::Probing) return true;
     return false;
@@ -104,7 +108,7 @@ inline size_t snapshotSize(const State &state) noexcept {
         times += entry.completedAt != 0;
     }
     const bool current = needsCurrentSnapshot(state);
-    return kSnapshotOverheadBytes + state.entries.size() * kSnapshotEntryBytes +
+    return (state.historyStart ? 4 : 0) + kSnapshotOverheadBytes + state.entries.size() * kSnapshotEntryBytes +
            (state.radioNode || current ? kRadioNodeSnapshotBytes : 0) +
            (comments || state.archivedCommentBytes || state.radioNode || current ? kCommentSnapshotOverhead : 0) +
            comments * kCommentSnapshotRecord + (current ? 2 + times * kTimeSnapshotRecord : 0);
@@ -200,6 +204,32 @@ public:
         if (!ready()) return ArchiveRead::Fault;
         if (index >= state_.archived) return ArchiveRead::Missing;
         return store_.readArchive(state_.owner, index, out);
+    }
+    Result clearHistory() noexcept {
+        if (!ready() || state_.hasPendingTransfers()) return Result::NotReady;
+        State next = state_;
+        // Write only beyond the committed tail. Interrupted writes are invisible
+        // until a single verified snapshot publishes both archive and boundary.
+        for (auto &entry : next.entries) {
+            if (entry.phase == Phase::Empty) continue;
+            ++next.archived;
+            if (entry.comment[0]) next.archivedCommentBytes += kCommentBytes;
+        }
+        if (next.archived == state_.historyStart) return Result::Ok;
+        next.historyStart = next.archived;
+        const auto count = next.archived;
+        next.entries.assign(kLegacyTransactions, Entry{});
+        if (!fitsWalletQuota(next) || (count > state_.archived && !store_.canArchive(count - 1)))
+            return Result::Full;
+        uint32_t index = state_.archived;
+        for (auto entry : state_.entries) {
+            if (entry.phase == Phase::Empty) continue;
+            entry.economy = state_.economy;
+            const auto written = store_.archive(state_.owner, index++, entry);
+            if (written == ArchiveWrite::Full) return Result::Full;
+            if (written != ArchiveWrite::Durable) return Result::StorageUncertain;
+        }
+        return persist(std::move(next));
     }
     Result prepareOutgoing(const TxId &id, uint32_t receiver, uint64_t amount, const Comment &comment = {},
                            bool awaitProbe = false) noexcept {

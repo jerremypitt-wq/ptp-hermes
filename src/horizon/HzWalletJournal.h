@@ -7,7 +7,7 @@
 
 namespace HzWallet {
 static constexpr uint32_t kJournalMagic = UINT32_C(0x31575A48); // HZW1 LE
-static constexpr uint16_t kJournalVersion = 8;
+static constexpr uint16_t kJournalVersion = 9;
 static constexpr size_t kLegacySnapshotBytes = 28 + kLegacyTransactions * 33 + 4;
 static constexpr size_t kEconomySnapshotBytes = kLegacySnapshotBytes + 8;
 static constexpr size_t kSnapshotBytes = kSnapshotOverheadBytes + kLegacyTransactions * kSnapshotEntryBytes;
@@ -20,7 +20,7 @@ static constexpr size_t kArchiveQuotaBytes = kWalletQuotaBytes;
 static constexpr size_t kMaxSnapshotBytes = kWalletQuotaBytes / 3;
 // Leave room for metadata as in-flight legacy transfers settle near quota.
 static constexpr size_t kMaxEncodedSnapshotBytes =
-    kMaxSnapshotBytes + 10 + kTimeSnapshotRecord * (kMaxSnapshotBytes / kSnapshotEntryBytes);
+    kMaxSnapshotBytes + 14 + kTimeSnapshotRecord * (kMaxSnapshotBytes / kSnapshotEntryBytes);
 static constexpr uint32_t kLegacyArchiveMagic = UINT32_C(0x31415a48);
 static constexpr uint32_t kOldArchiveMagic = UINT32_C(0x32415a48);
 static constexpr uint32_t kCommentArchiveMagic = UINT32_C(0x33415a48);
@@ -92,6 +92,7 @@ inline bool decodeArchive(uint32_t owner, uint32_t index, const uint8_t *bytes, 
  return true;
 }
 inline bool validState(const State&s){
+ if (s.historyStart > s.archived) return false;
  if (s.radioNode && (!s.device || s.radioNode == s.owner || s.radioNode == UINT32_MAX)) return false;
  if (s.archivedCommentBytes % kCommentBytes || s.archivedCommentBytes / kCommentBytes > s.archived) return false;
  if(!s.owner||!s.economy||s.balance>kMaxBalance|| (s.archived && uint64_t(s.archived) * kLegacyArchiveBytes > kArchiveQuotaBytes))return false;
@@ -127,7 +128,7 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  const bool extended = size != kSnapshotOverheadBytes + s.entries.size() * kSnapshotEntryBytes;
  const bool current = needsCurrentSnapshot(s);
  used=0;if(!out||cap<size||size>(current ? kMaxEncodedSnapshotBytes : kMaxSnapshotBytes)||!validState(s))return false;
- memset(out,0,size);put32(out,kJournalMagic);put16(out+4,current ? 8 : s.radioNode ? 7 : extended ? 6 : 5);
+ memset(out,0,size);put32(out,kJournalMagic);put16(out+4,s.historyStart ? 9 : current ? 8 : s.radioNode ? 7 : extended ? 6 : 5);
  put16(out+6,uint16_t(s.entries.size()));put32(out+8,s.owner);put64(out+12,s.balance);put64(out+20,s.sequence);
  put64(out+28,s.economy);
  put32(out+36,s.archived);
@@ -144,6 +145,7 @@ inline bool encodeSnapshot(const State&s,uint8_t*out,size_t cap,size_t&used){
  if (extended) {
   put32(out+pos,s.archivedCommentBytes);
   pos += kCommentSnapshotOverhead;
+  if (s.historyStart) { put32(out+pos,s.historyStart); pos += 4; }
   if (current) {
    const size_t countPosition = pos;
    pos += 2;
@@ -179,7 +181,7 @@ inline bool decodeSnapshot(const uint8_t*in,size_t n,State&out){
  const size_t overhead = version == 1 ? 32 : (version == 2 ? 40 : (version < 5 ? 44 : kSnapshotOverheadBytes)) +
      (version >= 7 ? kRadioNodeSnapshotBytes : 0);
  const size_t base = overhead + count * kSnapshotEntryBytes;
- const size_t minMetadata = version < 6 ? 0 : kCommentSnapshotOverhead + (version >= 8 ? 2 : 0);
+ const size_t minMetadata = version < 6 ? 0 : kCommentSnapshotOverhead + (version >= 8 ? 2 : 0) + (version >= 9 ? 4 : 0);
  if (version < 6 ? n != base : n < base + minMetadata) return false;
  if (get32(in+n-4) != crc32(in,n-4)) return false;
  State s{};s.owner=get32(in+8);s.balance=get64(in+12);s.sequence=get64(in+20);
@@ -201,6 +203,11 @@ inline bool decodeSnapshot(const uint8_t*in,size_t n,State&out){
  if (version >= 6) {
   s.archivedCommentBytes = get32(in+pos);
   pos += kCommentSnapshotOverhead;
+  if (version >= 9) {
+   s.historyStart = get32(in+pos);
+   if (!s.historyStart || s.historyStart > s.archived) return false;
+   pos += 4;
+  }
   if (version >= 8) {
    const size_t times = get16(in+pos);
    pos += 2;

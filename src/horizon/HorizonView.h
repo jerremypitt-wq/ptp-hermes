@@ -318,7 +318,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void pushOwnerFromDossier(void);
     void rebootNode(void);
     void resetNodeDb(void);
-    void factoryResetNode(void);
+    bool factoryResetNode(void);
 
   protected:
     HorizonView(const DisplayDriverConfig *cfg, DisplayDriver *driver);

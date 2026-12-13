@@ -112,6 +112,7 @@ public:
     bool applyOwnerFromDossier(void);
     void pushOwnerFromDossier();
     void resetNodeDb();
+    bool factoryResetNode();
 };
 
 // @ACTUAL_METHODS@
@@ -975,6 +976,16 @@ static void testOwnerAndReset()
 
 int main()
 {
+    {
+        HorizonView reset;
+        reset.connected = false;
+        assert(!reset.factoryResetNode() && !reset.adapter.resetCalls);
+        reset.connected = true;
+        assert(!reset.factoryResetNode() && reset.adapter.resetCalls == 1);
+        reset.adapter.resetResult = true;
+        assert(reset.factoryResetNode() && reset.adapter.resetCalls == 2);
+        assert(reset.adapter.lastFactory && reset.adapter.resetNode == reset.ownNode);
+    }
     testNeutralBackendRouting();
     testMemoryCacheWithViewCallbacks();
     testMemoryCacheCannotAuthorizeOwnerUpdate();

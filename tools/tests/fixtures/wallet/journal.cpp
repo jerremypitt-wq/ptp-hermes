@@ -3,7 +3,7 @@
 #include <string.h>
 using namespace HzWallet;
 struct MemSlots final:WalletSlots {
- uint8_t bytes[2][kSnapshotBytes]{};
+ uint8_t bytes[2][kSnapshotBytes+128]{};
  size_t sizes[2]{};
  bool present[2]{};
  bool fail=false;
@@ -25,13 +25,13 @@ struct MemSlots final:WalletSlots {
   used=0;
   if(slot>1) return Read::Error;
   if(!present[slot]) return Read::Missing;
-  if(sizes[slot]>cap) return Read::TooLarge;
+  if(sizes[slot]>cap) { used=sizes[slot]; return Read::TooLarge; }
   memcpy(out,bytes[slot],sizes[slot]);
   used=sizes[slot];
   return Read::Found;
  }
  Write replace(uint8_t slot,const uint8_t *data,size_t size) noexcept override {
-  if(slot>1||fail||size>kSnapshotBytes) return Write::Indeterminate;
+  if(slot>1||fail||size>sizeof(bytes[slot])) return Write::Indeterminate;
   memcpy(bytes[slot],data,size);
   sizes[slot]=size;
   present[slot]=true;
@@ -46,7 +46,39 @@ struct Adapter final:DurableState {
  }
 };
 static TxId tx(uint8_t n) { TxId id{};id.bytes[0]=n;return id; }
+static void testHistoryBoundary() {
+ MemSlots fs;
+ WalletJournal journal(fs);
+ JournalStateAdapter adapter(journal);
+ Ledger ledger(adapter);
+ assert(bootWallet(journal,100,ledger)==BootResult::Ready);
+ assert(ledger.acceptPrepare(tx(1),200,15)==Result::Ok);
+ assert(ledger.clearHistory()==Result::NotReady && !fs.historyCount);
+ assert(ledger.acceptCommit(tx(1))==Result::Ok);
+ assert(ledger.clearHistory()==Result::NotReady);
+ assert(ledger.acknowledgeIncoming(tx(1),123)==Result::Ok);
+ fs.fail=true;
+ assert(ledger.clearHistory()==Result::StorageUncertain);
+ fs.fail=false;
+ assert(bootWallet(journal,100,ledger)==BootResult::Ready);
+ assert(!ledger.state().archived && ledger.state().balance==15);
+ assert(ledger.clearHistory()==Result::Ok);
+ assert(bootWallet(journal,100,ledger)==BootResult::Ready);
+ const auto sequence=ledger.state().sequence;
+ assert(ledger.state().historyStart==1 && !ledger.state().visibleArchiveCount());
+ assert(ledger.clearHistory()==Result::Ok && ledger.state().sequence==sequence);
+ assert(ledger.acceptPrepare(tx(1),200,15)==Result::Duplicate);
+ assert(ledger.state().balance==15);
+ assert(ledger.creditGrant(tx(2),99,7,kLegacyEconomy)==Result::Ok);
+ assert(ledger.clearHistory()==Result::Ok);
+ assert(ledger.creditGrant(tx(3),99,2,kLegacyEconomy)==Result::Ok);
+ assert(ledger.clearHistory()==Result::Full);
+ assert(bootWallet(journal,100,ledger)==BootResult::Ready);
+ assert(ledger.state().historyStart==2 && ledger.state().balance==24);
+ assert(ledger.creditGrant(tx(2),99,7,kLegacyEconomy)==Result::Duplicate);
+}
 int main() {
+ testHistoryBoundary();
  MemSlots fs;
  WalletJournal journal(fs);
  assert(journal.open()==WalletJournal::Status::Uninitialized);

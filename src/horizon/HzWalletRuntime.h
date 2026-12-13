@@ -191,6 +191,9 @@ private:
 public:
     BootResult result() const noexcept { return result_; }
     const Ledger &ledger() const noexcept { return ledger_; }
+    Result clearHistory() noexcept {
+        return result() == BootResult::Ready ? ledger_.clearHistory() : Result::NotReady;
+    }
     Protocol &protocol() noexcept { return protocol_; }
     Result beginEvent(const TxId &id, uint32_t issuer, uint64_t economy, bool carry) noexcept {
         return ledger_.beginEvent(id, issuer, economy, carry);
@@ -234,6 +237,9 @@ public:
     BootResult openRadio(uint32_t node) noexcept { return open(node); }
     BootResult result() const noexcept { return BootResult::IoError; }
     const Ledger &ledger() const noexcept { return ledger_; }
+    Result clearHistory() noexcept {
+        return result() == BootResult::Ready ? ledger_.clearHistory() : Result::NotReady;
+    }
     Protocol &protocol() noexcept { return protocol_; }
     Result beginEvent(const TxId &id, uint32_t issuer, uint64_t economy, bool carry) noexcept {
         return ledger_.beginEvent(id, issuer, economy, carry);

@@ -550,7 +550,7 @@ void HorizonUI::updateWalletHistory()
     size_t hotCount = 0;
     for (const auto &entry : state.entries)
         if (entry.phase != HzWallet::Phase::Empty) ++hotCount;
-    const size_t total = state.archived + hotCount;
+    const size_t total = state.visibleArchiveCount() + hotCount;
     const size_t maxOffset = total ? (total - 1) / pageSize * pageSize : 0;
     if (walletHistoryOffset > maxOffset) walletHistoryOffset = maxOffset;
     char page[32];
@@ -634,7 +634,7 @@ void HorizonUI::updateWalletHistory()
     if (index < walletHistoryOffset) index = walletHistoryOffset;
     for (; index < total && index < pageEnd; ++index) {
         HzWallet::Entry entry{};
-        if (ledger.history(uint32_t(total - index - 1), entry) != HzWallet::ArchiveRead::Found) {
+        if (ledger.history(state.historyStart + uint32_t(total - index - 1), entry) != HzWallet::ArchiveRead::Found) {
             lv_label_set_text(lv_label_create(walletHistoryRows), "Ошибка чтения истории");
             break;
         }
@@ -3006,8 +3006,9 @@ void HorizonUI::buildSetReset(void)
         {"Заводской сброс узла", "Полный сброс радиомодуля (мастер)"},
 #endif
         {"Очистить историю чатов", "Только сообщения, настройки целы"},
+        {"Стереть историю транзакций", "Баланс и защита переводов сохранятся"},
     };
-    for (int i = 0; i < 4; i++) {
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
         lv_obj_t *b = lv_btn_create(body);
         HorizonTheme::styleDangerButton(b);
         lv_obj_set_width(b, lv_pct(100));
@@ -3027,6 +3028,10 @@ void HorizonUI::buildSetReset(void)
 
 bool HorizonUI::wipeLocalData(bool full)
 {
+    if (HorizonConfig::instance().walletProfilePending) {
+        toast("Сначала завершите восстановление переводов");
+        return false;
+    }
     HorizonConfig defaults;
     defaults.resetToDefaults();
     if (HorizonConfig::instance().loadFailed() || !defaults.save()) {
@@ -3034,11 +3039,12 @@ bool HorizonUI::wipeLocalData(bool full)
         return false;
     }
     HorizonConfig::instance().resetToDefaults();
-    if (!view->getStore().clearAll() || (full && !view->getStore().clearDossiers())) {
+    const bool cleared = view->getStore().clearAll();
+    if (cleared) view->clearTransportHistory();
+    if (!cleared || (full && !view->getStore().clearDossiers())) {
         toast("Настройки сброшены. Очистка данных не завершена.");
         return false;
     }
-    view->clearTransportHistory();
     DisplayDriver *dd = view->getDisplayDriver();
     if (dd) {
         dd->setBrightness(HorizonConfig::instance().brightness);
@@ -3079,10 +3085,15 @@ void HorizonUI::cbSetReset(lv_event_t *e)
 #else
         self->askConfirm("ПОЛНЫЙ сброс радиомодуля? Всё сотрётся!", "Сбросить", [self]() {
 #endif
+            if (!self->view->radioConnected()) {
+                self->toast("Нет связи. Локальные данные сохранены");
+                return;
+            }
             if (!self->wipeLocalData(true)) return; // «Всё сотрётся» - включая локальное
-            self->view->factoryResetNode();
-            self->toast("Прибор сброшен");
+            const bool requested = self->view->factoryResetNode();
             self->showMenu();
+            self->toast(requested ? "Сброс запрошен. Выполнение не подтверждено."
+                                  : "Локальные данные сброшены. Запрос заводского сброса отклонён.");
         });
     } else if (id == 3) {
         self->askConfirm("Удалить ВСЮ историю сообщений на этом приборе?", "Удалить", [self]() {
@@ -3094,6 +3105,24 @@ void HorizonUI::cbSetReset(lv_event_t *e)
             self->refreshStatus();
             self->refreshMenuBadges();
             self->toast("История очищена");
+        });
+    } else if (id == 4) {
+        self->askPin("Мастер-PIN:", [self]() {
+            self->askConfirm("Необратимо очистить список транзакций? Защитные записи останутся.", "Удалить", [self]() {
+                auto &wallet = HzWallet::runtime();
+                if (HorizonConfig::instance().walletProfilePending || wallet.ledger().state().hasPendingTransfers()) {
+                    self->toast("Сначала завершите восстановление переводов");
+                    return;
+                }
+                const auto result = wallet.clearHistory();
+                if (result != HzWallet::Result::Ok) {
+                    self->toast(result == HzWallet::Result::Full ? "Недостаточно места для очистки"
+                                                                : "Очистка транзакций не подтверждена");
+                    return;
+                }
+                self->walletHistoryOffset = 0;
+                self->toast("История транзакций очищена");
+            });
         });
     }
 }

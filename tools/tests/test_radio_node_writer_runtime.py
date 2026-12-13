@@ -28,7 +28,8 @@ def harness():
     receive = VIEW[VIEW.index("void HorizonView::addOrUpdateNode("):VIEW.index("void HorizonView::syncGroupContacts(")]
     removal = VIEW[VIEW.index("void HorizonView::removeNode("):VIEW.index("void HorizonView::newMessage(")]
     methods = "\n".join((receive, removal, function("HorizonView::applyOwnerFromDossier"),
-                          function("HorizonView::pushOwnerFromDossier"), function("HorizonView::resetNodeDb")))
+                          function("HorizonView::pushOwnerFromDossier"), function("HorizonView::resetNodeDb"),
+                          function("HorizonView::factoryResetNode")))
     template = (FIXTURES / "node_writer_harness.cpp").read_text(encoding="utf-8")
     if template.count("// @ACTUAL_METHODS@") != 1 or template.count("// @ACTUAL_STORE_METHODS@") != 1:
         raise ValueError("node writer harness must have exactly one insertion point for each source")

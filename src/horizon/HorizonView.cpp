@@ -2229,14 +2229,10 @@ void HorizonView::resetNodeDb(void)
                             : "Узлы с экрана удалены. Запрос сброса не подтверждён.");
 }
 
-void HorizonView::factoryResetNode(void)
+bool HorizonView::factoryResetNode(void)
 {
-    if (!radioConnected()) {
-        if (ui)
-            ui->toast(HZ_NO_LINK);
-        return;
-    }
-    controller->requestReset(true, ownNode);
+    // Controller admission only. A successful request is not a device ACK.
+    return radioConnected() && controller && controller->requestReset(true, ownNode);
 }
 
 // ---------------- инструменты Mesh ----------------

@@ -2,6 +2,43 @@
 
 Дата обновления 13.12.2026.
 
+## Кандидат 2.11.5 · проверка сохранности истории
+
+**Аппаратная приёмка открыта.** [PR №34](https://github.com/jerremypitt-wq/ptp-hermes/pull/34), [сборочный SHA ce97ebb](https://github.com/jerremypitt-wq/ptp-hermes/commit/ce97ebbbc07324236c0ab4a4b2528bdaf7bd6890). Прошивки и EXE относятся к этому SHA. Последующие автономные инструменты доступны из исходников, в EXE они не включены.
+
+**Ближайшее действие** — сохранить две независимые копии каждого стендового ПДА и исходные времена запуска, затем выполнить [обновление и матрицу испытаний](ACCEPTANCE_2_11_5.md). Сравнить историю до и после командой `python tools/audit/history_compare.py before.bin after.bin`. В среде разработки нет физических устройств. До испытаний не закрывать 13-02 и аппаратные пункты [реестра](https://github.com/jerremypitt-wq/ptp-hermes/blob/horizon-os/AGENTS.md).
+
+### Что изменилось
+
+- [22f1e71](https://github.com/jerremypitt-wq/ptp-hermes/commit/22f1e71a51831a28e729bb40e15fc4cf0bfa9857) добавляет [сопоставление двух сводок кошелька](ACCEPTANCE_2_11_3.md). Для 10-35 и 13-01 нужны обе стороны, включая успешную и следующую неудачную попытку. Метка tag не доказывает результат. Для 10-34 и 10-38 по-прежнему нужны оригинальный журнал сбоя 5″ и ELF именно той сборки.
+- [b3d3d30](https://github.com/jerremypitt-wq/ptp-hermes/commit/b3d3d300643f19b94007f35179e2c09efda3c4ca) исправляет классификацию ресурсов /gmmap и проверяет один ZIP на двух образах. Пройдены 13 тестов, включая различия результата симуляции. Для [10-50](MAP_CAPACITY_10_50.md) нужны образы одного прибора до и после регрессии плюс исходный ZIP. Детализация, резерв и разметка не менялись. 10-47 отложен.
+- Воспроизведено ложное подтверждение записи, которую невозможно прочитать после закрытия. Теперь архив перечитывается в пределах новой записи, позиция публикуется только после сверки. При замене проверяются размер и соответствие позиций кэша содержимому. При обнаружении расхождения дальнейшие изменения блокируются. Формат сохранён. Стоимость повторного открытия на ПДА пока неизвестна.
+- [ea699b9](https://github.com/jerremypitt-wq/ptp-hermes/commit/ea699b9f6e17c6ea1aca460a94686197427e2905) добавляет сравнение обычных и защищённых копий раздела. Проверены 27 состояний при добавлении записи и 29 при замене статуса в LittleFS на синтетической flash. После повторного монтажа прочитаны прежние либо новые данные целиком. Это проверка последовательности файловых операций в модели, без ESP32 и аппаратного отключения питания.
+- [081079d](https://github.com/jerremypitt-wq/ptp-hermes/commit/081079d88f7d3db0e7861ca580667ca3ec730d6d) добавляет [проверку комплекта](CANDIDATE_VERIFICATION.md). Сохранены [хеши GitHub](audit/2.11.5/github-digests.json) и [неподписанный манифест](audit/2.11.5/candidate.json). Во временном тесте Ed25519 принята корректная подпись и отклонена подмена. Подпись владельца, развёртывание доверенного ключа и автоматическая защита от отката отсутствуют.
+
+### Контрольные проверки
+
+[Обе панели и Windows](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49078603583), [host, LVGL, ASan/UBSan](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49078603513) и [Native](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49078603578) завершились успешно. Проверены 5000 переходов LVGL, самотест GUI, запуск CLI, наличие обоих JSON аудита, соответствие ELF приложениям и совпадение встроенных в графический EXE пакетов с отдельными ZIP. В Windows семь пропусков overlay, соответствующий Linux-набор пройден.
+
+Локально проверено 98 наборов в нескольких запусках. В Tk, Windows BAT и проверке окружения были частичные пропуски. Автоматический контроль прервал общий запуск при попытке телеметрии PlatformIO. Остальные тесты выполнены отдельно без локального запуска PlatformIO. Проверка окружения пройдена в CI. Для локального запуска ASan/UBSan отключён LeakSanitizer из-за ptrace, критерии GitHub Actions сохранены.
+
+| Архив | SHA-256 скачанного файла |
+| --- | --- |
+| [HorizonOS-firmware-35-CI-UNTESTED](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49078603583/artifacts/16662005439) | 95f6200d7f0f17f633c8c267f7d39a39173496e750e8efa3bf967117b858baac |
+| [HorizonOS-firmware-50-CI-UNTESTED](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49078603583/artifacts/16661544259) | 438532fadd92be7f49a4b8af7126afe92170b2cf5b66da9f15f53fbea9458dac |
+| [HorizonOS-debug-ELF-35](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49078603583/artifacts/16661473741) | f60e3a73691500ee79fcf7f5d884fe5bbb859f4370a2382d437e11f57e81f597 |
+| [HorizonOS-debug-ELF-50](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49078603583/artifacts/16661294806) | 6068c1f13fb8240150629a907708a0a15fa31b1ae5e8c66e3ea4df8091676f72 |
+| [Horizon-Service-Center-Windows](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/49078603583/artifacts/16661233593) | 267bfdf64dfc0fb229130f498d477936e7a84ae6ee51e555563e915a0d251e6a |
+
+| Вложенный файл | SHA-256 |
+| --- | --- |
+| ELF 3,5″ | 5aef6b66c7c1088078bd4a8f25553feadca09e91cbc95f6a65e9819b51aa4a08 |
+| ELF 5″ | c0654656b68797e2b8dd311eea5a9cc58106d5e88fc26d80f82ac6c8036589bb |
+| HorizonServiceCenter.exe | bf3bee98d916eac4d499e16c7e4cd77b018903e090d53872c4e0c932b0fa50dc |
+| HorizonServiceCenter-CLI.exe | 76ceaa23e7bdea5f7e670a7c17171f5ee5d1399433bd6827773a8044daae94e3 |
+
+GitHub хранит прошивки и ELF 7 дней, Windows 14 дней. Дальнейшая программная задача по архиву — сохранять позицию прочтения вне кэша и проверить её при вытеснении, выборочной очистке и прерывании записи. Приёмку этой версии вести на неизменном комплекте ce97ebb.
+
 ## Кандидат 2.11.4 · холодный запуск и проверка копий LittleFS
 
 **Аппаратной приёмки нет.** В [PR №34](https://github.com/jerremypitt-wq/ptp-hermes/pull/34) собран [d3ce25f](https://github.com/jerremypitt-wq/ptp-hermes/commit/d3ce25ff5329e8ee8be1035365ddb4afda77e919). [13-02](https://github.com/jerremypitt-wq/ptp-hermes/commit/1d92fce141fdb8cb362fd7fd6fed2a4182c94dd4) сокращает работу при восстановлении сообщений, [2c5cd84](https://github.com/jerremypitt-wq/ptp-hermes/commit/2c5cd84c239685a14e792db2e5e4561457cdabfc) добавляет замеры в диагностику. Перед обновлением карт программа теперь сверяет опубликованную резервную копию и подготовленный образ с данными в памяти. После записи выполняется независимая сверка с тем же образом.

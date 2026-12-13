@@ -202,6 +202,11 @@ class MapUiContracts(unittest.TestCase):
         self.assertIn('sectionLabel(panel, "По доступу");', panel)
         self.assertLess(panel.index('sectionLabel(panel, "По типу");'), panel.index("for (int i = 0; i < 7; i++)"))
         self.assertIn("if (i == 5)\n            sectionLabel(panel, \"По доступу\");", panel)
+        self.assertNotIn('lv_label_set_text(title, profileSectionTitle("maps"', build)
+        self.assertNotIn('"[x]"', UI)
+        self.assertIn("styleMapFilter(b, on);", panel)
+        self.assertIn("styleMapFilter(btn, on);", UI)
+        self.assertIn("styleMapFilter(btn, true);", UI)
         self.assertIn("m->filterRows[i] = b;", panel)
         reset = UI.split("void HorizonUI::cbMapFilterReset(lv_event_t *e)", 1)[1]
         self.assertIn("m->filterRows[i]", reset)
@@ -209,10 +214,12 @@ class MapUiContracts(unittest.TestCase):
 
     def test_filter_bitmap_descriptor_compiles_as_cpp17(self):
         """Битмап-дескриптор значка должен собираться как C++17 (как MapUI.cpp)."""
-        bitmap = UI.split("// 20x20 alpha-mask funnel", 1)[1].split("// Карта 3:2 от 480×320", 1)[0]
+        bitmap = UI.split("// 20x20 alpha-mask triangle", 1)[1].split("// Карта 3:2 от 480×320", 1)[0]
         self.assertNotIn("\n    .header.magic =", bitmap)  # not a C++17 initializer
         self.assertIn("icon.header.magic = LV_IMAGE_HEADER_MAGIC;", bitmap)
         self.assertIn("icon.data = kFilterPixels;", bitmap)
+        rows = [line.count("0xFF") for line in bitmap.splitlines() if "0x" in line]
+        self.assertEqual(rows, [0]*5 + list(range(18, 0, -2)) + [0]*6)
         compiler = shutil.which("g++")
         if not compiler:
             self.skipTest("g++ is not installed; run the firmware compiler too")
@@ -222,7 +229,7 @@ class MapUiContracts(unittest.TestCase):
 #define LV_COLOR_FORMAT_A8 1
 struct image_header { unsigned magic, cf, flags, w, h, stride; };
 struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *data; };
-// 20x20 alpha-mask funnel""" + bitmap
+// 20x20 alpha-mask triangle""" + bitmap
         result = subprocess.run([compiler, "-std=gnu++17", "-fsyntax-only", "-x", "c++", "-"],
                                 input=stub, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -235,7 +242,17 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
         self.assertIn("m->draftName", UI)
         self.assertIn("m->draftComment", UI)
         self.assertIn('"Публичная\\nЧастная\\nПоделиться"', UI)
-        self.assertIn('"Общая\\nПодразделение"', UI)
+        self.assertIn('std::string group = chatSectionTitle(1);', UI)
+        self.assertIn(r'canSelectGlobal ? "Общая\n" + group : group', UI)
+        self.assertIn("vDest - (canSelectGlobal ? 0 : 1)", UI)
+
+    def test_wallet_controls_outside_scroller(self):
+        wallet = SETUP.split("void HorizonUI::buildWallet()", 1)[1].split("void HorizonUI::buildWalletSettings", 1)[0]
+        self.assertIn("walletHistoryRows = lv_obj_create(body)", wallet)
+        self.assertIn("pageControls = lv_obj_create(scr)", wallet)
+        self.assertIn("lv_obj_align(pageControls, LV_ALIGN_BOTTOM_MID", wallet)
+        self.assertIn("lv_obj_set_height(body, H() - gStatusH() - gHeaderH() - 4 - footer)", wallet)
+
 
     def test_keyboard_editors_except_chat(self):
         self.assertIn("bool hasOk = (current != Screen::CHAT);", CORE)

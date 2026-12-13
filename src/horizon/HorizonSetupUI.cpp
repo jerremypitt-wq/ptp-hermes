@@ -406,9 +406,14 @@ void HorizonUI::buildWallet()
     lv_obj_set_width(walletHistoryRows, lv_pct(100));
     lv_obj_set_height(walletHistoryRows, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(walletHistoryRows, LV_FLEX_FLOW_COLUMN);
-    auto *pageControls = lv_obj_create(body);
+    // Reserve the footer outside the scrollable body, even on an empty page.
+    constexpr int16_t footer = 36;
+    lv_obj_set_height(body, H() - gStatusH() - gHeaderH() - 4 - footer);
+    auto *pageControls = lv_obj_create(scr);
     lv_obj_remove_style_all(pageControls);
-    lv_obj_set_width(pageControls, lv_pct(100));
+    lv_obj_set_width(pageControls, W() - 16);
+    lv_obj_align(pageControls, LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_remove_flag(pageControls, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_height(pageControls, 28);
     lv_obj_set_flex_flow(pageControls, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(pageControls, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);

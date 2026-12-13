@@ -56,6 +56,7 @@ struct GmMapUi {
     int formX = 0, formY = 0;
     bool formDraft = false;
     lv_obj_t *formName = nullptr, *formComment = nullptr, *formType = nullptr;
+    uint8_t formTypeIds[HZ_POI_COUNT] = {0, 1, 2, 3, 4};
     lv_obj_t *formVis = nullptr, *formDest = nullptr;
 };
 void clampView(GmMapUi *) {}
@@ -152,9 +153,10 @@ int main() {
     assert(local && local->tab == 3 && !local->shared && local->type == 2);
     assert(view.broadcasts == 0 && view.direct == 0);
     name.text = "Shared"; vis.choice = 2; ui.mapPickPeer = 55;
+    ui.storage.formTypeIds[2] = 4; // Two inactive codes before the selected option.
     ui.mapSaveForm();
     const GmPoi *shared = view.map.find("99-3");
-    assert(shared && shared->tab == 3 && shared->shared && shared->dmPeer == 55 && shared->ch == 2);
+    assert(shared && shared->type == 4 && shared->tab == 3 && shared->shared && shared->dmPeer == 55 && shared->ch == 2);
     assert(view.direct == 1 && view.broadcasts == 0 && view.last.tab == 3);
     // Imported copies cannot be made public, even if the widget is manipulated.
     GmPoi imported = net; strcpy(imported.id, "99-4"); strcpy(imported.sourceId, "42-9");

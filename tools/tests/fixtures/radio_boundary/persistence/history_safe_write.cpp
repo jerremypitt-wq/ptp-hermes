@@ -59,7 +59,73 @@ static void checkDossier() {
     directory.clearDossiers();
     assert(!PortduinoFS.exists(file) && !PortduinoFS.exists(pending));
 }
+static void checkArchiveContinuity() {
+    // Successful write() is insufficient if the closed record cannot be verified.
+    for (int fault=0; fault<3; ++fault) {
+        PortduinoFS.reset();
+        HorizonStore s;
+        HorizonMessage m;
+        m.text="new";
+        if (fault==0) PortduinoFS.failOpenReads.insert(path);
+        if (fault==1) PortduinoFS.failReadAfter[path]=19;
+        if (fault==2) PortduinoFS.corruptOnRead.insert(path);
+        assert(!s.saveMessage(m));
+        assert(s.messageSaveFailed() && m.archiveOffset==(size_t)-1);
+        auto saved=*PortduinoFS.files.at(path);
+        assert(!s.saveMessage(m) && !s.rewriteMessages());
+        assert(saved==*PortduinoFS.files.at(path));
+    }
+    for (int fault=0; fault<5; ++fault) {
+        PortduinoFS.reset();
+        HorizonStore seedStore;
+        seed(seedStore);
+        const auto first=*PortduinoFS.files.at(path);
+        seedStore.addMessage(1,2,0,200,"pending",false,kHzSendPending,123);
+        HorizonStore s;
+        s.setMyNode(1);
+        s.loadMessages();
+        auto &data=*PortduinoFS.files.at(path);
+        if (fault==0) data=first; // complete record lost at boundary
+        if (fault==1) data+=first;
+        if (fault==2) data.back()^=1; // unrelated same-length record
+        if (fault==3) data.clear();
+        if (fault==4) PortduinoFS.files.erase(path);
+        auto current=PortduinoFS.exists(path)?*PortduinoFS.files.at(path):std::string{};
+        assert(!s.rewriteMessages());
+        HorizonMessage m;m.text="blocked";
+        assert(s.messageSaveFailed() && !s.saveMessage(m));
+        if (fault==4) assert(!PortduinoFS.exists(path));
+        else assert(*PortduinoFS.files.at(path)==current);
+    }
+    {
+        PortduinoFS.reset();
+        HorizonStore stale;
+        seed(stale);
+        auto &message=stale.dmConvo(2).messages.front();
+        ++message.archiveOffset; // no longer aligned to a record
+        auto before=*PortduinoFS.files.at(path);
+        assert(!stale.rewriteMessages() && stale.messageSaveFailed());
+        assert(*PortduinoFS.files.at(path)==before);
+    }
+    {
+        PortduinoFS.reset();
+        HorizonStore missing;
+        seed(missing);
+        PortduinoFS.files.erase(path);
+        HorizonMessage next;
+        assert(!missing.saveMessage(next) && !PortduinoFS.exists(path));
+    }
+    PortduinoFS.reset();
+    HorizonStore s;
+    seed(s);
+    *PortduinoFS.files.at(path)+=*PortduinoFS.files.at(path);
+    auto changed=*PortduinoFS.files.at(path);
+    HorizonMessage m;m.text="blocked";
+    assert(!s.saveMessage(m) && changed==*PortduinoFS.files.at(path));
+    assert(s.clearAll() && s.saveMessage(m) && m.archiveOffset==0);
+}
 int main() {
+    checkArchiveContinuity();
     checkDossier();
     // Every short write boundary, including empty file and partial text.
     for (size_t limit=0;limit<37;++limit) {

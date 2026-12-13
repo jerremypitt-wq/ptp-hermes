@@ -145,6 +145,8 @@ class HorizonStore
     bool dmUnreadIncomplete_ = false; // sticky: unread badge covers RAM window only
     bool messageSaveFailure = false;
     bool messageWritesBlocked = false; // unreadable source or partial append
+    size_t archiveBytes = (size_t)-1; // previously observed size, unknown before first access
+    bool checkArchiveSize(size_t bytes);
     uint32_t archiveRevision = 0;
     uint32_t myNode = 0;
     bool rewritePending = false; // ACK просит перезапись лога (см. pollTools)

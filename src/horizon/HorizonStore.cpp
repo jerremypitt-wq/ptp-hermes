@@ -353,6 +353,17 @@ const HorizonMessage *HorizonStore::findTextByReq(uint32_t reqId) const
     return nullptr;
 }
 
+bool HorizonStore::checkArchiveSize(size_t bytes)
+{
+    if (archiveBytes != (size_t)-1 && bytes != archiveBytes) {
+        messageSaveFailure = messageWritesBlocked = true;
+        ILOG_ERROR("Horizon: unexpected archive size; writes blocked");
+        return false;
+    }
+    archiveBytes = bytes;
+    return true;
+}
+
 bool HorizonStore::saveMessage(HorizonMessage &m)
 {
     if (messageWritesBlocked)
@@ -363,11 +374,29 @@ bool HorizonStore::saveMessage(HorizonMessage &m)
         messageSaveFailure = true;
         return false;
     }
+    // Append mode would silently recreate a missing archive.
+    if (archiveBytes != (size_t)-1 && archiveBytes && !msgFs.exists(kMsgPath))
+        return checkArchiveSize(0);
     File f = msgFs.open(kMsgPath, "a");
     const size_t offset = f ? f.size() : 0;
-    const bool ok = f && f.write(record, size) == size;
-    if (ok) m.archiveOffset = offset;
+    bool ok = f && checkArchiveSize(offset) && f.write(record, size) == size;
     if (f) f.close();
+    if (ok) {
+        // File::close has no result. Verify just the new record, in bounded
+        // chunks, before publishing a position for subsequent delivery ACKs.
+        File verify = msgFs.open(kMsgPath, "r");
+        ok = verify && verify.size() == offset + size && (!offset || verify.seek(offset));
+        uint8_t bytes[64];
+        for (size_t i = 0; ok && i < size; i += sizeof(bytes)) {
+            const size_t n = size - i < sizeof(bytes) ? size - i : sizeof(bytes);
+            ok = verify.read(bytes, n) == n && !memcmp(record + i, bytes, n);
+        }
+        if (verify) verify.close();
+        if (ok) {
+            archiveBytes = offset + size;
+            m.archiveOffset = offset;
+        }
+    }
     if (!ok) {
         // A partial append may have left an invalid tail. Never append behind
         // it or compact it away from the limited RAM cache.
@@ -480,9 +509,13 @@ bool HorizonStore::loadHistory(bool onlyPeer, uint32_t peer)
             messageSaveFailure = messageWritesBlocked = true;
             return false;
         }
-        return true;
+        return checkArchiveSize(0);
     }
     const size_t total = f.size();
+    if (!checkArchiveSize(total)) {
+        f.close();
+        return false;
+    }
     HistoryReader reader(f, total);
     // A cold pass visits each archive position exactly once. Replays into
     // an existing cache must keep the original deduplication semantics.
@@ -596,6 +629,13 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
         }
         size_t offset = 0, outputOffset = 0;
         const size_t total = source ? source.size() : 0;
+        if (!checkArchiveSize(total)) {
+            if (source) source.close();
+            return false;
+        }
+        // The disk positions and cache are both sorted. A single forward
+        // pass must account for every cached offset, even when filtering.
+        auto current = cached.begin();
         uint8_t record[3 + kMsgRecordMax];
         while (offset < total) {
             const size_t position = offset;
@@ -605,19 +645,32 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
                 source.close();
                 return false;
             }
-            if (!keep(getU32(record + 3), getU32(record + 7), record[11])) continue;
-            auto entry = std::lower_bound(cached.begin(), cached.end(), position,
-                [](const Cached &item, size_t value) { return item.message->archiveOffset < value; });
-            if (entry != cached.end() && entry->message->archiveOffset == position) {
+            const bool retain = keep(getU32(record + 3), getU32(record + 7), record[11]);
+            if (current != cached.end() && current->message->archiveOffset == position) {
+                auto entry = current++;
                 // Offset distinguishes identical messages sent in one second.
-                const auto status = entry->message->sendStatus;
+                const auto &m = *entry->message;
+                // A stale position alone must never redirect an ACK.
+                if (getU32(record + 3) != m.from || getU32(record + 7) != m.to ||
+                    record[11] != m.ch || getU32(record + 12) != m.time ||
+                    size != 17 + m.text.size() || memcmp(record + 17, m.text.data(), size - 17)) {
+                    messageWritesBlocked = true;
+                    source.close();
+                    return false;
+                }
+                const auto status = m.sendStatus;
                 record[16] = status == kHzSendPending ? kHzSendUnknown : status;
-                entry->newOffset = outputOffset;
+                if (retain) entry->newOffset = outputOffset;
             }
+            if (!retain) continue;
             if (!emit(record, size)) { source.close(); return false; }
             outputOffset += size;
         }
         if (source) source.close();
+        if (current != cached.end() && current->message->archiveOffset != (size_t)-1) {
+            messageWritesBlocked = true;
+            return false;
+        }
         for (auto &entry : cached) {
             const auto &m = *entry.message;
             if (m.archiveOffset != (size_t)-1 || !keep(m.from, m.to, m.ch)) continue;
@@ -647,6 +700,7 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
     f.close();
     if (!ok || !msgFs.rename(kMsgTempPath, kMsgPath)) return fail();
     ++archiveRevision;
+    archiveBytes = expectedSize;
     // Publish new positions only AFTER commit; failed replacement must not
     // attach later ACKs to positions in an uncommitted temporary file.
     for (auto &entry : cached) entry.message->archiveOffset = entry.newOffset;
@@ -866,6 +920,7 @@ bool HorizonStore::clearAll(void)
         messageSaveFailure = true;
         return false;
     }
+    archiveBytes = 0;
     messageWritesBlocked = rewritePending = false;
     dms.clear();
     dmUnreadIncomplete_ = false;

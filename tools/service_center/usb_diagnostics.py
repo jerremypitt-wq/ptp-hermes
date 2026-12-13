@@ -1,5 +1,6 @@
 """Live ESP32 USB logging and symbolization using the build's ELF."""
 import codecs
+from collections import deque
 import hashlib
 from pathlib import Path
 import re
@@ -55,6 +56,60 @@ def _safe_events(log):
             yield f"{prefix} type={frame}"
 
 
+_FULL_PACKET = re.compile(r"TX queue is full, .*in favour of 0x([0-9a-fA-F]{8})$")
+_QUEUE_STATUS = re.compile(
+    r"\[DeviceUI\] radio TX queue unavailable/full: free=([0-9]{1,3}) max=([0-9]{1,3}) "
+    r"result=(-?[0-9]{1,5}) packet=([0-9]{1,10})$"
+)
+
+
+def radio_counts(log):
+    """Count independent observations. A Router warning and queue status may overlap."""
+    # Correlate only recent queue warnings. Never export the mesh IDs.
+    dropped = deque(maxlen=32)
+    counts = dict(matched_full_32=0, tx=0, completed=0, busy_rx=0, busy_tx=0, retries=0, reliable_failed=0,
+                  queue_full=0, accepted_full=0, rejected_32=0, other_result=0,
+                  unhandled_256=0, airtime_fallback=0)
+    markers = (("Started Tx (id=", "tx"), ("Completed sending (id=", "completed"),
+               ("[RadioIf] Can not send yet, busyRx", "busy_rx"),
+               ("[RadioIf] Can not send yet, busyTx", "busy_tx"),
+               ("[Router] Send retransmission ", "retries"),
+               ("[Router] Reliable send failed", "reliable_failed"),
+               ("TX queue is full", "queue_full"),
+               ("[DeviceUI] unhandled meshpacket portnum: 256", "unhandled_256"),
+               ("from getTimeOnAir, use configured modem", "airtime_fallback"))
+    for number, raw in enumerate(log.splitlines()):
+        line = _SGR.sub("", raw).rstrip()
+        if "HZBOOT " in line:
+            dropped.clear()
+        if "TX queue is full" in line:
+            match = _FULL_PACKET.search(line)
+            if match:
+                dropped.append((number, int(match[1], 16)))
+        status = _QUEUE_STATUS.search(line)
+        if status:
+            free, maximum, result, packet = map(int, status.groups())
+            if not (free <= maximum <= 255 and packet <= 0xffffffff):
+                continue
+            if result == 32:
+                counts["rejected_32"] += 1
+                for event in reversed(dropped):
+                    if packet and event[1] == packet and number - event[0] <= 128:
+                        counts["matched_full_32"] += 1
+                        dropped.remove(event)
+                        break
+            elif result == 0 and not free and maximum and packet:
+                counts["accepted_full"] += 1
+            else:
+                counts["other_result"] += 1
+            continue
+        for marker, key in markers:
+            if marker in line:
+                counts[key] += 1
+                break
+    return counts
+
+
 def anonymous_summary(info, log):
     """Export validated diagnostic fields without raw serial lines."""
     info = info or {}
@@ -76,6 +131,10 @@ def anonymous_summary(info, log):
     lines = log.casefold().splitlines()
     for title, marker in markers:
         rows.append(f"{title}: {sum(marker in line for line in lines)}")
+    radio = radio_counts(log)
+    if any(radio.values()):
+        rows.append("Наблюдения радио могут пересекаться. Приём в очередь не подтверждает доставку.")
+        rows.append("HZRADIO " + " ".join(f"{key}={value}" for key, value in radio.items()))
     events = list(_safe_events(log))
     if events:
         rows.append("События в порядке журнала. t — мс с запуска, tag — метка перевода.")

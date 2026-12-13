@@ -6,11 +6,31 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from service_center.usb_diagnostics import _safe_events
+from service_center.usb_diagnostics import _safe_events, radio_counts
 
 FRAMES = ("", "Prepare", "Ready", "Commit", "Receipt", "FinalAck", "Reject",
           "StatusQuery", "Probe", "ProbeReply", "ProbeWithComment", "ProbeWithCommentReply")
 RESULTS = ("Handled", "Malformed", "WrongPeer", "LedgerRejected", "StorageUncertain", "NoResponse")
+
+
+def _observations(events, side, start, finish):
+    # Sender-local time to first matching response. Repeated starts are
+    # included in elapsed time, not counted as separate transactions.
+    begin = None
+    for event in events:
+        if event["side"] != side:
+            continue
+        if begin is None and event["kind"] == "tx" and event["queued"] and event["frame"] == start:
+            begin = event["ms"]
+        if begin is not None and event["kind"] == "rx" and event["frame"] == finish:
+            return event["ms"] - begin
+    return None
+
+
+def _percentiles(samples):
+    ordered = sorted(samples)
+    n = len(ordered)
+    return dict(n=n, **{f"p{p}_ms": ordered[(n*p+99)//100-1] if n else None for p in (50,95)})
 
 
 def compare(first, second):
@@ -19,9 +39,17 @@ def compare(first, second):
     groups = defaultdict(list)
     for side, lines in (("A", first), ("B", second)):
         boots, keys = [], Counter()
+        radio = None
+        radio_keys = set(radio_counts(""))
         previous = None
         session = 0
         for line in lines:
+            if len(line) <= 1024 and line.startswith("HZRADIO "):
+                items = [token.partition("=") for token in line.split()[1:]]
+                if (len(items) == len(radio_keys) and {k for k, _, _ in items} == radio_keys and
+                        all(v.isascii() and v.isdigit() and len(v) <= 10 for _, _, v in items)):
+                    radio = {k: int(v) for k, _, v in items}
+                continue
             if len(line) > 1024 or not line.startswith(("HZBOOT ", "HZKEY ", "HZWP ")):
                 continue
             for event in _safe_events(line):
@@ -46,8 +74,9 @@ def compare(first, second):
                         if kind == "tx":
                             entry["queued"] = bool(int(fields["queued"]))
                     groups[fields["tag"]].append(entry)
-        devices[side] = dict(boundaries=boots, key_requests=dict(keys))
+        devices[side] = dict(boundaries=boots, key_requests=dict(keys), radio=radio)
 
+    timings = {side: {"probe_reply": [], "prepare_receipt": []} for side in devices}
     traces = []
     for tag, events in groups.items():
         sessions = defaultdict(set)
@@ -70,6 +99,13 @@ def compare(first, second):
         ambiguous = len(origins) > 1 or any(len(s) > 1 for s in sessions.values())
         if ambiguous:
             flags.add("ambiguous_tag_or_restart")
+        if not ambiguous and len(origins) == 1:
+            sender, probe = next(iter(origins))
+            for metric, start, finish in (("probe_reply", probe, probe + "Reply"),
+                                          ("prepare_receipt", "Prepare", "Receipt")):
+                elapsed = _observations(events, sender, start, finish)
+                if elapsed is not None:
+                    timings[sender][metric].append(elapsed)
         counts = []
         for (src, frame), data in sorted(traffic.items()):
             counts.append(dict(source=src, frame=frame, **data))
@@ -81,6 +117,8 @@ def compare(first, second):
                 if data["rx"] and not data["queued"]:
                     flags.add(src + ":" + frame + ":tx_not_observed")
         traces.append(dict(tag=tag, flags=sorted(flags), counts=counts, events=events))
+    for side, samples in timings.items():
+        devices[side]["observed"] = {key: _percentiles(values) for key, values in samples.items()}
     return dict(devices=devices, traces=traces)
 
 

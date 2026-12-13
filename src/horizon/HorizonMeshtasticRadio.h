@@ -32,7 +32,7 @@ class GmMeshtasticController : public ViewController, public IHzRadioTx, public 
                                   const uint8_t *payload, size_t size) override;
     bool broadcastPrivatePayload(uint8_t channel, uint8_t hopLimit, const uint8_t *payload, size_t size) override;
     bool broadcastTime(uint8_t channel, uint8_t hopLimit, uint32_t epoch) override;
-    void clearMessageHistory() override;
+    bool clearMessageHistory() override;
     bool configureOwnerNames(uint32_t node, const char *longName, const char *shortName) override;
     HzAutoOwnerState autoOwnerState(uint32_t node) const override;
     HzAutoOwnerState tryAutoOwnerNames(uint32_t node, const char *longName, const char *shortName) override;

@@ -136,8 +136,11 @@ static void testAdapter()
     adapter.rawResult = false;
     assert(!radio.broadcastTime(1, 3, 99));
     assert(adapter.raw == 2);
-    radio.clearMessageHistory();
-    assert(adapter.clears == 1);
+    assert(radio.clearMessageHistory());
+    assert(adapter.log.clears == 1);
+    adapter.log.failure = true;
+    assert(!radio.clearMessageHistory() && adapter.log.clears == 2);
+    assert(adapter.clears == 0); // void API cannot report failed removal
 }
 
 static void testNodeSource()

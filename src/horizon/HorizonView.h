@@ -200,7 +200,8 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     }
     HorizonUI *getUI(void) { return ui; }
     // Очистить вторую копию журнала, принадлежащую радиостеку.
-    void clearTransportHistory(void);
+    bool canClearHistory() const { return radioTx && messagesRestored; }
+    bool clearTransportHistory(void);
 
     // Текущее время: между синхронизациями идёт по millis() от последней
     // известной метки (RTC на плате нет - это стандартный подход для ESP32).

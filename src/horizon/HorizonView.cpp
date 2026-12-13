@@ -170,9 +170,9 @@ HorizonView::HorizonView(const DisplayDriverConfig *cfg, DisplayDriver *driver)
     time(&bootTime);
 }
 
-void HorizonView::clearTransportHistory(void)
+bool HorizonView::clearTransportHistory(void)
 {
-    radioTx->clearMessageHistory();
+    return canClearHistory() && radioTx->clearMessageHistory();
 }
 
 void HorizonView::init(IClientBase *client)

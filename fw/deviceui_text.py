@@ -107,6 +107,27 @@ VIEW_PATCHES += (
           '                horizonUiQueueStatus(q.free, q.maxlen);'),
 )
 
+# Identical in device-ui f77bb70 and the pinned standalone fork 9ec70c8.
+# LogRotate::clear returns an error flag (true on failure).
+ROTATE_HASH = '21ee85a4017a68a08e1b5a025d44dbbe8bf5dc8af2cad2f0fc088221809d14de'
+ROTATE_PATCHES = (
+    patch('    File root = _fs.open(rootDirName);\n\n    int count = 0;',
+          '    currentFile.close();\n'
+          '    rootDir.close();\n'
+          '    File root = _fs.open(rootDirName);\n'
+          '    if (!root || !root.isDirectory()) return true;\n\n    int count = 0;'),
+    patch('    ILOG_DEBUG("removed %d logs in %d ms", count, millis() - start);',
+          '    root.close();\n'
+          '    if (error) return true;\n'
+          '    File check = _fs.open(rootDirName);\n'
+          '    if (!check || !check.isDirectory()) return true;\n'
+          '    File remaining = check.openNextFile();\n'
+          '    if (remaining) return true;\n'
+          '    check.close();\n'
+          '    currentLogRead = maxLogNum = 0;\n'
+          '    ILOG_DEBUG("removed %d logs in %d ms", count, millis() - start);'),
+)
+
 LOG_PATCHES = (
     patch('uint8_t bytes[messagePayloadSize];', 'uint8_t bytes[messagePayloadSize + 1]; // RAM terminator, not serialized'),
     patch('assert(_len < messagePayloadSize);', 'assert(_len <= messagePayloadSize);'),
@@ -175,6 +196,9 @@ def prepare(root, manager, revert=False):
         raise ValueError('; '.join(errors))
     items = [item, manager.prepare_managed(str(root / 'include/util/LogMessage.h'),
                                           LOG_HASH, LOG_PATCHES, revert=revert)]
+    rotate = root / 'source/util/LogRotate.cpp'
+    if rotate.exists() or Path(str(rotate) + '.stock-horizon').exists():
+        items.append(manager.prepare_managed(str(rotate), ROTATE_HASH, ROTATE_PATCHES, revert=revert))
     draw = root / 'include/graphics/driver/LGFXDriver.h'
     # Minimal historical fixtures may omit the graphics driver entirely.
     if draw.exists() or Path(str(draw) + '.stock-horizon').exists():

@@ -49,7 +49,7 @@ class IHzRadioTx
     // true означает только принятие нижним уровнем, не доставку получателям.
     virtual bool broadcastTime(uint8_t channel, uint8_t hopLimit, uint32_t epoch) = 0;
     // Удалить вторую, принадлежащую радиостеку копию журнала сообщений.
-    virtual void clearMessageHistory() = 0;
+    virtual bool clearMessageHistory() = 0;
     // Отправить настройку отображаемых имён владельца по явному действию;
     // НЕ изменять локальный кэш до получения nodeinfo. true — только результат
     // нижнего API, не подтверждение применения. Строки действуют до возврата.

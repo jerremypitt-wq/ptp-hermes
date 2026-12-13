@@ -48,7 +48,7 @@ struct RecordingRadio : IHzRadioTx {
         ++timeCalls; timeChannel = ch; timeHop = hop; timeEpoch = epoch;
         return timeResult;
     }
-    void clearMessageHistory() override { ++clearCalls; }
+    bool clearMessageHistory() override { return ++clearCalls == 1; }
     bool configureOwnerNames(uint32_t, const char *, const char *) override { return false; }
 };
 
@@ -104,7 +104,9 @@ class HorizonView : public IHzRadioRx
     uint8_t nodeHopLimit(uint32_t) const { return 2; }
     void setManualTime(uint32_t v) { now = v; ++timeSets; }
     const char *displayName(uint32_t) const { return "peer"; }
-    void clearTransportHistory();
+    bool loading = false;
+    bool canClearHistory() const { return radioTx && !loading; }
+    bool clearTransportHistory();
     HzTxResult sendChannelRaw(uint8_t, const char *);
     void sendChannelMessage(uint8_t, const char *);
     void broadcastTimeSync();
@@ -135,8 +137,11 @@ int main()
     HorizonView view;
     view.radioTx = &radio;
     view.ui = &ui;
-    view.clearTransportHistory();
-    assert(radio.clearCalls == 1);
+    view.loading = true;
+    assert(!view.clearTransportHistory() && !radio.clearCalls);
+    view.loading = false;
+    assert(view.clearTransportHistory() && radio.clearCalls == 1);
+    assert(!view.clearTransportHistory() && radio.clearCalls == 2);
 
     view.sendChannelRaw(1, nullptr);
     view.sendChannelRaw(1, "");

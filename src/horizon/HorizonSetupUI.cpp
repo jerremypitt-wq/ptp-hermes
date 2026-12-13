@@ -3033,6 +3033,10 @@ void HorizonUI::buildSetReset(void)
 
 bool HorizonUI::wipeLocalData(bool full)
 {
+    if (!view->canClearHistory()) {
+        toast("Дождитесь загрузки истории");
+        return false;
+    }
     if (HorizonConfig::instance().walletProfilePending) {
         toast("Сначала завершите восстановление переводов");
         return false;
@@ -3045,8 +3049,8 @@ bool HorizonUI::wipeLocalData(bool full)
     }
     HorizonConfig::instance().resetToDefaults();
     const bool cleared = view->getStore().clearAll();
-    if (cleared) view->clearTransportHistory();
-    if (!cleared || (full && !view->getStore().clearDossiers())) {
+    const bool transportCleared = cleared && view->clearTransportHistory();
+    if (!transportCleared || (full && !view->getStore().clearDossiers())) {
         toast("Настройки сброшены. Очистка данных не завершена.");
         return false;
     }
@@ -3063,10 +3067,10 @@ void HorizonUI::cbSetReset(lv_event_t *e)
     HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
     int id = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
     if (id == 0) {
-        self->askConfirm("Сбросить все настройки прибора к заводским?", "Сбросить", [self]() {
+        self->askConfirm("Сбросить настройки, включая PIN, и удалить все чаты?", "Сбросить", [self]() {
             uint8_t oldOrient = HorizonConfig::instance().orientation;
             if (!self->wipeLocalData(false)) return; // конфиг+чаты; чужие досье живут дальше
-            if (oldOrient != 0) {
+            if (oldOrient != HorizonConfig::instance().orientation) {
                 self->askConfirm("Нужна перезагрузка прибора. Перезагрузить?", "Да", [self]() {
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
                     delay(300);
@@ -3088,7 +3092,7 @@ void HorizonUI::cbSetReset(lv_event_t *e)
 #ifdef HORIZON_PACKET_LINK
         self->askConfirm("ПОЛНЫЙ сброс прибора? Всё сотрётся!", "Сбросить", [self]() {
 #else
-        self->askConfirm("ПОЛНЫЙ сброс радиомодуля? Всё сотрётся!", "Сбросить", [self]() {
+        self->askConfirm("Удалить местные настройки, чаты и досье и полностью сбросить радиомодуль?", "Сбросить", [self]() {
 #endif
             if (!self->view->radioConnected()) {
                 self->toast("Нет связи. Локальные данные сохранены");
@@ -3102,14 +3106,18 @@ void HorizonUI::cbSetReset(lv_event_t *e)
         });
     } else if (id == 3) {
         self->askConfirm("Удалить ВСЮ историю сообщений на этом приборе?", "Удалить", [self]() {
+            if (!self->view->canClearHistory()) {
+                self->toast("Дождитесь загрузки истории");
+                return;
+            }
             if (!self->view->getStore().clearAll()) {
                 self->toast("Не удалось очистить историю");
                 return;
             }
-            self->view->clearTransportHistory();
+            const bool cleared = self->view->clearTransportHistory();
             self->refreshStatus();
             self->refreshMenuBadges();
-            self->toast("История очищена");
+            self->toast(cleared ? "История очищена" : "Журнал сообщений очищен не полностью");
         });
     } else if (id == 4) {
         self->askPin("Мастер-PIN:", [self]() {

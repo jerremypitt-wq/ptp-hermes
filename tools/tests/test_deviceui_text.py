@@ -18,6 +18,51 @@ FIX = ROOT / 'tools/tests/fixtures/deviceui_text'
 
 
 class TextPatch(unittest.TestCase):
+    def test_log_clear_checks_directory_before_and_after_removal(self):
+        before, after = [item[1].decode() for item in patch.ROTATE_PATCHES]
+        source = r"""
+#include <cassert>
+#define ILOG_DEBUG(...) ((void)count)
+struct File {
+    bool valid = true, left = false;
+    bool isDirectory() const { return valid; }
+    void close() { valid=false; }
+    explicit operator bool() const { return valid; }
+    File openNextFile() const { return {left,false}; }
+};
+struct FS {
+    unsigned opens=0, failAt=0;
+    bool left=false;
+    File open(const char*) { return {++opens!=failAt,left}; }
+} _fs;
+File currentFile, rootDir;
+const char *rootDirName="/messages";
+unsigned currentLogRead=7, maxLogNum=8;
+bool clear(bool error) {
+""" + before + "\n" + after + r"""
+    return false;
+}
+int main() {
+    _fs.failAt=1;
+    assert(clear(false) && !currentFile && !rootDir);
+    _fs.opens=0; _fs.failAt=2;
+    assert(clear(false));
+    _fs.failAt=0;
+    assert(clear(true));
+    _fs.left=true;
+    assert(clear(false));
+    assert(currentLogRead==7 && maxLogNum==8);
+    _fs.left=false;
+    assert(!clear(false) && !currentLogRead && !maxLogNum);
+    assert(!clear(false));
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / 'clear'
+            subprocess.run([os.environ.get('CXX', 'g++'), '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                            '-x', 'c++', '-', '-o', str(binary)], input=source, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_replay_budget_and_completion(self):
         branch = patch.PREVIOUS_QUEUE_PATCHES[-2][1].decode()
         source = """

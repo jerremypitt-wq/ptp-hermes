@@ -411,7 +411,7 @@ public:
     HzTxResult sendChannelText(const HzTextOptions &, const char *) override { return HzTxResult::Rejected; }
     HzTxResult sendDirectText(uint32_t, const HzTextOptions &, const char *) override { return HzTxResult::Rejected; }
     bool broadcastTime(uint8_t, uint8_t, uint32_t) override { return false; }
-    void clearMessageHistory() override {}
+    bool clearMessageHistory() override { return true; }
     bool configureOwnerNames(uint32_t, const char *, const char *) override { ++manualCalls; return false; }
 };
 

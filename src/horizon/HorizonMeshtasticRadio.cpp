@@ -84,9 +84,11 @@ bool GmMeshtasticController::broadcastTime(uint8_t channel, uint8_t hopLimit, ui
                 HzTimeSync::kSize);
 }
 
-void GmMeshtasticController::clearMessageHistory()
+bool GmMeshtasticController::clearMessageHistory()
 {
-    removeTextMessages(0, 0, 0);
+    // Both pinned LogRotate implementations return true on removal ERROR.
+    // ViewController::removeTextMessages discards this result.
+    return !log.clear();
 }
 
 bool GmMeshtasticController::configureOwnerNames(uint32_t node, const char *longName, const char *shortName)

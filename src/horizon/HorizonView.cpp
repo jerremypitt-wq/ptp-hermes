@@ -2446,11 +2446,11 @@ void HorizonView::pollTools(uint32_t nowMs)
         traceReq = 0;
         toolsDirty = true;
     }
-    // Отложенная перезапись лога после ACK: тяжёлая операция (весь файл),
+    // Сохраняем отметки ACK вместе. Полная перезапись нужна при заполнении индекса,
     // не чаще раза в 10 с, чтобы не вешать интерфейс на каждой доставке.
     if (store.takeRewritePending()) {
         if (nowMs - lastMsgRewriteMs >= 10000) {
-            store.rewriteMessages();
+            store.flushDeliveryUpdates();
             lastMsgRewriteMs = nowMs;
         } else {
             store.setRewritePending(); // попробуем на следующем тике

@@ -214,11 +214,12 @@ HorizonConvo &HorizonStore::dmConvo(uint32_t peer)
             if ((read && !victimRead) || (read == victimRead && dms[i].lastActivity < dms[victim].lastActivity))
                 victim = i;
         }
-        if (dms[victim].unread) dmUnreadIncomplete_ = true;
+        outsideUnread += dms[victim].unread;
         dms.erase(dms.begin() + victim); // disk archive is independent of this cache
     }
     HorizonConvo c;
     c.peer = peer;
+    c.partialUnread = outsideUnread != 0;
     dms.push_back(c);
     return dms.back();
 }
@@ -293,8 +294,12 @@ HorizonConvo &HorizonStore::addMessage(uint32_t from, uint32_t to, uint8_t ch, u
     c->rev++;
     if (!isBroadcast)
         dmRev++;
-    if (persist)
-        saveMessage(c->messages.back());
+    const bool unread = countUnread && !m.outgoing;
+    if (persist) {
+        if (!saveMessage(c->messages.back(), unread) && unread) dmUnreadIncomplete_ = true;
+    } else if (unread && archiveOffset == (size_t)-1) {
+        dmUnreadIncomplete_ = true;
+    }
     return *c;
 }
 
@@ -302,9 +307,25 @@ bool HorizonStore::markTextDelivered(uint32_t reqId, bool ok)
 {
     if (reqId == 0)
         return false;
-    auto sweep = [reqId, ok](HorizonConvo &c) {
+    size_t position = (size_t)-1;
+    for (auto &t : tracking) {
+        if (t.request != reqId || t.result) continue;
+        position = t.position;
+        if (cursorCount < kCursorLimit) {
+            cursors[cursorCount++] = {t.crc, t.position + 1, uint8_t(ok ? 2 : 3)};
+            t = {};
+            indexDirty = true;
+        } else {
+            // Keep the result until the next checked fold, even if evicted.
+            t.result = ok ? 2 : 3;
+            compactPending = true;
+        }
+        break;
+    }
+    auto sweep = [reqId, ok, position](HorizonConvo &c) {
         for (auto &m : c.messages) {
-            if (m.outgoing && m.reqId == reqId && m.sendStatus == kHzSendPending) {
+            if (m.outgoing && ((m.reqId == reqId && m.sendStatus == kHzSendPending) ||
+                               (position != (size_t)-1 && position == m.archiveOffset))) {
                 m.sendStatus = ok ? kHzSendOk : kHzSendFailed;
                 m.reqId = 0;
                 c.rev++;
@@ -324,11 +345,12 @@ bool HorizonStore::markTextDelivered(uint32_t reqId, bool ok)
             hitDm = true;
         }
     }
+    if (hit && position == (size_t)-1) compactPending = true;
+    hit = hit || position != (size_t)-1;
     if (hit) {
         if (hitDm)
             dmRev++;
-        // Перезапись архива - тяжёлая (весь файл), не делать на
-        // пакетном пути: View подберёт флаг в pollTools не чаще раза в 10 с.
+        // Keep flash I/O off the packet callback.
         setRewritePending();
     }
     return hit;
@@ -353,6 +375,173 @@ const HorizonMessage *HorizonStore::findTextByReq(uint32_t reqId) const
     return nullptr;
 }
 
+namespace {
+constexpr char kReadFile[] = "/horizon.idx";
+constexpr char kReadTmp[] = "/horizon.idx.tmp";
+// V1 extends only the status of newly received messages. Old records have
+// no unread evidence. A legacy reader treats this status as unknown.
+constexpr uint8_t kIncomingUnread = 0x80;
+
+uint32_t readCrc(const uint8_t *p, size_t n)
+{
+    uint32_t v = UINT32_MAX;
+    while (n--) {
+        v ^= *p++;
+        for (int i = 0; i < 8; ++i)
+            v = (v >> 1) ^ ((v & 1u) ? 0xedb88320u : 0u);
+    }
+    return ~v;
+}
+
+bool replaceReadFile(const uint8_t *bytes, size_t size)
+{
+    File f = msgFs.open(kReadTmp, "w");
+    if (!f) return false;
+    bool ok = f.write(bytes, size) == size;
+    f.close();
+    if (!ok) return false;
+    File verify = msgFs.open(kReadTmp, "r");
+    if (!verify) return false;
+    ok = verify.size() == size;
+    uint8_t chunk[64];
+    for (size_t pos = 0; ok && pos < size; pos += sizeof(chunk)) {
+        const size_t n = (std::min)(sizeof(chunk), size - pos);
+        ok = verify.read(chunk, n) == n && !memcmp(chunk, bytes + pos, n);
+    }
+    verify.close();
+    return ok && msgFs.rename(kReadTmp, kReadFile);
+}
+} // namespace
+
+bool HorizonStore::loadCursors(size_t bytes)
+{
+    if (cursorsLoaded) return true;
+    File file = msgFs.open(kReadFile, "r");
+    if (!file) {
+        cursorsLoaded = !msgFs.exists(kReadFile);
+        return cursorsLoaded;
+    }
+    uint8_t data[8 + 9 * kCursorLimit];
+    const size_t n = file.size();
+    const bool valid = n >= 8 && n <= sizeof(data) && (n - 8) % 9 == 0 &&
+                       file.read(data, n) == n && !memcmp(data, "HZI1", 4) &&
+                       getU32(data + n - 4) == readCrc(data, n - 4);
+    file.close();
+    if (!valid) return false;
+    const size_t count = (n - 8) / 9;
+    for (size_t i = 0; i < count; ++i) {
+        const auto *p = data + 4 + 9 * i;
+        const uint32_t key = getU32(p + 1), end = getU32(p + 5);
+        if (p[0] > 3 || (p[0] == 1 && key >= kMaxChannels) || !end || end > bytes) return false;
+        for (size_t j = 0; j < i; ++j)
+            if ((p[0] < 2 && cursors[j].kind == p[0] && cursors[j].key == key) ||
+                (p[0] >= 2 && cursors[j].kind >= 2 && cursors[j].end == end)) return false;
+        cursors[i] = {key, end, p[0]};
+    }
+    cursorCount = count;
+    indexOnDisk = cursorsLoaded = true;
+    return true;
+}
+
+bool HorizonStore::isRead(uint32_t from, uint32_t to, uint8_t ch, size_t pos) const
+{
+    const bool channel = to == UINT32_MAX;
+    const uint32_t key = channel ? ch : from;
+    for (size_t i = 0; i < cursorCount; ++i) {
+        const auto &c = cursors[i];
+        if (channel == c.kind && key == c.key) return pos < c.end;
+    }
+    return false;
+}
+
+bool HorizonStore::advanceCursor(const HorizonConvo &c)
+{
+    if (messageWritesBlocked || !archiveBytes || archiveBytes == (size_t)-1 ||
+        !loadCursors(archiveBytes)) return false;
+    const uint32_t key = c.isChannel ? c.ch : c.peer;
+    size_t index = 0;
+    while (index < cursorCount &&
+           (cursors[index].kind != c.isChannel || cursors[index].key != key)) ++index;
+    if (index == kCursorLimit) {
+        // Fold a full table into the existing checked archive replacement.
+        if (!rewriteMessages()) return false;
+        index = 0;
+    }
+    const Cursor old = cursors[index];
+    const size_t count = cursorCount;
+    cursors[index] = {key, (uint32_t)archiveBytes, uint8_t(c.isChannel)};
+    if (index == count) ++cursorCount;
+    if (saveIndex()) return true;
+    cursorCount = count;
+    cursors[index] = old;
+    return false;
+}
+
+bool HorizonStore::saveIndex()
+{
+    const size_t count = cursorCount;
+    uint8_t data[8 + 9 * kCursorLimit];
+    memcpy(data, "HZI1", 4);
+    for (size_t i = 0; i < count; ++i) {
+        const auto &item = cursors[i];
+        auto *p = data + 4 + 9 * i;
+        p[0] = item.kind;
+        putU32(p + 1, item.key);
+        putU32(p + 5, item.end);
+    }
+    const size_t n = 4 + 9 * count;
+    putU32(data + n, readCrc(data, n));
+    if (!replaceReadFile(data, n + 4)) return false;
+    indexOnDisk = true;
+    indexDirty = false;
+    return true;
+}
+
+namespace {
+uint32_t identityCrc(uint8_t *record, size_t size)
+{
+    const uint8_t status = record[16];
+    record[16] = 0;
+    const auto crc = readCrc(record, size);
+    record[16] = status;
+    return crc;
+}
+} // namespace
+
+bool HorizonStore::applyDelivery(uint8_t *record, size_t size, size_t pos, uint32_t &seen) const
+{
+    for (size_t i = 0; i < cursorCount; ++i) {
+        const auto &entry = cursors[i];
+        if (entry.kind < 2 || entry.end != pos + 1) continue;
+        if (record[16] == kIncomingUnread || identityCrc(record, size) != entry.key)
+            return false;
+        record[16] = entry.kind == 2 ? kHzSendOk : kHzSendFailed;
+        seen |= uint32_t(1) << i;
+        break;
+    }
+    return true;
+}
+
+bool HorizonStore::allDeliveriesSeen(uint32_t seen) const
+{
+    for (size_t i = 0; i < cursorCount; ++i)
+        if (cursors[i].kind >= 2 && !(seen & (uint32_t(1) << i))) return false;
+    return true;
+}
+
+bool HorizonStore::flushDeliveryUpdates()
+{
+    if (messageWritesBlocked) return false;
+    if (compactPending || cursorCount == kCursorLimit) {
+        if (rewriteMessages()) return true;
+    } else if (!indexDirty || saveIndex()) {
+        return true;
+    }
+    messageSaveFailure = true;
+    setRewritePending();
+    return false;
+}
+
 bool HorizonStore::checkArchiveSize(size_t bytes)
 {
     if (archiveBytes != (size_t)-1 && bytes != archiveBytes) {
@@ -364,7 +553,7 @@ bool HorizonStore::checkArchiveSize(size_t bytes)
     return true;
 }
 
-bool HorizonStore::saveMessage(HorizonMessage &m)
+bool HorizonStore::saveMessage(HorizonMessage &m, bool unread)
 {
     if (messageWritesBlocked)
         return false;
@@ -374,12 +563,13 @@ bool HorizonStore::saveMessage(HorizonMessage &m)
         messageSaveFailure = true;
         return false;
     }
+    if (unread) record[16] = kIncomingUnread;
     // Append mode would silently recreate a missing archive.
     if (archiveBytes != (size_t)-1 && archiveBytes && !msgFs.exists(kMsgPath))
         return checkArchiveSize(0);
     File f = msgFs.open(kMsgPath, "a");
     const size_t offset = f ? f.size() : 0;
-    bool ok = f && checkArchiveSize(offset) && f.write(record, size) == size;
+    bool ok = f && checkArchiveSize(offset) && loadCursors(offset) && f.write(record, size) == size;
     if (f) f.close();
     if (ok) {
         // File::close has no result. Verify just the new record, in bounded
@@ -395,6 +585,13 @@ bool HorizonStore::saveMessage(HorizonMessage &m)
         if (ok) {
             archiveBytes = offset + size;
             m.archiveOffset = offset;
+            if (m.reqId && m.outgoing && m.sendStatus == kHzSendPending) {
+                for (auto &t : tracking) {
+                    if (t.request) continue;
+                    t = {m.reqId, identityCrc(record, size), (uint32_t)offset, 0};
+                    break;
+                }
+            }
         }
     }
     if (!ok) {
@@ -480,6 +677,9 @@ void HorizonStore::scanArchive(HzArchivePage &page, size_t budget) const
         auto &row = rows[at];
         row.time = getU32(record + 12);
         row.outgoing = from == myNode;
+        if (!row.outgoing && record[16] == kIncomingUnread &&
+            !isRead(from, to, record[11], position - 1))
+            ++row.unread;
         if (page.peer)
             row.text.assign(reinterpret_cast<const char *>(record + 17), size - 17);
     }
@@ -494,7 +694,8 @@ void HorizonStore::scanArchive(HzArchivePage &page, size_t budget) const
 bool HorizonStore::loadDmHistory(uint32_t peer)
 {
     // Existing cache may contain unsaved/pending messages: do not replace it.
-    if (findDmConvo(peer))
+    const auto *existing = findDmConvo(peer);
+    if (existing && !existing->partialUnread)
         return true;
     if (!myNode || !peer || peer == myNode)
         return false;
@@ -509,13 +710,20 @@ bool HorizonStore::loadHistory(bool onlyPeer, uint32_t peer)
             messageSaveFailure = messageWritesBlocked = true;
             return false;
         }
-        return checkArchiveSize(0);
+        if (checkArchiveSize(0) && loadCursors(0)) return true;
+        messageSaveFailure = messageWritesBlocked = dmUnreadIncomplete_ = true;
+        return false;
     }
     const size_t total = f.size();
     if (!checkArchiveSize(total)) {
         f.close();
         return false;
     }
+    if (!loadCursors(total)) {
+        messageSaveFailure = messageWritesBlocked = dmUnreadIncomplete_ = true;
+        // A broken cursor must never hide messages. Replay conservatively.
+    }
+    uint32_t peerUnread = 0, seen = 0;
     HistoryReader reader(f, total);
     // A cold pass visits each archive position exactly once. Replays into
     // an existing cache must keep the original deduplication semantics.
@@ -534,7 +742,14 @@ bool HorizonStore::loadHistory(bool onlyPeer, uint32_t peer)
         const uint32_t from = getU32(record + 3), to = getU32(record + 7);
         if (onlyPeer && (to == 0xffffffffu || (from == myNode ? to : from) != peer))
             continue;
-        uint8_t status = record[16];
+        if (!applyDelivery(record, size, position, seen)) {
+            messageSaveFailure = messageWritesBlocked = true;
+            record[16] = kHzSendUnknown;
+        }
+        const bool unread = record[16] == kIncomingUnread && from != myNode &&
+                            !isRead(from, to, record[11], position);
+        if (onlyPeer && unread) ++peerUnread;
+        uint8_t status = record[16] == kIncomingUnread ? kHzSendOk : record[16];
         if (status > kHzSendUnknown || status == kHzSendPending)
             status = kHzSendUnknown;
         char text[kMsgTextMax + 1];
@@ -545,6 +760,7 @@ bool HorizonStore::loadHistory(bool onlyPeer, uint32_t peer)
         if (cold) {
             const bool broadcast = to == UINT32_MAX;
             auto &c = broadcast ? channelConvo(record[11]) : dmConvo(from == myNode ? to : from);
+            if (unread) ++c.unread;
             auto &v = c.messages;
             // Keep a rolling window while timestamps are ordered. Reuse
             // the evicted string allocation and avoid shifting 60 objects.
@@ -574,12 +790,24 @@ bool HorizonStore::loadHistory(bool onlyPeer, uint32_t peer)
         addMessage(from, to, record[11], time, text, false, status, 0, false, position);
     }
     f.close();
+    if (!onlyPeer && !allDeliveriesSeen(seen)) ok = false;
+    if (ok && onlyPeer && findDmConvo(peer)) {
+        auto &c = dmConvo(peer);
+        if (peerUnread < c.unread || peerUnread - c.unread > outsideUnread) {
+            dmUnreadIncomplete_ = true;
+            return false;
+        }
+        outsideUnread -= peerUnread - c.unread;
+        c.unread = peerUnread;
+        c.partialUnread = false;
+    }
     if (cold) {
         for (auto &c : chanConvos) orderRestored(c);
         for (auto &c : dms) orderRestored(c);
     }
     if (!ok) {
         messageSaveFailure = messageWritesBlocked = true;
+        dmUnreadIncomplete_ = true;
         ILOG_ERROR("Horizon: history read failed; original retained, writes blocked");
     }
     return ok;
@@ -599,6 +827,18 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
         ILOG_ERROR("Horizon: archive rewrite failed; original retained");
         return false;
     };
+    if (!cursorsLoaded) {
+        File original = msgFs.open(kMsgPath, "r");
+        const size_t total = original ? original.size() : 0;
+        if (original) original.close();
+        if (!loadCursors(total)) {
+            messageWritesBlocked = true;
+            return fail();
+        }
+    }
+    // Deleting records moves offsets. Commit read flags first, then retire
+    // old cursors before any positions can be reused after a power cut.
+    if (filter != HistoryFilter::KeepAll && cursorCount && !rewriteMessages()) return fail();
     // The archive, NOT the bounded UI cache, is the source of truth.
     // Keep only a mapping for cached records; disk records stream
     // through a 250-byte buffer. No whole-archive allocation.
@@ -621,7 +861,10 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
     };
     // Re-run the same streaming transform for readback verification. Source
     // and RAM must not be mutated concurrently (same UI task as before).
+    uint32_t nextPositions[16]{};
     auto visit = [&](auto emit) {
+        uint32_t seen = 0;
+        uint32_t tracked = 0;
         File source = msgFs.open(kMsgPath, "r");
         if (!source && msgFs.exists(kMsgPath)) {
             messageWritesBlocked = true;
@@ -645,6 +888,9 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
                 source.close();
                 return false;
             }
+            const bool tagged = record[16] == kIncomingUnread;
+            if (tagged && isRead(getU32(record + 3), getU32(record + 7), record[11], position))
+                record[16] = kHzSendOk;
             const bool retain = keep(getU32(record + 3), getU32(record + 7), record[11]);
             if (current != cached.end() && current->message->archiveOffset == position) {
                 auto entry = current++;
@@ -659,15 +905,38 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
                     return false;
                 }
                 const auto status = m.sendStatus;
-                record[16] = status == kHzSendPending ? kHzSendUnknown : status;
+                if (!tagged) record[16] = status == kHzSendPending ? kHzSendUnknown : status;
                 if (retain) entry->newOffset = outputOffset;
+            }
+            if (!applyDelivery(record, size, position, seen)) {
+                messageWritesBlocked = true;
+                source.close();
+                return false;
+            }
+            for (size_t i = 0; i < 16; ++i) {
+                const auto &t = tracking[i];
+                if (!t.request || t.position != position) continue;
+                if (identityCrc(record, size) != t.crc) {
+                    messageWritesBlocked = true;
+                    source.close();
+                    return false;
+                }
+                tracked |= uint32_t(1) << i;
+                if (t.result) record[16] = t.result == 2 ? kHzSendOk : kHzSendFailed;
+                nextPositions[i] = retain ? (uint32_t)outputOffset : UINT32_MAX;
             }
             if (!retain) continue;
             if (!emit(record, size)) { source.close(); return false; }
             outputOffset += size;
         }
         if (source) source.close();
-        if (current != cached.end() && current->message->archiveOffset != (size_t)-1) {
+        for (size_t i = 0; i < 16; ++i) {
+            if (tracking[i].request && !(tracked & (uint32_t(1) << i))) {
+                messageWritesBlocked = true;
+                return false;
+            }
+        }
+        if (!allDeliveriesSeen(seen) || (current != cached.end() && current->message->archiveOffset != (size_t)-1)) {
             messageWritesBlocked = true;
             return false;
         }
@@ -704,6 +973,17 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
     // Publish new positions only AFTER commit; failed replacement must not
     // attach later ACKs to positions in an uncommitted temporary file.
     for (auto &entry : cached) entry.message->archiveOffset = entry.newOffset;
+    for (size_t i = 0; i < 16; ++i) {
+        auto &t = tracking[i];
+        if (t.result || nextPositions[i] == UINT32_MAX) t = {};
+        else if (t.request) t.position = nextPositions[i];
+    }
+    compactPending = indexDirty = false;
+    if (cursorCount) {
+        if (indexOnDisk && !msgFs.remove(kReadFile)) return fail();
+        indexOnDisk = false;
+        cursorCount = 0;
+    }
     return true;
 }
 
@@ -879,11 +1159,18 @@ const HorizonDossierInfo *HorizonStore::findDossier(uint32_t node) const
 
 void HorizonStore::markRead(HorizonConvo &c)
 {
+    if (!c.isChannel && c.partialUnread && !loadDmHistory(c.peer)) return;
+    if (!c.unread) return;
+    if (!advanceCursor(c)) {
+        messageSaveFailure = true;
+        return;
+    }
     c.unread = 0;
 }
 
 bool HorizonStore::clearConvo(HorizonConvo &c)
 {
+    if (!c.isChannel && c.partialUnread && !loadDmHistory(c.peer)) return false;
     if (!rewriteArchive(c.isChannel ? HistoryFilter::DropChannel : HistoryFilter::DropDm,
                         c.isChannel ? c.ch : c.peer))
         return false;
@@ -898,6 +1185,7 @@ bool HorizonStore::clearAllDms(void)
 {
     if (!rewriteArchive(HistoryFilter::DropAllDms, 0)) return false;
     dms.clear();
+    outsideUnread = 0;
     dmUnreadIncomplete_ = false;
     dmRev++;
     return true;
@@ -915,14 +1203,27 @@ uint32_t HorizonStore::maxDmTime(void) const
 
 bool HorizonStore::clearAll(void)
 {
-    if ((msgFs.exists(kMsgTempPath) && !msgFs.remove(kMsgTempPath)) ||
+    if ((msgFs.exists(kReadTmp) && !msgFs.remove(kReadTmp)) ||
+        (msgFs.exists(kMsgTempPath) && !msgFs.remove(kMsgTempPath)) ||
         (msgFs.exists(kMsgPath) && !msgFs.remove(kMsgPath))) {
         messageSaveFailure = true;
         return false;
     }
+    // A failed archive removal must leave its index intact. If index
+    // removal fails after clearing, never reuse those byte positions.
+    if ((indexOnDisk || msgFs.exists(kReadFile)) && !msgFs.remove(kReadFile)) {
+        messageSaveFailure = messageWritesBlocked = true;
+        return false;
+    }
+    indexOnDisk = false;
+    for (auto &t : tracking) t = {};
+    compactPending = indexDirty = false;
+    cursorCount = 0;
+    cursorsLoaded = true;
     archiveBytes = 0;
     messageWritesBlocked = rewritePending = false;
     dms.clear();
+    outsideUnread = 0;
     dmUnreadIncomplete_ = false;
     dmRev++;
     for (uint8_t i = 0; i < kMaxChannels; i++) {
@@ -962,7 +1263,7 @@ uint32_t HorizonStore::unreadChannels(void) const
 
 uint32_t HorizonStore::unreadDms(void) const
 {
-    uint32_t n = 0;
+    uint32_t n = outsideUnread;
     for (auto &c : dms) {
         if (c.peer == myNode)
             continue; // чат с собой не считаем (см. dmList)

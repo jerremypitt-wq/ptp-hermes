@@ -12,6 +12,7 @@ struct HzArchivePage {
         uint32_t key, time;
         bool outgoing;
         std::string text;
+        uint32_t unread = 0;
     };
     enum class State { Start, Scanning, Ready, Error };
     State state = State::Start;

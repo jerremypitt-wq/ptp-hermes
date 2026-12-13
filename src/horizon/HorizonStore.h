@@ -37,6 +37,7 @@ struct HorizonConvo {
     uint8_t ch = 0;       // для канала
     uint32_t peer = 0;    // для лички
     std::vector<HorizonMessage> messages;
+    bool partialUnread = false; // older records may lie outside this cache
     uint8_t restoreHead = 0; // nonzero only during a synchronous cold replay
     uint32_t unread = 0;
     uint32_t lastActivity = 0;
@@ -135,14 +136,32 @@ class HorizonStore
     void setRewritePending(void) { rewritePending = true; }
     bool takeRewritePending(void) { bool v = rewritePending; rewritePending = false; return v; }
 
-    bool saveMessage(HorizonMessage &m); // дописать одно сообщение в лог
+    bool saveMessage(HorizonMessage &m, bool unread = false); // дописать одно сообщение в лог
+    bool flushDeliveryUpdates();
     bool rewriteMessages(void); // preserve disk archive; update cached statuses
 
   private:
     enum class HistoryFilter { KeepAll, DropDm, DropChannel, DropAllDms };
     bool rewriteArchive(HistoryFilter filter, uint32_t key);
     bool loadHistory(bool onlyPeer, uint32_t peer);
-    bool dmUnreadIncomplete_ = false; // sticky: unread badge covers RAM window only
+    // HZI1. 0/1 = DM/channel read boundary. 2/3 = delivered/failed,
+    // keyed by the record CRC and one-based byte position.
+    struct Cursor { uint32_t key, end; uint8_t kind; };
+    struct Tracking { uint32_t request, crc, position; uint8_t result; };
+    Tracking tracking[16]{}; // same bound as HorizonView::pendingTexts
+    bool indexDirty = false, compactPending = false;
+    bool saveIndex();
+    bool applyDelivery(uint8_t *record, size_t size, size_t pos, uint32_t &seen) const;
+    bool allDeliveriesSeen(uint32_t seen) const;
+    static constexpr size_t kCursorLimit = 32;
+    Cursor cursors[kCursorLimit]{};
+    size_t cursorCount = 0;
+    bool cursorsLoaded = false, indexOnDisk = false;
+    bool loadCursors(size_t bytes);
+    bool advanceCursor(const HorizonConvo &c);
+    bool isRead(uint32_t from, uint32_t to, uint8_t ch, size_t pos) const;
+    uint32_t outsideUnread = 0;
+    bool dmUnreadIncomplete_ = false;
     bool messageSaveFailure = false;
     bool messageWritesBlocked = false; // unreadable source or partial append
     size_t archiveBytes = (size_t)-1; // previously observed size, unknown before first access

@@ -1250,7 +1250,10 @@ void HorizonUI::pollArchive()
         char name[80];
         formatSender(row.key, name, sizeof(name));
         auto *caption = label(button);
-        lv_label_set_text_fmt(caption, "%s\n!%08x   %s  %s", name, (unsigned)row.key, date, time);
+        if (row.unread)
+            lv_label_set_text_fmt(caption, "[%u] %s\n!%08x   %s  %s", (unsigned)row.unread, name, (unsigned)row.key, date, time);
+        else
+            lv_label_set_text_fmt(caption, "%s\n!%08x   %s  %s", name, (unsigned)row.key, date, time);
         lv_obj_set_user_data(button, (void *)(uintptr_t)row.key);
         lv_obj_add_event_cb(button, [](lv_event_t *event) {
             auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));

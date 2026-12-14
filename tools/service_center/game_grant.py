@@ -64,3 +64,42 @@ class Assignment:
         der = private_key.sign(body, ec.ECDSA(hashes.SHA256()))
         r, s = utils.decode_dss_signature(der)
         return body + r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+
+def verify_packet(packet, trusted_key, *, game, node, fingerprint, last_serial, now):
+    """Check one HZG1 candidate using independent identity, clock and replay floor.
+
+    Return revocations explicitly. The caller must persist the new serial and
+    revocation state together before authorizing any action.
+    """
+    from cryptography.exceptions import InvalidSignature
+
+    public_bytes(trusted_key)
+    if (type(game) is not bytes or len(game) != 16 or type(node) is not int
+            or type(fingerprint) is not bytes or len(fingerprint) != 32
+            or type(last_serial) is not int or not 0 <= last_serial < 2**64
+            or type(now) is not int or not 0 < now < 2**64):
+        raise ValueError("Нужны проверенные данные игры, ПДА, времени и последнего назначения")
+    if type(packet) is not bytes or not _HEADER.size + 64 <= len(packet) <= _HEADER.size + 126 + 64:
+        raise ValueError("Неверная длина HZG1")
+    body, signature = packet[:-64], packet[-64:]
+    r, s = (int.from_bytes(part, "big") for part in (signature[:32], signature[32:]))
+    try:
+        trusted_key.verify(utils.encode_dss_signature(r, s), body, ec.ECDSA(hashes.SHA256()))
+    except InvalidSignature:
+        raise ValueError("Подпись HZG1 не подтверждена") from None
+    magic, op, gid, _, subject, digest, serial, issued, expires, mask, nr, ng = _HEADER.unpack_from(body)
+    if (magic != b"HZG1" or op not in (1, 2) or len(body) != _HEADER.size + nr + ng
+            or gid != game or subject != node or digest != fingerprint):
+        raise ValueError("Неверный формат или назначение для другой игры либо ПДА")
+    if serial <= last_serial or issued > now or (op == 1 and now >= expires):
+        raise ValueError("Повторный номер или недействительный срок назначения")
+    ids = body[_HEADER.size:]
+    record = Assignment(gid, subject, digest, serial, issued, expires, ids[:nr].decode("ascii"),
+                        ids[nr:].decode("ascii"), tuple(name for name, bit in BITS.items() if mask & bit),
+                        revoke=op == 2)
+    # Re-encode against the pinned key. This checks key ID, unknown rights,
+    # reserved fields, empty identifiers, ranges and revocation semantics.
+    if record.encode(trusted_key) != body:
+        raise ValueError("Неканоническая запись HZG1")
+    return record

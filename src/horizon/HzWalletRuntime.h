@@ -189,6 +189,14 @@ private:
         return result_;
     }
 public:
+    Result checkReset() noexcept {
+#if !defined(ARCH_PORTDUINO)
+        if (!LittleFS.totalBytes()) return Result::StorageUncertain;
+#endif
+        if (result_ != BootResult::Ready && result_ != BootResult::NoOwner)
+            return Result::StorageUncertain;
+        return checkResetJournal(journal_, ledger_);
+    }
     BootResult result() const noexcept { return result_; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Result clearHistory() noexcept {
@@ -235,6 +243,7 @@ public:
         return owner ? BootResult::IoError : BootResult::NoOwner;
     }
     BootResult openRadio(uint32_t node) noexcept { return open(node); }
+    Result checkReset() noexcept { return Result::StorageUncertain; }
     BootResult result() const noexcept { return BootResult::IoError; }
     const Ledger &ledger() const noexcept { return ledger_; }
     Result clearHistory() noexcept {

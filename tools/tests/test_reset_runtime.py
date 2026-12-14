@@ -9,13 +9,15 @@ import unittest
 class ResetTest(unittest.TestCase):
     def test_reset_dispatcher(self):
         src = (Path(__file__).resolve().parents[2] / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
-        start = src.index("bool HorizonUI::wipeLocalData(")
+        start = src.index("bool HorizonUI::canResetWalletDependencies(")
         end = src.index("\n}\n", src.index("void HorizonUI::cbSetReset(", start)) + 3
+        usb = (Path(__file__).resolve().parents[2] / "src/horizon/HorizonUsbService.cpp").read_text(encoding="utf-8")
+        guard = usb[usb.index("bool walletChangeAllowed("):usb.index("\n}", usb.index("bool walletChangeAllowed(")) + 2]
         compiler = shutil.which("g++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         with tempfile.TemporaryDirectory() as td:
             main = Path(td) / "reset.cpp"
-            main.write_text(STUB + src[start:end] + TESTS, encoding="utf-8")
+            main.write_text(STUB + guard + src[start:end] + TESTS, encoding="utf-8")
             exe = Path(td) / "reset.exe"
             subprocess.run([compiler, "-std=c++17", str(main), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
@@ -25,7 +27,11 @@ STUB = r"""
 #include <cassert>
 #include <cstdint>
 #include <string>
+#include <cstdio>
+std::string frame;
+void writeLine(const char *text){ frame=text; }
 int orientationDefault;
+bool storageOk = true;
 bool writeOk, readError, connected, ready, transportOk, confirmed, pinOk, pending;
 int writes, chats, transport, dossiers, factory, nodes, history, prompts, pins;
 struct HorizonConfig {
@@ -34,7 +40,7 @@ struct HorizonConfig {
     static HorizonConfig& instance(){ static HorizonConfig config; return config; }
     void resetToDefaults(){ orientation = orientationDefault; }
     bool save(){ ++writes; return writeOk; }
-    bool loadFailed(){ return readError; }
+    bool loadFailed() const { return readError; }
     int brightness = 0, timeoutSec = 0;
 };
 struct DisplayDriver { void setBrightness(int){} void setScreenTimeout(int){} };
@@ -50,7 +56,8 @@ struct View {
     DisplayDriver* getDisplayDriver(){ return nullptr; }
 };
 struct HzWallet {
-    enum class Result { Ok, Full };
+    enum class Result { Ok, Full, NotReady, StorageUncertain };
+    Result checkReset(){ return !storageOk ? Result::StorageUncertain : pending ? Result::NotReady : Result::Ok; }
     static HzWallet& runtime(){ static HzWallet w; return w; }
     HzWallet& ledger(){ return *this; }
     HzWallet& state(){ return *this; }
@@ -70,6 +77,7 @@ struct HorizonUI {
     void refreshStatus(){} void refreshMenuBadges(){} void showMenu(){}
     template<class F> void askConfirm(const char*,const char*, F f){ ++prompts; if(confirmed) f(); }
     template<class F> void askPin(const char*, F f){ ++pins; if(pinOk) f(); }
+    bool canResetWalletDependencies();
     bool wipeLocalData(bool);
     static void cbSetReset(lv_event_t*);
 };
@@ -84,6 +92,19 @@ int main(){
     for(int id=0;id<5;++id) run(id);
     assert(!(writes || chats || transport || dossiers || factory || nodes || history));
     confirmed = true;
+    for (int fault=0;fault<3;++fault) {
+        pending = fault==0;
+        storageOk = fault!=1;
+        cfg.walletProfilePending = fault==2;
+        for(auto group : {"PROFILE","WALLET","DEVICE"}) {
+            assert(!walletChangeAllowed(group));
+            assert(frame==std::string("HZSC/1 ")+group+(fault==1 ? " WALLET_STORAGE_ERROR\n" : " WALLET_BUSY\n"));
+        }
+        run(0); run(1); run(2); run(4);
+        assert(!(writes || chats || transport || dossiers || factory || nodes || history));
+    }
+    cfg.walletProfilePending = false;
+    assert(walletChangeAllowed("PROFILE"));
     ready = false;
     run(0); run(2); run(3);
     assert(!(writes || chats || transport || factory));

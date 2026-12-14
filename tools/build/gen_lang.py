@@ -294,6 +294,7 @@ PAIRS = [
     ("Стереть историю транзакций", "Clear transaction history"),
     ("Баланс и защита переводов сохранятся", "Balance and replay protection are kept"),
     ("Необратимо очистить список транзакций? Защитные записи останутся.", "Permanently clear the transaction list? Security records will remain."),
+    ("Не удалось проверить настройки или журнал кошелька", "Cannot verify settings or wallet journal"),
     ("Сначала завершите восстановление переводов", "Finish transfer recovery first"),
     ("Недостаточно места для очистки", "Insufficient space to clear history"),
     ("Очистка транзакций не подтверждена", "Transaction history clearing not confirmed"),

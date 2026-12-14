@@ -258,6 +258,20 @@ class UsbServiceHandshake(unittest.TestCase):
             self.assertEqual(frame, f"HZSC/1 HZDP_CHUNK {offset} {bundle[offset:offset+100].hex()}\n".encode())
         self.assertEqual(frames[-1], "HZSC/1 HZDP_COMMIT 0 0,0,3,15 1 КР\n".encode())
 
+    def test_profile_disable_rejection_is_terminal(self):
+        for status, message in [(b"WALLET_BUSY", "незавершённый перевод"),
+                                (b"WALLET_STORAGE_ERROR", "хранилищу кошелька")]:
+            class BusySerial(FakeSerial):
+                def write(self, data):
+                    self.writes.append(data)
+                    self.lines.append(b"HZSC/1 PROFILE " + status + CRLF)
+                    return len(data)
+
+            with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=BusySerial)}):
+                with self.assertRaisesRegex(device_service.ServiceRejected, message):
+                    device_service.apply_profile_settings("COM8", [0, 0, 3, 15], False, "КР")
+                self.assertEqual(len(FakeSerial.instances[-1].writes), 1)
+
     def test_profile_transfer_surfaces_firmware_storage_failure(self):
         class FailingSerial(FakeSerial):
             def write(self, data):

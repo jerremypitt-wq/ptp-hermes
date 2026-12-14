@@ -44,6 +44,9 @@ FakeLittleFS LittleFS;
 #include "horizon/HzWalletRuntime.h"
 int main() {
     HzWallet::HorizonWalletRuntime wallet;
+    assert(wallet.checkReset() == HzWallet::Result::StorageUncertain);
+    assert(LittleFS.replaceCalls == 0);
+    LittleFS.openCalls = 0;
     assert(wallet.open(0x12345678u) == HzWallet::BootResult::IoError);
     assert(LittleFS.openCalls == 2);
     assert(LittleFS.replaceCalls == 0); // Never initialize over unreadable existing data.
@@ -52,6 +55,10 @@ int main() {
     uint8_t bytes[HzWallet::kSnapshotBytes]{};
     size_t used = 0;
     LittleFS.slotExists = false;
+    assert(wallet.checkReset() == HzWallet::Result::StorageUncertain);
+    HzWallet::HorizonWalletRuntime fresh;
+    assert(fresh.checkReset() == HzWallet::Result::Ok);
+    assert(!fresh.ledger().ready() && LittleFS.replaceCalls == 0);
     assert(slots.read(0, bytes, sizeof(bytes), used) == HzWallet::WalletSlots::Read::Missing);
 }
 """

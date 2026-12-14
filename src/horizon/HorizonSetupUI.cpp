@@ -3031,16 +3031,24 @@ void HorizonUI::buildSetReset(void)
     }
 }
 
+bool HorizonUI::canResetWalletDependencies()
+{
+    const auto &config = HorizonConfig::instance();
+    const auto status = config.loadFailed() ? HzWallet::Result::StorageUncertain :
+                        config.walletProfilePending ? HzWallet::Result::NotReady : HzWallet::runtime().checkReset();
+    if (status == HzWallet::Result::Ok) return true;
+    toast(status == HzWallet::Result::NotReady ? "Сначала завершите восстановление переводов"
+                                               : "Не удалось проверить настройки или журнал кошелька");
+    return false;
+}
+
 bool HorizonUI::wipeLocalData(bool full)
 {
     if (!view->canClearHistory()) {
         toast("Дождитесь загрузки истории");
         return false;
     }
-    if (HorizonConfig::instance().walletProfilePending) {
-        toast("Сначала завершите восстановление переводов");
-        return false;
-    }
+    if (!canResetWalletDependencies()) return false;
     HorizonConfig defaults;
     defaults.resetToDefaults();
     if (HorizonConfig::instance().loadFailed() || !defaults.save()) {
@@ -3085,6 +3093,7 @@ void HorizonUI::cbSetReset(lv_event_t *e)
     } else if (id == 1) {
         self->askConfirm("Забыть все узлы сети, включая собеседников? История не очищается, сведения о ключах могут пропасть.",
                          "Сбросить", [self]() {
+            if (!self->canResetWalletDependencies()) return;
             self->view->resetNodeDb(); // вид сообщает о состоянии запроса и локального кэша
         });
     } else if (id == 2) {
@@ -3123,10 +3132,7 @@ void HorizonUI::cbSetReset(lv_event_t *e)
         self->askPin("Мастер-PIN:", [self]() {
             self->askConfirm("Необратимо очистить список транзакций? Защитные записи останутся.", "Удалить", [self]() {
                 auto &wallet = HzWallet::runtime();
-                if (HorizonConfig::instance().walletProfilePending || wallet.ledger().state().hasPendingTransfers()) {
-                    self->toast("Сначала завершите восстановление переводов");
-                    return;
-                }
+                if (!self->canResetWalletDependencies()) return;
                 const auto result = wallet.clearHistory();
                 if (result != HzWallet::Result::Ok) {
                     self->toast(result == HzWallet::Result::Full ? "Недостаточно места для очистки"

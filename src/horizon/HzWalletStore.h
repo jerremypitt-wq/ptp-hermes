@@ -21,6 +21,24 @@ class JournalStateAdapter final:public DurableState{
  }
  private:WalletJournal&journal_;
 };
+// A reset can disable payment recovery or discard peer keys. Inspect both
+// slots even before normal boot, without initializing, migrating or replaying.
+inline Result checkResetJournal(WalletJournal &live, const Ledger &ledger) noexcept {
+    using Status = WalletJournal::Status;
+    if (ledger.state().hasPendingTransfers()) return Result::NotReady;
+    if (live.status() != Status::Unopened && (live.status() != Status::Ready || !ledger.ready()))
+        return Result::StorageUncertain;
+    WalletJournal snapshot(live.slots());
+    const auto status = snapshot.open();
+    if (status == Status::Uninitialized && live.status() == Status::Unopened) return Result::Ok;
+    if (status != Status::Ready) return Result::StorageUncertain;
+    const auto &saved = snapshot.state();
+    if (live.status() == Status::Ready &&
+        (saved.sequence != live.state().sequence || saved.owner != live.state().owner ||
+         saved.device != live.state().device)) return Result::StorageUncertain;
+    return saved.hasPendingTransfers() ? Result::NotReady : Result::Ok;
+}
+
 enum class BootResult:uint8_t{Ready,NoOwner,IoError,Corrupt,Uncertain,OwnerMismatch,InitFailed,InvalidSnapshot,PendingRadioIdentity};
 inline BootResult bootWallet(WalletJournal&journal,uint32_t localNode,Ledger&ledger,uint64_t device=0)noexcept{
  ledger.invalidate();

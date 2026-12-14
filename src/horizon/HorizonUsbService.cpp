@@ -177,6 +177,22 @@ void scheduleRestart(const char *response)
     writeLine(response);
 }
 
+#ifdef HORIZON_PACKET_LINK
+// Reject before staging a profile or writing the first radio channel.
+bool walletChangeAllowed(const char *group)
+{
+    const auto &config = HorizonConfig::instance();
+    const auto result = config.loadFailed() ? HzWallet::Result::StorageUncertain :
+                        config.walletProfilePending ? HzWallet::Result::NotReady : HzWallet::runtime().checkReset();
+    if (result == HzWallet::Result::Ok) return true;
+    char frame[64];
+    snprintf(frame, sizeof(frame), "HZSC/1 %s %s\n", group,
+             result == HzWallet::Result::NotReady ? "WALLET_BUSY" : "WALLET_STORAGE_ERROR");
+    writeLine(frame);
+    return false;
+}
+#endif
+
 // HZSC/1 uses four decimal masks. Stop at the first invalid digit before
 // narrowing, and leave the suffix for the enclosing command to validate.
 bool parseRankMasks(const char *&cursor, uint8_t (&masks)[HorizonStrings::kRankCount])
@@ -234,6 +250,9 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
     const char enabled = arguments[1];
     const char *currency = arguments + 3;
 
+#ifdef HORIZON_PACKET_LINK
+    if (config.walletEnabled && enabled == '0' && !walletChangeAllowed("PROFILE")) return;
+#endif
     const auto previousSlot = config.profileSlot;
     const auto previousCrc = config.profileCrc;
     const auto previousProfileTheme = config.profileTheme;
@@ -425,6 +444,10 @@ void applyDeviceSettings(const char *arguments)
         return;
     }
 #endif
+#ifdef HORIZON_PACKET_LINK
+    const bool switchingChannel = general != config.generalCh;
+    if (switchingChannel && !walletChangeAllowed("DEVICE")) return;
+#endif
     if (arguments[parsedLength]) {
 #ifdef HORIZON_PACKET_LINK
         const char *radio = arguments + parsedLength;
@@ -454,6 +477,7 @@ void applyDeviceSettings(const char *arguments)
             changesNeeded = true;
         }
         if (changesNeeded) {
+            if (!switchingChannel && changes[0].change && !walletChangeAllowed("DEVICE")) return;
             for (const auto &change : changes)
                 if (change.change && !serviceView->applyChannelSettings(
                         change.slot, change.name[0] ? change.name : nullptr, change.key)) {
@@ -664,6 +688,10 @@ void handleCommand(void)
             return;
         }
         HorizonConfig &config = HorizonConfig::instance();
+#ifdef HORIZON_PACKET_LINK
+        if ((config.walletProfilePending || (config.walletEnabled && value[0] == '0')) &&
+            !walletChangeAllowed("WALLET")) return;
+#endif
         const bool previousEnabled = config.walletEnabled;
         char previousCurrency[HorizonConfig::kWalletCurrencyBytes];
         strcpy(previousCurrency, config.walletCurrency);

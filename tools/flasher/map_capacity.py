@@ -183,13 +183,20 @@ def _simulate(image, report, package, include_paths):
 def inspect_backup(filename, archive=None, include_paths=False, *, previous=None):
     def load(path):
         with Path(path).open("rb") as source:
-            image = source.read(0x1000000 + 1)
-        index = {}
-        return image, {"before": inventory(image, include_paths, _index=index)}, index
+            return source.read(0x1000000 + 1)
 
-    image, report, right = load(filename)
+    return inspect_images(load(filename), archive, include_paths,
+                          previous=load(previous) if previous is not None else None)
+
+
+def inspect_images(image, archive=None, include_paths=False, *, previous=None):
+    """Analyze verified images in memory without materializing another backup."""
+    right = {}
+    report = {"before": inventory(image, include_paths, _index=right)}
     if previous is not None:
-        old, prior, left = load(previous)
+        old = previous
+        left = {}
+        prior = {"before": inventory(old, include_paths, _index=left)}
         report["comparison"] = _compare(prior["before"], left, report["before"], right, include_paths)
     if archive:
         # Use the same extracted payload and the already inventoried bytes on both sides.

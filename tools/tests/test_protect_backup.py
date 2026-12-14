@@ -64,6 +64,38 @@ class Backup(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [self.raw])
         self.assertEqual(self.raw.read_bytes(), self.data)
 
+    def test_compare_protected_images_without_plaintext_files(self):
+        import protected_capacity
+        import map_capacity
+        from littlefs import LittleFS, UserContext
+        def image(payload):
+            context = UserContext(128 * 4096)
+            fs = LittleFS(context=context, mount=False, block_size=4096, block_count=128,
+                          read_size=16, prog_size=16, cache_size=512, lookahead_size=128)
+            fs.format()
+            fs.mount()
+            with fs.open("/private", "wb") as stream:
+                stream.write(payload)
+            fs.unmount()
+            return bytes(context.buffer)
+
+        first, second = image(b"one"), image(self.data)
+        self.sealed.write_bytes(backup._seal(first, self.one))
+        self.new.write_bytes(backup._seal(second, self.two))
+        contents = {p: p.read_bytes() for p in self.root.iterdir()}
+        with patch.object(backup, "_prompt", side_effect=[self.two, self.one]):
+            report = protected_capacity.inspect(self.new, self.sealed)
+        self.assertEqual(report, map_capacity.inspect_images(second, previous=first))
+        self.assertEqual(report["comparison"]["delta"]["file_bytes"], len(self.data)-3)
+        self.assertNotIn("private", str(report))
+        with patch.object(backup, "_prompt", side_effect=[self.two, self.two]), \
+             patch.object(map_capacity, "inspect_images") as analyze, self.assertRaises(InvalidTag):
+            protected_capacity.inspect(self.new, self.sealed)
+        analyze.assert_not_called()
+        with self.assertRaises(ValueError):
+            backup.read_protected(self.raw, self.one)
+        self.assertEqual({p: p.read_bytes() for p in self.root.iterdir()}, contents)
+
     def test_secret_input(self):
         with patch.object(sys.stdin, "isatty", return_value=False), self.assertRaises(ValueError):
             backup._prompt(False)

@@ -45,15 +45,24 @@ def _open(blob, secret):
     return _cipher(secret, salt).decrypt(nonce, blob[HEADER.size:], header)
 
 
-def process(action, source, destination, secret, new_secret=None):
+def _read(source):
     if not source.is_file() or source.is_symlink():
         raise ValueError("expected regular file")
+    with source.open("rb") as stream:
+        return stream.read(LIMIT + HEADER.size + TAG + 1)
+
+
+def read_protected(source, secret):
+    """Authenticate in memory. Reject raw files even when their extension is .hzb."""
+    return _open(_read(source), secret)
+
+
+def process(action, source, destination, secret, new_secret=None):
     if action not in ("seal", "check", "restore", "rekey") or (action == "check") != (destination is None):
         raise ValueError("invalid arguments")
     if destination is not None and os.path.lexists(destination):
         raise FileExistsError("destination exists")
-    with source.open("rb") as stream:
-        data = stream.read(LIMIT + HEADER.size + TAG + 1)
+    data = _read(source)
     plain = data if action == "seal" else _open(data, secret)
     if action == "check":
         return

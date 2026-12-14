@@ -69,9 +69,11 @@ class Protocol {
     }
     break;
    case Message::Ready:
-    if (known->phase == Phase::Rejected) {
+    // A settled sender has already persisted the receipt. Answer a delayed
+    // READY directly, including when the original FINAL_ACK was lost.
+    if (known->phase == Phase::Rejected || known->phase == Phase::Settled) {
      result = Result::Duplicate;
-     response = Message::Reject;
+     response = known->phase == Phase::Settled ? Message::FinalAck : Message::Reject;
      break;
     }
     result=ledger_.markReady(packet.id);
@@ -183,10 +185,8 @@ class Protocol {
    return ProtocolResult::WrongPeer;
   Message response = Message::Reject;
   if (outgoing) {
-   if (packet.type == Message::Receipt || packet.type == Message::StatusQuery) {
+   if (packet.type == Message::Receipt || packet.type == Message::StatusQuery || packet.type == Message::Ready) {
     response = entry.phase == Phase::Settled ? Message::FinalAck : Message::Reject;
-   } else if (packet.type == Message::Ready) {
-    response = entry.phase == Phase::Settled ? Message::Commit : Message::Reject;
    } else {
     return ProtocolResult::NoResponse;
    }

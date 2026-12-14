@@ -61,7 +61,13 @@ static void transfer(Memory &a, Memory &b, uint8_t sequence) {
     }
     frame=reply.packet;
     assert(frame.type==Message::FinalAck);
-    assert(r.receive(frame,from,to,reply)==ProtocolResult::NoResponse);
+    // Drop FINAL_ACK. Reordered READY must finish the exchange in one frame.
+    WirePacket late{Message::Ready,id,to,from,5,kLegacyEconomy,{}};
+    assert(s.receive(late,to,from,reply)==ProtocolResult::Handled);
+    assert(reply.send && reply.packet.type==Message::FinalAck);
+    frame=reply.packet;
+    assert(r.receive(frame,from,to,reply)==ProtocolResult::NoResponse && !reply.send);
+    assert(!s.nextRetryPacket(cursor,from,frame) && !r.nextRetryPacket(cursor,to,frame));
     assert(!sender.reserved() && !a.state.hasPendingTransfers() && !b.state.hasPendingTransfers());
     assert(a.state.balance+b.state.balance==1000);
 }

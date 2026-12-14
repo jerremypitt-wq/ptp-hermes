@@ -78,6 +78,13 @@ int main(){
  assert(sender.state().balance==445&&receiver.state().balance==55);
  assert(sender.state().entries[0].completedAt==senderTime);
  assert(receiver.state().entries[0].completedAt==0);
+ // The original FINAL_ACK was lost. A late READY must not restart COMMIT.
+ const auto settledSequence=sender.state().sequence;
+ inbound=msg(Message::Ready,200,100);
+ assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled && reply.send);
+ assert(reply.packet.type==Message::FinalAck && sender.state().sequence==settledSequence);
+ inbound=msg(Message::Ready,200,100,54);
+ assert(a.receive(inbound,200,100,reply)==ProtocolResult::WrongPeer && !reply.send);
  assert(sender.cancelProbes()==Result::Ok && sender.state().entries[0].phase==Phase::Settled);
  inbound=msg(Message::Commit,100,200);assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&receiver.state().balance==55);
  inbound=msg(Message::Prepare,999,200);assert(b.receive(inbound,100,200,reply)==ProtocolResult::WrongPeer);
@@ -187,6 +194,10 @@ int main(){
  assert(sender.state().archived==2 && receiver.state().archived==1);
  assert(bootWallet(ja,100,sender)==BootResult::Ready && bootWallet(jb,200,receiver)==BootResult::Ready);
  const uint64_t senderBalance=sender.state().balance, receiverBalance=receiver.state().balance;
+ inbound=msg(Message::Ready,200,100);
+ assert(a.receive(inbound,200,100,reply)==ProtocolResult::Handled && reply.packet.type==Message::FinalAck);
+ inbound=reply.packet;
+ assert(b.receive(inbound,100,200,reply)==ProtocolResult::NoResponse && !reply.send);
  inbound=msg(Message::Commit,100,200);
  assert(b.receive(inbound,100,200,reply)==ProtocolResult::Handled&&reply.packet.type==Message::Receipt);
  inbound=reply.packet;

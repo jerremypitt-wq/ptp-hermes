@@ -38,3 +38,9 @@ htmlcov/
 tools/flasher/dist/
 tools/flasher/build/
 tools/flasher/*.spec
+
+# Local game authority vaults, encrypted copies and device-bound packets
+*.hzgv
+*.hzgv-*
+*.hzgb
+*.hzg

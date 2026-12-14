@@ -167,7 +167,6 @@ HorizonView::HorizonView(const DisplayDriverConfig *cfg, DisplayDriver *driver)
     nodeSource = adapter;
     nodeWriter = adapter;
     memset(radioCh, 0, sizeof(radioCh));
-    time(&bootTime);
 }
 
 bool HorizonView::clearTransportHistory(void)
@@ -305,6 +304,10 @@ void HorizonView::init(IClientBase *client)
 void HorizonView::task_handler(void)
 {
     MeshtasticView::task_handler();
+    if (!linkStartLogged && configComplete && radioConnected()) {
+        linkStartLogged = true;
+        ILOG_INFO("HZSTART link ms=%u", (unsigned)millis());
+    }
     HorizonSound::instance().tick();
 #if defined(HORIZON_PACKET_LINK) && (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50))
     if (const auto seconds = HorizonUsbService::profileRestartSeconds()) {
@@ -427,11 +430,7 @@ const char *HorizonView::resetReasonName(void) const
 
 bool HorizonView::bootReady(void) const
 {
-    if (configComplete && messagesRestored)
-        return true;
-    time_t now;
-    time(&now);
-    return (now - bootTime) > 14; // не держим на заставке дольше 14 c
+    return configComplete && messagesRestored;
 }
 
 // ---------------- входящие данные ----------------
@@ -1530,25 +1529,28 @@ void HorizonView::handleDossierBeacon(uint32_t from, const char *msg, bool canRe
     if (!HzDossierIdentity::decode(msg, beacon))
         return;
 
+    // Historical records cannot synchronize the clock or trigger a reply.
+    // Avoid a second directory lookup and a serial log line per replay.
+    if (!canReply) {
+        store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime(), true);
+        return;
+    }
     const bool known = store.findDossier(from) != nullptr;
-    store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime(), !canReply);
+    store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime(), false);
     if (beacon.epoch > 1000000 && beacon.epoch > getActTime() &&
         (getActTime() < 1000000 || timeStale)) {
         setActTime(beacon.epoch);
         timeStale = false;
         persistTime();
     }
-    ILOG_DEBUG("Horizon: stable dossier %08x rankKey=%s groupKey=%s restored=%u",
-               (unsigned)from, beacon.rankId, beacon.groupId, (unsigned)!canReply);
-    if (canReply) {
-        const uint32_t mine = getActTime();
-        const bool iHaveTime = mine > 1000000 && !timeStale;
-        bool peerNeedsTime = beacon.epoch <= 1000000;
-        if (!peerNeedsTime && iHaveTime && beacon.epoch < mine && (mine - beacon.epoch) > 300)
-            peerNeedsTime = true;
-        if (!known || (iHaveTime && peerNeedsTime))
-            announceDossier();
-    }
+    ILOG_DEBUG("Horizon: stable dossier %08x rankKey=%s groupKey=%s restored=0",
+               (unsigned)from, beacon.rankId, beacon.groupId);
+    const uint32_t mine = getActTime();
+    const bool iHaveTime = mine > 1000000 && !timeStale;
+    const bool peerNeedsTime = beacon.epoch <= 1000000 ||
+                               (iHaveTime && beacon.epoch < mine && (mine - beacon.epoch) > 300);
+    if (!known || (iHaveTime && peerNeedsTime))
+        announceDossier();
 }
 
 // ---------------- карта: точки ----------------

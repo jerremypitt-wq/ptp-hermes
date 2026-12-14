@@ -307,6 +307,18 @@ int main()
     view.newMessage(42, all, 0, nullptr, timestamp);
     assert(timestamp == 12 && view.store.messages.size() == 3 && ui.messages == 3);
 
+    {
+        HorizonView cold;
+        cold.now = 0;
+        cold.timeStale = true;
+        uint32_t when = 1700000000;
+        const char *beacon = "GM:DOSSIER2:rank.1:group.hermes.2:1700000000:Old";
+        cold.newMessage(42, all, 1, beacon, when, true);
+        assert(cold.store.findDossier(42) && cold.store.lastRestored);
+        assert(!cold.now && cold.timeStale && !cold.persisted && !cold.announcements);
+        cold.newMessage(42, all, 1, beacon, when, false);
+        assert(cold.now == 1700000000 && !cold.timeStale && cold.persisted == 1);
+    }
     // Stable-key service frames are consumed on broadcast and DM; replay is silent.
     timestamp = 44;
     view.newMessage(42, all, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:A", timestamp);

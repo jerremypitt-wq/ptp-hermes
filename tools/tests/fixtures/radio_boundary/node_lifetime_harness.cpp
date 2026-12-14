@@ -36,7 +36,6 @@ class HorizonView : public MeshtasticView {
     const IHzNodeSource *nodeSource = nullptr;
     IHzNodeWriter *nodeWriter = nullptr;
     uint8_t radioCh[8] = {1, 1, 1, 1, 1, 1, 1, 1};
-    time_t bootTime = 0;
 };
 
 // @ACTUAL_CONSTRUCTOR@

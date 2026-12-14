@@ -10,6 +10,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]{0,20}m")
 LINE = re.compile(r"^INFO\s*\|\s*[0-9?:]{8}\s+([0-9]{1,10}) \[DeviceUI\] (.*)$")
 START = re.compile(r"Horizon: v([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}) init,.*")
 BUILD = re.compile(r"HZBOOT t=[0-9]{1,10} ELF file SHA256: ([0-9a-f]{64})")
+MILESTONE = re.compile(r"HZSTART (ui|link) ms=([0-9]{1,10})")
 ARCHIVE = re.compile(r"HZSTART archive ms=([0-9]{1,10})")
 DONE = re.compile(r"restoring ([0-9]{1,10}) messages completed in ([0-9]{1,10})ms\.")
 
@@ -32,6 +33,12 @@ def boots(lines):
             current = {"version": start[1], "init_s": tick}
         if not current:
             continue
+        milestone = MILESTONE.fullmatch(body)
+        if milestone and int(milestone[2]) <= 0xffffffff:
+            current.setdefault(milestone[1]+"_ms", int(milestone[2]))
+            continue
+        if "replay_ms" in current:
+            continue
         build = BUILD.fullmatch(body)
         duration = ARCHIVE.fullmatch(body)
         done = DONE.fullmatch(body)
@@ -51,8 +58,9 @@ def boots(lines):
             count, elapsed = map(int, done.groups())
             if max(count, elapsed) <= 0xffffffff:
                 current.update(records=count, replay_ms=elapsed, replay_end_s=tick)
-            yield current
-            current = None
+            else:
+                yield current
+                current = None
     if current:
         yield current
 
@@ -76,6 +84,12 @@ def summary_boots(lines):
             continue
         if current is None or not body.startswith("HZSTART "):
             continue
+        milestone = MILESTONE.fullmatch(body)
+        if milestone and int(milestone[2]) <= 0xffffffff:
+            current.setdefault(milestone[1]+"_ms", int(milestone[2]))
+            continue
+        if "replay_ms" in current:
+            continue
         archive = ARCHIVE.fullmatch(body)
         if archive and "archive_ms" not in current and int(archive[1]) <= 0xffffffff:
             current["archive_ms"] = int(archive[1])
@@ -83,6 +97,7 @@ def summary_boots(lines):
         replay = SUMMARY_DONE.fullmatch(body)
         if replay and "archive_ms" in current and max(int(replay[1]), int(replay[2])) <= 0xffffffff:
             current.update(records=int(replay[1]), replay_ms=int(replay[2]))
+            continue
         yield current
         current = None
     if current is not None:
@@ -101,7 +116,7 @@ def summarize(rows):
     summary = []
     for (version, digest, count), items in groups.items():
         stats = dict(version=version, elf_sha256=digest, records=count, runs=len(items))
-        for field in ("archive_ms", "replay_ms"):
+        for field in ("archive_ms", "replay_ms", "ui_ms", "link_ms"):
             values = [r[field] for r in items if field in r]
             if values:
                 stats[field] = dict(n=len(values), median=median(values), worst=max(values))

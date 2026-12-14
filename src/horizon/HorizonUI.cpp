@@ -1821,12 +1821,16 @@ void HorizonUI::tick(void)
                 lv_label_set_text(bootStatus, "Ожидание радиомодуля...");
 #endif
         }
-        if (now - bootMs > 1500 && view->bootReady()) {
+        // Elapsed time stays monotonic across RTC and mesh clock adjustments.
+        const uint32_t elapsed = now - bootMs;
+        if (elapsed > 1500 && (view->bootReady() || elapsed >= 14000)) {
             // Владелец включил запор - после заставки сразу PIN, без меню.
             if (HorizonConfig::instance().lockEnabled)
                 showLock();
             else
                 showMenu();
+            if (current != Screen::BOOT)
+                ILOG_INFO("HZSTART ui ms=%u", (unsigned)millis());
         }
         return;
     }

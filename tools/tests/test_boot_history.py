@@ -75,6 +75,22 @@ class BootHistory(unittest.TestCase):
         self.assertEqual(summarize(rows), dict(incomplete=5, groups=[]))
         self.assertNotIn("private", str(rows))
 
+    def test_ui_and_link_can_straddle_replay(self):
+        from boot_history import summary_boots
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from service_center.usb_diagnostics import anonymous_summary
+        rows = [INIT, line(1, "HZBOOT t=32 ELF file SHA256: " + "ab"*32),
+                line(2, "HZSTART archive ms=10"), line(3, "HZSTART link ms=3100"),
+                BEGIN, replay(77, 5378), line(10, "HZSTART ui ms=10030"),
+                line(11, "HZSTART ui ms=12000"), line(12, "HZSTART ui ms=13000 secret")]
+        summary = anonymous_summary({}, "".join(rows))
+        self.assertNotIn("secret", summary)
+        for data in (list(boots(rows)), list(summary_boots(summary.splitlines()))):
+            self.assertEqual(len(data), 1)
+            self.assertEqual(data[0]["ui_ms"], 10030)
+            self.assertEqual(data[0]["link_ms"], 3100)
+            self.assertEqual(summarize(data)["groups"][0]["ui_ms"]["n"], 1)
+
     def test_group_by_build_and_count(self):
         rows = []
         for sha, n, ms in [('a', 0, 0), ('a', 0, 2), ('b', 0, 4), ('a', 1, 6)]:

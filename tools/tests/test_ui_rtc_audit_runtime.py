@@ -11,6 +11,62 @@ def function(source, name):
     return source[start:source.index('\n}\n', start) + 3]
 
 class UiRtcAudit(unittest.TestCase):
+    def test_splash_elapsed_and_lock(self):
+        ui = (ROOT / 'src/horizon/HorizonUI.cpp').read_text(encoding="utf-8")
+        view = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding="utf-8")
+        start = ui.index('    if (current == Screen::BOOT) {', ui.index('void HorizonUI::tick('))
+        end = ui.index('\n    }', start) + 6
+        source = r"""
+#include <cassert>
+#include <cstdint>
+#define ILOG_INFO(...) ((void)0)
+#define LV_ANIM_OFF 0
+void lv_label_set_text(int,const char*){}
+void lv_bar_set_value(int,int,int){}
+bool lv_obj_is_valid(int){return true;}
+struct HorizonConfig {
+    bool lockEnabled=true, bad=false;
+    static HorizonConfig &instance(){static HorizonConfig cfg;return cfg;}
+    bool loadFailed() const {return bad;}
+};
+struct HorizonView {
+    bool configComplete=false, messagesRestored=false;
+    bool radioConnected() const {return false;}
+    bool bootReady() const;
+};
+""" + function(view, "HorizonView::bootReady") + r"""
+enum class Screen { BOOT, LOCK, MENU };
+Screen current=Screen::BOOT;
+void showMenu(){current=Screen::MENU;}
+void showLock(){current=Screen::LOCK;}
+uint32_t bootMs=UINT32_MAX-800;
+int bootBar=1,bootStatus=1;
+void tick(HorizonView *view,uint32_t now){
+""" + ui[start:end] + r"""
+}
+int main(){
+    HorizonView v;
+    tick(&v,bootMs+13999);assert(current==Screen::BOOT);
+    auto &config=HorizonConfig::instance();
+    config.bad=true;
+    tick(&v,bootMs+15000);assert(current==Screen::BOOT);
+    config.bad=false;
+    tick(&v,bootMs+15001);assert(current==Screen::LOCK);
+    config.lockEnabled=false;
+    current=Screen::BOOT;
+    v.configComplete=true;
+    tick(&v,bootMs+2000);assert(current==Screen::BOOT);
+    v.messagesRestored=true;
+    tick(&v,bootMs+2001);assert(current==Screen::MENU);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"splash.cpp"
+            path.write_text(source, encoding="utf-8")
+            exe = Path(tmp)/"splash.exe"
+            subprocess.run(["g++", "-std=c++17", str(path), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_advance35_rtc_and_optional_fuel_share_touch_i2c(self):
         board = (ROOT / 'src/horizon/HorizonBoard.cpp').read_text(encoding='utf-8')
         bus_h = (ROOT / 'src/horizon/HorizonI2cBus.h').read_text(encoding='utf-8')

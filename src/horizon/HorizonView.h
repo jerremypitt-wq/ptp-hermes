@@ -363,7 +363,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     uint32_t lastBatteryMs = 0;
     uint32_t lastBatterySaveMs = 0;
     bool batteryProbed = false;
-    time_t bootTime = 0;
+    bool linkStartLogged = false;
 
     bool nodesDirty = false;
     bool nodeAdmissionBlocked_ = false; // sticky до перезагрузки; не счётчик уникальных узлов

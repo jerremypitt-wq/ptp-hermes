@@ -2,6 +2,7 @@
 import codecs
 from collections import deque
 import hashlib
+from itertools import chain
 from pathlib import Path
 import re
 import subprocess
@@ -191,6 +192,40 @@ def wallet_paths(log):
             yield f"HZPATH tag={tag} type={frame} event={event} elapsed_s={now-start}"
 
 
+_WAKE_START = re.compile(r"(?:^|\s)Horizon RGB backlight (wake|sleep) begin: brightness=([0-9]{1,3}) "
+                         r"heap=([0-9]{1,10}) psram=([0-9]{1,10})$")
+_WAKE_END = re.compile(r"(?:^|\s)Horizon RGB backlight (wake|sleep) end: ([0-9]{1,10}) ms$")
+
+
+def backlight_summary(log):
+    """Count complete and partial markers separately, including truncated logs."""
+    groups = {}
+    pending = None
+    for raw in log.splitlines():
+        line = _SGR.sub("", raw).strip()
+        if line.startswith("ESP-ROM:") or "HZBOOT " in line:
+            pending = None
+        start = _WAKE_START.search(line)
+        if start:
+            brightness, heap, psram = map(int, start.groups()[1:])
+            if brightness > 255 or max(heap, psram) > 0xffffffff:
+                pending = None
+                continue
+            pending = start[1]
+            stats = groups.setdefault(pending, dict(started=0, completed=0, min_heap=heap, min_psram=psram))
+            stats["started"] += 1
+            stats["min_heap"] = min(stats["min_heap"], heap)
+            stats["min_psram"] = min(stats["min_psram"], psram)
+        end = _WAKE_END.search(line)
+        if end:
+            if pending == end[1] and int(end[2]) <= 0xffffffff:
+                stats = groups[pending]
+                stats["completed"] += 1
+                stats["max_ms"] = max(stats.get("max_ms", 0), int(end[2]))
+            pending = None
+    return groups
+
+
 def anonymous_summary(info, log):
     """Export validated diagnostic fields without raw serial lines."""
     info = info or {}
@@ -212,6 +247,13 @@ def anonymous_summary(info, log):
     lines = log.casefold().splitlines()
     for title, marker in markers:
         rows.append(f"{title}: {sum(marker in line for line in lines)}")
+    for phase, stats in backlight_summary(log).items():
+        name = "Пробуждение" if phase == "wake" else "Сон"
+        rows.append(f"{name} RGB · пар {stats['completed']} из {stats['started']}, "
+                    f"максимум мс {stats.get('max_ms', 'нет данных')}, "
+                    f"минимум heap {stats['min_heap']}, PSRAM {stats['min_psram']}")
+        if stats['completed'] < stats['started']:
+            rows.append("Есть начало без конца. Возможен обрыв журнала. Проверь исходную запись.")
     radio = radio_counts(log)
     if any(radio.values()):
         rows.append("Наблюдения радио могут пересекаться. Приём в очередь не подтверждает доставку.")
@@ -266,14 +308,33 @@ class UsbLogMonitor(threading.Thread):
 
 
 def decode_backtraces(log, elf, addr2line):
-    addresses = []
-    for line in log.splitlines():
+    addresses = {}
+    expected = set()
+    fingerprints = set()
+    unverified = partial = False
+    in_trace = False
+    for raw in chain(log.splitlines(), ("ESP-ROM:",)):
+        line = _SGR.sub("", raw).strip()
+        if line.startswith("ESP-ROM:") or "HZBOOT " in line:
+            if in_trace:
+                expected.update(fingerprints)
+                unverified |= not fingerprints
+                partial |= not any(len(item) == 64 for item in fingerprints)
+            fingerprints.clear()
+            in_trace = False
+        if "ELF file SHA256:" in line:
+            match = re.search(r"ELF file SHA256:[ \t]*([0-9a-fA-F]{8,64})(?:\.\.\.)?$", line)
+            if not match:
+                raise ValueError("Повреждена строка SHA256 ELF. Проверь исходный журнал.")
+            fingerprints.add(match[1].lower())
         if line.startswith("Backtrace:"):
-            addresses.extend(re.findall(r"(0x[0-9a-fA-F]{8}):0x[0-9a-fA-F]{8}", line))
-    addresses = list(dict.fromkeys(addresses))[:128]
+            for address in re.findall(r"(0x[0-9a-fA-F]{8}):0x[0-9a-fA-F]{8}\b", line):
+                in_trace = True
+                if len(addresses) < 128:
+                    addresses.setdefault(address, None)
+    addresses = list(addresses)
     if not addresses:
         raise ValueError("В журнале нет строк Backtrace с адресами ESP32.")
-    expected = set(re.findall(r"ELF file SHA256:\s*([0-9a-fA-F]{8,64})", log))
     if expected:
         with Path(elf).open("rb") as stream:
             digest = hashlib.sha256()
@@ -289,4 +350,9 @@ def decode_backtraces(log, elf, addr2line):
     )
     if result.returncode:
         raise ValueError(result.stderr.strip() or "addr2line не обработал ELF.")
-    return result.stdout.strip()
+    warning = ""
+    if unverified:
+        warning = "Для части стеков нет SHA256 ELF в том же запуске. Совпадение сборки не подтверждено.\n"
+    elif partial:
+        warning = "Проверен только префикс SHA256 ELF. Для полной сверки нужен HZBOOT.\n"
+    return warning + result.stdout.strip()

@@ -323,6 +323,40 @@ class UsbServiceHandshake(unittest.TestCase):
         for token in ("private", "PIN", "secret", "\x1b", "12345678"):
             self.assertNotIn(token, report)
 
+    def test_wake_pairs_stop_at_restart(self):
+        from service_center.usb_diagnostics import anonymous_summary, backlight_summary
+        start = "Horizon RGB backlight wake begin: brightness=70 heap=60000 psram=7000000"
+        end = "Horizon RGB backlight wake end: 9 ms"
+        log = "\n".join([start, "ESP-ROM:esp32s3", end, start.replace("60000","50000"),
+                         end, end, start, "HZBOOT t=32", end, start+" secret"])
+        self.assertEqual(backlight_summary(log), {"wake": dict(started=3, completed=1, max_ms=9,
+                                                               min_heap=50000, min_psram=7000000)})
+        report = anonymous_summary({},log)
+        self.assertIn("пар 1 из 3", report)
+        self.assertIn("обрыв журнала", report)
+        self.assertNotIn("secret", report)
+
+    def test_crash_digest_cannot_come_from_later_boot(self):
+        import hashlib
+        import tempfile
+        from service_center.usb_diagnostics import decode_backtraces
+        with tempfile.TemporaryDirectory() as directory:
+            elf = Path(directory)/"example.elf"
+            elf.write_bytes(b"fixture")
+            sha = hashlib.sha256(elf.read_bytes()).hexdigest()
+            trace = "\x1b[31mBacktrace: 0x420751c3:0x3fcc5a50\x1b[0m"
+            boot = "HZBOOT t=50 ELF file SHA256: " + sha
+            with patch("service_center.usb_diagnostics.subprocess.run") as run:
+                run.return_value = types.SimpleNamespace(returncode=0, stdout="frame", stderr="")
+                self.assertIn("не подтверждено", decode_backtraces(trace+"\n"+boot, elf, "tool"))
+                self.assertEqual(decode_backtraces(boot+"\n"+trace, elf, "tool"), "frame")
+                self.assertIn("префикс", decode_backtraces(boot[:-8]+"\n"+trace, elf, "tool"))
+                run.reset_mock()
+                for bad in (boot+"0", boot[:32], boot+"xyz", boot.replace(sha, "0"*64)):
+                    with self.assertRaisesRegex(ValueError, "SHA256"):
+                        decode_backtraces(bad+"\n"+trace, elf, "tool")
+                run.assert_not_called()
+
     def test_diagnostics_decodes_program_counters_and_rejects_a_foreign_elf(self):
         import hashlib
         import tempfile

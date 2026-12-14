@@ -37,6 +37,44 @@ class BootHistory(unittest.TestCase):
         for word in ("secret", "private", "archive_ms"):
             self.assertNotIn(word, str(rows))
 
+    def test_summary_from_service_center_and_matching_elf(self):
+        import hashlib
+        import json
+        import subprocess
+        import tempfile
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from service_center.usb_diagnostics import anonymous_summary
+        digest = hashlib.sha256(b"fixture").hexdigest()
+        log = "".join([INIT, line(1, "HZBOOT t=77 ELF file SHA256: " + digest),
+                       line(2, "HZSTART archive ms=52"), BEGIN, replay(77, 5378), replay(77, 2)])
+        with tempfile.TemporaryDirectory() as td:
+            elf = Path(td)/"test.elf"
+            report = Path(td)/"report.txt"
+            elf.write_bytes(b"fixture")
+            report.write_text(anonymous_summary({"version": "9.9.9"}, log), encoding="utf-8")
+            cmd = [sys.executable, str(Path(__file__).resolve().parents[1]/"audit/boot_history.py"),
+                   "--summary", "--elf", str(elf), str(report)]
+            result = json.loads(subprocess.check_output(cmd))
+            self.assertEqual(result["boots"], [dict(version=None, elf_sha256=digest, boot_marker_ms=77,
+                                                    archive_ms=52, replay_ms=5378, records=77)])
+            elf.write_bytes(b"wrong")
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            elf.write_bytes(b"fixture")
+            empty = Path(td)/"empty.txt"
+            empty.write_bytes(b"")
+            self.assertNotEqual(subprocess.run(cmd+[str(empty)], capture_output=True).returncode, 0)
+
+    def test_summary_boundaries_and_partial_timings(self):
+        from boot_history import summary_boots
+        start = "HZBOOT t=9 ELF file SHA256: " + "1"*64
+        archive = "HZSTART archive ms=100"
+        done = "HZSTART replay records=23 ms=50"
+        rows = list(summary_boots([done, start, archive, start, done, start, archive, archive, done,
+                                   start, archive, "HZBOOT invalid", done, start, archive, done+" private"]))
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(summarize(rows), dict(incomplete=5, groups=[]))
+        self.assertNotIn("private", str(rows))
+
     def test_group_by_build_and_count(self):
         rows = []
         for sha, n, ms in [('a', 0, 0), ('a', 0, 2), ('b', 0, 4), ('a', 1, 6)]:

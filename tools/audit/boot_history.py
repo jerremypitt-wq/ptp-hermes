@@ -1,5 +1,6 @@
 """Read-only, offline extraction of cold-start timings from Service Center logs."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -56,6 +57,38 @@ def boots(lines):
         yield current
 
 
+SUMMARY_BUILD = re.compile(r"HZBOOT t=([0-9]{1,10}) ELF file SHA256: ([0-9a-f]{64})")
+SUMMARY_DONE = re.compile(r"HZSTART replay records=([0-9]{1,10}) ms=([0-9]{1,10})")
+
+
+def summary_boots(lines):
+    """Only explicit build markers establish a boot. A USB poll may report a later version."""
+    current = None
+    for raw in lines:
+        body = raw.rstrip("\r\n")
+        if body.startswith("HZBOOT ") or body == "Сервисный Центр «Горизонт»":
+            if current is not None:
+                yield current
+            current = None
+            build = SUMMARY_BUILD.fullmatch(body)
+            if build and int(build[1]) <= 0xffffffff:
+                current = dict(version=None, elf_sha256=build[2], boot_marker_ms=int(build[1]))
+            continue
+        if current is None or not body.startswith("HZSTART "):
+            continue
+        archive = ARCHIVE.fullmatch(body)
+        if archive and "archive_ms" not in current and int(archive[1]) <= 0xffffffff:
+            current["archive_ms"] = int(archive[1])
+            continue
+        replay = SUMMARY_DONE.fullmatch(body)
+        if replay and "archive_ms" in current and max(int(replay[1]), int(replay[2])) <= 0xffffffff:
+            current.update(records=int(replay[1]), replay_ms=int(replay[2]))
+        yield current
+        current = None
+    if current is not None:
+        yield current
+
+
 def summarize(rows):
     groups = {}
     incomplete = 0
@@ -79,12 +112,27 @@ def summarize(rows):
 def main():
     parser = argparse.ArgumentParser(description="Сравнение журналов одного ПДА при одинаковом наполнении архива")
     parser.add_argument("logs", nargs="+", type=Path)
+    parser.add_argument("--summary", action="store_true", help="читать обезличенные сводки Сервисного Центра")
+    parser.add_argument("--elf", type=Path, help="требовать совпадения SHA-256 каждого запуска с этим ELF")
     args = parser.parse_args()
+    digest = None
+    if args.elf is not None:
+        try:
+            with args.elf.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        except OSError:
+            parser.error("Не удалось прочитать ELF")
+    parse = summary_boots if args.summary else boots
     rows = []
     for path in args.logs:
         try:
             with path.open(encoding="utf-8-sig", errors="replace") as stream:
-                rows.extend(boots(stream))
+                batch = list(parse(stream))
+                if not batch:
+                    parser.error("В одном из файлов нет начала загрузки. Проверьте формат и флаг --summary")
+                if digest and any(row.get("elf_sha256") != digest for row in batch):
+                    parser.error("Сборка не подтверждена указанным ELF")
+                rows.extend(batch)
         except OSError:
             parser.error("Не удалось прочитать файл журнала")
     print(json.dumps(dict(boots=rows, **summarize(rows)), indent=2))

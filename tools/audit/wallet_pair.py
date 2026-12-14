@@ -8,6 +8,9 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from service_center.usb_diagnostics import _safe_events, radio_counts
 
+# 2.11.9 measures from request creation, potentially before the first
+# accepted PROBE. This is a lower bound, never a proof of timely delivery.
+PROBE_REFERENCE_MS = 30000
 FRAMES = ("", "Prepare", "Ready", "Commit", "Receipt", "FinalAck", "Reject",
           "StatusQuery", "Probe", "ProbeReply", "ProbeWithComment", "ProbeWithCommentReply")
 RESULTS = ("Handled", "Malformed", "WrongPeer", "LedgerRejected", "StorageUncertain", "NoResponse")
@@ -31,6 +34,38 @@ def _percentiles(samples):
     ordered = sorted(samples)
     n = len(ordered)
     return dict(n=n, **{f"p{p}_ms": ordered[(n*p+99)//100-1] if n else None for p in (50,95)})
+
+
+def _chain(events, sender, probe):
+    # Compare subsequences separately. Device clocks need not agree.
+    frames = (probe, probe + "Reply", "Prepare", "Ready", "Commit", "Receipt", "FinalAck")
+    progress = {}
+    for side in ("A", "B"):
+        index = 0
+        for event in events:
+            if event["side"] != side or event["kind"] == "ledger":
+                continue
+            outbound = (side == sender) == (index % 2 == 0)
+            if (event["kind"] == "tx") != outbound or not event.get("queued", True):
+                continue
+            if event["frame"] == frames[index]:
+                index += 1
+                if index == len(frames):
+                    break
+        progress[side] = frames[index] if index < len(frames) else None
+    return progress
+
+
+def _metrics(events, sender, probe):
+    local = [e for e in events if e["side"] == sender]
+    queued = Counter(e["frame"] for e in local if e.get("queued"))
+    waiting = _chain(events, sender, probe)
+    delay = _observations(events, sender, probe, probe + "Reply")
+    late = delay is not None and delay >= PROBE_REFERENCE_MS
+    return dict(sender=sender, probe_reply_ge_30s=late, next_unobserved=waiting, both_traces_complete=not any(waiting.values()),
+                sender_queued=sum(queued.values()),
+                sender_repeated_frames=sum(n - 1 for n in queued.values()),
+                sender_not_queued=sum(e.get("queued") is False for e in local))
 
 
 def compare(first, second):
@@ -77,6 +112,9 @@ def compare(first, second):
         devices[side] = dict(boundaries=boots, key_requests=dict(keys), radio=radio)
 
     timings = {side: {"probe_reply": [], "prepare_receipt": []} for side in devices}
+    attempts = {side: Counter() for side in devices}
+    coverage = {side: dict(tags=0, both_traces_complete=0, probe_reply_ge_30s=0, sender_queued=0,
+                           sender_repeated_frames=0, sender_not_queued=0) for side in devices}
     traces = []
     for tag, events in groups.items():
         sessions = defaultdict(set)
@@ -96,13 +134,33 @@ def compare(first, second):
                 origins.add((source, frame))
             label = "rx" if kind == "rx" else ("queued" if event["queued"] else "not_queued")
             traffic[(source, frame)][label] += 1
-        ambiguous = len(origins) > 1 or any(len(s) > 1 for s in sessions.values())
+        # A conflicting direction for another phase also makes the short
+        # correlation tag unsuitable, even if only one probe was captured.
+        if len(origins) == 1:
+            origin, probe = next(iter(origins))
+            for src, frame in traffic:
+                if ((frame in ("Prepare", "Commit", "FinalAck") and src != origin)
+                        or (frame in ("Ready", "Receipt") and src == origin)
+                        or (frame in ("ProbeReply", "ProbeWithCommentReply")
+                            and (src == origin or frame != probe + "Reply"))):
+                    flags.add("conflicting_direction")
+        ambiguous = "conflicting_direction" in flags or len(origins) > 1 or any(len(s) > 1 for s in sessions.values())
         if ambiguous:
             flags.add("ambiguous_tag_or_restart")
+        metrics = None
         if not ambiguous and len(origins) == 1:
             sender, probe = next(iter(origins))
+            metrics = _metrics(events, sender, probe)
+            totals = coverage[sender]
+            totals["tags"] += 1
+            for key in totals:
+                if key != "tags":
+                    totals[key] += metrics[key]
             for metric, start, finish in (("probe_reply", probe, probe + "Reply"),
                                           ("prepare_receipt", "Prepare", "Receipt")):
+                if not traffic.get((sender, start), {}).get("queued"):
+                    continue
+                attempts[sender][metric] += 1
                 elapsed = _observations(events, sender, start, finish)
                 if elapsed is not None:
                     timings[sender][metric].append(elapsed)
@@ -116,9 +174,13 @@ def compare(first, second):
                     flags.add(src + ":" + frame + ":rx_not_observed")
                 if data["rx"] and not data["queued"]:
                     flags.add(src + ":" + frame + ":tx_not_observed")
-        traces.append(dict(tag=tag, flags=sorted(flags), counts=counts, events=events))
+        traces.append(dict(tag=tag, metrics=metrics, flags=sorted(flags), counts=counts, events=events))
     for side, samples in timings.items():
-        devices[side]["observed"] = {key: _percentiles(values) for key, values in samples.items()}
+        devices[side]["coverage"] = coverage[side]
+        devices[side]["observed"] = {
+            key: dict(**_percentiles(values), started=attempts[side][key],
+                      response_not_observed=attempts[side][key] - len(values))
+            for key, values in samples.items()}
     return dict(devices=devices, traces=traces)
 
 

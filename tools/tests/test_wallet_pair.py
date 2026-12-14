@@ -73,6 +73,41 @@ class Pair(unittest.TestCase):
         self.assertEqual(compare([packet("tx", 1, 8)], [packet("tx", 2, 8)])["traces"][0]["flags"],
                          ["ambiguous_tag_or_restart"])
 
+    def test_partial_and_repeated_phases_do_not_inflate_sample(self):
+        a = [packet("tx", 1, 8, 0), packet("tx", 2, 8), packet("tx", 3, 8),
+             packet("rx", 4, 9), packet("tx", 6, 1), packet("tx", 7, 1)]
+        report = compare(a, [packet("rx", 88, 8)])
+        device = report["devices"]["A"]
+        self.assertEqual(device["observed"]["prepare_receipt"]["response_not_observed"], 1)
+        self.assertEqual(device["observed"]["probe_reply"]["started"], 1)
+        self.assertEqual(device["coverage"], dict(tags=1, both_traces_complete=0, probe_reply_ge_30s=0,
+                         sender_queued=4, sender_repeated_frames=2, sender_not_queued=1))
+        self.assertEqual(report["traces"][0]["metrics"]["next_unobserved"],
+                         {"A": "Ready", "B": "ProbeReply"})
+        rejected = compare([packet("tx", 1, 8, 0)], [])["devices"]["A"]
+        self.assertEqual(rejected["observed"]["probe_reply"]["started"], 0)
+
+    def test_complete_ordered_exchange_required_on_both_devices(self):
+        a, b = [], []
+        for i, frame in enumerate([10, 11, 1, 2, 3, 4, 5]):
+            a.append(packet("rx" if i%2 else "tx", 500+i, frame))
+            b.append(packet("tx" if i%2 else "rx", 10+i, frame))
+        self.assertEqual(compare(b, a)["devices"]["B"]["coverage"]["both_traces_complete"], 1)
+        for incomplete in (b[:-1], b[:2]+b[3:], []):
+            self.assertFalse(compare(a, incomplete)["traces"][0]["metrics"]["both_traces_complete"])
+        for conflict in (packet("tx", 100, 1), packet("tx", 100, 9), packet("rx", 100, 4)):
+            report = compare(a, b + [conflict])
+            self.assertIsNone(report["traces"][0]["metrics"])
+            self.assertEqual(report["devices"]["A"]["observed"]["probe_reply"]["n"], 0)
+
+    def test_probe_deadline_uses_first_accepted_send(self):
+        for elapsed in (29999, 30000, 30001):
+            a = [packet("tx", 1, 8, 0), packet("tx", 100, 8), packet("tx", 10100, 8),
+                 packet("rx", elapsed+100, 9)]
+            device = compare(a, [])["devices"]["A"]
+            self.assertEqual(device["coverage"]["probe_reply_ge_30s"], int(elapsed >= 30000))
+            self.assertEqual(device["observed"]["prepare_receipt"]["started"], 0)
+
     def test_reject_raw_text(self):
         bad = [packet("tx", 1, 8)+" secret", packet("rx", 2**32, 1), packet("rx", 1, 12),
                "HZWP secret "+packet("tx",1,1), "private "+BOOT, "HZKEY request t=3 queued=1"]

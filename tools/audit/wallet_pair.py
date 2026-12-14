@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from service_center.usb_diagnostics import _safe_events, radio_counts
+from service_center.usb_diagnostics import _PATH, _safe_events, radio_counts
 
 # 2.11.9 measures from request creation, potentially before the first
 # accepted PROBE. This is a lower bound, never a proof of timely delivery.
@@ -72,13 +72,24 @@ def compare(first, second):
     # t is local uptime. Never order or subtract timestamps across devices.
     devices = {}
     groups = defaultdict(list)
+    paths_by_tag = defaultdict(list)
     for side, lines in (("A", first), ("B", second)):
         boots, keys = [], Counter()
+        paths = defaultdict(Counter)
         radio = None
         radio_keys = set(radio_counts(""))
         previous = None
         session = 0
         for line in lines:
+            path = _PATH.fullmatch(line.rstrip()) if len(line) < 100 else None
+            if path and int(path[4]) <= 600:
+                frame_name = FRAMES[int(path[2])]
+                paths_by_tag[path[1]].append(dict(side=side, frame=frame_name, event=path[3], elapsed_s=int(path[4])))
+                path_counts = paths[frame_name]
+                path_counts[path[3]] += 1
+                if path[3] == "start":
+                    path_counts["latest_start_s"] = max(path_counts["latest_start_s"], int(path[4]))
+                continue
             if len(line) <= 1024 and line.startswith("HZRADIO "):
                 items = [token.partition("=") for token in line.split()[1:]]
                 if (len(items) == len(radio_keys) and {k for k, _, _ in items} == radio_keys and
@@ -109,7 +120,7 @@ def compare(first, second):
                         if kind == "tx":
                             entry["queued"] = bool(int(fields["queued"]))
                     groups[fields["tag"]].append(entry)
-        devices[side] = dict(boundaries=boots, key_requests=dict(keys), radio=radio)
+        devices[side] = dict(boundaries=boots, key_requests=dict(keys), radio=radio, transport=dict(paths))
 
     timings = {side: {"probe_reply": [], "prepare_receipt": []} for side in devices}
     attempts = {side: Counter() for side in devices}
@@ -174,7 +185,8 @@ def compare(first, second):
                     flags.add(src + ":" + frame + ":rx_not_observed")
                 if data["rx"] and not data["queued"]:
                     flags.add(src + ":" + frame + ":tx_not_observed")
-        traces.append(dict(tag=tag, metrics=metrics, flags=sorted(flags), counts=counts, events=events))
+        traces.append(dict(tag=tag, metrics=metrics, flags=sorted(flags), counts=counts, events=events,
+                           transport=[] if ambiguous else paths_by_tag.get(tag, [])))
     for side, samples in timings.items():
         devices[side]["coverage"] = coverage[side]
         devices[side]["observed"] = {

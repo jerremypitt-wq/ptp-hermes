@@ -15,6 +15,35 @@ def packet(kind, tick, frame, queued=1):
 
 
 class Pair(unittest.TestCase):
+    def test_explicit_transport_path(self):
+        def event(t, source, body):
+            return f"DEBUG | ??:??:?? {t} [{source}] {body}"
+        tx = event(2, "PacketAPI", "HZTX packet=1234abcd tag=deadbeef type=8")
+        full = event(3, "PacketAPI", "HZQ packet=1234abcd result=0 free=0 max=16")
+        start = event(7, "RadioIf", "Started Tx (id=0x1234abcd fr=0x11111111 to=0x22222222, transport = 7)")
+        end = start.replace("Started Tx", "Completed sending")
+        ack = event(9, "Router", "Received a ACK for 0x1234abcd, stopping retransmissions")
+        nak = ack.replace(" ACK ", " NAK ")
+        raw = "\n".join([tx, full, start, end, nak, ack, ack.replace("1234abcd", "1234abce")])
+        summary = anonymous_summary(None, raw)
+        for token in ("1234abcd", "11111111", "22222222"):
+            self.assertNotIn(token, summary)
+        report = compare(summary.splitlines(), [])
+        self.assertEqual(report["devices"]["A"]["transport"]["Probe"],
+                         dict(full=1, start=1, end=1, nak=1, ack=1, latest_start_s=5))
+        self.assertFalse(report["traces"])
+        tx_event = packet("tx", 12, 8).replace(TAG, "deadbeef")
+        trace = compare([tx_event] + summary.splitlines(), [])["traces"][0]
+        self.assertEqual([x["event"] for x in trace["transport"]], ["full", "start", "end", "nak", "ack"])
+        for boundary in (tx, BOOT, "ESP-ROM:esp32s3", event(1,"DeviceUI","restart")):
+            self.assertNotIn("HZPATH", anonymous_summary({}, "\n".join([tx, boundary, start])))
+        for invalid in (tx+" secret", tx.replace("type=8", "type=0"), tx.replace("1234abcd", "00000000")):
+            self.assertNotIn("HZPATH", anonymous_summary({}, invalid+"\n"+full))
+        self.assertNotIn("HZPATH", anonymous_summary({}, tx+"\n"+start.replace(" 7 [", " 603 [")))
+        reject = anonymous_summary({}, tx+"\n"+full.replace("result=0", "result=32"))
+        self.assertIn("event=reject32", reject)
+        self.assertNotIn("event=full", reject)
+
     def test_roundtrip(self):
         for probe in (8, 10):
             a, b = [BOOT], [BOOT]

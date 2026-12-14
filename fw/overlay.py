@@ -143,6 +143,30 @@ MESH_OWNER_PATCHES += (
         return nodeInfoModule->sendOurNodeInfo(NODENUM_BROADCAST, false, channel, true);
     });''', 1),
 )
+# 13-09: observation only. Read decoded data before Router takes ownership.
+PREVIOUS_MESH_TRACE_PATCHES = MESH_OWNER_PATCHES
+MESH_OWNER_PATCHES += (
+    (b'#include "horizon/HzWalletKeyExchange.h"', b'''#include "horizon/HzWalletKeyExchange.h"
+#include "horizon/HzWalletWire.h"''', 1),
+    (b'    uint32_t mesh_packet_id = p->id;', b'''    uint32_t mesh_packet_id = p->id;
+    bool hzWalletTrace = false;
+    if (src == RX_SRC_USER && mesh_packet_id && p->pki_encrypted &&
+        p->which_payload_variant == meshtastic_MeshPacket_decoded_tag &&
+        p->decoded.portnum == meshtastic_PortNum_PRIVATE_APP) {
+        HzWallet::WirePacket frame{};
+        if (HzWallet::decodeWire(p->decoded.payload.bytes, p->decoded.payload.size, frame) &&
+            frame.receiver == p->to) {
+            hzWalletTrace = true;
+            LOG_DEBUG("HZTX packet=%08x tag=%08x type=%u", (unsigned)mesh_packet_id,
+                      (unsigned)HzWallet::wireCrc(frame.id.bytes, sizeof(frame.id.bytes)), (unsigned)frame.type);
+        }
+    }''', 1),
+    (b'    // SHOULD_RELEASE means "caller frees", not a send failure, so don\'t report it as one.',
+     b'''    if (hzWalletTrace)
+        LOG_DEBUG("HZQ packet=%08x result=%d free=%u max=%u", (unsigned)mesh_packet_id,
+                  (int)res, (unsigned)qs.free, (unsigned)qs.maxlen);
+    // SHOULD_RELEASE means "caller frees", not a send failure, so don't report it as one.''', 1),
+)
 RADIO_VARIANT_SHA256 = "9c9b2ff52da4418cdaad569c4800785f9b7980aed31cd41eb83b1eba4581e0f5"
 PREVIOUS_RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.3 schematic: J11.5=IO2 CS, J11.6=IO8 BUSY.
 // IO0 is BOOT, not connected to this revision's wireless slot.
@@ -1462,7 +1486,7 @@ def main():
     ]
     owner_items = [
         prepare_managed(path, digest, patches, revert=args.revert,
-                        previous=(PREVIOUS_MESH_OWNER_PATCHES,) if patches is MESH_OWNER_PATCHES else ())
+                        previous=(PREVIOUS_MESH_TRACE_PATCHES, PREVIOUS_MESH_OWNER_PATCHES) if patches is MESH_OWNER_PATCHES else ())
         for relative, digest, patches in (
             ("src/modules/AdminModule.cpp", ADMIN_SHA256, ADMIN_OWNER_PATCHES),
             ("src/mesh/MeshService.cpp", MESH_SERVICE_SHA256, MESH_OWNER_PATCHES),

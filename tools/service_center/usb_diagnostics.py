@@ -110,6 +110,82 @@ def radio_counts(log):
     return counts
 
 
+# Join only explicit packet IDs from the local trace. A queued DeviceUI
+# event, another PRIVATE_APP payload or an adjacent line is not a match.
+_PATH_LINE = re.compile(r"(?:DEBUG|INFO|WARN|ERROR)\s*\|\s*[0-9?:]{8} ([0-9]{1,10}) "
+                        r"\[(PacketAPI|Router|RadioIf|DeviceUI)\] (.*)")
+_MID = r"([a-fA-F0-9]{8})"
+_TX = re.compile(r"HZTX packet=" + _MID + r" tag=([0-9a-f]{8}) type=([1-9]|10|11)")
+_ADMIT = re.compile(r"HZQ packet=" + _MID + r" result=(-?[0-9]{1,5}) free=([0-9]{1,3}) max=([0-9]{1,3})")
+_AIR = re.compile(r"(Started Tx|Completed sending) \(id=0x" + _MID + r" fr=0x[a-fA-F0-9]{8} .*")
+_ACK = re.compile(r"Received a (ACK|NAK) for 0x" + _MID + r", stopping retransmissions")
+_PATH = re.compile(r"HZPATH tag=([0-9a-f]{8}) type=([1-9]|10|11) "
+                   r"event=(admit|full|reject32|other|start|end|ack|nak) elapsed_s=([0-9]{1,3})")
+
+
+def wallet_paths(log):
+    """Bounded, per-boot association. Export no mesh IDs, addresses or payloads."""
+    pending = deque()
+    by_id = {}
+    previous = None
+    for raw in log.splitlines():
+        if len(raw) > 1024:
+            continue
+        line = _SGR.sub("", raw).strip()
+        match = _PATH_LINE.fullmatch(line)
+        if "HZBOOT " in line or line.startswith("ESP-ROM:"):
+            pending.clear()
+            by_id.clear()
+        if not match:
+            continue
+        now, source, body = int(match[1]), match[2], match[3]
+        if previous is not None and now < previous:
+            pending.clear()
+            by_id.clear()
+        previous = now
+        while pending and now - pending[0][0] > 600:
+            del by_id[pending.popleft()[1]]
+        if source == "PacketAPI":
+            tx = _TX.fullmatch(body)
+            if tx:
+                mid = int(tx[1], 16)
+                if not mid:
+                    continue
+                if mid in by_id:
+                    by_id[mid] = None  # Ambiguous within this observation window.
+                    continue
+                if len(pending) >= 512:
+                    del by_id[pending.popleft()[1]]
+                pending.append((now, mid))
+                by_id[mid] = (now, tx[2], tx[3])
+                continue
+            admission = _ADMIT.fullmatch(body)
+            if not admission:
+                continue
+            mid = int(admission[1], 16)
+            result, free, capacity = map(int, admission.groups()[1:])
+            if not free <= capacity <= 255:
+                continue
+            event = "reject32" if result == 32 else "other" if result else "full" if capacity and not free else "admit"
+        elif source == "RadioIf":
+            air = _AIR.fullmatch(body)
+            if not air:
+                continue
+            mid = int(air[2], 16)
+            event = "start" if air[1] == "Started Tx" else "end"
+        elif source == "Router":
+            ack = _ACK.fullmatch(body)
+            if not ack:
+                continue
+            mid, event = int(ack[2], 16), ack[1].lower()
+        else:
+            continue
+        entry = by_id.get(mid)
+        if entry:
+            start, tag, frame = entry
+            yield f"HZPATH tag={tag} type={frame} event={event} elapsed_s={now-start}"
+
+
 def anonymous_summary(info, log):
     """Export validated diagnostic fields without raw serial lines."""
     info = info or {}
@@ -139,6 +215,10 @@ def anonymous_summary(info, log):
     if events:
         rows.append("События в порядке журнала. t — мс с запуска, tag — метка перевода.")
         rows.extend(events)
+    paths = list(wallet_paths(log))
+    if paths:
+        rows.append("Время от PacketAPI в секундах. full означает приём с заполнением очереди, reject32 — отказ.")
+        rows.extend(paths)
     return "\n".join(rows)
 
 

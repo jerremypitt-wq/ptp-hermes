@@ -48,6 +48,11 @@ jobs:
         run: |
           python tools/tests/test_build_menu.py
           python tools/tests/test_meshtastic_auth_context.py
+          python tools/tests/test_reset_runtime.py
+          python tools/tests/test_wallet_protocol_runtime.py
+          python tools/tests/test_wallet_journal_runtime.py
+          python tools/tests/test_wallet_fs_fail_closed.py
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_stability_runtime.py
       - name: Build panel and create package
         shell: bash
         run: |
@@ -118,6 +123,7 @@ jobs:
             'tools/flasher/tests/test_firmware_catalog.py',
             'tools/tests/test_service_center_profiles.py',
             'tools/tests/test_device_service_usb.py',
+            'tools/tests/test_wallet_pair.py',
             'tools/tests/test_map_editor_handlers.py'
           )
           foreach ($test in $tests) {

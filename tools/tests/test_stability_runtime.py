@@ -23,6 +23,51 @@ def exercise(source):
 
 
 class Stability(unittest.TestCase):
+    def test_mesh_wallet_observation(self):
+        before, after = [item[1].decode() for item in overlay.MESH_OWNER_PATCHES[-2:]]
+        exercise(r"""
+#include "horizon/HzWalletWire.h"
+#include <cassert>
+#include <cstdio>
+#include <string>
+constexpr int RX_SRC_USER=1, meshtastic_MeshPacket_decoded_tag=2, meshtastic_PortNum_PRIVATE_APP=256;
+struct Packet {
+    uint32_t id=42, to=22;
+    bool pki_encrypted=true;
+    int which_payload_variant=2;
+    struct {
+        unsigned portnum=256;
+        struct { uint8_t bytes[128]{}; size_t size=0; } payload;
+    } decoded;
+};
+std::string logText;
+#define LOG_DEBUG(...) do {char msg[160]; snprintf(msg,sizeof(msg),__VA_ARGS__);logText+=msg;}while(0)
+void observe(Packet *p, int src) {
+""" + before + r"""
+    p=nullptr; // Router owns the message now
+    int res=32;
+    struct {int free=0,maxlen=16;} qs;
+""" + after + r"""
+}
+int main() {
+    Packet packet;
+    HzWallet::WirePacket frame{};
+    frame.type=HzWallet::Message::Probe;
+    frame.sender=11;frame.receiver=22;frame.id.bytes[0]=77;
+    auto &data=packet.decoded.payload;
+    assert(HzWallet::encodeWire(frame,data.bytes,sizeof(data.bytes),data.size));
+    observe(&packet,1);
+    assert(logText.find("HZTX packet=0000002a tag=")==0);
+    assert(logText.find("type=8HZQ packet=0000002a result=32 free=0 max=16")!=std::string::npos);
+    logText.clear();
+    observe(&packet,0);
+    packet.pki_encrypted=false;observe(&packet,1);
+    packet.pki_encrypted=true;packet.to=21;observe(&packet,1);
+    packet.to=22;data.bytes[2]^=1;observe(&packet,1);
+    assert(logText.empty());
+}
+""")
+
     def test_driver_branches(self):
         # Compile the actual managed insertion sites. Fake the peripheral only.
         driver = [p[1].decode() for p in overlay.TX_DRIVER_PATCHES]

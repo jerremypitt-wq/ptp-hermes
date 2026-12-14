@@ -270,6 +270,29 @@ class MapSetTests(unittest.TestCase):
                                   ["map", "preview", "map_metadata", "map_metadata", "other", "other"])
             self.assertNotIn("private", str(result))
 
+    def test_category_delta_and_reserve_are_independent(self):
+        import map_capacity
+        old = image_with({"/horizon.profile.a": b"a" * 200, "/wallet.a": b"old"})
+        new = image_with({"/horizon.profile.a": b"a" * 200, "/horizon.profile.b": b"a" * 200,
+                          "/wallet.log.0000000a": b"x" * 90, "/horizon.idx": b"index",
+                          "/messages/private.log": b"secret" * 900, "/horizon.msg.tmp": b"tmp"})
+        with tempfile.TemporaryDirectory() as folder:
+            a, b = Path(folder)/"a", Path(folder)/"b"
+            a.write_bytes(old)
+            b.write_bytes(new)
+            report = map_capacity.inspect_backup(b, previous=a)
+            totals = report["comparison"]["category_delta_bytes"]
+            self.assertEqual(totals, {"profile": 200, "wallet": 87, "history_index": 5,
+                                      "transport_history": 5400, "possible_backup": 3})
+            self.assertEqual(sum(totals.values()), report["comparison"]["delta"]["file_bytes"])
+            current = report["before"]
+            self.assertEqual(current["duplicate_payload_bytes"], 200)
+            self.assertEqual(current["headroom_blocks"] * current["block_bytes"],
+                             current["free_bytes"] - 65536)
+            self.assertNotIn("private", str(report))
+            self.assertNotIn("secret", str(report))
+            self.assertEqual((a.read_bytes(), b.read_bytes()), (old, new))
+
     def test_backup_comparison_and_history_privacy(self):
         import map_capacity
         record = b"M" + struct.pack("<H", 20) + bytes(14) + b"secret"

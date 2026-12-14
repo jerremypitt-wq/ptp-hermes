@@ -69,30 +69,41 @@ def _delta(old, new):
     return diff
 
 
+def _category(path):
+    # Recognize packaged and legacy root resources, never arbitrary subfolders.
+    resource = path.removeprefix("/gmmap/") if path.startswith("/gmmap/") else path.removeprefix("/")
+    if re.fullmatch(r"map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565", resource):
+        return "preview" if "_preview" in resource else "map"
+    if resource in ("tabs.csv", "pois.csv"):
+        return "map_metadata"
+    if path.lower().endswith((".tmp", ".bak", ".old")):
+        return "possible_backup"
+    if path.startswith("/messages/"):
+        return "transport_history"
+    if re.fullmatch(r"/wallet\.(?:a|b|log\.[a-fA-F0-9]{8})", path):
+        return "wallet"
+    return {"/horizon.msg": "history", "/horizon.idx": "history_index",
+            "/horizon.dos": "dossiers", "/horizon.cfg": "settings",
+            "/horizon.profile.a": "profile", "/horizon.profile.b": "profile"}.get(path, "other")
+
+
 def _compare(old, left, new, right, include_paths):
     diff = _delta(old, new)
     changes = []
     for path in sorted(left.keys() | right.keys()):
         if left.get(path) == right.get(path):
             continue
-        category = "other"
-        # Current packages install under /gmmap. Also recognize legacy root files.
-        resource = path.removeprefix("/gmmap/") if path.startswith("/gmmap/") else path.removeprefix("/")
-        if re.fullmatch(r"map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565", resource):
-            category = "preview" if "_preview" in path else "map"
-        elif resource in ("tabs.csv", "pois.csv"):
-            category = "map_metadata"
-        elif path.endswith((".tmp", ".bak", ".old")):
-            category = "possible_backup"
-        elif path == "/horizon.msg":
-            category = "history"
+        category = _category(path)
         row = {"category": category,
                "previous_bytes": left[path][0] if path in left else None,
                "current_bytes": right[path][0] if path in right else None}
         if include_paths:
             row["path"] = path
         changes.append(row)
-    return {"delta": diff, "changed_files": changes,
+    categories = old["category_bytes"].keys() | new["category_bytes"].keys()
+    totals = {key: new["category_bytes"].get(key, 0) - old["category_bytes"].get(key, 0)
+              for key in sorted(categories)}
+    return {"delta": diff, "changed_files": changes, "category_delta_bytes": totals,
             "same_partition_size": old["total_bytes"] == new["total_bytes"]}
 
 
@@ -107,6 +118,7 @@ def inventory(image, include_paths=False, *, _index=None):
         history = {"status": "absent"}
         groups = {}
         entries = []
+        totals = {}
         for directory, _, names in fs.walk("/"):
             for name in sorted(names):
                 path = directory.rstrip("/") + "/" + name
@@ -128,7 +140,9 @@ def inventory(image, include_paths=False, *, _index=None):
                     _index[path] = (count, digest.digest())
                 if settings is not None:
                     config = config_status(bytes(settings))
-                item = {"bytes": count}
+                category = _category(path)
+                totals[category] = totals.get(category, 0) + count
+                item = {"bytes": count, "category": category}
                 if include_paths:
                     item["path"] = path
                 if name.lower().endswith((".tmp", ".bak", ".old")):
@@ -140,10 +154,14 @@ def inventory(image, include_paths=False, *, _index=None):
         for number, items in enumerate(duplicates, 1):
             for item in items:
                 item["same_content_group"] = number
+        # Logical duplicate bytes cannot be treated as reclaimable blocks.
+        duplicate_bytes = sum(items[0]["bytes"] * (len(items) - 1) for items in duplicates)
         used = fs.used_block_count
         return {"history": history, "config_status": config, "block_bytes": block, "total_bytes": size, "used_blocks": used,
                 "free_bytes": size - used * block, "reserve_bytes": data_update.MIN_FREE_BLOCKS * block,
-                "file_bytes": sum(item["bytes"] for item in entries), "files": entries}
+                "headroom_blocks": size // block - used - data_update.MIN_FREE_BLOCKS,
+                "category_bytes": totals, "duplicate_payload_bytes": duplicate_bytes,
+                "file_bytes": sum(totals.values()), "files": entries}
     finally:
         fs.unmount()
 

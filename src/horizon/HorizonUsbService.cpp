@@ -177,6 +177,43 @@ void scheduleRestart(const char *response)
     writeLine(response);
 }
 
+// HZSC/1 uses four decimal masks. Stop at the first invalid digit before
+// narrowing, and leave the suffix for the enclosing command to validate.
+bool parseRankMasks(const char *&cursor, uint8_t (&masks)[HorizonStrings::kRankCount])
+{
+    static_assert(HorizonStrings::kRankCount == 4, "HZSC/1 expects four ranks");
+    for (size_t i = 0; i < HorizonStrings::kRankCount; ++i) {
+        if (i && *cursor++ != ',') return false;
+        if (*cursor < '0' || *cursor > '9') return false;
+        unsigned value = 0;
+        do {
+            value = value * 10u + static_cast<unsigned>(*cursor++ - '0');
+            if (value > HorizonConfig::kKnownRankPermissions) return false;
+        } while (*cursor >= '0' && *cursor <= '9');
+        masks[i] = static_cast<uint8_t>(value);
+    }
+    return true;
+}
+
+void applyRankMasks(const char *arguments)
+{
+    uint8_t masks[HorizonStrings::kRankCount]{};
+    if (!parseRankMasks(arguments, masks) || *arguments) {
+        writeLine("HZSC/1 RIGHTS ERROR\n");
+        return;
+    }
+    auto &config = HorizonConfig::instance();
+    uint8_t previous[sizeof(masks)];
+    memcpy(previous, config.rankPermissions, sizeof(previous));
+    memcpy(config.rankPermissions, masks, sizeof(masks));
+    if (!config.save()) {
+        memcpy(config.rankPermissions, previous, sizeof(previous));
+        writeLine("HZSC/1 RIGHTS SAVE_ERROR\n");
+        return;
+    }
+    writeLine("HZSC/1 RIGHTS OK\n");
+}
+
 void applyProfileSettings(const char *arguments, bool installBundle = false)
 {
     auto &config = HorizonConfig::instance();
@@ -187,23 +224,15 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
         return;
     }
 #endif
-    static_assert(HorizonStrings::kRankCount == 4, "HZSC/1 PROFILE expects four ranks");
-    unsigned masks[HorizonStrings::kRankCount] = {};
-    char enabled = 0;
-    int currencyOffset = 0;
-    if (sscanf(arguments, "%u,%u,%u,%u %c %n",
-               &masks[0], &masks[1], &masks[2], &masks[3], &enabled, &currencyOffset) != 5 ||
-        currencyOffset == 0 || (enabled != '0' && enabled != '1') ||
-        !HorizonConfig::validWalletCurrency(arguments + currencyOffset)) {
+    uint8_t masks[HorizonStrings::kRankCount]{};
+    if (!parseRankMasks(arguments, masks) || arguments[0] != ' ' ||
+        (arguments[1] != '0' && arguments[1] != '1') || arguments[2] != ' ' ||
+        !HorizonConfig::validWalletCurrency(arguments + 3)) {
         writeLine("HZSC/1 PROFILE INVALID\n");
         return;
     }
-    for (unsigned mask : masks) {
-        if (mask > HorizonConfig::kKnownRankPermissions) {
-            writeLine("HZSC/1 PROFILE INVALID\n");
-            return;
-        }
-    }
+    const char enabled = arguments[1];
+    const char *currency = arguments + 3;
 
     const auto previousSlot = config.profileSlot;
     const auto previousCrc = config.profileCrc;
@@ -236,7 +265,7 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
     for (size_t i = 0; i < HorizonStrings::kRankCount; ++i)
         config.rankPermissions[i] = static_cast<uint8_t>(masks[i]);
     config.walletEnabled = enabled == '1';
-    strcpy(config.walletCurrency, arguments + currencyOffset);
+    strcpy(config.walletCurrency, currency);
     if (!config.save()) {
         memcpy(config.rankPermissions, previousMasks, sizeof(previousMasks));
         strcpy(config.walletCurrency, previousCurrency);
@@ -624,22 +653,7 @@ void handleCommand(void)
         return;
     }
     if (!strncmp(commandLine, "HZSC/1 RIGHTS ", 14)) {
-        unsigned values[HorizonStrings::kRankCount] = {};
-        char extra = 0;
-        const int parsed = sscanf(commandLine + 14, "%u,%u,%u,%u%c",
-                                  &values[0], &values[1], &values[2], &values[3], &extra);
-        if (HorizonStrings::kRankCount != 4 || parsed != 4 ||
-            values[0] > HorizonConfig::kKnownRankPermissions ||
-            values[1] > HorizonConfig::kKnownRankPermissions ||
-            values[2] > HorizonConfig::kKnownRankPermissions ||
-            values[3] > HorizonConfig::kKnownRankPermissions) {
-            writeLine("HZSC/1 RIGHTS ERROR\n");
-            return;
-        }
-        HorizonConfig &config = HorizonConfig::instance();
-        for (uint8_t i = 0; i < HorizonStrings::kRankCount; ++i)
-            config.rankPermissions[i] = (uint8_t)values[i];
-        writeLine(config.save() ? "HZSC/1 RIGHTS OK\n" : "HZSC/1 RIGHTS SAVE_ERROR\n");
+        applyRankMasks(commandLine + 14);
         return;
     }
     if (!strncmp(commandLine, "HZSC/1 WALLET ", 14)) {

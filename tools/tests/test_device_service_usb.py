@@ -188,6 +188,23 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertEqual(link.writes, [b"HZSC/1 RIGHTS 0,0,3,15" + NL])
         self.assertTrue(link.closed)
 
+    def test_rights_rejection_is_terminal(self):
+        class Rejected(FakeSerial):
+            def write(self, data):
+                self.writes.append(data)
+                self.lines.append(b"HZSC/1 RIGHTS SAVE_ERROR" + CRLF)
+                return len(data)
+
+        with patch.dict(sys.modules, {"serial": types.SimpleNamespace(Serial=Rejected)}):
+            before = len(FakeSerial.instances)
+            self.assertFalse(device_service.apply_rank_permissions("COM8", [1, 2, 4, 8], timeout=1))
+            self.assertEqual(len(FakeSerial.instances), before + 1)
+            self.assertTrue(FakeSerial.instances[-1].closed)
+            for bad in (True, 1.5, -1, 16):
+                with self.assertRaises(ValueError):
+                    device_service.apply_rank_permissions("COM8", [0, 0, 0, bad])
+            self.assertEqual(len(FakeSerial.instances), before + 1)
+
     def test_apply_wallet_currency_over_usb(self):
         with patch.dict(sys.modules, {"serial": self.module}):
             self.assertTrue(device_service.apply_wallet_enabled(

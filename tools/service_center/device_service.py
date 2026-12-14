@@ -194,12 +194,11 @@ def apply_rank_permissions(port, masks, timeout=25.0):
     """Persist the four rank permission masks through the running USB service."""
     import time
 
-    values = tuple(int(value) for value in masks)
-    if len(values) != 4 or any(value < 0 or value > 0x0F for value in values):
+    values = tuple(masks)
+    if len(values) != 4 or any(type(value) is not int or not 0 <= value <= 15 for value in values):
         raise ValueError("Для игровых прав нужны четыре маски 0..15")
     command = ("HZSC/1 RIGHTS " + ",".join(str(value) for value in values)).encode("ascii") + bytes([10])
     deadline = time.monotonic() + max(1.0, float(timeout))
-    last_error = None
     while time.monotonic() < deadline:
         link = None
         try:
@@ -213,10 +212,9 @@ def apply_rank_permissions(port, masks, timeout=25.0):
                 if line == b"HZSC/1 RIGHTS OK":
                     return True
                 if line.startswith(b"HZSC/1 RIGHTS "):
-                    last_error = line.decode("ascii", errors="replace")
-                    break
-        except Exception as error:  # USB device may be rebooting/re-enumerating
-            last_error = str(error)
+                    return False  # Explicit rejection. Do not retry flash writes.
+        except Exception:  # USB device may be rebooting/re-enumerating
+            pass
         finally:
             if link is not None:
                 try:
@@ -224,8 +222,6 @@ def apply_rank_permissions(port, masks, timeout=25.0):
                 except Exception:
                     pass
         time.sleep(0.35)
-    if last_error:
-        return False
     return False
 
 
@@ -283,6 +279,7 @@ def _send_service_frames(port, frames, reply_group, timeout, *, expected=None):
                         return int(seconds)
                 reason = status.decode("ascii", errors="replace")
                 details = {
+                    "SAVE_ERROR": "ПДА не подтвердил запись настроек (SAVE_ERROR). Проверь хранилище перед повтором.",
                     "CATALOG_MISMATCH": "Ранг или группировка отсутствует в профиле ПДА.",
                     "USE_DEVICE": "Баланс изменяется через раздел «Устройство».",
                     "RADIO_NOT_READY": "Каналы радио ещё не загружены на ПДА.",

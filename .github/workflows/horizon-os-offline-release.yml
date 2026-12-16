@@ -7,6 +7,16 @@ on:
         description: Optional release label shown in the artifact name
         required: false
         default: "CI"
+  pull_request:
+    paths:
+      - '.github/workflows/horizon-os-offline-release.yml'
+      - '.github/workflows/germes-firmware-build.yml'
+      - 'fw/pio-constraints.txt'
+      - 'tools/build/**'
+      - 'fw/**'
+      - 'src/germes/**'
+      - 'tools/flasher/**'
+      - 'tools/tests/test_firmware_build_envs.py'
   push:
     branches: [horizon-os]
     paths:
@@ -19,6 +29,10 @@ jobs:
   firmware:
     name: Firmware package · panel ${{ matrix.panel }}
     runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
+      PIP_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
+      UV_CONSTRAINT: ${{ github.workspace }}/fw/pio-constraints.txt
     strategy:
       fail-fast: false
       matrix:

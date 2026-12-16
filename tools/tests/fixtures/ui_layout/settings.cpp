@@ -246,7 +246,9 @@ int main(){
             ui.chatIsChannel=channel;ui.current=GermesUI::Screen::CHAT;
             ui.chatList=lv_obj_create(ui.scr);
             int x=ui.chatPaneX();
-            assert(x==(ui.width==800 && !channel ? 240:0));
+            // On the 5-inch landscape target, the conversation pane is split for both
+            // channel and direct-message chats; chat type does not change board metrics.
+            assert(x==(ui.width==800 && ui.height==480 ? 240:0));
             for(int repeat=0;repeat<20;++repeat){
                 ui.kbdShow(nullptr);lv_obj_update_layout(ui.scr);
                 assert(lv_obj_get_x(ui.kbd)==x);

@@ -732,7 +732,7 @@ void HorizonUI::buildWalletTransfer()
         }
         self->kbdHide();
         const auto confirm = [self, peer = self->walletPeers[selected - 1], amount, comment]() {
-            self->askPin("PIN для подтверждения", nullptr, true,
+            self->askPin("Введите PIN", nullptr, true,
                          [self, peer, amount, comment](const std::string &pin) {
                 if (!self->view->isWalletRecipient(peer)) {
                     self->toast("Получатель недоступен. Перевод не начат");
@@ -751,7 +751,7 @@ void HorizonUI::buildWalletTransfer()
             confirm();
         } else {
             self->askConfirm("Установить PIN для переводов?", "Установить PIN",
-                             [self, confirm]() { self->setUserPin(confirm); }, confirm, "Мастер-PIN");
+                             [self, confirm]() { self->setUserPin(confirm); }, confirm, "Ввести PIN");
         }
     }, LV_EVENT_CLICKED, this);
 }
@@ -2931,26 +2931,32 @@ void HorizonUI::cbLockTimeout(lv_event_t *e)
 void HorizonUI::setUserPin(std::function<void()> onSaved)
 {
     const auto enterPin = [this, onSaved]() {
-        askPinEntry("Новый PIN пользователя (4 цифры):", [this, onSaved](std::string value) {
-            HorizonConfig &cfg = HorizonConfig::instance();
-            char previous[sizeof(cfg.userPin)];
-            memcpy(previous, cfg.userPin, sizeof(previous));
-            cfg.setUserPin(value.c_str());
-            if (!cfg.save()) {
-                memcpy(cfg.userPin, previous, sizeof(previous));
-                toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
-                return;
-            }
-            lastTouchMs = nowMs();
-            if (onSaved) onSaved();
+        askPinEntry("Новый PIN (4 цифры)", [this, onSaved](std::string value) {
+            askPinEntry("Повторите PIN", [this, onSaved, value](std::string repeated) {
+                if (value != repeated || !HorizonSecurity::validFourDigitPin(value.c_str())) {
+                    toast("PIN не совпадают");
+                    return;
+                }
+                auto &cfg = HorizonConfig::instance();
+                char previous[sizeof(cfg.userPin)];
+                memcpy(previous, cfg.userPin, sizeof(previous));
+                cfg.setUserPin(value.c_str());
+                if (!cfg.save()) {
+                    memcpy(cfg.userPin, previous, sizeof(previous));
+                    toast("PIN не сохранён");
+                    return;
+                }
+                lastTouchMs = nowMs();
+                if (onSaved) onSaved();
+            });
         });
     };
     const auto &cfg = HorizonConfig::instance();
-    if (cfg.masterPin[0])
-        askPin("Мастер-PIN:", enterPin);
-    else if (cfg.userPin[0])
-        askPin("PIN:", enterPin, true);
-    else
+    if (cfg.userPin[0])
+        askPin("Введите PIN", enterPin, true);
+    else if (cfg.masterPin[0])
+        askPin("Введите PIN", enterPin);
+    else if (!cfg.loadFailed())
         enterPin();
 }
 
@@ -2963,22 +2969,24 @@ void HorizonUI::cbLockSetPin(lv_event_t *e)
 void HorizonUI::cbLockClearPin(lv_event_t *e)
 {
     HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
-    self->askPin("Мастер-PIN:", [self]() {
-        HorizonConfig &cfg = HorizonConfig::instance();
-        char previous[sizeof(cfg.userPin)];
-        memcpy(previous, cfg.userPin, sizeof(previous));
-        const bool previousLock = cfg.lockEnabled;
-        cfg.userPin[0] = '\0';
-        cfg.lockEnabled = false;
-        if (!cfg.save()) {
-            memcpy(cfg.userPin, previous, sizeof(previous));
-            cfg.lockEnabled = previousLock;
-            self->toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
-            return;
-        }
-        self->toast("PIN пользователя убран");
-        self->settingsOpen(SetSel::LOCK);
-    });
+    self->askPin("Введите PIN", [self]() {
+        self->askConfirm("Удалить PIN и отключить блокировку при простое?", "Удалить", [self]() {
+            HorizonConfig &cfg = HorizonConfig::instance();
+            char previous[sizeof(cfg.userPin)];
+            memcpy(previous, cfg.userPin, sizeof(previous));
+            const bool previousLock = cfg.lockEnabled;
+            memset(cfg.userPin, 0, sizeof(cfg.userPin));
+            cfg.lockEnabled = false;
+            if (!cfg.save()) {
+                memcpy(cfg.userPin, previous, sizeof(previous));
+                cfg.lockEnabled = previousLock;
+                self->toast("PIN не удалён");
+                return;
+            }
+            self->toast("PIN пользователя убран");
+            self->settingsOpen(SetSel::LOCK);
+        });
+    }, true);
 }
 
 // ---------------- настройки: сброс ----------------

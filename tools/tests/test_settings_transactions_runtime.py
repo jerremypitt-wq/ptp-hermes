@@ -86,7 +86,10 @@ static void lv_obj_remove_flag(Object *o,int){o->value=0;}
 static bool lv_obj_has_state(Object *o,int){return o->checked;}
 static void lv_obj_add_state(Object *o,int){o->checked=true;}
 static void lv_obj_remove_state(Object *o,int){o->checked=false;}
-static uint32_t nowMs(){return 100;}
+static uint32_t clockMs=100;
+static uint32_t nowMs(){return clockMs;}
+static void lv_obj_delete(Object *){}
+static void lv_label_set_text(Object *,const char *){}
 struct DisplayDriver {int changes=0;void setBrightness(uint8_t){++changes;}void setScreenTimeout(uint16_t){++changes;}};
 struct meshtastic_Channel {bool has_settings=false;struct {char name[12]="";} settings;};
 struct View {
@@ -114,18 +117,78 @@ struct HorizonUI {
     static bool setTwoPane(){return true;}
     void settingsOpen(SetSel){++opens;}void buildSettings(){++screens;}
     void showSettings(){++screens;}void showMaster(){++screens;}void showDossier(){++screens;}
+    Object *modal=nullptr,*pinDots=nullptr;
+    enum class Screen {LOCK, SETTINGS};
+    Screen current=Screen::SETTINGS;
+    std::string pinEntry,prompt;
+    std::function<void()> pinOk,confirmOk,confirmCancel;
+    std::function<void(std::string)> pinSubmit,pinVerified;
+    bool pinSubmitMode=false,pinAllowUser=false;
+    uint32_t pinBlockedUntil=0,pinFailures=0;
+    size_t pinMaxLength=8;
+    void closeModal();void pinPress(const char *);void pinMaskRefresh(){}
+    void askPin(const char *label,std::function<void()> cb,bool allow=false){
+        closeModal();prompt=label;pinOk=cb;pinAllowUser=allow;
+    }
+    void askPinEntry(const char *,std::function<void(std::string)>);
+    void setUserPin(std::function<void()>);
+    static void cbLockClearPin(lv_event_t *);
+    static void cbConfirmCancel(lv_event_t *);
+    void enter(const char *value){pinEntry=value;pinPress("OK");}
     void saveDossier();void askLanguage();
     static void cbSetApplyBattery(lv_event_t *);static void cbSetApplyDisplay(lv_event_t *);
     static void cbSetApplyChannelDetail(lv_event_t *);static void cbLockToggle(lv_event_t *);static void cbLockTimeout(lv_event_t *);
 };
 '''
         names = ('saveDossier', 'askLanguage', 'cbSetApplyBattery',
-                 'cbSetApplyDisplay', 'cbSetApplyChannelDetail', 'cbLockToggle', 'cbLockTimeout')
+                 'cbSetApplyDisplay', 'cbSetApplyChannelDetail', 'cbLockToggle', 'cbLockTimeout',
+                 'setUserPin', 'cbLockClearPin')
         source += '\n'.join(function(setup, 'HorizonUI::' + n) for n in names)
+        config = (ROOT / 'src/horizon/HorizonConfig.cpp').read_text()
+        ui = (ROOT / 'src/horizon/HorizonUI.cpp').read_text()
+        for name in ('checkPin', 'checkUnlockPin', 'setUserPin'):
+            source += function(config, 'HorizonConfig::' + name)
+        for name in ('pinPress', 'askPinEntry', 'closeModal', 'cbConfirmCancel'):
+            source += function(ui, 'HorizonUI::' + name)
         source += r'''
 int main(){
     View view;HorizonUI ui(&view);auto &cfg=HorizonConfig::instance();
     Object target;lv_event_t event{&ui,&target};
+    {
+        HorizonUI dialog(&view);lv_event_t e{&dialog,&target};
+        strcpy(cfg.masterPin,"12345678");
+        int saved=0;
+        auto change=[&](){dialog.setUserPin([&](){++saved;});assert(dialog.prompt=="Введите PIN");};
+        change();assert(!dialog.pinAllowUser);
+        dialog.enter("12345678");dialog.enter("0042");dialog.enter("1234");
+        assert(!saved && !*cfg.userPin);
+        saveOk=true;change();dialog.enter("12345678");dialog.enter("0042");dialog.enter("0042");
+        assert(saved==1 && cfg.checkUnlockPin("0042") && !cfg.checkPin("0042"));
+        cfg.lockEnabled=true;
+        change();assert(dialog.pinAllowUser);
+        for(int i=0;i<5;i++) dialog.enter("7777");
+        dialog.enter("12345678");assert(!dialog.pinSubmitMode && dialog.pinBlockedUntil);
+        clockMs+=30000;dialog.enter("0042");dialog.enter("0077");
+        HorizonUI::cbConfirmCancel(&e);
+        assert(!dialog.pinSubmit && !dialog.pinSubmitMode && cfg.checkUnlockPin("0042"));
+        saveOk=false;change();dialog.enter("12345678");dialog.enter("0077");dialog.enter("0077");
+        assert(saved==1 && cfg.checkUnlockPin("0042") && cfg.lockEnabled);
+        saveOk=true;change();dialog.enter("0042");dialog.enter("0077");dialog.enter("0077");
+        assert(saved==2 && !cfg.checkUnlockPin("0042") && cfg.checkUnlockPin("0077"));
+        dialog.confirmCancel=[](){assert(false);};
+        HorizonUI::cbLockClearPin(&e);HorizonUI::cbConfirmCancel(&e);
+        assert(!dialog.confirmed && cfg.lockEnabled);
+        for(bool success:{false,true}){
+            saveOk=success;HorizonUI::cbLockClearPin(&e);
+            assert(dialog.prompt=="Введите PIN" && dialog.pinAllowUser);
+            dialog.enter(success?"12345678":"0077");
+            assert(dialog.confirmed && cfg.lockEnabled && cfg.checkUnlockPin("0077"));
+            dialog.confirmed();dialog.confirmed=nullptr;
+            assert(cfg.lockEnabled==!success && cfg.checkUnlockPin("0077")==!success);
+        }
+        assert(cfg.checkPin("12345678") && !cfg.checkUnlockPin(""));
+        saveOk=false;clockMs=100;
+    }
     Object name,call,rank,group;name.text="New";call.text="Call";rank.value=2;group.value=3;
     ui.editName=&name;ui.editCall=&call;ui.editRank=&rank;ui.editGroup=&group;
     strcpy(cfg.charName,"Old");strcpy(cfg.callsign,"OldCall");

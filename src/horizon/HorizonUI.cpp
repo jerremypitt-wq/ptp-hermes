@@ -537,7 +537,11 @@ void HorizonUI::closeModal(void)
     pinDots = nullptr;
     pinOk = nullptr;
     pinVerified = nullptr;
+    pinEntry.clear();
+    pinSubmit = nullptr;
+    pinSubmitMode = false;
     confirmOk = nullptr;
+    confirmCancel = nullptr;
 }
 
 void HorizonUI::askPin(const char *prompt, std::function<void(void)> onOk, bool allowUser,
@@ -1290,7 +1294,7 @@ void HorizonUI::buildLock(void)
 
     // Ввод PIN показываем сразу, без отдельного нажатия «разблокировать»:
     // лишний шаг на морозе и в перчатках - лишняя ошибка.
-    askPin("PIN:", [this]() { showMenu(); }, true);
+    askPin("Введите PIN", [this]() { showMenu(); }, true);
     lastTouchMs = nowMs();
 }
 

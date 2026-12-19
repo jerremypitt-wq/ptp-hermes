@@ -342,11 +342,7 @@ void HorizonConfig::load(void)
             // Сохранённые PIN длиной 5-8 остаются рабочими до смены на
             // новый 4-значный: иначе обновление прошивки отрезало бы
             // владельца от Мастера. Принимаем только цифры и только 4..8.
-            size_t len = strlen(val);
-            bool digits = len >= 4 && len <= 8;
-            for (const char *c = val; digits && *c; ++c)
-                digits = *c >= '0' && *c <= '9';
-            if (!digits || masterSeen) return reject();
+            if (masterSeen || !HorizonSecurity::validPinDigits(val, 8)) return reject();
             masterSeen = true;
             copyField(masterPin, sizeof(masterPin), val);
         }
@@ -448,7 +444,8 @@ bool HorizonConfig::save(void) const
 {
     if (loadFailure) { saveFailure = true; return false; }
     // Names are values in a line-based format, not new configuration lines.
-    if ((lockEnabled && !HorizonSecurity::validFourDigitPin(userPin)) ||
+    if (!HorizonSecurity::validPinDigits(masterPin, 8) ||
+        ((lockEnabled || *userPin) && !HorizonSecurity::validFourDigitPin(userPin)) ||
         strpbrk(charName, "\r\n") || strpbrk(callsign, "\r\n")) {
         saveFailure = true;
         return false;
@@ -562,12 +559,12 @@ bool HorizonConfig::saveTime(uint32_t epoch, uint32_t ms) const
 
 bool HorizonConfig::checkPin(const char *pin) const
 {
-    return !loadFailure && pin && !strcmp(pin, masterPin);
+    return !loadFailure && HorizonSecurity::matchesPin(pin, masterPin, 8);
 }
 
 bool HorizonConfig::checkUnlockPin(const char *pin) const
 {
-    return !loadFailure && (checkPin(pin) || (pin && HorizonSecurity::validFourDigitPin(userPin) && !strcmp(pin, userPin)));
+    return !loadFailure && HorizonSecurity::authorizeUser(pin, userPin, masterPin);
 }
 
 void HorizonConfig::setUserPin(const char *pin)

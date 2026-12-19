@@ -120,6 +120,22 @@ int main() {
     initial.setUserPin("5678"); initial.lockEnabled=true;
     assert(initial.save());
     const std::string original=*PortduinoFS.files.at("/horizon.cfg");
+    assert(!initial.checkPin("5678") && initial.checkUnlockPin("1234"));
+    for(bool remove:{false,true}) {
+        for(bool fault:{false,true}) {
+            PortduinoFS=fs::FS{};PortduinoFS.seed("/horizon.cfg",original);
+            HorizonConfig change;change.load();
+            if(remove){change.userPin[0]=0;change.lockEnabled=false;}
+            else change.setUserPin("0042");
+            if(fault) PortduinoFS.failRename.insert("/horizon.cfg.tmp");
+            assert(change.save()==!fault);
+            HorizonConfig reboot;reboot.load();
+            assert(!reboot.loadFailed() && reboot.checkPin("1234") && !reboot.checkPin("0042"));
+            assert(reboot.checkUnlockPin("5678")==fault && reboot.lockEnabled==(fault || !remove));
+            assert(reboot.checkUnlockPin("0042")==(!fault && !remove));
+        }
+    }
+    PortduinoFS=fs::FS{};PortduinoFS.seed("/horizon.cfg",original);
     initial.brightness=99; assert(initial.save());
     const size_t wanted=PortduinoFS.files.at("/horizon.cfg")->size();
     for(size_t n=0;n<original.size();++n) {

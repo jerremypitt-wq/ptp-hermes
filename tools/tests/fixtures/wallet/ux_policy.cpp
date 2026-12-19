@@ -11,6 +11,13 @@ int main()
     assert(gate.verify("12345678", "0042", "12345678", 3) == PinDecision::Accepted);
     assert(gate.verify("42", "0042", "", 4) == PinDecision::Invalid);
 
+    assert(gate.verify("12345678", "", "12345678", 5) == PinDecision::Accepted);
+    assert(gate.verify(nullptr, "0042", "9876", 6) == PinDecision::Invalid);
+    assert(gate.verify("", "", "9876", 7) == PinDecision::Invalid);
+    assert(gate.verify("xxxx", "xxxx", "xxxx", 8) == PinDecision::Invalid);
+    assert(gate.verify("12345", "12345", "", 9) == PinDecision::Invalid);
+    assert(gate.verify("", nullptr, nullptr, 10) == PinDecision::Required);
+
     PinGate lock;
     const uint32_t start = UINT32_MAX - 100;
     for (unsigned attempt = 0; attempt < 5; ++attempt)

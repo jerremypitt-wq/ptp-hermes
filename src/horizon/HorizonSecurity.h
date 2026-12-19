@@ -11,20 +11,9 @@
 #ifdef HORIZON_UI
 
 #include <stdint.h>
-#include <string.h>
+#include "horizon/HorizonPin.h"
 
 namespace HorizonSecurity {
-
-// PIN ровно 4 цифры, включая ведущие нули.
-inline bool validFourDigitPin(const char *pin)
-{
-    if (!pin || strlen(pin) != 4)
-        return false;
-    for (int i = 0; i < 4; ++i)
-        if (pin[i] < '0' || pin[i] > '9')
-            return false;
-    return true;
-}
 
 // Пора запирать? Таймер блокировки НЕ связан с таймаутом подсветки: экран
 // может гаснуть через минуту, а запор - через пять. Пока палец на стекле,

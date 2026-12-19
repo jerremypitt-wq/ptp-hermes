@@ -140,6 +140,53 @@ int main() {
         fixture = (ROOT / 'tools/tests/fixtures/wallet/key_exchange.cpp').read_text(encoding="utf-8")
         exercise(fixture.replace('// @REQUEST@', request).replace('// @CALLBACKS@', callbacks))
 
+    def test_diagnostic_snapshot_and_uart_overflow(self):
+        source = (ROOT / 'src/horizon/HorizonUsbService.cpp').read_text(encoding='utf-8')
+        mirror = source[source.index('class UartLogMirror'):source.index('void sendNextLogLine()')]
+        snapshot = source[source.index('void diagnosticSnapshot()'):source.index('\n#endif\n\nvoid handleCommand')]
+        exercise(r'''
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#define HORIZON_PANEL_50
+using portMUX_TYPE=int;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(p) ((void)(p))
+#define portEXIT_CRITICAL(p) ((void)(p))
+struct Print {virtual size_t write(uint8_t)=0;};
+struct {void write(uint8_t) {}} Serial;
+struct {
+ unsigned diagnosticScreen() const {return 10;}
+ unsigned diagnosticMaxGap() const {return 501;}
+ bool radioConnected() const {return true;}
+ auto getUI() const {return this;}
+} view, *serviceView=&view;
+struct {unsigned getFreeHeap(){return 80;} unsigned getMinFreeHeap(){return 70;} unsigned getFreePsram(){return 99;}} ESP;
+struct HorizonConfig {static HorizonConfig instance(){return {};} bool loadFailed(){return true;}};
+struct {uint8_t app_elf_sha256[32]={0xab};} image;
+auto esp_app_get_description(){return &image;}
+unsigned esp_random(){return 0xabcd;}
+int esp_reset_reason(){return 1;}
+unsigned millis(){return 2345;}
+const char *serviceVersion="2.11.13", *servicePanel="50";
+std::string out;
+void writeLine(const char *s){out+=s;}
+''' + mirror + snapshot + r'''
+int main(){
+ for(int i=0;i<17;++i){uartLog.write('a');uartLog.write('\n');}
+ for(unsigned i=0;i<300;++i)uartLog.write('b');
+ uartLog.write('\n');
+ diagnosticSnapshot();
+ assert(out.find("HZSC/1 DIAG run=0000abcd t=2345 panel=50 version=2.11.13 reset=1 screen=10 gap=501 radio=1 config=0 heap=80 min=70 psram=99 lost=2 cut=1\n")==0);
+ assert(out.find("HZSC/1 ELF run=0000abcd ELF file SHA256: ab")!=std::string::npos);
+ char line[UartLogMirror::lineSize]{};
+ for(int i=0;i<16;++i)assert(uartLog.take(line));
+ assert(strlen(line)==UartLogMirror::lineSize-1 && !uartLog.take(line));
+}
+''')
+
     def test_tx_flights(self):
         exercise(r'''
 #include "horizon/HzWalletFlight.h"

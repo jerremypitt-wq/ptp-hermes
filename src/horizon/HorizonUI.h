@@ -27,6 +27,8 @@ class HorizonUI
 
     void init(void); // построить заставку
     void tick(void); // периодика (вызывать из task_handler)
+    unsigned diagnosticScreen() const { return static_cast<unsigned>(current); }
+    uint32_t diagnosticMaxGap() const { return maxTickGap; }
     void onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *text, uint32_t msgtime);
 
     void toast(const char *fmt, ...);
@@ -458,6 +460,9 @@ class HorizonUI
 
     // tick-состояние
     uint32_t lastTickMs = 0;
+    uint32_t maxTickGap = 0;
+    uint32_t transitionStart = 0;
+    bool transitionPending = false;
     uint32_t lastSlowMs = 0;
     bool nodeCapacityNoticeShown = false;  // переполнение кэша экрана
     bool radioCapacityNoticeShown = false; // отдельный отказ приёма новых узлов радио

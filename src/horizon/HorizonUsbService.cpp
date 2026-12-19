@@ -27,6 +27,9 @@
 #ifdef HORIZON_PACKET_LINK
 #include "horizon/HzWalletRuntime.h"
 #include "horizon/HorizonView.h"
+#include "horizon/HorizonUI.h"
+#include <esp_app_desc.h>
+#include <esp_random.h>
 #include "mesh/NodeDB.h"
 #if defined(HORIZON_PANEL_50)
 #include "SerialConsole.h"
@@ -67,7 +70,7 @@ void writeLine(const char *line)
 // mirrors complete lines to a bounded buffer for UART diagnostic requests.
 class UartLogMirror final : public Print {
 public:
-    static constexpr size_t lineSize = 192;
+    static constexpr size_t lineSize = 224;
 
     size_t write(uint8_t byte) override
     {
@@ -79,13 +82,24 @@ public:
                 memcpy(lines_[next_], partial_, used_ + 1);
                 next_ = (next_ + 1) % lineCount;
                 if (count_ < lineCount) ++count_;
+                else ++lost_;
+                if (truncated_) ++cut_;
+                truncated_ = false;
                 used_ = 0;
             }
-        } else if ((byte >= 32 || byte == 27) && used_ + 1 < lineSize) {
-            partial_[used_++] = static_cast<char>(byte);
+        } else if (byte >= 32 || byte == 27) {
+            if (used_ + 1 < lineSize) partial_[used_++] = static_cast<char>(byte);
+            else truncated_ = true;
         }
         portEXIT_CRITICAL(&mutex_);
         return 1;
+    }
+
+    void losses(uint32_t &lost, uint32_t &cut) {
+        portENTER_CRITICAL(&mutex_);
+        lost = lost_;
+        cut = cut_;
+        portEXIT_CRITICAL(&mutex_);
     }
 
     bool take(char (&line)[lineSize])
@@ -106,6 +120,8 @@ private:
     char partial_[lineSize]{};
     char lines_[lineCount][lineSize]{};
     size_t used_ = 0, next_ = 0, count_ = 0;
+    uint32_t lost_ = 0, cut_ = 0;
+    bool truncated_ = false;
 };
 
 UartLogMirror uartLog;
@@ -606,8 +622,49 @@ void sendDeviceSettings()
         writeLine(reply);
 }
 
+#ifdef HORIZON_PACKET_LINK
+// On-demand snapshot. No file I/O, PINs, user text, node IDs or wallet amounts.
+// This runs on the UI thread, not inside the UART mirror critical section.
+void diagnosticSnapshot()
+{
+    static const uint32_t run = esp_random();
+    uint32_t lost = 0, cut = 0;
+#ifdef HORIZON_PANEL_50
+    uartLog.losses(lost, cut);
+#endif
+    const auto *ui = serviceView ? serviceView->getUI() : nullptr;
+    char response[288];
+    const int size = snprintf(response, sizeof(response),
+        "HZSC/1 DIAG run=%08x t=%u panel=%s version=%s reset=%u screen=%u gap=%u radio=%u config=%u "
+        "heap=%u min=%u psram=%u lost=%u cut=%u\n",
+        (unsigned)run, (unsigned)millis(), servicePanel, serviceVersion, (unsigned)esp_reset_reason(),
+        ui ? ui->diagnosticScreen() : 255u, ui ? (unsigned)ui->diagnosticMaxGap() : 0u,
+        (unsigned)(serviceView && serviceView->radioConnected()), (unsigned)!HorizonConfig::instance().loadFailed(),
+        (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getFreePsram(),
+        (unsigned)lost, (unsigned)cut);
+    if (size > 0 && static_cast<size_t>(size) < sizeof(response)) writeLine(response);
+    if (const auto *desc = esp_app_get_description()) {
+        static constexpr char hex[] = "0123456789abcdef";
+        char digest[65]{};
+        static_assert(sizeof(desc->app_elf_sha256) == 32, "ELF fingerprint size");
+        for (size_t i = 0; i < 32; ++i) {
+            digest[i * 2] = hex[desc->app_elf_sha256[i] >> 4];
+            digest[i * 2 + 1] = hex[desc->app_elf_sha256[i] & 15];
+        }
+        snprintf(response, sizeof(response), "HZSC/1 ELF run=%08x ELF file SHA256: %s\n", (unsigned)run, digest);
+        writeLine(response);
+    }
+}
+#endif
+
 void handleCommand(void)
 {
+#ifdef HORIZON_PACKET_LINK
+    if (!strcmp(commandLine, "HZSC/1 DIAG")) {
+        diagnosticSnapshot();
+        return;
+    }
+#endif
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_PACKET_LINK)
     if (!strcmp(commandLine, "HZSC/1 LOG")) {
         sendNextLogLine();

@@ -1400,6 +1400,7 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
     ILOG_INFO("HZWP rx t=%u tag=%08x type=%u", (unsigned)millis(),
               walletTrace(packet.id), (unsigned)packet.type);
     const auto &walletConfig = HorizonConfig::instance();
+    const uint32_t processingStart = millis();
     const HzWallet::BootResult boot = HzWallet::runtime().openRadio(ownNode);
     if (boot != HzWallet::BootResult::Ready) {
         ILOG_WARN("Horizon wallet: reject packet; ledger boot state=%u", (unsigned)boot);
@@ -1452,6 +1453,10 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
     }
     ILOG_INFO("HZWP ledger t=%u tag=%08x result=%u reply=%u", (unsigned)millis(), walletTrace(packet.id),
               (unsigned)result, (unsigned)reply.send);
+    ILOG_INFO("HZLEDGER t=%u tag=%08x type=%u ms=%u change=%s", (unsigned)millis(), walletTrace(packet.id),
+              (unsigned)packet.type, (unsigned)(millis() - processingStart),
+              ledger.state().balance == previousBalance ? "none" : ledger.state().balance > previousBalance ? "credit" : "debit");
+    (void)processingStart;
     if (reply.send) {
         const uint8_t channel = payload.channel < c_max_channels ? (uint8_t)payload.channel : walletConfig.generalCh;
         if (!queueWalletPacket(reply.packet, channel))

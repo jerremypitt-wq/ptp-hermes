@@ -79,6 +79,9 @@ void HorizonUI::init(void)
 
 void HorizonUI::clearScreen(Screen s)
 {
+    transitionStart = nowMs();
+    transitionPending = true;
+    ILOG_INFO("HZUI open t=%u from=%u to=%u", (unsigned)transitionStart, (unsigned)current, (unsigned)s);
     archiveList = nullptr;
     if (current == Screen::DM_ARCHIVE && s != Screen::DM_ARCHIVE)
         archive = {};
@@ -1778,11 +1781,22 @@ void HorizonUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *te
 
 void HorizonUI::tick(void)
 {
+    // First UI pass after screen construction. Not a VSYNC or first-pixel measurement.
+    if (transitionPending) {
+        transitionPending = false;
+        const uint32_t first = nowMs();
+        ILOG_INFO("HZUI tick t=%u screen=%u elapsed=%u", (unsigned)first,
+                  (unsigned)current, (unsigned)(first - transitionStart));
+        (void)first;
+    }
     if (current == Screen::PROFILE_RESTART) return;
     if (current == Screen::DM_ARCHIVE && archiveList) pollArchive();
     uint32_t now = nowMs();
-    if (now - lastTickMs < 200)
-        return;
+    const uint32_t gap = now - lastTickMs;
+    if (gap < 200) return;
+    if (gap > maxTickGap) maxTickGap = gap;
+    if (gap >= 1000)
+        ILOG_WARN("HZUI gap t=%u screen=%u ms=%u", (unsigned)now, (unsigned)current, (unsigned)gap);
     lastTickMs = now;
 
     // скрыть тост

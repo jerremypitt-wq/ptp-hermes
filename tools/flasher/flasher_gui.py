@@ -112,11 +112,11 @@ def probe_restarted_device(port, panel, expected=None):
 
 def map_transport(manifest, port, baud, vid, info=None):
     info = info or service_device(port, vid)
-    if not request_rom_download(port, expected=info):
+    if info["panel"] != "50" and not request_rom_download(port, expected=info):
         raise ValueError("ПДА не подтвердил переход в загрузчик. Данные не записаны.")
     config = dict(manifest, panel=info["panel"], _reset_modes=("no-reset", "watchdog-reset"))
     transport = EspToolTransport(flasher, config, port, min(baud, flasher.PREFLIGHT_BAUD), vid,
-                                 keep_uart_session=vid in flasher.VID_USB_UART)
+                                 keep_uart_session=info["panel"] == "50" or vid in flasher.VID_USB_UART)
     return info, transport
 
 
@@ -125,13 +125,20 @@ def map_write_session(transport, port, expected):
     try:
         with transport.session():
             try:
+                if expected["panel"] == "50":
+                    print(f"USB-C {port} · проверка загрузчика ESP32-S3 на 115200")
+                    link = request_rom_download(port, expected=expected, keep_open=True)
+                    if not link:
+                        raise ValueError("ПДА не подтвердил переход в загрузчик.")
+                    transport.confirm_map_rom(link)
                 yield
             except (data_update.MapPatchRejected, OSError, RuntimeError, ValueError) as failure:
                 if transport.write_attempted is not False:
                     raise
                 try:
-                    transport.restart_without_write()
-                except (OSError, RuntimeError) as reset_error:
+                    if expected["panel"] != "50" or transport.can_restart():
+                        transport.restart_without_write()
+                except (OSError, RuntimeError, ValueError) as reset_error:
                     print(f"Перезапуск после отказа подготовки: {reset_error}")
                 if isinstance(failure, data_update.MapPatchRejected):
                     raise

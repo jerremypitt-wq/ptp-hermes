@@ -56,6 +56,39 @@ class EspToolTransport:
             self._loader.change_baud(baud)
             self.baud = baud
 
+    def _start_uart(self, port):
+        from esptool import detect_chip, run_stub
+
+        before = self._base[self._base.index("--before") + 1]
+        self._loader = detect_chip(port, baud=115200, connect_mode=before)
+        if self._loader.CHIP_NAME != "ESP32-S3":
+            raise ValueError(f"Вместо ESP32-S3 обнаружен {self._loader.CHIP_NAME}.")
+        self._loader = run_stub(self._loader)
+        if not self._loader.IS_STUB:
+            raise ValueError("ESP32-S3 не запустил загрузчик esptool.")
+        if self.baud != 115200:
+            self._loader.change_baud(self.baud)
+
+    def confirm_map_rom(self, link):
+        """Take ownership of the verified HZSC UART without reopening DTR/RTS."""
+        try:
+            if (self._loader is not None or self.write_attempted or not self.keep_uart_session
+                    or self.port != link.port or self.baud != 115200
+                    or self._base[self._base.index("--before") + 1] != "no-reset"):
+                raise ValueError("Порт или режим загрузчика карты не совпадает с выбранным.")
+            self._start_uart(link)
+            print("ROM ESP32-S3 и загрузчик esptool подтверждены.")
+        except (RuntimeError, OSError) as error:
+            print(f"Синхронизация ROM · {type(error).__name__} · {error}")
+            raise RuntimeError(
+                f"Загрузчик ESP32-S3 не ответил на {self.port}. Проверь USB-C и нажми RESET "
+                "для возврата в HorizonOS, если ПДА не запустился."
+            ) from error
+        finally:
+            # Once identified, session() owns the loader and its serial handle.
+            if self._loader is None:
+                link.close()
+
     def run(self, argv):
         argv = list(argv)
         if any(action in argv for action in ("write-flash", "erase-flash", "erase-region")):
@@ -63,17 +96,7 @@ class EspToolTransport:
         if not self.keep_uart_session:
             return self.flasher.run_esptool(argv)
         if self._loader is None:
-            from esptool import detect_chip, run_stub
-
-            before = self._base[self._base.index("--before") + 1]
-            self._loader = detect_chip(self.port, baud=115200, connect_mode=before)
-            if self._loader.CHIP_NAME != "ESP32-S3":
-                raise ValueError(f"Вместо ESP32-S3 обнаружен {self._loader.CHIP_NAME}.")
-            self._loader = run_stub(self._loader)
-            if not self._loader.IS_STUB:
-                raise ValueError("ESP32-S3 не запустил загрузчик esptool.")
-            if self.baud != 115200:
-                self._loader.change_baud(self.baud)
+            self._start_uart(self.port)
         # Reuse the same serial connection and baud across read/patch/write/verify.
         # Only the outer session reboots, once full verification has succeeded.
         argv[argv.index("--before") + 1] = "no-reset"

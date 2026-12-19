@@ -203,7 +203,7 @@ def verify_running_version(info, target):
                               "Обновление не подтверждено. Сохрани журнал и проверь устройство.")
 
 
-def request_rom_download(port, timeout=2.5, *, expected=None):
+def request_rom_download(port, timeout=2.5, *, expected=None, keep_open=False):
     """Ask the confirmed device to enter ESP32-S3 ROM download mode."""
 
     link = _open_usb_service_port(port)
@@ -218,10 +218,16 @@ def request_rom_download(port, timeout=2.5, *, expected=None):
             if line == b"HZSC/1 READY":
                 # Firmware flushes the acknowledgement before a 120 ms restart delay.
                 time.sleep(0.25)
+                if keep_open:
+                    # Transfer ownership only on READY. The caller must confirm ROM
+                    # on this very handle, and close it even when sync fails.
+                    retained, link = link, None
+                    return retained
                 return True
         return False
     finally:
-        link.close()
+        if link is not None:
+            link.close()
 
 
 

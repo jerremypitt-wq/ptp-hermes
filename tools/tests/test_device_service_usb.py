@@ -198,6 +198,14 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertEqual(link.writes, [b"HZSC/1 BOOT" + NL])
         self.assertTrue(link.closed)
 
+    def test_uart_rom_handoff_retains_verified_link(self):
+        with patch.dict(sys.modules, {"serial": self.module}):
+            link = device_service.request_rom_download("COM12", expected={"panel":"50"}, keep_open=True)
+        self.assertIs(link, FakeSerial.instances[-1])
+        self.assertFalse(link.closed or link.dtr or link.rts)
+        self.assertEqual(link.writes, [b"HZSC/1 INFO" + NL, b"HZSC/1 BOOT" + NL])
+        link.close()
+
     def test_apply_rank_permissions_sends_four_masks(self):
         with patch.dict(sys.modules, {"serial": self.module}):
             self.assertTrue(device_service.apply_rank_permissions("COM8", [0, 0, 3, 15], timeout=0.5))

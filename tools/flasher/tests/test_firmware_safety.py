@@ -857,26 +857,57 @@ class FirmwareSafety(unittest.TestCase):
         esp = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
                                     run_stub=Mock(return_value=chip), reset_chip=Mock())
         manifest = {"chip": "esp32s3", "fs_offset": FS_OFFSET, "fs_size": FS_SIZE}
-        with patch.object(flasher_gui, "request_rom_download", return_value=True):
-            _, transport = flasher_gui.map_transport(manifest, "COM3", 921600, flasher.VID_CH340, info)
+        chip._port.port = "COM3"
+        _, transport = flasher_gui.map_transport(manifest, "COM3", 921600, flasher.VID_CH340, info)
 
         def read(argv, esp):
             chip.change_baud.assert_not_called()
             return self.mock_esptool(argv, esp)
 
-        with patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher_gui.data_update, "validate_manifest"), \
+        with patch.object(flasher_gui, "request_rom_download", return_value=chip._port) as boot, \
+                patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher_gui.data_update, "validate_manifest"), \
                 patch.object(flasher, "run_esptool", side_effect=read), \
                 patch.object(flasher_gui, "probe_restarted_device", return_value=info) as probe:
             with self.assertRaisesRegex(flasher_gui.data_update.MapPatchRejected, "line speed"):
                 with flasher_gui.map_write_session(transport, "COM3", info):
                     flasher_gui.data_update.update_device(manifest, self.root, {"map"}, "COM3", 921600,
                                                           backup_dir=self.root, transport=transport)
+        boot.assert_called_once_with("COM3", expected=info, keep_open=True)
+        esp.detect_chip.assert_called_once_with(chip._port, baud=115200, connect_mode="no-reset")
+        chip._port.close.assert_called_once()
         self.assertEqual(len(self.calls), 1)
         self.assertIn("read-flash", self.calls[0])
         chip.change_baud.assert_called_once_with(921600)
         esp.reset_chip.assert_called_once_with(chip, "watchdog-reset")
         probe.assert_called_once_with("COM3", "50", info)
         self.assertFalse(transport.write_attempted)
+
+    def test_map_uart_sync_failure_and_wrong_chip_never_reset_or_write(self):
+        info = {"panel": "50", "node": "same"}
+        for failure in ("no_data", "wrong_chip", "no_ready"):
+            with self.subTest(failure=failure):
+                _, transport = flasher_gui.map_transport({"chip": "esp32s3"}, "COM12", 921600,
+                                                         flasher.VID_CH340, info)
+                link = Mock(port="COM12")
+                chip = Mock(CHIP_NAME="ESP32-C3", _port=link)
+                esp = types.SimpleNamespace(detect_chip=Mock(return_value=chip), run_stub=Mock(), reset_chip=Mock())
+                if failure == "no_data":
+                    esp.detect_chip.side_effect = RuntimeError("No serial data received")
+                with patch.object(flasher_gui, "request_rom_download", return_value=link if failure!="no_ready" else False), \
+                        patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher, "run_esptool") as command, \
+                        patch.object(flasher_gui, "probe_restarted_device", return_value=None) as probe:
+                    with self.assertRaisesRegex(flasher_gui.data_update.MapPatchRejected, "Запись не начата"):
+                        with flasher_gui.map_write_session(transport, "COM12", info):
+                            self.fail("no partition access before ROM sync and model check")
+                if failure == "no_ready":
+                    esp.detect_chip.assert_not_called()
+                else:
+                    link.close.assert_called_once()
+                probe.assert_called_once_with("COM12", "50", info)
+                esp.run_stub.assert_not_called()
+                esp.reset_chip.assert_not_called()
+                command.assert_not_called()
+                self.assertFalse(transport.write_attempted)
 
     def test_map_preflight_retries_on_confirmed_native_port_only(self):
         info = {"panel": "35", "node": "same"}

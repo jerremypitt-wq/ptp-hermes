@@ -142,7 +142,7 @@ def map_write_session(transport, port, expected):
                     print(f"Перезапуск после отказа подготовки: {reset_error}")
                 if isinstance(failure, data_update.MapPatchRejected):
                     raise
-                raise data_update.MapPatchRejected(f"{failure}. Запись не начата.") from failure
+                raise data_update.MapPatchRejected(f"{str(failure).rstrip('.')}. Запись не начата.") from failure
     except data_update.MapPatchRejected as error:
         # Probe only after the ROM loader has released the selected COM.
         try:

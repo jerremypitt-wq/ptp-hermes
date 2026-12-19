@@ -67,7 +67,9 @@ struct Radio {
             return HzTxResult::Queued;
         }
         assert(frame.type==HzWallet::Message::Probe && !frame.amount);
-        ++probes;return HzTxResult::Queued;
+        ++probes;
+        assert(HzWallet::flights().admit(frame,probes,tick)==HzWallet::Flights::Admission::Accepted);
+        return HzTxResult::Queued;
     }
 } radio;
 struct UI {const char *last=""; void toast(const char *text){last=text;}} screen;
@@ -122,7 +124,15 @@ int main() {
     assert(radio.probes==1 && ledger.reserved()==5);
     view.walletRecoverTick(tick+=1000);
     assert(radio.probes==1);
-    view.walletRecoverTick(tick+=28000);
+    // Delayed first radio start gets a separate response window, without a second queued copy.
+    view.walletRecoverTick(tick+=22000);
+    assert(radio.probes==1 && ledger.reserved()==5);
+    HzWallet::flights().started(1,tick);
+    view.walletRecoverTick(tick+=6000);
+    assert(view.walletRequest.aired && ledger.reserved()==5 && radio.probes==1);
+    view.walletRecoverTick(tick+=24000);
+    assert(HzWallet::flights().expired(1,tick));
+    HzWallet::flights().forget(1);
     assert(!ledger.reserved() && ledger.state().balance==500);
     assert(std::strstr(screen.last,"Нет ответа"));
     memset(radio.expected.bytes,3,sizeof(radio.expected.bytes));

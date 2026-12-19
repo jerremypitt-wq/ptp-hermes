@@ -445,8 +445,10 @@ void HorizonView::setMyInfo(uint32_t nodeNum, meshtastic_MyNodeInfo_device_id_t 
 #endif
     if (!nodeNum || nodeNum == UINT32_MAX) return;
     if (ownNode != nodeNum) {
-        if (walletRequest.peer)
+        if (walletRequest.peer) {
+            HzWallet::flights().close(walletRequest.id);
             HzWallet::runtime().cancelProbes();
+        }
         walletRequest = {};
         if (groupContacts.clear()) nodesDirty = true;
     }
@@ -1176,7 +1178,7 @@ bool HorizonView::handleTimeSync(const meshtastic_MeshPacket &p)
 }
 
 namespace {
-constexpr uint32_t kWalletProbeTimeoutMs = 30000;
+constexpr uint32_t kWalletProbeTimeoutMs = HzWallet::Flights::probeBudget;
 constexpr uint32_t kWalletProbeRetryMs = 10000;
 // Non-secret correlation hint only. Never log the body, amount, PIN or key.
 unsigned walletTrace(const HzWallet::TxId &id)
@@ -1212,6 +1214,11 @@ void HorizonView::requestWalletKey(uint32_t peer, uint8_t channel, uint32_t now)
 
 bool HorizonView::queueWalletPacket(const HzWallet::WirePacket &packet, uint8_t channel)
 {
+    if (HzWallet::flights().pending(packet)) {
+        ILOG_INFO("HZRAD coalesced t=%u tag=%08x type=%u", (unsigned)millis(),
+                  walletTrace(packet.id), (unsigned)packet.type);
+        return true; // Already owned by the reliable transport. No new send or ledger mutation.
+    }
     uint8_t bytes[HzWallet::kMaxWireBytes] = {};
     size_t used = 0;
     if (!walletPeerVerified(packet.receiver)) {
@@ -1276,7 +1283,9 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
 #endif
     const auto reserved = wallet.reserveProbe(probe.id, peer, amount, comment);
     if (reserved != HzWallet::Result::Ok) return "Не удалось зарезервировать перевод";
-    walletRequest = {probe.id, peer, amount, nowMs, nowMs, comment};
+    const uint32_t reservedAt = millis();
+    walletRequest = {probe.id, peer, amount, reservedAt, reservedAt, comment};
+    HzWallet::flights().open(probe.id, peer, reservedAt);
     // The durable reservation is active even if the first probe cannot be queued.
     accepted = true;
     if (!walletPeerVerified(peer)) {
@@ -1287,7 +1296,7 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
     }
     walletRequest.probeQueued = queueWalletPacket(probe, cfg.generalCh);
     if (!walletRequest.probeQueued) return "Радио занято. Проверка будет повторена";
-    return "Проверяем доступность получателя…";
+    return "Ожидаем отправки запроса по радио…";
 }
 
 const char *HorizonView::walletCallsign(uint32_t node) const
@@ -1398,11 +1407,21 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
     }
 
     if (packet.type == HzWallet::Message::ProbeReply || packet.type == HzWallet::Message::ProbeWithCommentReply) {
-        if (packet.economy != HzWallet::runtime().ledger().state().economy ||
-            !HzWallet::matchesProbeReply(packet, walletRequest.id, walletRequest.peer, ownNode, payload.from, walletRequest.comment[0] != 0) ||
-            millis() - walletRequest.startedMs >= kWalletProbeTimeoutMs)
+        const auto window = HzWallet::flights().probe();
+        const uint32_t nowMs = millis();
+        const char *reason = nullptr;
+        if (packet.economy != HzWallet::runtime().ledger().state().economy) reason = "economy";
+        else if (!HzWallet::matchesProbeReply(packet, walletRequest.id, walletRequest.peer, ownNode,
+                                               payload.from, walletRequest.comment[0] != 0) ||
+                 !window.matches(packet.id, payload.from)) reason = "mismatch";
+        else if (window.expired(nowMs)) reason = "late";
+        else if (!window.aired) reason = "no_tx";
+        if (reason) {
+            ILOG_WARN("HZPROBE ignored t=%u tag=%08x reason=%s", (unsigned)nowMs, walletTrace(packet.id), reason);
             return true;
+        }
         const WalletRequest request = walletRequest;
+        HzWallet::flights().close(request.id);
         walletRequest = {};
         const auto result = HzWallet::runtime().confirmProbe(request.id);
         if (result != HzWallet::Result::Ok) {
@@ -1445,10 +1464,22 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
 {
     if (walletRequest.peer) {
         const auto &cfg = HorizonConfig::instance();
-        if (!cfg.walletEnabled || nowMs - walletRequest.startedMs >= kWalletProbeTimeoutMs) {
+        const auto window = HzWallet::flights().probe();
+        const uint32_t current = millis(); // The tick timestamp may precede a just-started TX.
+        const bool active = window.matches(walletRequest.id, walletRequest.peer);
+        if (active && window.aired && !walletRequest.aired) {
+            walletRequest.aired = true;
+            ILOG_INFO("HZPROBE air t=%u tag=%08x wait=%u", (unsigned)window.since,
+                      walletTrace(walletRequest.id), (unsigned)(window.since - walletRequest.startedMs));
+            if (ui) ui->toast("Проверяем доступность получателя…");
+        }
+        if (!cfg.walletEnabled || !active || current - window.since >= kWalletProbeTimeoutMs) {
+            HzWallet::flights().close(walletRequest.id);
+            ILOG_WARN("HZPROBE timeout t=%u tag=%08x aired=%u", (unsigned)current,
+                      walletTrace(walletRequest.id), (unsigned)walletRequest.aired);
             const auto result = HzWallet::runtime().cancelProbes();
             const bool missingKey = walletRequest.waitingKey;
-            const bool sent = walletRequest.probeQueued;
+            const bool sent = walletRequest.aired;
             walletRequest = {};
             if (ui) {
                 if (result != HzWallet::Result::Ok) ui->toast("Не удалось сохранить отмену перевода");
@@ -1468,8 +1499,6 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
                     requestWalletKey(walletRequest.peer, cfg.generalCh, nowMs);
                 }
             } else {
-                if (retry && walletRequest.probeQueued)
-                    HzWallet::keyAnnouncement().request(cfg.generalCh);
                 walletRequest.lastProbeMs = nowMs;
                 HzWallet::WirePacket probe{};
                 probe.type = walletRequest.comment[0] ? HzWallet::Message::ProbeWithComment : HzWallet::Message::Probe;
@@ -1477,7 +1506,10 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
                 probe.sender = ownNode;
                 probe.receiver = walletRequest.peer;
                 probe.economy = HzWallet::runtime().ledger().state().economy;
-                if (queueWalletPacket(probe, cfg.generalCh)) walletRequest.probeQueued = true;
+                if (!HzWallet::flights().pending(probe)) {
+                    if (retry && walletRequest.aired) HzWallet::keyAnnouncement().request(cfg.generalCh);
+                    if (queueWalletPacket(probe, cfg.generalCh)) walletRequest.probeQueued = true;
+                }
             }
         }
     }
@@ -1491,7 +1523,7 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
             [this, retryNow](const HzWallet::WirePacket &p) {
                 if (p.type == HzWallet::Message::Prepare && HzWallet::queuePressure().defer(retryNow))
                     return false;
-                return walletRetryWindow.due(p, retryNow);
+                return walletRetryWindow.due(p, retryNow) && !HzWallet::flights().pending(p);
             })) return;
     if (!queueWalletPacket(packet, HorizonConfig::instance().generalCh))
         ILOG_WARN("Horizon wallet: retry not queued");

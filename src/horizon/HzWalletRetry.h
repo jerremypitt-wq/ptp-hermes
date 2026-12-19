@@ -1,5 +1,6 @@
 #pragma once
 #include "horizon/HzWalletWire.h"
+#include "horizon/HzWalletFlight.h"
 
 namespace HzWallet {
 // DeviceUI processes QueueStatus and view callbacks on its event loop.

@@ -439,6 +439,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
         uint32_t lastProbeMs = 0;
         HzWallet::Comment comment{};
         bool probeQueued = false;
+        bool aired = false;
         bool waitingKey = false;
         uint32_t lastKeyCheckMs = 0;
     } walletRequest;

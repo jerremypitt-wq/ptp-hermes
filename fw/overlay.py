@@ -227,6 +227,83 @@ TX_DRIVER_PATCHES = (
                       (unsigned)(txQueue.getMaxLen() - txQueue.getFree()));''', 1),
 )
 
+# 19-05..09. Only locally originated, PKI-addressed HZWP frames participate
+# in the application flight table. Leave forwarded traffic and ACK proofs alone.
+RELIABLE_SHA256 = "a9d073bf64231922178b95dc01943ae1498ad253e90436bee8327f3d019fcd1e"
+RELIABLE_PATCHES = (
+    (b'#include "ReliableRouter.h"', b'''#include "ReliableRouter.h"
+#include "horizon/HzWalletFlight.h"
+#include "horizon/HzDossierIdentity.h"''', 1),
+    (b'    const GlobalPacketId key(p);\n    const bool retransmitting = p->want_ack;', b'''    const GlobalPacketId key(p);
+    const bool retransmitting = p->want_ack;
+    if (isFromUs(p) && p->which_payload_variant == meshtastic_MeshPacket_decoded_tag) {
+        const auto &body = p->decoded.payload;
+        if (isBroadcast(p->to) && p->decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP &&
+            body.size >= HzDossierIdentity::kPrefixSize &&
+            !memcmp(body.bytes, HzDossierIdentity::kPrefix, HzDossierIdentity::kPrefixSize))
+            p->priority = meshtastic_MeshPacket_Priority_BACKGROUND;
+        if (p->want_ack && p->id && p->pki_encrypted && !isBroadcast(p->to) &&
+            p->decoded.portnum == meshtastic_PortNum_PRIVATE_APP) {
+            HzWallet::WirePacket frame{};
+            if (HzWallet::decodeWire(body.bytes, body.size, frame) &&
+                frame.receiver == p->to && frame.sender == getFrom(p)) {
+                auto decision = HzWallet::flights().admit(frame, p->id, Time::getMillis());
+                if (decision != HzWallet::Flights::Admission::Accepted) {
+                    LOG_WARN("HZRAD skip packet=%08x reason=%u", (unsigned)p->id, (unsigned)decision);
+                    packetPool.release(p);
+                    return ERRNO_UNKNOWN;
+                }
+                // Same FIFO class as user text. Transport ACKs remain higher.
+                p->priority = HzWallet::Flights::finishing(frame.type)
+                    ? meshtastic_MeshPacket_Priority_HIGH : meshtastic_MeshPacket_Priority_RELIABLE;
+            }
+        }
+    }''', 1),
+    (b'            startRetransmission(copy, totalAttempts);', b'''            startRetransmission(copy, totalAttempts);
+        } else if (isFromUs(p) && HzWallet::flights().forget(p->id)) {
+            // No reliable copy: fail admission, never degrade a wallet packet to best effort.
+            packetPool.release(p);
+            return ERRNO_UNKNOWN;''', 1),
+)
+NEXT_HOP_SHA256 = "e108d83d93e31dcd7c52dfdfdba5dd5ef8f45fa7b6b1fd2d99593a797012327d"
+NEXT_HOP_PATCHES = (
+    (b'#include "NextHopRouter.h"', b'''#include "NextHopRouter.h"
+#include "horizon/HzWalletFlight.h"''', 1),
+    (b'        auto numErased = pending.erase(key);', b'''        if (isFromUs(p)) HzWallet::flights().forget(p->id);
+        auto numErased = pending.erase(key);''', 1),
+    (b'            if (p.numRetransmissions == 0) {', b'''            HzWallet::Flights::Decision hz{};
+            if (isFromUs(p.packet)) {
+                const bool queued = findInTxQueue(getFrom(p.packet), p.packet->id);
+                hz = HzWallet::flights().due(p.packet->id, now, queued,
+                        queued ? 0 : iface->getRetransmissionMsec(p.packet),
+                        p.initialNumRetransmissions, p.numRetransmissions);
+            }
+            if (hz.action == HzWallet::Flights::Action::Retire) {
+                LOG_WARN("HZRAD retired packet=%08x stale_or_local_drop", (unsigned)p.packet->id);
+                cancelSending(getFrom(p.packet), p.packet->id);
+                stopRetransmission(it->first);
+                stillValid = false;
+            } else if (hz.action == HzWallet::Flights::Action::Wait) {
+                p.nextTxMsec = now + hz.delay;
+            } else if (p.numRetransmissions == 0) {''', 1),
+)
+PREVIOUS_TX_DRIVER_PATCHES = TX_DRIVER_PATCHES
+TX_DRIVER_PATCHES += (
+    (b'#include "RadioLibInterface.h"', b'''#include "RadioLibInterface.h"
+#include "horizon/HzWalletFlight.h"''', 1),
+    (b'    if (disabled || !config.lora.tx_enabled) {\n        LOG_WARN("Drop Tx packet: LoRa Tx disabled");',
+     b'''    if (isFromUs(txp) && HzWallet::flights().expired(txp->id, Time::getMillis())) {
+        LOG_INFO("HZRAD stale probe packet=%08x", (unsigned)txp->id);
+        RadioTxHooks::packetReleased(this, txp);
+        packetPool.release(txp);
+        return false;
+    }
+    if (disabled || !config.lora.tx_enabled) {
+        LOG_WARN("Drop Tx packet: LoRa Tx disabled");''', 1),
+    (b'            printPacket("Started Tx", txp);', b'''            if (isFromUs(txp)) HzWallet::flights().started(txp->id, lastTxStart);
+            printPacket("Started Tx", txp);''', 1),
+)
+
 # 10-55. Preserve Russian letters, not arbitrary 8-bit data, isolated
 # continuation bytes or control sequences. Never read past a truncated line.
 LOG_DRIVER_SHA256 = "69400bb266060f1e4108f1490109bdcfd9ac778f8f503dfb23679c4304b8ff4d"
@@ -1477,8 +1554,11 @@ def main():
                   if os.path.exists(buzz_cpp) else [])
 
     stability_items = [
-        prepare_managed(path, digest, patches, revert=args.revert)
+        prepare_managed(path, digest, patches, revert=args.revert,
+                        previous=(PREVIOUS_TX_DRIVER_PATCHES,) if patches is TX_DRIVER_PATCHES else ())
         for relative, digest, patches in (
+            ("src/mesh/ReliableRouter.cpp", RELIABLE_SHA256, RELIABLE_PATCHES),
+            ("src/mesh/NextHopRouter.cpp", NEXT_HOP_SHA256, NEXT_HOP_PATCHES),
             ("src/mesh/RadioLibInterface.cpp", TX_DRIVER_SHA256, TX_DRIVER_PATCHES),
             ("src/RedirectablePrint.cpp", LOG_DRIVER_SHA256, LOG_DRIVER_PATCHES),
         )

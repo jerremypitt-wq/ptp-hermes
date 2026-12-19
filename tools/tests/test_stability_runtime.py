@@ -140,6 +140,76 @@ int main() {
         fixture = (ROOT / 'tools/tests/fixtures/wallet/key_exchange.cpp').read_text(encoding="utf-8")
         exercise(fixture.replace('// @REQUEST@', request).replace('// @CALLBACKS@', callbacks))
 
+    def test_tx_flights(self):
+        exercise(r'''
+#include "horizon/HzWalletFlight.h"
+#include <cassert>
+using namespace HzWallet;
+int main() {
+    Flights f;
+    WirePacket p{};
+    p.type=Message::Receipt; p.id.bytes[0]=1; p.receiver=22;
+    using A=Flights::Action;
+    using R=Flights::Admission;
+    assert(Flights::finishing(p.type) && !Flights::finishing(Message::Prepare));
+    assert(f.admit(p,1,1788000)==R::Accepted);
+    assert(f.pending(p) && f.admit(p,2,1788001)==R::Duplicate);
+    // Same low byte or peer is not enough to suppress another transaction.
+    p.id.bytes[15]=1;
+    assert(!f.pending(p));
+    p.id.bytes[15]=0;
+    uint8_t left=4;
+    for (auto t : {1811u,1828u,1836u,1845u,1853u})
+        assert(f.due(1,t*1000,true,8000,4,left).action==A::Wait && left==4);
+    // Eviction, followed by a failed re-enqueue, costs no air attempts.
+    for(int n=0; n<2; ++n) {
+        assert(f.due(1,1854000+n,false,8000,4,left).action==A::Normal);
+        assert(left==5); --left;
+    }
+    f.started(1,1862000);
+    auto d=f.due(1,1863000,false,8000,4,left);
+    assert(d.action==A::Wait && d.delay==7000);
+    assert(f.due(1,1870000,false,8000,4,left).action==A::Normal && left==4);
+    for(int i=1;i<=4;i++) {
+        --left;
+        assert(f.due(1,1870000+i*10000,true,8000,4,left).action==A::Wait);
+        f.started(1,1870000+i*10000);
+        assert(f.due(1,1878000+i*10000,false,8000,4,left).action==A::Normal && left==4-i);
+    }
+    assert(f.forget(1) && !f.pending(p));
+    p.type=Message::Commit;
+    assert(f.admit(p,2,0)==R::Accepted);
+    p.type=Message::StatusQuery;
+    assert(f.pending(p));
+    for(int i=0;i<2;i++) assert(f.due(2,1,false,1,4,left).action==A::Normal);
+    assert(f.due(2,1,false,1,4,left).action==A::Retire);
+    assert(f.forget(2));
+    p.type=Message::ProbeWithComment;
+    uint32_t t=UINT32_MAX-20000;
+    f.open(p.id,p.receiver,t);
+    assert(f.admit(p,3,t)==R::Accepted);
+    assert(f.expired(3,t+30000));
+    assert(f.due(3,t+30000,true,8000,4,left).action==A::Retire);
+    f.forget(3);
+    f.open(p.id,p.receiver,t);
+    assert(f.admit(p,4,t)==R::Accepted);
+    f.started(4,t+29000);
+    f.started(4,t+31000);
+    assert(!f.expired(4,t+58999) && f.expired(4,t+59000));
+    f.close(p.id);
+    assert(f.expired(4,t+31001) && f.admit(p,5,t+31001)==R::Expired);
+    f.forget(4);
+    p.type=Message::FinalAck;
+    for(uint8_t i=1;i<=16;++i) {
+        p.id.bytes[0]=i;
+        assert(f.admit(p,i,t)==R::Accepted);
+    }
+    p.id.bytes[0]=17;
+    assert(f.admit(p,17,t)==R::Full);
+    assert(f.forget(1) && f.admit(p,17,t)==R::Accepted);
+}
+''')
+
     def test_wallet(self):
         exercise((ROOT / "tools/tests/fixtures/wallet/stress.cpp").read_text())
 

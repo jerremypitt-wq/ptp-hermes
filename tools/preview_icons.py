@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Предпросмотр векторных значков ПТК «Гермес» (src/germes/GermesIcon.cpp).
+"""Предпросмотр векторных значков ПТК «Горизонт» (src/horizon/HorizonIcon.cpp).
 
 Значки рисуются кодом, поэтому единственный честный способ их проверить -
-прогнать тот же код на хосте. Скрипт собирает GermesIcon.cpp с
--DGERMES_ICON_HOST_TOOL (там экспортируется germanesIconRasterDump - дамп
+прогнать тот же код на хосте. Скрипт собирает HorizonIcon.cpp с
+-DHORIZON_ICON_HOST_TOOL (там экспортируется germanesIconRasterDump - дамп
 маски в память), печатает маски и складывает контактный лист в PNG.
 
 Использование:
@@ -19,7 +19,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "src/germes/GermesIcon.cpp")
+SRC = os.path.join(ROOT, "src/horizon/HorizonIcon.cpp")
 DEPS = os.path.join(ROOT, ".checkdeps")
 
 NAMES = [
@@ -32,14 +32,14 @@ MAIN = r"""
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
-bool germesIconRasterDump(unsigned char id, unsigned char *buf, int size);
+bool horizonIconRasterDump(unsigned char id, unsigned char *buf, int size);
 int main(int argc, char **argv)
 {
     int size = argc > 1 ? atoi(argv[1]) : 48;
     int count = argc > 2 ? atoi(argv[2]) : 15;
     std::vector<unsigned char> buf((size_t)size * size);
     for (int i = 0; i < count; i++) {
-        if (!germesIconRasterDump((unsigned char)i, buf.data(), size))
+        if (!horizonIconRasterDump((unsigned char)i, buf.data(), size))
             return 2;
         printf("ICON %d %d\n", i, size);
         fwrite(buf.data(), 1, buf.size(), stdout);
@@ -58,8 +58,8 @@ def build(tmp):
         f.write(MAIN)
     exe = os.path.join(tmp, "dump")
     cmd = [
-        cxx, "-std=c++17", "-O1", "-DGERMES_UI=1", "-DGERMES_PANEL_70=1",
-        "-DGERMES_ICON_HOST_TOOL=1", "-ffunction-sections", "-fdata-sections",
+        cxx, "-std=c++17", "-O1", "-DHORIZON_UI=1", "-DHORIZON_PANEL_70=1",
+        "-DHORIZON_ICON_HOST_TOOL=1", "-ffunction-sections", "-fdata-sections",
         f"-I{DEPS}/stubs", f"-I{ROOT}", f"-I{ROOT}/src", f"-I{DEPS}/lvgl",
         f"-I{DEPS}/device-ui/include", f"-I{DEPS}/device-ui/include/graphics",
         main, SRC, "-Wl,--gc-sections", "-o", exe,

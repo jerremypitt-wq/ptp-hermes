@@ -19,7 +19,7 @@ except ImportError:
     LittleFS = UserContext = LittleFSError = lfs = None
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "src/germes/HzPeerJournal.cpp"
+SOURCE = ROOT / "src/horizon/HzPeerJournal.cpp"
 BRIDGE = ROOT / "tools/tests/fixtures/peer_journal/littlefs_bridge.cpp"
 READ = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_uint8, ctypes.POINTER(ctypes.c_uint8),
                         ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t))

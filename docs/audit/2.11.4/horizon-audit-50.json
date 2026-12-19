@@ -1,0 +1,8 @@
+{
+  "elf_bytes": 46880656,
+  "app_bin_bytes": 2763024,
+  "excluded_module_constructors_found": [],
+  "note": "ELF includes debug info; app_bin_bytes is not RAM use. No hardware test.",
+  "elf_file": "firmware-elecrow-adv-50-horizon-2.8.1.8e6a88d.elf",
+  "app_bin_file": "firmware-elecrow-adv-50-horizon-2.8.1.8e6a88d.bin"
+}

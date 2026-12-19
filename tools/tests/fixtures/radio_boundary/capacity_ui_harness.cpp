@@ -1,11 +1,11 @@
-// Извлечённые методы настоящего GermesUI с doubles, без LVGL/экрана.
+// Извлечённые методы настоящего HorizonUI с doubles, без LVGL/экрана.
 #include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <string>
 
 static bool asleep = false;
-static bool germesPanelAsleep() { return asleep; }
+static bool horizonPanelAsleep() { return asleep; }
 // Текст и создание меток моделируются без проверки реальной геометрии LVGL.
 struct FakeObject { std::string text; bool hidden = false; };
 static FakeObject labels[8];
@@ -21,17 +21,17 @@ static void lv_obj_set_style_text_color(FakeObject *, uint32_t, int) {}
 static int lv_pct(int value) { return value; }
 static uint32_t gmColor(uint32_t color) { return color; }
 constexpr int LV_LABEL_LONG_WRAP = 0, LV_PART_MAIN = 0, LV_OBJ_FLAG_HIDDEN = 1;
-struct GermesPalette { uint32_t danger = 1, dangerFg = 3, textDim = 2; };
-struct GermesTheme {
+struct HorizonPalette { uint32_t danger = 1, dangerFg = 3, textDim = 2; };
+struct HorizonTheme {
     static int fontSmall() { return 0; }
-    static const GermesPalette &current() { static GermesPalette palette; return palette; }
+    static const HorizonPalette &current() { static HorizonPalette palette; return palette; }
 };
 using lv_obj_t = FakeObject;
 
-struct GermesConfig {
+struct HorizonConfig {
     bool failed=false;
     bool saveFailed() const {return failed;}
-    static GermesConfig &instance(){static GermesConfig c;return c;}
+    static HorizonConfig &instance(){static HorizonConfig c;return c;}
 };
 struct FakeView {
     bool historyFailed = false, incomplete=false;
@@ -47,7 +47,7 @@ struct FakeView {
     void pokeNodesDirty() { nodesDirty = true; }
 };
 
-class GermesUI {
+class HorizonUI {
   public:
     enum class Screen { BOOT, MENU, LOCK, TOOL_DETECTOR, TOOL_SCAN, TOOL_ROUTE, TOOL_STATS, TOOL_LOG };
     FakeView *view;
@@ -60,7 +60,7 @@ class GermesUI {
     const char *toastText = nullptr;
     FakeObject detectorList, toastObject;
     FakeObject *detList = &detectorList, *toastBtn = nullptr;
-    explicit GermesUI(FakeView *v) : view(v) {}
+    explicit HorizonUI(FakeView *v) : view(v) {}
     uint32_t nowMs() const { return now; }
     bool fingerDown() const { return finger; }
     void toast(const char *text) { ++toastCount; toastText = text; toastBtn = &toastObject; toastBtn->hidden = false; }
@@ -83,7 +83,7 @@ class GermesUI {
 int main()
 {
     FakeView view;
-    GermesUI ui(&view);
+    HorizonUI ui(&view);
     ui.maybeShowNodeCapacityNotice();
     assert(ui.toastCount == 0 && !ui.nodeCapacityNoticeShown);
     FakeObject parent;
@@ -95,10 +95,10 @@ int main()
     assert(labelCount == 1 && labels[0].text == "Список узлов экрана был заполнен. Некоторые узлы могли не добавиться.");
     ui.maybeShowNodeCapacityNotice();
     assert(ui.toastCount == 0 && !ui.nodeCapacityNoticeShown);
-    ui.current = GermesUI::Screen::LOCK;
+    ui.current = HorizonUI::Screen::LOCK;
     ui.maybeShowNodeCapacityNotice();
     assert(ui.toastCount == 0 && !ui.nodeCapacityNoticeShown);
-    ui.current = GermesUI::Screen::MENU; asleep = true;
+    ui.current = HorizonUI::Screen::MENU; asleep = true;
     ui.maybeShowNodeCapacityNotice();
     assert(ui.toastCount == 0 && !ui.nodeCapacityNoticeShown);
     asleep = false;
@@ -109,7 +109,7 @@ int main()
     assert(ui.toastCount == 1);
 
     FakeView radioFull; radioFull.radioBlocked = true;
-    GermesUI radioUi(&radioFull); radioUi.current = GermesUI::Screen::MENU;
+    HorizonUI radioUi(&radioFull); radioUi.current = HorizonUI::Screen::MENU;
     labelCount = 0;
     radioUi.addNodeStorageNotices(&parent);
     assert(labelCount == 1 && labels[0].text == "Радио не добавило узел: база полна или мало памяти.");
@@ -132,13 +132,13 @@ int main()
     // Одновременные сбои после запуска: сначала запись радио, затем кэш.
     // Заставка, PIN, сон и занятый тост откладывают оба предупреждения.
     FakeView faults; faults.blocked = true; faults.radioFailed = true;
-    GermesUI queued(&faults);
+    HorizonUI queued(&faults);
     queued.maybeShowRadioSaveNotice();
     assert(queued.toastCount == 0);
-    queued.current = GermesUI::Screen::LOCK;
+    queued.current = HorizonUI::Screen::LOCK;
     queued.maybeShowRadioSaveNotice();
     assert(queued.toastCount == 0);
-    queued.current = GermesUI::Screen::MENU; asleep = true;
+    queued.current = HorizonUI::Screen::MENU; asleep = true;
     queued.maybeShowRadioSaveNotice();
     assert(queued.toastCount == 0);
     asleep = false;
@@ -159,11 +159,11 @@ int main()
     assert(queued.toastCount == 2); // ошибка остаётся липкой, тост один раз
 
     FakeView history; history.historyFailed = true;
-    GermesUI h(&history);
+    HorizonUI h(&history);
     h.maybeShowHistorySaveNotice(); assert(h.toastCount == 0);
-    h.current = GermesUI::Screen::LOCK;
+    h.current = HorizonUI::Screen::LOCK;
     h.maybeShowHistorySaveNotice(); assert(h.toastCount == 0);
-    h.current = GermesUI::Screen::MENU; asleep = true;
+    h.current = HorizonUI::Screen::MENU; asleep = true;
     h.maybeShowHistorySaveNotice(); assert(h.toastCount == 0);
     asleep = false; h.toast("busy");
     h.maybeShowHistorySaveNotice(); assert(!h.historySaveNoticeShown);
@@ -175,12 +175,12 @@ int main()
     assert(h.toastCount == 2);
 
     FakeView archive;archive.incomplete=true;
-    GermesUI a(&archive);
+    HorizonUI a(&archive);
     a.maybeShowDmCacheNotice();assert(!a.toastCount);
-    a.current=GermesUI::Screen::LOCK;a.maybeShowDmCacheNotice();assert(!a.toastCount);
-    a.current=GermesUI::Screen::MENU;asleep=true;
+    a.current=HorizonUI::Screen::LOCK;a.maybeShowDmCacheNotice();assert(!a.toastCount);
+    a.current=HorizonUI::Screen::MENU;asleep=true;
     a.maybeShowDmCacheNotice();assert(!a.toastCount);asleep=false;
-    GermesConfig::instance().failed=true;
+    HorizonConfig::instance().failed=true;
     a.maybeShowConfigSaveNotice();assert(a.toastCount==1 && a.configSaveNoticeShown);
     a.maybeShowDmCacheNotice();assert(a.toastCount==1 && !a.dmCacheNoticeShown);
     a.toastBtn->hidden=true;a.maybeShowDmCacheNotice();
@@ -189,7 +189,7 @@ int main()
     assert(a.toastCount==2);
 
     // Полное хранилище возникло в детекторе до окончания троттлинга.
-    ui.current = GermesUI::Screen::TOOL_DETECTOR;
+    ui.current = HorizonUI::Screen::TOOL_DETECTOR;
     view.nodesDirty = true; view.toolsDirty = true; ui.now = 1000;
     ui.refreshTools();
     assert(ui.refreshCount == 0 && view.nodesDirty && !view.toolsDirty);

@@ -1,11 +1,11 @@
-// Настоящий GermesStore и Meshtastic-адаптер на host; две настоящие
+// Настоящий HorizonStore и Meshtastic-адаптер на host; две настоящие
 // реализации NodeStore проверяются в pinned matrix. FS, LogMessage и
 // ViewController — doubles. Это НЕ проверка флеша, радио или шифрования.
 #include "PortduinoFS.h"
-#include "germes/GermesStore.h"
-#include "germes/GermesMeshtasticRadio.h"
-#include "germes/GermesMeshtasticRx.h"
-#include "germes/GermesGroupContacts.h"
+#include "horizon/HorizonStore.h"
+#include "horizon/HorizonMeshtasticRadio.h"
+#include "horizon/HorizonMeshtasticRx.h"
+#include "horizon/HorizonGroupContacts.h"
 #include "util/ILog.h"
 #include <algorithm>
 #include <cassert>
@@ -15,7 +15,7 @@
 #include <string>
 
 fs::FS PortduinoFS;
-constexpr const char *kMessages = "/germes.msg";
+constexpr const char *kMessages = "/horizon.msg";
 constexpr size_t messagePayloadSize = 233;
 constexpr const char *kDossierBeaconPrefix = "GM:DOSSIER:";
 constexpr size_t kDossierBeaconPrefixLen = sizeof("GM:DOSSIER:") - 1;
@@ -40,34 +40,34 @@ struct LogMessage {
     time_t time = 0;
     uint8_t bytes[messagePayloadSize]{};
 };
-struct GermesConfig {
+struct HorizonConfig {
     uint32_t dmsClearedAt = 0;
-    static GermesConfig &instance() { static GermesConfig value; return value; }
+    static HorizonConfig &instance() { static HorizonConfig value; return value; }
 };
 class MeshtasticView {
   public:
     bool restored = false;
     void notifyMessagesRestored() { restored = true; }
 };
-struct GermesSound {
+struct HorizonSound {
     enum Tone { DIRECT, MESSAGE };
     unsigned plays = 0;
     Tone last = MESSAGE;
-    static GermesSound &instance() { static GermesSound sound; return sound; }
+    static HorizonSound &instance() { static HorizonSound sound; return sound; }
     void play(Tone tone) { ++plays; last = tone; }
 };
-struct GermesUI {
+struct HorizonUI {
     unsigned messages = 0;
     void onMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t) { ++messages; }
 };
 // Настоящие методы вида вставляются ниже; контроллер, ОС и UI остаются doubles.
-class GermesView : public MeshtasticView, public IHzRadioRx {
+class HorizonView : public MeshtasticView, public IHzRadioRx {
   public:
-    GermesStore store;
-    GermesGroupContacts groupContacts;
+    HorizonStore store;
+    HorizonGroupContacts groupContacts;
     IHzNodeWriter *nodeWriter = nullptr;
     const IHzNodeSource *nodeSource = nullptr;
-    GermesUI *ui = nullptr;
+    HorizonUI *ui = nullptr;
     uint32_t ownNode = 1, curtime = 10000, now = 2000200;
     bool msgsDirty = false, nodesDirty = false, nodeAdmissionBlocked_ = false;
     bool findNode(uint32_t id, HzNodeInfo &out) const { return nodeSource && nodeSource->findNode(id, out); }
@@ -165,16 +165,16 @@ static LogMessage restored(uint32_t from, uint32_t to, uint32_t timestamp, const
 static void testFullThenIncomingMessage()
 {
     PortduinoFS.reset();
-    GermesConfig::instance().dmsClearedAt = 0;
+    HorizonConfig::instance().dmsClearedAt = 0;
     RecordingController adapter;
     fill(adapter);
-    GermesView view;
+    HorizonView view;
     view.store.setMyNode(1);
     view.nodeWriter = &adapter;
     view.nodeSource = &adapter;
-    GermesUI ui;
+    HorizonUI ui;
     view.ui = &ui;
-    const unsigned soundsBefore = GermesSound::instance().plays;
+    const unsigned soundsBefore = HorizonSound::instance().plays;
 
     // Имитируем порядок двух вызовов контроллера: настоящая RX-конверсия
     // nodeinfo, затем реальный callback текста. Сам транспорт не запускаем.
@@ -187,23 +187,23 @@ static void testFullThenIncomingMessage()
     assert(!adapter.findNode(1001, node));
     uint32_t timestamp = 0;
     view.newMessage(1001, 1, 1, "message from late peer", timestamp);
-    const GermesConvo *chat = view.store.findDmConvo(1001);
+    const HorizonConvo *chat = view.store.findDmConvo(1001);
     assert(chat && !chat->messages.empty() && chat->messages.back().text == "message from late peer");
     assert(!chat->messages.back().outgoing && localLogContains(1001, 1));
     assert(timestamp == view.now && view.msgsDirty && ui.messages == 1);
-    assert(GermesSound::instance().plays == soundsBefore + 1 && GermesSound::instance().last == GermesSound::DIRECT);
+    assert(HorizonSound::instance().plays == soundsBefore + 1 && HorizonSound::instance().last == HorizonSound::DIRECT);
     assertBlocked(adapter, 1, 1001); // отсутствующая nodeinfo не удаляет старые записи
 }
 
 static void testMoreThanTwentyAndReload()
 {
     PortduinoFS.reset();
-    GermesStore live;
+    HorizonStore live;
     live.setMyNode(1);
     for (uint32_t peer = 2; peer < 32; ++peer)
         live.addMessage(1, peer, 1, 2000000 + peer, "private history", false);
     live.addMessage(9, UINT32_MAX, 0, 2000100, "channel history", false);
-    assert(live.dmList().size() == GermesStore::kMaxDmConvos && !live.findDmConvo(2));
+    assert(live.dmList().size() == HorizonStore::kMaxDmConvos && !live.findDmConvo(2));
     assert(localLogContains(1, 2)); // в RAM уже нет, в собственном журнале есть
     const std::string before = *PortduinoFS.files[kMessages];
 
@@ -212,12 +212,12 @@ static void testMoreThanTwentyAndReload()
     assertBlocked(adapter);
     assert(adapter.sendDirectText(2, {1, 3, 0, 0}, "before reload") == HzTxResult::Unknown && adapter.usePkc);
 
-    // Новый GermesStore/адаптер моделируют перезагрузку; NodeStore сам не
+    // Новый HorizonStore/адаптер моделируют перезагрузку; NodeStore сам не
     // сохраняется, и в этом сценарии nodeinfo всех 250 узлов пришли заново.
-    GermesStore reloaded;
+    HorizonStore reloaded;
     reloaded.setMyNode(1);
     reloaded.loadMessages();
-    assert(reloaded.dmList().size() == GermesStore::kMaxDmConvos && !reloaded.findDmConvo(2));
+    assert(reloaded.dmList().size() == HorizonStore::kMaxDmConvos && !reloaded.findDmConvo(2));
     assert(*PortduinoFS.files[kMessages] == before && localLogContains(1, 2));
     RecordingController afterReboot;
     fill(afterReboot);
@@ -233,7 +233,7 @@ static void testMoreThanTwentyAndReload()
 static void testHistoryCompactionDoesNotOpenEviction()
 {
     PortduinoFS.reset();
-    GermesStore live;
+    HorizonStore live;
     live.setMyNode(1);
     const std::string longText(230, 'x');
     for (uint32_t peer = 2; peer < 32; ++peer) {
@@ -241,7 +241,7 @@ static void testHistoryCompactionDoesNotOpenEviction()
             live.addMessage(1, peer, 1, 2000000 + peer * 20 + n, longText.c_str(), false);
     }
     assert(PortduinoFS.files[kMessages]->size() > 96 * 1024 && localLogContains(1, 2));
-    GermesStore reloaded;
+    HorizonStore reloaded;
     reloaded.setMyNode(1);
     reloaded.loadMessages(); // чтение не сокращает дисковый архив
     assert(!reloaded.findDmConvo(2));
@@ -253,7 +253,7 @@ static void testHistoryCompactionDoesNotOpenEviction()
 static void testLateOwnId()
 {
     PortduinoFS.reset();
-    GermesStore store;
+    HorizonStore store;
     store.addMessage(1, 2, 1, 2000000, "sent before own ID known", false);
     assert(store.findDmConvo(1) && !store.findDmConvo(2));
     RecordingController adapter;
@@ -271,15 +271,15 @@ static void testLateOwnId()
 static void testSimulatedControllerRestoreAndClears()
 {
     PortduinoFS.reset();
-    GermesConfig::instance().dmsClearedAt = 0;
-    GermesView view;
+    HorizonConfig::instance().dmsClearedAt = 0;
+    HorizonView view;
     view.store.setMyNode(1);
     RecordingController adapter;
     fill(adapter);
     assertBlocked(adapter); // nodeinfo раньше восстановления журнала
     // Имитируем окончание реплея без записей (в том числе возможный сбой
     // LogRotate): один notify не превращает отсутствие сообщений в доказательство.
-    GermesView incomplete;
+    HorizonView incomplete;
     incomplete.notifyMessagesRestored();
     assert(incomplete.restored && incomplete.msgsDirty && !incomplete.store.findDmConvo(2));
     assertBlocked(adapter, 1, 1005);
@@ -289,12 +289,12 @@ static void testSimulatedControllerRestoreAndClears()
     view.notifyMessagesRestored();
     assert(view.restored && view.msgsDirty);
     assertBlocked(adapter, 1, 1001); // само уведомление не подтверждает полноту
-    GermesConvo &single = view.store.dmConvo(2);
+    HorizonConvo &single = view.store.dmConvo(2);
     view.store.clearConvo(single);
     assert(view.store.findDmConvo(2) && view.store.findDmConvo(2)->messages.empty());
     assertBlocked(adapter, 1, 1006); // очистка одного диалога не снимает защиту кэша
 
-    GermesConfig::instance().dmsClearedAt = 2000001; // как после очистки личек UI
+    HorizonConfig::instance().dmsClearedAt = 2000001; // как после очистки личек UI
     view.store.clearAllDms();
     assert(!view.store.findDmConvo(2));
     view.restoreMessage(restored(2, 1, 2000001, "old")); // настоящая отсечка restoreMessage
@@ -321,7 +321,7 @@ static void testSimulatedControllerRestoreAndClears()
 static void testStorageErrorsStayClosed()
 {
     PortduinoFS.reset();
-    GermesStore first;
+    HorizonStore first;
     first.setMyNode(1);
     first.addMessage(1, 2, 1, 2000000, "saved", false);
     const std::string complete = *PortduinoFS.files[kMessages];
@@ -330,7 +330,7 @@ static void testStorageErrorsStayClosed()
     // Ошибка открытия неотличима для существующего загрузчика от отсутствия
     // файла: пустой RAM-каталог не разрешает вытеснение.
     PortduinoFS.failOpenReads.insert(kMessages);
-    GermesStore openError;
+    HorizonStore openError;
     openError.setMyNode(1); openError.loadMessages();
     assert(!openError.findDmConvo(2) && *PortduinoFS.files[kMessages] == complete);
     RecordingController unavailable;
@@ -340,18 +340,18 @@ static void testStorageErrorsStayClosed()
 
     // Очистка в памяти с отказом записи может оставить старый журнал на
     // диске. Защита не выводит «нет диалога» из пустого RAM-каталога.
-    PortduinoFS.failOpenWrites.insert("/germes.msg.tmp");
+    PortduinoFS.failOpenWrites.insert("/horizon.msg.tmp");
     assert(!first.clearAllDms());
     assert(first.findDmConvo(2) && *PortduinoFS.files[kMessages] == complete);
     PortduinoFS.failOpenWrites.clear();
-    GermesStore returned;
+    HorizonStore returned;
     returned.setMyNode(1); returned.loadMessages();
     assert(returned.findDmConvo(2));
     assertBlocked(unavailable, 1, 1001);
 
     // Короткое чтение не должно переписывать оригинал.
     PortduinoFS.failReadAfter[kMessages] = 4;
-    GermesStore shortRead;
+    HorizonStore shortRead;
     shortRead.setMyNode(1); shortRead.loadMessages();
     assert(!shortRead.findDmConvo(2));
     assert(shortRead.messageSaveFailed() && *PortduinoFS.files[kMessages] == complete);
@@ -361,11 +361,11 @@ static void testStorageErrorsStayClosed()
     // перезагрузки его может не быть. Защита не зависит от успеха записи.
     PortduinoFS.reset();
     PortduinoFS.failOpenWrites.insert(kMessages);
-    GermesStore writeError;
+    HorizonStore writeError;
     writeError.setMyNode(1);
     writeError.addMessage(1, 2, 1, 2000000, "unsaved", false);
     assert(writeError.findDmConvo(2) && !PortduinoFS.files.count(kMessages));
-    GermesStore rebooted;
+    HorizonStore rebooted;
     rebooted.setMyNode(1); rebooted.loadMessages();
     assert(!rebooted.findDmConvo(2));
     RecordingController afterError;
@@ -374,12 +374,12 @@ static void testStorageErrorsStayClosed()
 
     PortduinoFS.reset();
     PortduinoFS.failWriteAfter[kMessages] = 5;
-    GermesStore partialWrite;
+    HorizonStore partialWrite;
     partialWrite.setMyNode(1);
     partialWrite.addMessage(1, 2, 1, 2000000, "short write", false);
     assert(PortduinoFS.files[kMessages]->size() == 5);
     PortduinoFS.failWriteAfter.clear();
-    GermesStore corrupt;
+    HorizonStore corrupt;
     corrupt.setMyNode(1); corrupt.loadMessages();
     assert(!corrupt.findDmConvo(2));
     assertBlocked(afterError, 1, 1001);

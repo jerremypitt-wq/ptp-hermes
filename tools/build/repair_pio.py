@@ -41,7 +41,7 @@ def repair(core, python, constraints):
     if penv.exists():
         # Never overwrite an earlier backup, including on repeated invocation.
         stamp = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-%f')
-        backup = core / ('penv.before-germes-' + stamp)
+        backup = core / ('penv.before-horizon-' + stamp)
         if backup.exists():
             raise RuntimeError(f'Резервная копия уже существует: {backup}')
         penv.rename(backup)

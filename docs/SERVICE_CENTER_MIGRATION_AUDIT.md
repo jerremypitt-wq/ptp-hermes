@@ -33,7 +33,7 @@ The Horizon application has dedicated battery, chat, contacts, display, map, map
 
 ### Hermes integration tree
 
-- Firmware application: `src/germes/`
+- Firmware application: `src/horizon/`
 - Board manifest: `boards/elecrow-adv-s3.json`
 - Board variants: `variants/elecrow-adv-35/`, `variants/elecrow-adv-50/`, `variants/elecrow-adv-70/`
 - Build tooling: `tools/build/`
@@ -122,14 +122,14 @@ The UI should not directly own esptool calls, map filesystem mutation or profile
 
 ### D. Verify firmware convergence
 
-- Perform a function-by-function comparison of `HorizonView`, `GermesView`, UI, map, contacts, storage, battery, time and security behavior.
+- Perform a function-by-function comparison of `HorizonView`, `HorizonView`, UI, map, contacts, storage, battery, time and security behavior.
 - Classify each implementation as shared, profile data, board-specific or experimental.
 - Merge only after tests capture behavior that must remain.
 - Build active targets 3.5-inch and 5-inch; do not build 7-inch until hardware is available.
 
 ## 6. Explicit non-goals for this stage
 
-- No wholesale copy of `src/horizon` over `src/germes` or vice versa.
+- No wholesale copy of `src/horizon` over `src/horizon` or vice versa.
 - No deletion of Horizon Map Studio or multi-map project support.
 - No conversion of the current experimental HzMesh modules into the production radio path without a separate acceptance decision.
 - No profile-to-diagonal binding.

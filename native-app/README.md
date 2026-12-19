@@ -47,8 +47,8 @@ Loop task WDT включён перед radio init; reset не разрешае�
 ## Сборка и проверки
 
 ```bash
-python -m platformio run -d native-app -e germes-native-70
-GERMES_APP_SANITIZE=1 python tools/tests/test_native_app_runtime.py
+python -m platformio run -d native-app -e horizon-native-70
+HORIZON_APP_SANITIZE=1 python tools/tests/test_native_app_runtime.py
 bash tools/tests/check_native_app_headers.sh
 ```
 

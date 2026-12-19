@@ -1,7 +1,7 @@
 // Differential state-machine test: a deliberately simple host-only model
 // uses dynamic containers and compares every result, byte and counter with the
 // bounded production scheduler. It does not model authentication or radio.
-#include "germes/HzMeshRelay.h"
+#include "horizon/HzMeshRelay.h"
 
 #include <algorithm>
 #include <array>

@@ -9,7 +9,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import tempfile
 import zipfile
 from datetime import datetime
@@ -20,6 +19,11 @@ from device_transport import EspToolTransport
 from partition_table import BLOCK, read_data_partition
 
 MIN_FREE_BLOCKS = 16  # 64 KiB для метаданных и дальнейшей работы ПДА
+
+
+class MapPatchRejected(RuntimeError):
+    """Map preparation stopped before any flash write."""
+
 MAX_TABS = 4
 MAX_POINTS = 50
 # Публичная константа для старого редактора однокарточных проектов.
@@ -42,16 +46,39 @@ def _clean_text(text, max_bytes, allow_empty=False):
             not any(ord(c) < 32 or ord(c) == 127 or c == "|" for c in text))
 
 
+def validate_types(names):
+    if (not isinstance(names, list) or len(names) != 5 or
+            any(name is not None and (not _clean_text(name, 48) or name != name.strip() or
+                len(name.splitlines()) != 1 or any(c in name for c in "\x85\u2028\u2029")) for name in names)):
+        raise ValueError("Типы точек — пять кодов, название до 48 байт UTF-8 без разделителей")
+    active = [name.casefold() for name in names if name is not None]
+    if not active or len(active) != len(set(active)):
+        raise ValueError("Нужен хотя бы один тип, названия должны различаться")
+    return names
+
+
+def parse_types(data):
+    rows = [row for row in data.decode("utf-8").splitlines() if row.startswith("T1:")]
+    if not rows:
+        return None
+    if len(rows) != 5 or any(not row.startswith(f"T1:{i}|") for i, row in enumerate(rows)):
+        raise ValueError("Неполный справочник типов точек")
+    return validate_types([row[5:] or None for row in rows])
+
+
 def parse_tabs(data):
-    """Строгий вариант формата прошивки: явный 0, уникальные ID и до 4 строк."""
-    if len(data) > MAX_TABS * 96:
+    """До четырёх вкладок с обязательным ID 0 и необязательный справочник T1."""
+    if len(data) > MAX_TABS * 96 + 5 * 54:
         raise ValueError("tabs.csv слишком велик")
     try:
         lines = data.decode("utf-8").splitlines()
     except UnicodeError as e:
         raise ValueError(f"не прочитать tabs.csv: {e}") from e
+    parse_types(data)
     tabs = {}
     for line in lines:
+        if line.startswith("T1:"):
+            continue
         parts = line.split("|")
         if (len(parts) != 2 or not _ascii_uint(parts[0], 255) or
                 str(int(parts[0])) != parts[0] or not _clean_text(parts[1], 64)):
@@ -151,7 +178,13 @@ def validate_manifest(m, pkgdir):
                 raise ValueError(f"неверный размер обзора вкладки {tab}")
     if set(files) != allowed:
         raise ValueError("лишний файл или карта без соответствующей вкладки")
-    read_points(Path(pkgdir) / "pois.csv", tabs)
+    points_path = Path(pkgdir) / "pois.csv"
+    read_points(points_path, tabs)
+    if "tabs.csv" in files:
+        names = parse_types((Path(pkgdir) / "tabs.csv").read_bytes())
+        if names and any(names[int(row.split("|")[1])] is None
+                         for row in points_path.read_text(encoding="utf-8").splitlines()):
+            raise ValueError("Стартовая точка ссылается на удалённый тип")
     return m
 
 
@@ -181,6 +214,14 @@ def _free_blocks(fs):
     return fs.block_count - fs.used_block_count
 
 
+def require_free_space(fs):
+    available = _free_blocks(fs) * BLOCK // 1024
+    required = MIN_FREE_BLOCKS * BLOCK // 1024
+    if available < required:
+        raise ValueError(f"недостаточно места в LittleFS: после замены свободно {available} КиБ, "
+                         f"требуется {required} КиБ резерва")
+
+
 def check_package_fits(m, pkgdir):
     """Проверка упаковщика: свежая ФС ровно размера из partitions.bin.
 
@@ -201,8 +242,7 @@ def check_package_fits(m, pkgdir):
         for name in sorted(m["files"]):
             with fs.open("/gmmap/" + name, "wb") as f:
                 f.write((Path(pkgdir) / name).read_bytes())
-        if _free_blocks(fs) < MIN_FREE_BLOCKS:
-            raise ValueError("комплект не оставляет 64 КиБ свободными в разделе LittleFS")
+        require_free_space(fs)
     except LittleFSError as e:
         if e.code == LittleFSError.Error.LFS_ERR_NOSPC:
             raise ValueError("комплект не помещается в раздел LittleFS") from e
@@ -236,7 +276,7 @@ def export_data_zip(manifest, pkgdir, destination):
     return out
 
 
-def patch_image(image, size, pkgdir, selected, manifest=None):
+def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
     from littlefs.errors import LittleFSError
     selected = set(selected)
     if not selected or not selected <= set(FILES):
@@ -265,9 +305,33 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
     # Иначе обзор от прежней картинки может показывать неверную карту на 1x.
     obsolete = ({map_name(tab, True) for tab in tabs if map_name(tab, True) not in payload}
                 if "map" in selected else set())
-    replaced = {"/gmmap/" + name for name in target_names | obsolete}
     fs, ctx = mount_existing(image, size)
     try:
+        free_before = _free_blocks(fs) * BLOCK
+        package_bytes = sum(len(payload[name]) for name in target_names)
+        if progress:
+            progress(f"LittleFS: всего {size // 1024} КиБ, занято {(size - free_before) // 1024} КиБ, "
+                     f"свободно {free_before // 1024} КиБ. Пакет {package_bytes} байт. "
+                     f"Обязательный резерв {MIN_FREE_BLOCKS * BLOCK // 1024} КиБ.")
+        # Maps and points share type IDs. Never switch their meaning in a partial update.
+        if len(selected) == 1 and ("tabs.csv" in payload or "points" in selected):
+            try:
+                with fs.open("/gmmap/tabs.csv", "rb") as installed:
+                    previous_types = parse_types(installed.read())
+            except FileNotFoundError:
+                previous_types = None
+            if previous_types != parse_types(payload.get("tabs.csv", b"")):
+                raise ValueError("Справочник отличается. Загрузи карты и точки вместе")
+        # Only known tabs can be removed, and only during a complete project update.
+        if selected == {"map", "points"} and "tabs.csv" in payload:
+            try:
+                with fs.open("/gmmap/tabs.csv", "rb") as installed:
+                    previous_tabs = parse_tabs(installed.read())
+            except (FileNotFoundError, ValueError):
+                previous_tabs = {}
+            for removed in set(previous_tabs) - set(tabs):
+                obsolete.update((map_name(removed), map_name(removed, True)))
+        replaced = {"/gmmap/" + name for name in target_names | obsolete}
         preserved = snapshot_unselected(fs, replaced)
         fs.makedirs("/gmmap", exist_ok=True)
         # Старый однокарточный редактор не знает про точки других этажей.
@@ -303,7 +367,8 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
                     raise ValueError(f"карта вкладки {tab} отсутствует: выбери также карты") from e
                 if digest != manifest["files"][map_name(tab)]["sha256"]:
                     raise ValueError(f"карта вкладки {tab} отличается: выбери также карты")
-        for name in sorted(obsolete):
+        # Release all replaced resources in the backup copy before allocating new ones.
+        for name in sorted(obsolete | target_names):
             try:
                 fs.remove("/gmmap/" + name)
             except FileNotFoundError:
@@ -313,15 +378,15 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
         # уже сохранён, исходный байтовый образ и все прочие файлы нетронуты.
         for name in sorted(target_names):
             path = "/gmmap/" + name
-            try:
-                fs.remove(path)
-            except FileNotFoundError:
-                pass
             with fs.open(path, "wb") as f:
                 f.write(payload[name])
             expected[name] = manifest["files"][name]["sha256"]
-        if _free_blocks(fs) < MIN_FREE_BLOCKS:
-            raise ValueError("недостаточно места: после обновления нужно оставить 64 КиБ в LittleFS")
+        if progress:
+            remaining = _free_blocks(fs) * BLOCK // 1024
+            reserve = MIN_FREE_BLOCKS * BLOCK // 1024
+            progress(f"LittleFS после замены в копии: свободно {remaining} КиБ, резерв {reserve} КиБ, "
+                     f"остаток сверх резерва {remaining - reserve:+d} КиБ.")
+        require_free_space(fs)
         for name, digest in expected.items():
             with fs.open("/gmmap/" + name, "rb") as f:
                 if hashlib.sha256(f.read()).hexdigest() != digest:
@@ -344,7 +409,7 @@ def patch_image(image, size, pkgdir, selected, manifest=None):
         remaining = set(checkfs.listdir("/gmmap"))
         for name in obsolete:
             if name in remaining:
-                raise ValueError(f"устаревший обзор не удалён: {name}")
+                raise ValueError(f"устаревший файл карты не удалён: {name}")
     finally:
         checkfs.unmount()
     return result
@@ -358,6 +423,41 @@ def _esptool(argv, stage, transport=None):
         raise RuntimeError(f"{stage}: {err or 'esptool код ' + str(code)}")
 
 
+def read_map_partition(transport, base, part):
+    confirmed = transport.manifest.get("_reset_modes") == ("no-reset", "watchdog-reset")
+    entries = flasher.read_device_table(base, str(part), transport.run, transport.port,
+                                        transport.manifest.get("panel"), confirmed, transport.vid_hint)
+    return flasher.find_data_partition(entries)
+
+
+def _save_backup(destination, data):
+    """Publish only a closed, synced and byte-checked copy, never replace a backup."""
+    target = tempfile.NamedTemporaryFile(dir=destination.parent, prefix="hz-", suffix=".partial",
+                                         delete=False)
+    pending = Path(target.name)
+    try:
+        with target:
+            if target.write(data) != len(data):
+                raise OSError("Неполная запись резервной копии")
+            target.flush()
+            os.fsync(target.fileno())
+        if pending.read_bytes() != data:
+            raise OSError("Содержимое резервной копии отличается от исходного образа")
+        if os.name == "nt":
+            # Windows rename fails if the destination already exists.
+            pending.rename(destination)
+        else:
+            os.link(pending, destination)
+            pending.unlink()
+            fd = os.open(destination.parent, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=None,
                   initial_no_reset=False, vid_hint=None, transport=None):
     """Читать → backup → изменить RAM-копию → записать ФС → прочитать/сравнить."""
@@ -365,7 +465,7 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
     selected = set(selected)
     if not selected or not selected <= set(FILES):
         raise ValueError("выбери карту и/или точки")
-    root = Path(backup_dir) if backup_dir else Path.home() / "Documents" / "GermesBackups"
+    root = Path(backup_dir) if backup_dir else Path.home() / "Documents" / "HorizonBackups"
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryFile(dir=root):
         pass
@@ -382,30 +482,47 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         part, original, patched, verify = (Path(tmp) / n for n in ("partitions.bin", "original.bin", "patched.bin", "verify.bin"))
         if progress:
             progress("Проверка таблицы разделов...")
-        _esptool(keep + ["read-flash", "0x8000", "0x1000", str(part)], "Чтение таблицы", transport)
-        if part.stat().st_size != 0x1000:
-            raise ValueError("Таблица разделов прочитана не полностью; запись запрещена.")
-        offset, size, label = read_data_partition(part)
+        offset, size, label = read_map_partition(transport, keep, part)
         if (offset, size) != (m["fs_offset"], m["fs_size"]) or label.lower() != m.get("fs_label", "spiffs"):
             raise ValueError("Раздел на ПДА не совпадает с пакетом (смещение/размер/тип). Запись запрещена.")
+        if transport.keep_uart_session:
+            transport.select_write_baud(baud)
+        for args in (stay, finish):
+            args[args.index("--baud") + 1] = str(baud)
         if progress:
             progress("Чтение пользовательских данных...")
         _esptool(stay + ["read-flash", hex(offset), hex(size), str(original)], "Чтение ФС", transport)
-        if original.stat().st_size != size:
+        snapshot = original.read_bytes()
+        if len(snapshot) != size:
             raise ValueError("ФС прочитана не полностью; запись запрещена")
-        shutil.copyfile(original, backup)
+        try:
+            _save_backup(backup, snapshot)
+        except OSError as exc:
+            raise OSError("Не удалось сохранить и проверить резервную копию. Запись на ПДА запрещена.") from exc
         print(f"Резервная копия данных: {backup}")
         try:
             if progress:
                 progress("Обновление файлов в копии ФС...")
-            patched.write_bytes(patch_image(original.read_bytes(), size, pkgdir, selected, manifest=m))
+            image = patch_image(snapshot, size, pkgdir, selected, manifest=m, progress=progress)
+            if len(image) != size or patched.write_bytes(image) != size:
+                raise ValueError("Неполный образ данных")
+        except Exception as e:
+            raise MapPatchRejected(f"{e}. Запись не начата. Резервная копия: {backup}.") from e
+        try:
             if progress:
-                progress("Запись только раздела данных...")
+                progress("Сверка резервной копии и подготовленного образа...")
+            if backup.read_bytes() != snapshot:
+                raise ValueError("Резервная копия изменилась")
+            if patched.read_bytes() != image:
+                raise ValueError("Подготовленный образ изменился")
+        except (OSError, ValueError) as exc:
+            raise RuntimeError("Не удалось подтвердить целостность файлов. Запись на ПДА не начата.") from exc
+        try:
             _esptool(stay + ["write-flash", hex(offset), str(patched)], "Запись ФС", transport)
             if progress:
                 progress("Повторное чтение и сравнение...")
             _esptool(finish + ["read-flash", hex(offset), hex(size), str(verify)], "Проверка ФС", transport)
-            if verify.read_bytes() != patched.read_bytes():
+            if verify.read_bytes() != image:
                 raise RuntimeError("Образ после записи отличается от подготовленного")
         except Exception as e:
             raise RuntimeError(f"{e}. Резервная копия: {backup}. Не отключай ПДА до выяснения причины.") from e

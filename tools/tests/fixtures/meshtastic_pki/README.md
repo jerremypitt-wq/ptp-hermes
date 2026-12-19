@@ -15,7 +15,7 @@ their original licenses apply to these files.
 
 `test_meshtastic_pki_path.py` checks hashes and project pins, extracts both
 actual device-ui text-send methods and the pinned router's four encode
-functions, then compiles them with the real Germes adapter and pinned nanopb
+functions, then compiles them with the real Horizon adapter and pinned nanopb
 Data schema from `../overlay/proto_test_sources.tar.gz`. The transport,
 NodeDB, channel, crypto, signature and lock are **test doubles**. It exercises
 explicit PKI, unknown/bad UI keys, a missing radio key, ham mode, a missing

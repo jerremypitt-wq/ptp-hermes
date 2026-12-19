@@ -2,8 +2,8 @@
 // using pinned ErriezCRC32 1.0.1. Not ESP/LittleFS hardware.
 #include "configuration.h"
 #include "SafeFile.h"
-#include "germes/GermesNodeDBGuard.h"
-#include "germes/GermesAtomicFile.h"
+#include "horizon/HorizonNodeDBGuard.h"
+#include "horizon/HorizonAtomicFile.h"
 #include "ErriezCRC32.h"
 #include <algorithm>
 #include <cassert>
@@ -118,7 +118,7 @@ bool renameFile(const char *from, const char *to)
 extern "C" int __wrap_stat(const char *path, struct stat *info)
 {
     assert(spiLock->held);
-    constexpr const char prefix[] = "/germes-warm";
+    constexpr const char prefix[] = "/horizon-warm";
     assert(std::strncmp(path, prefix, sizeof(prefix) - 1) == 0);
     const std::string name(path + sizeof(prefix) - 1);
     assert(name == warmName);
@@ -203,18 +203,18 @@ static void modifyRecord(std::vector<uint8_t> &bytes, unsigned index, NodeNum nu
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    assert(!GermesStorageFault::radioSaveFailed());
+    assert(!HorizonStorageFault::radioSaveFailed());
     const std::string test = argv[1];
     WarmNodeStore store;
     if (test == "fresh") {
         store.load();
-        assert(!GermesStorageFault::warmLoadFailed());
+        assert(!HorizonStorageFault::warmLoadFailed());
         store.stage(0, 999, 5);
         assert(store.saveIfDirty() && !store.dirty);
         assert(fakeFS.files.count(warmName) && !fakeFS.files.count(warmTmp));
         assert(fakeFS.removes == 0 && fakeFS.renames == 1);
         WarmNodeStore reload; reload.load();
-        assert(!GermesStorageFault::radioSaveFailed());
+        assert(!HorizonStorageFault::radioSaveFailed());
         assert(reload.storage[0].num == 999 && reload.storage[0].public_key[0] == 5);
         return 0;
     }
@@ -252,7 +252,7 @@ int main(int argc, char **argv)
     store.load();
 
     if (test == "legacy-v1" || test == "legacy-v2") {
-        assert(!GermesStorageFault::warmLoadFailed() && store.dirty);
+        assert(!HorizonStorageFault::warmLoadFailed() && store.dirty);
         assert(store.storage[0].num == 100 && store.storage[0].public_key[0] == 1);
         if (test == "legacy-v1") assert(store.storage[0].last_heard == 0);
         else assert((store.storage[0].last_heard & 0x40) == 0);
@@ -260,7 +260,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (test == "valid" || test == "empty-valid") {
-        assert(!GermesStorageFault::radioSaveFailed() && !store.dirty);
+        assert(!HorizonStorageFault::radioSaveFailed() && !store.dirty);
         if (test == "valid") assert(store.storage[1].num == 101 && store.storage[1].public_key[0] == 2);
         else assert(store.storage[0].num == 0);
         assert(store.saveIfDirty() && fakeFS.files.at(warmName) == old);
@@ -268,7 +268,7 @@ int main(int argc, char **argv)
     }
     const bool writeCase = test.rfind("write-", 0) == 0 || test == "xor-collision";
     if (writeCase) {
-        assert(!GermesStorageFault::warmLoadFailed());
+        assert(!HorizonStorageFault::warmLoadFailed());
         store.stage(2, 102, 3);
         if (test == "write-header-short") fakeFS.shortWriteAt = 1;
         if (test == "write-body-short") fakeFS.shortWriteAt = 2;
@@ -287,7 +287,7 @@ int main(int argc, char **argv)
         const bool result = store.saveIfDirty();
         // Paired corruption that passed the old one-byte XOR must now fail
         // before rename, just like every other simulated write failure.
-        assert(!result && store.dirty && GermesStorageFault::radioSaveFailed());
+        assert(!result && store.dirty && HorizonStorageFault::radioSaveFailed());
         assert(fakeFS.files.at(warmName) == old); // exact old bytes preserved
         fakeFS.shortWriteAt = 0; fakeFS.failTempOpen = false; fakeFS.failTempReadOpen = false;
         fakeFS.failTempRemoval = false; fakeFS.failRename = false; fakeFS.corruptReadback = false;
@@ -296,10 +296,10 @@ int main(int argc, char **argv)
         assert(store.saveIfDirty() && !store.dirty);
         WarmNodeStore reload; reload.load();
         assert(reload.storage[0].num == 100 && reload.storage[1].num == 101 && reload.storage[2].num == 102);
-        assert(GermesStorageFault::radioSaveFailed()); // sticky despite retry
+        assert(HorizonStorageFault::radioSaveFailed()); // sticky despite retry
         return 0;
     }
-    assert(GermesStorageFault::warmLoadFailed() && GermesStorageFault::radioSaveFailed());
+    assert(HorizonStorageFault::warmLoadFailed() && HorizonStorageFault::radioSaveFailed());
     for (const auto &entry : store.storage) assert(entry.num == 0); // partial data cleared
     store.entries = store.storage; // even allocation recovery cannot authorize a write this boot
     store.stage(0, 999, 9);

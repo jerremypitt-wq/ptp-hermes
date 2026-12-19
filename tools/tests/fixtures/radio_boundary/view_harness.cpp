@@ -1,7 +1,9 @@
-// Тестовый каркас для реальных методов GermesView.cpp, вставляемых скриптом.
-#include "germes/IHzRadioTx.h"
-#include "germes/GermesMeshtasticRx.h"
-#include "germes/GermesTimeSync.h"
+// Тестовый каркас для реальных методов HorizonView.cpp, вставляемых скриптом.
+#include "horizon/HzWalletPresence.h"
+#include "horizon/HzWalletKeyExchange.h"
+#include "horizon/IHzRadioTx.h"
+#include "horizon/HorizonMeshtasticRx.h"
+#include "horizon/HorizonTimeSync.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -10,7 +12,9 @@
 #include <vector>
 
 #define ILOG_INFO(...) ((void)0)
+#define ILOG_WARN(...) do { if (false) std::printf(__VA_ARGS__); } while (0)
 #define HZ_NO_LINK "no link"
+constexpr int c_max_channels = 8;
 constexpr uint32_t kTimeSyncMinEpoch = 1704067200;
 constexpr uint32_t kTimeSyncMaxEpoch = 2082758400;
 constexpr uint8_t kHzSendOk = 0, kHzSendPending = 1, kHzSendFailed = 2;
@@ -44,7 +48,7 @@ struct RecordingRadio : IHzRadioTx {
         ++timeCalls; timeChannel = ch; timeHop = hop; timeEpoch = epoch;
         return timeResult;
     }
-    void clearMessageHistory() override { ++clearCalls; }
+    bool clearMessageHistory() override { return ++clearCalls == 1; }
     bool configureOwnerNames(uint32_t, const char *, const char *) override { return false; }
 };
 
@@ -67,21 +71,24 @@ struct FakeStore {
     }
     void markTextDelivered(uint32_t, bool) { ++failed; }
 };
-struct GermesUI {
+struct HorizonUI {
     std::vector<std::string> toasts;
     template <typename... T> void toast(const char *fmt, T...) { toasts.emplace_back(fmt); }
     static void fmtDate(uint32_t, char *dst, size_t cap) { snprintf(dst, cap, "date"); }
     static void fmtTime(uint32_t, char *dst, size_t cap) { snprintf(dst, cap, "time"); }
 };
-struct GermesConfig {
+struct HorizonConfig {
     uint8_t generalCh = 5;
-    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
+    bool walletEnabled = false;
+    bool walletAcceptPayments = true;
+    static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
-class GermesView : public IHzRadioRx
+
+class HorizonView : public IHzRadioRx
 {
   public:
     IHzRadioTx *radioTx = nullptr;
-    GermesUI *ui = nullptr;
+    HorizonUI *ui = nullptr;
     FakeRequests requests;
     FakeStore store;
     uint32_t ownNode = 7, now = 1704067200u;
@@ -97,12 +104,17 @@ class GermesView : public IHzRadioRx
     uint8_t nodeHopLimit(uint32_t) const { return 2; }
     void setManualTime(uint32_t v) { now = v; ++timeSets; }
     const char *displayName(uint32_t) const { return "peer"; }
-    void clearTransportHistory();
+    bool loading = false;
+    bool canClearHistory() const { return radioTx && !loading; }
+    bool clearTransportHistory();
     HzTxResult sendChannelRaw(uint8_t, const char *);
     void sendChannelMessage(uint8_t, const char *);
     void broadcastTimeSync();
     bool handleTimeSync(const meshtastic_MeshPacket &);
+    HzWallet::RecipientDirectory walletRecipients;
+    uint32_t walletDiscoveryReplyAt = 0;
     bool onRadioPrivatePayload(const HzRxPrivatePayload &) override;
+    bool handleWalletPayload(const HzRxPrivatePayload &) { return false; }
     void onRadioText(HzRxText &) override {}
     HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &) override { return HzNodeWriteResult::Unavailable; }
     void onRadioNodeRemoved(uint32_t) override {}
@@ -121,12 +133,15 @@ class GermesView : public IHzRadioRx
 int main()
 {
     RecordingRadio radio;
-    GermesUI ui;
-    GermesView view;
+    HorizonUI ui;
+    HorizonView view;
     view.radioTx = &radio;
     view.ui = &ui;
-    view.clearTransportHistory();
-    assert(radio.clearCalls == 1);
+    view.loading = true;
+    assert(!view.clearTransportHistory() && !radio.clearCalls);
+    view.loading = false;
+    assert(view.clearTransportHistory() && radio.clearCalls == 1);
+    assert(!view.clearTransportHistory() && radio.clearCalls == 2);
 
     view.sendChannelRaw(1, nullptr);
     view.sendChannelRaw(1, "");

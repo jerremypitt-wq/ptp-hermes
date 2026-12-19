@@ -1,4 +1,4 @@
-#include "germes/HzPeerJournal.h"
+#include "horizon/HzPeerJournal.h"
 #include <array>
 #include <cassert>
 #include <cstdint>

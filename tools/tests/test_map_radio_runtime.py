@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/build/tests"))
 from test_persisted_files_runtime import FS_STUB  # noqa: E402
 
-SOURCE = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
+SOURCE = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
 
 
 def function(name):
@@ -20,10 +20,10 @@ def function(name):
 
 
 PRELUDE = r'''#include "PortduinoFS.h"
-#include "germes/GermesMap.h"
-#include "germes/GermesFileParsing.h"
-#include "germes/IHzRadioTx.h"
-#include "germes/GermesMeshtasticRx.h"
+#include "horizon/HorizonMap.h"
+#include "horizon/HorizonFileParsing.h"
+#include "horizon/IHzRadioTx.h"
+#include "horizon/HorizonMeshtasticRx.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -50,11 +50,11 @@ constexpr size_t kPoiChunkMax = 96;
 constexpr uint8_t kPoiTotalMax = 8;
 constexpr size_t kPoiRxMax = 4;
 constexpr uint32_t kPoiRxTimeoutMs = 120000;
-namespace GermesStrings {
+namespace HorizonStrings {
     constexpr uint8_t kRankOfficer = 2;
     constexpr uint8_t kRankCount = 4;
 }
-struct GermesConfig {
+struct HorizonConfig {
     static constexpr uint8_t kPermAnnouncements = 1u << 0;
     static constexpr uint8_t kPermPoiCreateGlobal = 1u << 1;
     static constexpr uint8_t kPermPoiEditAny = 1u << 2;
@@ -66,13 +66,17 @@ struct GermesConfig {
     bool hasRankPermission(uint8_t index, uint8_t permission) const {
         return index < 4 && (rankPermissions[index] & permission) == permission;
     }
-    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
-    void save() {}
+    static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
+    bool writable = true;
+    bool save() { return writable; }
 };
-struct GermesDossierInfo { uint8_t rank = 0; };
+struct HorizonDossierInfo { uint8_t rank = 0; };
+namespace HorizonProfileRuntime {
+uint8_t characterPermissionRank() { return HorizonConfig::instance().rank; }
+}
 struct FakeStore {
     int messages = 0;
-    const GermesDossierInfo *findDossier(uint32_t) { return nullptr; }
+    const HorizonDossierInfo *findDossier(uint32_t) { return nullptr; }
     void addMessage(uint32_t, uint32_t, uint8_t, uint32_t, const char *, bool, uint8_t, uint32_t, bool) { ++messages; }
 };
 struct FakeUI {
@@ -82,13 +86,13 @@ struct FakeUI {
     void onMapPoint(const char *, const char *) { ++points; }
     void onMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t) { ++messages; }
 };
-struct GermesSound {
+struct HorizonSound {
     enum Tone { DIRECT, MESSAGE };
     int plays = 0;
-    static GermesSound &instance() { static GermesSound sound; return sound; }
+    static HorizonSound &instance() { static HorizonSound sound; return sound; }
     void play(Tone) { ++plays; }
 };
-class GermesView : public IHzRadioRx {
+class HorizonView : public IHzRadioRx {
 public:
     uint32_t ownNode = 0;
     GmMapStore mapStore;
@@ -147,7 +151,7 @@ MAIN = r'''
 int main() {
     // Only the stable-key dossier envelope is accepted on broadcast and DM.
     // The retired numeric envelope is silently discarded.
-    GermesView dossierRx; dossierRx.ownNode = 99;
+    HorizonView dossierRx; dossierRx.ownNode = 99;
     FakeUI dossierUi; dossierRx.ui = &dossierUi;
     uint32_t dossierTime = 1704067200;
     const char *stableFrame = "GM:DOSSIER2:rank.1:group.hermes.3:1704067200:Callsign";
@@ -163,11 +167,16 @@ int main() {
     assert(dossierRx.store.messages == 0 && dossierUi.messages == 0);
     deliverDossier(99, "GM:DOSSIER:1:3:Callsign");
     assert(dossierRx.dossierBeacons == 2 && dossierRx.store.messages == 0);
-    assert(dossierUi.messages == 0 && GermesSound::instance().plays == 0);
+    assert(dossierUi.messages == 0 && HorizonSound::instance().plays == 0);
     deliverDossier(0xFFFFFFFFu, stableFrame, true);
     assert(dossierRx.dossierBeacons == 3 && !dossierRx.lastDossierCanReply);
 
-    GermesView tx; tx.ownNode = 42;
+    HorizonView tx; tx.ownNode = 42;
+    char candidate[24] = "stale";
+    HorizonConfig::instance().writable = false;
+    assert(!tx.mapAllocId(candidate, sizeof(candidate)) && !candidate[0]);
+    HorizonConfig::instance().writable = true;
+    assert(tx.mapAllocId(candidate, sizeof(candidate)) && candidate[0]);
     GmPoi p; strcpy(p.id, "42-7"); p.type = 1; p.tab = 77; p.name = "Roof";
     p.sender = "Sender"; p.x = 200; p.y = 300; p.ch = 0; p.comment = std::string(150, 'x');
     tx.rejectBroadcast = true;
@@ -176,16 +185,16 @@ int main() {
     tx.rejectAfter = 1; // первая часть уже в очереди, вторая отклонена
     assert(!tx.mapSendPoint(p) && tx.sent.size() == 1);
     tx.sent.clear(); tx.rejectAfter = -1;
-    const uint8_t savedRank = GermesConfig::instance().rank;
-    GermesConfig::instance().rank = 0;
+    const uint8_t savedRank = HorizonConfig::instance().rank;
+    HorizonConfig::instance().rank = 0;
     GmPoi denied = p;
-    denied.ch = GermesConfig::instance().generalCh;
+    denied.ch = HorizonConfig::instance().generalCh;
     assert(!tx.mapSendPoint(denied) && tx.sent.empty()); // no create permission on the common channel
-    GermesConfig::instance().rank = savedRank;
+    HorizonConfig::instance().rank = savedRank;
     assert(tx.mapSendPoint(p));
     assert(tx.sent.size() == 2);
     for (auto &part : tx.sent) assert(part.size() <= 220 && part.rfind("GM:POI2:", 0) == 0);
-    GermesView rx; rx.ownNode = 99;
+    HorizonView rx; rx.ownNode = 99;
     FakeUI rxUi; rx.ui = &rxUi;
     uint32_t time = 0;
     // The same source ID can arrive simultaneously over broadcast and DM.
@@ -196,7 +205,7 @@ int main() {
     rx.newMessage(42, 99, 1, tx.sent[1].c_str(), time);
     rx.newMessage(42, 0xffffffffu, 0, tx.sent[1].c_str(), time);
     assert(rx.poiRx_.empty() && rxUi.points == 2 && rxUi.changes == 2);
-    assert(rx.store.messages == 0 && rxUi.messages == 0 && GermesSound::instance().plays == 0);
+    assert(rx.store.messages == 0 && rxUi.messages == 0 && HorizonSound::instance().plays == 0);
     const GmPoi *shared = rx.mapStore.find("42-7");
     const GmPoi *copy = rx.mapStore.findBySource("42-7");
     assert(shared && copy && shared->shared && !copy->shared);
@@ -208,14 +217,14 @@ int main() {
     assert(rx.mapStore.find("42-7") && rxUi.changes == 2);
     rx.newMessage(43, 0xffffffffu, 0, "GM:POID:42-7|43|3", time); // rank 3 has delete-any permission
     assert(!rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 3);
-    assert(rx.store.messages == 0 && rxUi.messages == 0 && GermesSound::instance().plays == 0);
+    assert(rx.store.messages == 0 && rxUi.messages == 0 && HorizonSound::instance().plays == 0);
     assert(rx.mapStore.removeEverywhere(copyId.c_str()));
     assert(rx.mapStore.directDismissed("42-7"));
     for (auto &part : tx.sent) rx.handlePoiBeacon(42, 99, 1, part.c_str(), false);
     assert(!rx.mapStore.findBySource("42-7"));
 
     // Mixing chunks from different tabs/headers or a conflicting duplicate is rejected.
-    GermesView mixed; mixed.ownNode = 123;
+    HorizonView mixed; mixed.ownNode = 123;
     mixed.handlePoiBeacon(42, 0xffffffffu, 0, tx.sent[0].c_str(), false);
     std::string conflict = tx.sent[1];
     auto pos = conflict.find("|77|"); assert(pos != std::string::npos); conflict.replace(pos, 4, "|3|");
@@ -239,7 +248,7 @@ int main() {
     tx.sent.clear(); p.tab = 0; p.comment = "old";
     assert(tx.mapSendPoint(p));
     assert(tx.sent.size() == 1 && tx.sent[0].rfind("GM:POI:", 0) == 0);
-    GermesView old; old.ownNode = 123;
+    HorizonView old; old.ownNode = 123;
     old.handlePoiBeacon(42, 0xffffffffu, 1, tx.sent[0].c_str(), false);
     assert(old.mapStore.find("42-7") && old.mapStore.find("42-7")->tab == 0);
     // No partial send if the whole UTF-8 comment cannot fit within 8 parts.
@@ -256,9 +265,9 @@ class MapRadioRuntime(unittest.TestCase):
         cxx = shutil.which("g++")
         if not cxx:
             self.skipTest("g++ not installed")
-        methods = [function(name) for name in ("GermesView::mapAllocId", "GermesView::mapSendPoint",
-                    "GermesView::purgePoiRx", "GermesView::handlePoiBeacon", "GermesView::handlePoiDelete",
-                    "GermesView::newMessage", "GermesView::onRadioText")]
+        methods = [function(name) for name in ("HorizonView::mapAllocId", "HorizonView::mapSendPoint",
+                    "HorizonView::purgePoiRx", "HorizonView::handlePoiBeacon", "HorizonView::handlePoiDelete",
+                    "HorizonView::newMessage", "HorizonView::onRadioText")]
         with tempfile.TemporaryDirectory(prefix="gm-radio-") as directory:
             tmp = Path(directory)
             (tmp / "PortduinoFS.h").write_text(FS_STUB, encoding="utf-8")
@@ -268,7 +277,7 @@ class MapRadioRuntime(unittest.TestCase):
             binary = tmp / "test"
             cmd = [cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DARCH_PORTDUINO", "-I", str(tmp),
                    "-I", str(ROOT / "tools/tests/fixtures/radio_boundary"), "-I", str(ROOT / "src"),
-                   str(ROOT / "src/germes/GermesMap.cpp"), str(ROOT / "src/germes/GermesMeshtasticRx.cpp"),
+                   str(ROOT / "src/horizon/HorizonMap.cpp"), str(ROOT / "src/horizon/HorizonMeshtasticRx.cpp"),
                    str(tmp / "main.cpp"), "-o", str(binary)]
             built = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)

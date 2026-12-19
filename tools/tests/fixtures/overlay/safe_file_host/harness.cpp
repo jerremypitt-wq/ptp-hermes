@@ -2,7 +2,7 @@
 // preference path. NodeDB uses a separate checked temp writer. FakeFS is not
 // ESP LittleFS and does not model power loss or VFS semantics.
 #include "SafeFile.h"
-#include "germes/GermesStorageFault.h"
+#include "horizon/HorizonStorageFault.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdint>

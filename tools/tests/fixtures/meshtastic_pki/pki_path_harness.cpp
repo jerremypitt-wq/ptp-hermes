@@ -1,7 +1,7 @@
-// Actual Germes adapter + pinned Meshtastic send/encode function bodies.
+// Actual Horizon adapter + pinned Meshtastic send/encode function bodies.
 // nanopb encodes the real generated Data schema. Client, log, NodeDB, channels,
 // crypto and platform/lock are fakes: this is NOT an encryption or radio test.
-#include "germes/GermesMeshtasticRadio.h"
+#include "horizon/HorizonMeshtasticRadio.h"
 #include "meshtastic/deviceonly.pb.h"
 #include "pb_encode.h"
 #include <cassert>

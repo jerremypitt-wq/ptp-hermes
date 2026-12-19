@@ -40,7 +40,7 @@ struct FakeFS {
     int legacyStatErr = 0, nodeStatErr = 0, nodeStatCount = 0, nodeOpenCount = 0, failNodeOpenNumber = 0;
     size_t failReadAfter = std::numeric_limits<size_t>::max();
     size_t readCalls = 0, writes = 0, removes = 0;
-    const char *mountpoint() const { return mounted ? "/germes-test" : nullptr; }
+    const char *mountpoint() const { return mounted ? "/horizon-test" : nullptr; }
     File open(const char *path, const char *mode);
 };
 extern FakeFS fakeFS;

@@ -36,7 +36,7 @@ void draw() {
     display.fillScreen(0x0000);
     display.setTextColor(0xffff, 0x0000);
     display.setTextSize(3); display.setCursor(20, 18);
-    display.println("GERMES NATIVE / CrowPanel 7");
+    display.println("HORIZON NATIVE / CrowPanel 7");
     display.setTextSize(2);
     display.println(" Independent ESP32-S3 + SX1262 application");
     display.println(" NO Meshtastic / NO device-ui / NO filesystem");
@@ -139,7 +139,7 @@ void setup() {
     nextTxUs = nowUs()+kQuietUs;
     state = "LISTENING / TX LOCKED";
     if (receiveStart()) draw();
-    Serial.println("GERMES NATIVE RF bring-up. No crypto, no chat, no filesystem. TX requires arm-test + test.");
+    Serial.println("HORIZON NATIVE RF bring-up. No crypto, no chat, no filesystem. TX requires arm-test + test.");
 }
 
 void loop() {

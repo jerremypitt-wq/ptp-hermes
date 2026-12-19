@@ -24,7 +24,7 @@ rem В приложение встроены прошивальщик, Map Studi
 rem редактору карт; esptool stubs обязательны для записи ESP32-S3.
 %PYCMD% -m PyInstaller --onefile --windowed --name HorizonServiceCenter --collect-data esptool --collect-all littlefs --collect-all PIL --collect-all cryptography --add-data "..\\..\\profiles;profiles" --add-data "..\\..\\tools\\flasher\\firmware_catalog;firmware_catalog" --paths .. --paths ..\build --clean flasher_gui.py || (echo BUILD SERVICE CENTER FAILED & if not defined NOPAUSE pause & exit /b 1)
 echo [3/4] PyInstaller: консольная утилита восстановления...
-%PYCMD% -m PyInstaller --onefile --console --name HorizonServiceCenter-CLI --collect-data esptool --collect-all littlefs --clean flasher.py || (echo BUILD CLI FAILED & if not defined NOPAUSE pause & exit /b 1)
+%PYCMD% -m PyInstaller --onefile --console --name HorizonServiceCenter-CLI --collect-data esptool --collect-all littlefs --paths .. --clean flasher.py || (echo BUILD CLI FAILED & if not defined NOPAUSE pause & exit /b 1)
 echo [4/4] Готово:
 dir dist\HorizonServiceCenter.exe dist\HorizonServiceCenter-CLI.exe
 if not defined NOPAUSE pause

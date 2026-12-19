@@ -1,6 +1,6 @@
 // This is a deliberately partial software model of SX1262 SPI. It exercises
 // the real pinned RadioLib and our adapter; it is NOT an RF or hardware test.
-#include "germes/HzSx1262RadioLibRx.h"
+#include "horizon/HzSx1262RadioLibRx.h"
 #include <algorithm>
 #include <array>
 #include <cassert>

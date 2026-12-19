@@ -4,10 +4,10 @@
 
 Запуск из корня репозитория (каталог не важен):
   py -3.13 tools\\build\\package.py
-  py -3.13 tools\\build\\package.py --out germes-1.7.0-dio --flash-mode dio
+  py -3.13 tools\\build\\package.py --out horizon-1.7.0-dio --flash-mode dio
 или двойным кликом: package.bat
 
-Имя пакета по умолчанию - germes-<версия из исходников>. Тонкая обёртка
+Имя пакета по умолчанию - horizon-<версия из исходников>. Тонкая обёртка
 над tools/flasher/make_package.py с зафиксированными путями.
 """
 import argparse
@@ -33,13 +33,13 @@ def main(argv=None, root=None):
     ap.add_argument("panel_short", nargs="?", choices=["35", "50"],
                     help="краткая форма выбора панели: 35 или 50")
     ap.add_argument("--panel", choices=["35", "50"], default=None,
-                    help='под какую плату пакет: 35 (3.5"), 50 (5.0"). По умолчанию - из --env или GERMES_ENV')
+                    help='под какую плату пакет: 35 (3.5"), 50 (5.0"). По умолчанию - из --env или HORIZON_ENV')
     ap.add_argument("--env", default=None,
                     help="env PlatformIO напрямую (альтернатива --panel)")
     ap.add_argument("--all", action="store_true",
                     help="упаковать ВСЕ собранные панели (пропускает несобранные)")
     ap.add_argument("--out", default="",
-                    help="каталог/имя пакета (по умолчанию germes-<версия>-<NN>in)")
+                    help="каталог/имя пакета (по умолчанию horizon-<версия>-<NN>in)")
     ap.add_argument("--name", default="", help="имя пакета в манифесте")
     ap.add_argument("--flash-mode", default="", help="оверрайд режима SPI flash")
     ap.add_argument("--flash-freq", default="", help="оверрайд частоты SPI flash")
@@ -95,10 +95,10 @@ def main(argv=None, root=None):
             return 1
         panels = [panel]
     else:
-        env = os.environ.get("GERMES_ENV") or hzbuild.ENV
+        env = os.environ.get("HORIZON_ENV") or hzbuild.ENV
         panel = hzbuild.panel_of_env(env)
         if panel is None:
-            print("ОШИБКА: GERMES_ENV не относится к активным панелям 3.5\"/5.0\"; 7.0\" временно отключена.")
+            print("ОШИБКА: HORIZON_ENV не относится к активным панелям 3.5\"/5.0\"; 7.0\" временно отключена.")
             return 1
         panels = [panel]
 
@@ -140,10 +140,10 @@ def package_one(args, hzbuild, root, ver, panel):
     if args.out:
         out = args.out
     elif ver:
-        out = f"germes-{ver}-{suffix}"
+        out = f"horizon-{ver}-{suffix}"
     else:
         print("ОШИБКА: версию из исходников не прочитать - укажи имя явно: "
-              "package.py --out germes-X.Y.Z")
+              "package.py --out horizon-X.Y.Z")
         return 1
 
     build = os.path.join(root, hzbuild.FW_DIR_NAME, ".pio", "build", env)
@@ -207,7 +207,7 @@ def package_one(args, hzbuild, root, ver, panel):
     else:
         print(f"Версии совпали: прошивка v{fw}. Пакет честный.")
     if not args.no_zip:
-        print("Дальше: GermesFlasher.exe (поле) или "
+        print("Дальше: HorizonFlasher.exe (поле) или "
               f"{sys.executable} tools\\flasher\\flasher_gui.py (исходники).")
     return 0
 

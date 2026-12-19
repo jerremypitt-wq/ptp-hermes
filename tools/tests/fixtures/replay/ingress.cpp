@@ -1,5 +1,5 @@
 // Verifier is a scripted double: NO cryptography or wire format here.
-#include "germes/HzNativeIngress.h"
+#include "horizon/HzNativeIngress.h"
 #include <cassert>
 #include <cstring>
 using Gate = HzNativeIngress<2>;

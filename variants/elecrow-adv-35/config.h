@@ -1,6 +1,6 @@
 #pragma once
 // variants/elecrow-adv-35/config.h — плата Elecrow CrowPanel Advance 3.5"
-// для репозитория standalone-ui / ПТП «Гермес».
+// для репозитория standalone-ui / ПТП «Горизонт».
 //
 // Дисплей: ILI9488 (SPI) 480x320 ландшафт (или 320x480 книжный)
 // Тач:     GT911 (I2C) addr 0x14
@@ -10,7 +10,7 @@
 // на 180 градусов — тогда нужен 2); тач на i2c_port=1 (у вендора 0, но шина 1
 // свободна от Arduino Wire и потому безопаснее — см. комментарий ниже).
 //
-// Этот файл инклудится явно там, где нужен класс панели (GermesDisplay.cpp,
+// Этот файл инклудится явно там, где нужен класс панели (HorizonDisplay.cpp,
 // фабрика device-ui после применения docs/patches/device-ui-elecrow35-factory.patch).
 // Глобальный -include НЕ используется (ломал LDF и давал конфликт `fonts`).
 // C++-код спрятан за #ifdef __cplusplus, чтобы не ломать Си-файлы.
@@ -27,16 +27,16 @@
 // платформах LovyanGFX их не объявляет).
 #include <lgfx/v1/platforms/esp32/Light_PWM.hpp>
 
-#if defined(GERMES_UI)
-// Определена в src/germes/GermesView.cpp: возвращает orientation из уже
-// загруженного в память GermesConfig. Именно extern-функция, а не чтение
+#if defined(HORIZON_UI)
+// Определена в src/horizon/HorizonView.cpp: возвращает orientation из уже
+// загруженного в память HorizonConfig. Именно extern-функция, а не чтение
 // файла: этот заголовок force-include'ится во все единицы трансляции,
 // включая исходники LovyanGFX, где LDF не подхватывает LittleFS
 // (fatal error: LittleFS.h: No such file or directory).
-bool germesIsPortrait(void);
+bool horizonIsPortrait(void);
 // Адрес GT911 для этой платы: 0x14 или 0x5D в зависимости от партии.
-// Определена в src/germes/GermesBoard.cpp (скан шины на старте, один раз).
-uint8_t germesTouchAddr(void);
+// Определена в src/horizon/HorizonBoard.cpp (скан шины на старте, один раз).
+uint8_t horizonTouchAddr(void);
 #endif
 
 class LGFX_ELECROW_ADV_35 : public lgfx::LGFX_Device
@@ -61,8 +61,8 @@ class LGFX_ELECROW_ADV_35 : public lgfx::LGFX_Device
     LGFX_ELECROW_ADV_35(void)
     {
         bool portrait = false;
-#if defined(GERMES_UI)
-        portrait = germesIsPortrait();
+#if defined(HORIZON_UI)
+        portrait = horizonIsPortrait();
 #endif
         { // SPI-шина дисплея (из firmware-варианта: SCK42 MOSI39 DC41 CS40)
             auto cfg = _bus.config();
@@ -137,8 +137,8 @@ class LGFX_ELECROW_ADV_35 : public lgfx::LGFX_Device
             // на разных партиях панели он разный: 0x14 (наш прежний замер) или
             // 0x5D (то, что Elecrow указывает для CrowPanel Advance 3.5").
             // Оба варианта рабочие - см. выбор адреса по сканированию шины
-            // в GermesPanelCtrl::detectTouchAddr().
-            cfg.i2c_addr = germesTouchAddr();
+            // в HorizonPanelCtrl::detectTouchAddr().
+            cfg.i2c_addr = horizonTouchAddr();
             cfg.pin_sda = 15;
             cfg.pin_scl = 16;
             cfg.freq = 400000;

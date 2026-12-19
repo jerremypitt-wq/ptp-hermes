@@ -9,12 +9,21 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITES = (
-    ('test_native_app_runtime.py', 'GERMES_APP_SANITIZE'),
-    ('test_native_integration_runtime.py', 'GERMES_INTEGRATION_SANITIZE'),
-    ('test_sequence_lease_runtime.py', 'GERMES_SEQUENCE_SANITIZE'),
-    ('test_replay_window_runtime.py', 'GERMES_REPLAY_SANITIZE'),
-    ('test_native_relay_runtime.py', 'GERMES_RELAY_SANITIZE'),
-    ('test_native_airtime_runtime.py', 'GERMES_AIRTIME_SANITIZE'),
+    ('test_native_app_runtime.py', 'HORIZON_APP_SANITIZE'),
+    ('test_native_integration_runtime.py', 'HORIZON_INTEGRATION_SANITIZE'),
+    ('test_sequence_lease_runtime.py', 'HORIZON_SEQUENCE_SANITIZE'),
+    ('test_replay_window_runtime.py', 'HORIZON_REPLAY_SANITIZE'),
+    ('test_native_relay_runtime.py', 'HORIZON_RELAY_SANITIZE'),
+    ('test_native_airtime_runtime.py', 'HORIZON_AIRTIME_SANITIZE'),
+    ('test_wallet_ledger_runtime.py', 'HORIZON_WALLET_SANITIZE'),
+    ('test_wallet_journal_runtime.py', 'HORIZON_WALLET_JOURNAL_SANITIZE'),
+    ('test_wallet_wire_runtime.py', 'HORIZON_WALLET_WIRE_SANITIZE'),
+    ('test_wallet_ux_runtime.py', 'HORIZON_WALLET_UX_SANITIZE'),
+    ('test_wallet_grant_runtime.py', 'HORIZON_WALLET_GRANT_SANITIZE'),
+    ('test_wallet_protocol_runtime.py', 'HORIZON_WALLET_PROTOCOL_SANITIZE'),
+    ('test_wallet_menu_runtime.py', 'HORIZON_WALLET_MENU_SANITIZE'),
+    ('test_wallet_fs_fail_closed.py', 'HORIZON_WALLET_FS_SANITIZE'),
+    ('test_horizon_naming.py', 'HORIZON_NAMING_SANITIZE'),
 )
 
 

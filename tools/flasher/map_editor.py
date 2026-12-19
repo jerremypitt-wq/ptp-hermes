@@ -13,7 +13,7 @@ import editor_data
 class MapEditor(tk.Frame):
     """До четырёх JPG и 50 стартовых точек; пользовательские файлы не трогает."""
 
-    def __init__(self, parent, on_upload):
+    def __init__(self, parent, on_upload, on_upload_zip=None):
         super().__init__(parent)
         self.map_set = None
         self.tab_id = 0
@@ -22,6 +22,7 @@ class MapEditor(tk.Frame):
         self.dirty = False
         self.busy = False
         self.on_upload = on_upload
+        self.on_upload_zip = on_upload_zip
         self.scale = 0.75
         self.photo = None
         self.source = None
@@ -46,6 +47,10 @@ class MapEditor(tk.Frame):
         ttk.Button(bar, text="+", width=3, command=lambda: self.zoom(1)).pack(side=tk.LEFT)
         self.upload_btn = ttk.Button(bar, text="ЗАЛИТЬ КАРТЫ И ТОЧКИ НА ПДА", command=self.upload)
         self.upload_btn.pack(side=tk.RIGHT, padx=3)
+        self.upload_zip_btn = None
+        if self.on_upload_zip:
+            self.upload_zip_btn = ttk.Button(bar, text="Загрузить ZIP данных…", command=self.on_upload_zip)
+            self.upload_zip_btn.pack(side=tk.RIGHT, padx=3)
 
         maps = ttk.Frame(self, padding=(8, 0, 8, 4))
         maps.pack(fill=tk.X)
@@ -62,9 +67,9 @@ class MapEditor(tk.Frame):
 
         options = ttk.Frame(self, padding=(8, 0, 8, 4))
         options.pack(fill=tk.X)
-        ttk.Label(options, text="Размер обзора под панель:").pack(side=tk.LEFT)
+        ttk.Label(options, text="Панель для экспорта ZIP:").pack(side=tk.LEFT)
         self.panel_combo = ttk.Combobox(options, state="readonly", width=4, values=("35", "50", "70"))
-        self.panel_combo.set("70")
+        self.panel_combo.set("35")
         self.panel_combo.pack(side=tk.LEFT, padx=5)
         self.panel_combo.bind("<<ComboboxSelected>>", self.change_panel)
         ttk.Label(options, text="(3.5 / 5 / 7 дюймов)").pack(side=tk.LEFT)
@@ -132,6 +137,8 @@ class MapEditor(tk.Frame):
             if caption == "Тип":
                 widget = ttk.Combobox(form, textvariable=var, state="readonly",
                                        values=editor_data.poi_pack.TYPES)
+                self.types_combo = widget
+                ttk.Button(form, text="Типы…", command=self._edit_types).grid(row=row, column=2, padx=3)
             else:
                 widget = ttk.Entry(form, textvariable=var)
             widget.grid(row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
@@ -328,6 +335,39 @@ class MapEditor(tk.Frame):
     def set_busy(self, busy):
         self.busy = busy
         self.upload_btn.config(state=tk.DISABLED if busy else tk.NORMAL)
+        if self.upload_zip_btn:
+            self.upload_zip_btn.config(state=tk.DISABLED if busy else tk.NORMAL)
+
+    def _edit_types(self):
+        if self.busy or not self.map_set or not self._commit_form():
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title("Справочник типов точек")
+        dialog.transient(self.winfo_toplevel())
+        fields = []
+        ttk.Label(dialog, text="Пять кодов ПДА. Пустое поле удаляет свободный тип.").grid(
+            row=0, columnspan=2, padx=12, pady=8)
+        for code, name in enumerate(self.map_set.types):
+            ttk.Label(dialog, text=f"ID {code}").grid(row=code+1, column=0, padx=8)
+            field = ttk.Entry(dialog, width=35)
+            field.insert(0, name or "")
+            field.grid(row=code+1, column=1, padx=8, pady=3)
+            fields.append(field)
+
+        def save_types():
+            try:
+                names = [field.get().strip() or None for field in fields]
+                self.map_set.replace_types(names)
+            except ValueError as exc:
+                messagebox.showerror("Справочник типов", str(exc), parent=dialog)
+                return
+            self.dirty = True
+            self._fill_form(self.selected)
+            dialog.destroy()
+
+        ttk.Button(dialog, text="Отмена", command=dialog.destroy).grid(row=6, column=0, pady=8)
+        ttk.Button(dialog, text="Сохранить", command=save_types).grid(row=6, column=1, pady=8)
+        dialog.grab_set()
 
     def _form_changed(self):
         if not self.project:
@@ -337,7 +377,7 @@ class MapEditor(tk.Frame):
         point = self.project.points[self.selected]
         return (self.name.get() != point["name"] or self.sender.get() != point["sender"] or
                 self.x.get() != str(point["x"]) or self.y.get() != str(point["y"]) or
-                self.type_name.get() != editor_data.poi_pack.TYPES[point["type"]] or
+                self.type_name.get() != self.map_set.types[point["type"]] or
                 self.comment.get("1.0", "end-1c") != point["comment"])
 
     def _discard_ok(self):
@@ -347,7 +387,7 @@ class MapEditor(tk.Frame):
 
     def _set_project(self, project, path=None):
         if isinstance(project, editor_data.MapProject):
-            project = editor_data.MapSetProject(project)
+            project = editor_data.MapSetProject(project, panel=self.panel_combo.get())
         self.map_set = project
         self.project_path = path
         self.dirty = path is None
@@ -603,7 +643,11 @@ class MapEditor(tk.Frame):
     def _fill_form(self, index):
         p = self.project.points[index] if index is not None and self.project else None
         self.name.set(p["name"] if p else "")
-        self.type_name.set(editor_data.poi_pack.TYPES[p["type"]] if p else editor_data.poi_pack.TYPES[0])
+        names = self.map_set.types if self.map_set else editor_data.poi_pack.TYPES
+        choices = [name for name in names if name]
+        if hasattr(self, "types_combo"):
+            self.types_combo.configure(values=choices)
+        self.type_name.set(names[p["type"]] if p else choices[0])
         self.sender.set(p["sender"] if p else "Мастер")
         self.x.set(str(p["x"] if p else (self.pending[0] if self.pending else 0)))
         self.y.set(str(p["y"] if p else (self.pending[1] if self.pending else 0)))
@@ -614,7 +658,7 @@ class MapEditor(tk.Frame):
     def _form_point(self):
         try:
             x, y = int(self.x.get()), int(self.y.get())
-            typ = editor_data.poi_pack.TYPES.index(self.type_name.get())
+            typ = self.map_set.types.index(self.type_name.get())
         except (ValueError, TypeError) as e:
             raise ValueError("координаты должны быть целыми числами, а тип — выбран из списка") from e
         return editor_data.validate_point({"x": x, "y": y, "type": typ,
@@ -814,11 +858,8 @@ class MapEditor(tk.Frame):
         if self.busy or not self.project or not self._commit_form():
             return
         if not messagebox.askyesno("Отправить на ПДА",
-                                   "Записать набор карт и заменить ВСЕ стартовые точки на ПДА точками проекта? "
-                                   "Чаты, свои и принятые точки и отметки удаления сохранятся. "
-                                   "Для вкладок нужна прошивка 2.5.0 или новее. "
-                                   "Перед записью программа сохранит резервную копию; при обрыве "
-                                   "записи может понадобиться восстановление из неё.", parent=self):
+                                   "Заменить карты и ВСЕ стартовые точки на подключённом ПДА? "
+                                   "Сервисный Центр определит размер панели и сохранит резервную копию данных.", parent=self):
             return
         self.on_upload(self.map_set.snapshot())
 

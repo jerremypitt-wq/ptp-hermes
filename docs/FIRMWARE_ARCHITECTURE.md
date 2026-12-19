@@ -35,23 +35,23 @@
 
 | Слой | Обязанность / владелец | Не должен делать |
 |---|---|---|
-| UI | GermesUI + GermesView, задача tft, LVGL | Владеть радиодрайвером, напрямую писать чужой I2C |
+| UI | HorizonUI + HorizonView, задача tft, LVGL | Владеть радиодрайвером, напрямую писать чужой I2C |
 | Приложение | досье, карты, истории, настройки, время | Создавать второй MQTT/phone/mesh runtime |
-| Адаптер | GermesMeshtasticRx + PacketClient/PacketAPI | Считать API connected доказательством RF-ready |
+| Адаптер | HorizonMeshtasticRx + PacketClient/PacketAPI | Считать API connected доказательством RF-ready |
 | Радио/протокол | Meshtastic router, Admin, PKI, SX1262 | Рисовать интерфейс Hermes |
-| RGB-плата | LGFX GT911 + GermesI2cBus/STC/RTC | Параллельно сканироваться штатными Wire sensor drivers |
-| Звук | GermesSound; STC на RGB, GPIO на35 | Дублироваться ExternalNotification/RTTTL runtime |
+| RGB-плата | LGFX GT911 + HorizonI2cBus/STC/RTC | Параллельно сканироваться штатными Wire sensor drivers |
+| Звук | HorizonSound; STC на RGB, GPIO на35 | Дублироваться ExternalNotification/RTTTL runtime |
 | Хранение | существующие Hermes store и защищённый overlay Meshtastic | Форматировать flash при отказе или менять схему без миграции |
 
 В 2.9 нет нового event bus, универсального service locator, фонового файлового
-потока или переезда LVGL между ядрами. Большой GermesView остаётся интеграционным
+потока или переезда LVGL между ядрами. Большой HorizonView остаётся интеграционным
 узлом; его механическое дробление одновременно с изменением периферии добавило
 бы риск без доказанного выигрыша. Выносить функции следует по контрактам и тестам,
 а не по произвольному лимиту строк.
 
 ## Явный состав сборки
 
-Источник политики: `[germes_functional_profile]` в `fw/germes_envs.ini`, общий
+Источник политики: `[horizon_functional_profile]` в `fw/horizon_envs.ini`, общий
 для35/50/70. Не использовать MESHTASTIC_MINIMIZE_BUILD: он отключает PKI,
 Admin, сообщения и другие необходимые части. Не исключать весь GPS-модуль:
 в данном upstream это также PositionModule, нужный для позиций на карте.
@@ -80,7 +80,7 @@ Waypoint/Geofence, маршрутизация и PKI не удаляются: э
   WM/SD/audio делят линии слота; рабочий профиль — WM. MicroSD этим профилем
   не поддерживается; локальные карты/истории остаются во внутренней LittleFS.
 - MAX17048: по умолчанию не ищется. При физической установке на RGB разрешить
-  `-D GERMES_EXTERNAL_MAX17048=1`; используется только backend Hermes, не два
+  `-D HORIZON_EXTERNAL_MAX17048=1`; используется только backend Hermes, не два
   драйвера питания одновременно. Не добавлять измеритель в документацию как
   штатно присутствующий без проверки BOM/схемы конкретной ревизии.
 - При неуспешном STC probe не включать GPIO8. Явный legacy stcFamily=3 остаётся
@@ -93,7 +93,7 @@ Waypoint/Geofence, маршрутизация и PKI не удаляются: э
 2. Закреплённые заголовки: проверка совместимости API, не эмуляция DMA/ISR.
 3. Полная CI-сборка каждой панели, затем `tools/build/audit_firmware.py` по
    firmware.elf: отсутствие конструкторов исключённых модулей и размер firmware.bin.
-   Отчёт germes-audit.json прикладывается к CI-артефакту.
+   Отчёт horizon-audit.json прикладывается к CI-артефакту.
 4. Не выдавать размер ZIP или ELF с debug-info за flash/RAM. Не обещать число
    сэкономленных байт до получения сопоставимых отчётов двух сборок.
 5. Железо: холодный старт, touch, яркость/тишина, сон/wake, RF init, переписка

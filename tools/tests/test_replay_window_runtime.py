@@ -15,7 +15,7 @@ class ReplayWindow(unittest.TestCase):
         if not cxx:
             self.skipTest('g++ unavailable')
         flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-fno-exceptions', '-fno-rtti']
-        if os.environ.get('GERMES_REPLAY_SANITIZE') == '1':
+        if os.environ.get('HORIZON_REPLAY_SANITIZE') == '1':
             flags += ['-O1', '-g', '-fno-pie', '-no-pie', '-fno-omit-frame-pointer',
                       '-fsanitize=address,undefined']
         with tempfile.TemporaryDirectory(prefix='gm-replay-') as tmp:

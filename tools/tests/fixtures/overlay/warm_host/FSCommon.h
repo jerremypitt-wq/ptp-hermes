@@ -52,7 +52,7 @@ struct FakeFS {
     int statError = 0, shortWriteAt = 0, writeCalls = 0;
     size_t readLimit = static_cast<size_t>(-1);
     unsigned removes = 0, renames = 0, abortCloses = 0;
-    const char *mountpoint() const { return mounted ? "/germes-warm" : nullptr; }
+    const char *mountpoint() const { return mounted ? "/horizon-warm" : nullptr; }
     bool exists(const char *path) const { return files.count(path) != 0; }
     bool remove(const char *path);
     bool mkdir(const char *) { return mounted; }

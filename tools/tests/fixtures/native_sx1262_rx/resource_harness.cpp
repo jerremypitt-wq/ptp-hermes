@@ -1,6 +1,6 @@
 // Software-only cooperative resource model. These mappings are test inputs,
 // NOT board profiles, hardware measurements, locks or permission to use RF.
-#include "germes/HzSx1262ResourceGuard.h"
+#include "horizon/HzSx1262ResourceGuard.h"
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -14,7 +14,7 @@ using RadioClaim = HzSx1262ResourceClaim;
 using Plan = HzSx1262ResourcePlan;
 using Acquire = Registry::Acquire;
 
-#if !defined(GERMES_SX1262_RESOURCE_TEST_ONLY)
+#if !defined(HORIZON_SX1262_RESOURCE_TEST_ONLY)
 #error "This host harness requires the test-only serial fault-injection seam"
 #endif
 struct HzResourceGuardTestAccess {

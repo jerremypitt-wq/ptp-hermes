@@ -40,7 +40,7 @@ class Repair(unittest.TestCase):
             with patch.object(m, 'run', side_effect=subprocess.CalledProcessError(106, ['python'])):
                 with self.assertRaises(subprocess.CalledProcessError):
                     m.repair(root, 'python', constraints)
-            backups = list(root.glob('penv.before-germes-*'))
+            backups = list(root.glob('penv.before-horizon-*'))
             self.assertEqual(len(backups), 1)
             self.assertEqual((backups[0]/'old').read_text(), 'keep')
 
@@ -50,7 +50,7 @@ class Repair(unittest.TestCase):
             root = Path(tmp); (root/'penv').mkdir()
             with self.assertRaises(RuntimeError): m.repair(root, 'python', root/'missing')
             self.assertTrue((root/'penv').exists())
-            self.assertFalse(list(root.glob('penv.before-germes-*')))
+            self.assertFalse(list(root.glob('penv.before-horizon-*')))
 
     def test_core_dir_uses_platformio_not_assumed_home(self):
         with tempfile.TemporaryDirectory() as tmp:

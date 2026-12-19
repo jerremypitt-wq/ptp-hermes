@@ -1,5 +1,5 @@
 // C ABI для host-теста реального littlefs-python; не входит в прошивку.
-#include "germes/HzPeerJournal.h"
+#include "horizon/HzPeerJournal.h"
 #include <cstring>
 
 using ReadCallback = int (*)(void *, uint8_t, uint8_t *, size_t, size_t *);

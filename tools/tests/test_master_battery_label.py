@@ -27,15 +27,15 @@ void lv_obj_set_style_border_width(lv_obj_t *, int, int) {}
 void lv_obj_set_flex_flow(lv_obj_t *, int) {}
 void lv_obj_remove_event_cb(lv_obj_t *, void (*)(void *)) {}
 void lv_obj_add_event_cb(lv_obj_t *, void (*)(void *), int, void *) {}
-struct GermesConfig {
+struct HorizonConfig {
     unsigned generalCh = 0, groupCh = 1, announceCh = 2;
     bool lockEnabled = false;
-    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
+    static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
-struct GermesView { int mv = 0; int batteryMv() const { return mv; } };
-struct GermesUI {
+struct HorizonView { int mv = 0; int batteryMv() const { return mv; } };
+struct HorizonUI {
     enum class SetSel { MASTER };
-    GermesView *view;
+    HorizonView *view;
     int current = 0;
     std::string batteryText;
     bool setTwoPane() { return true; }
@@ -54,8 +54,8 @@ struct GermesUI {
 
 MAIN = r'''
 int main() {
-    GermesView view;
-    GermesUI ui{&view};
+    HorizonView view;
+    HorizonUI ui{&view};
     ui.buildSetMaster();
     assert(ui.batteryText == "замер не найден");
     view.mv = 4120;
@@ -70,8 +70,8 @@ class MasterBatteryLabel(unittest.TestCase):
         cxx = shutil.which("g++")
         if not cxx:
             self.skipTest("g++ unavailable")
-        source = (ROOT / "src/germes/GermesSetupUI.cpp").read_text(encoding="utf-8")
-        start = source.index("void GermesUI::buildSetMaster(void)")
+        source = (ROOT / "src/horizon/HorizonSetupUI.cpp").read_text(encoding="utf-8")
+        start = source.index("void HorizonUI::buildSetMaster(void)")
         method = source[start:source.index("\n}\n", start) + 3]
         # Check bytes, not Cyrillic character count. Injecting this assertion
         # into the actual function catches both a too-small strcpy destination

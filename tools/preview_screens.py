@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Схемы экранов ПТК «Гермес» в PNG — по настоящим метрикам кода.
+"""Схемы экранов ПТК «Горизонт» в PNG — по настоящим метрикам кода.
 
-Зачем: метрики раскладки живут в `src/germes/GermesBoard.cpp` (функция
+Зачем: метрики раскладки живут в `src/horizon/HorizonBoard.cpp` (функция
 `metricsFor`), и любая картинка «на глазок» рано или поздно разъедется с
 кодом. Скрипт вытаскивает числа прямо из этого файла разбором текста, поэтому
 схема всегда соответствует прошивке. Меняются метрики — меняются схемы.
@@ -29,15 +29,15 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BOARD_CPP = os.path.join(ROOT, "src/germes/GermesBoard.cpp")
-VERSION_HEADER = os.path.join(ROOT, "src/germes/GermesStrings.h")
+BOARD_CPP = os.path.join(ROOT, "src/horizon/HorizonBoard.cpp")
+VERSION_HEADER = os.path.join(ROOT, "src/horizon/HorizonStrings.h")
 with open(VERSION_HEADER, encoding="utf-8") as version_file:
     version_match = re.search(r'kFirmwareVersion\s*=\s*"([^"]+)"', version_file.read())
 if not version_match:
-    raise RuntimeError("kFirmwareVersion not found in GermesStrings.h")
+    raise RuntimeError("kFirmwareVersion not found in HorizonStrings.h")
 FIRMWARE_VERSION = version_match.group(1)
 
-# --- палитра: как в GermesTheme (тема «Ночная (так)») -----------------------
+# --- палитра: как в HorizonTheme (тема «Ночная (так)») -----------------------
 BG = (13, 15, 12)
 PANEL = (22, 26, 20)
 PANEL2 = (30, 35, 27)
@@ -217,7 +217,7 @@ def screen_menu(m, W, H, path):
             bx = x0 + cw - 4
             d.ellipse((bx - 16, y0 + 6, bx, y0 + 22), fill=ACCENT)
             label_center(d, (bx - 8, y0 + 14), str(badge), size=8, fill=BG, bold=True)
-    footer(d, m, W, H, f"ПТК «ГЕРМЕС» v.{FIRMWARE_VERSION}")
+    footer(d, m, W, H, f"ПТК «ГОРИЗОНТ» v.{FIRMWARE_VERSION}")
     img.save(path)
     return path
 
@@ -309,7 +309,7 @@ def screen_contacts(m, W, H, path):
     statusbar(d, m, W)
     top = header(d, m, W, "Контакты", "на связи (10 мин) · ★ всегда")
 
-    # Фильтры контактов, геометрия как в GermesChatUI для планшета.
+    # Фильтры контактов, геометрия как в HorizonChatUI для планшета.
     fy = top + 4
     fx = 8
     for name, on, w in (("Все", False, 72), ("В сети", False, 88),
@@ -408,7 +408,7 @@ def screen_boot(W, H, path, brand, meaning, lang="ru"):
     """Титульный экран: только название бренда крупным шрифтом.
 
     Логотипа нет - экран загрузки держится на одном слове. Так же и в
-    прошивке (GermesUI::showBoot): название акцентом, расшифровка, полоса,
+    прошивке (HorizonUI::showBoot): название акцентом, расшифровка, полоса,
     статус, версия.
     """
     from PIL import Image, ImageDraw
@@ -443,10 +443,10 @@ def screen_boot(W, H, path, brand, meaning, lang="ru"):
     return path
 
 
-def screen_settings(m, W, H, path, brand="ПТК «Гермес»", lang="Русский", marks=None):
+def screen_settings(m, W, H, path, brand="ПТК «Горизонт»", lang="Русский", marks=None):
     """Настройки планшета: меню разделов слева, содержимое справа.
 
-    Ровно как в прошивке (GermesUI::buildSettings): статусбар, шапка,
+    Ровно как в прошивке (HorizonUI::buildSettings): статусбар, шапка,
     левый столбец разделов шириной paneSplit и правая панель с выбранным
     разделом. Раньше здесь был список кнопок на весь экран - на 800x480
     он и выглядел громоздко.
@@ -526,7 +526,7 @@ def screen_settings(m, W, H, path, brand="ПТК «Гермес»", lang="Рус
     return path
 
 
-def screen_about(m, W, H, path, brand='ПТК «Гермес»', meaning="Полевой тактический комплекс"):
+def screen_about(m, W, H, path, brand='ПТК «Горизонт»', meaning="Полевой тактический комплекс"):
     """«О приборе»: название от бренда и расшифровка."""
     from PIL import Image, ImageDraw
 
@@ -665,20 +665,20 @@ def main():
         made.append(fn(big, 800, 480, os.path.join(args.outdir, fn.__name__.replace("screen_", "") + "_800x480.png")))
     # Бренд и язык: тот же экран настроек для обеих сторон и оба «О приборе».
     made.append(screen_settings(big, 800, 480, os.path.join(args.outdir, "settings_ptk_ru.png"),
-                                "ПТК «Гермес»", "Русский", marks=("Лого", "Язык устройства")))
+                                "ПТК «Горизонт»", "Русский", marks=("Лого", "Язык устройства")))
     made.append(screen_settings(big, 800, 480, os.path.join(args.outdir, "settings_cft_en.png"),
                                 'CFT "Hermes"', "English"))
     made.append(screen_about(big, 800, 480, os.path.join(args.outdir, "about_ptk.png"),
-                             "ПТК «Гермес»", "Полевой тактический комплекс"))
+                             "ПТК «Горизонт»", "Полевой тактический комплекс"))
     made.append(screen_about(big, 800, 480, os.path.join(args.outdir, "about_cft.png"),
                              'CFT "Hermes"', "Combat Field Tablet"))
     # Титульный экран без логотипа - оба бренда и оба размера.
     made.append(screen_boot(800, 480, os.path.join(args.outdir, "boot_ptk.png"),
-                            "ПТК «Гермес»", "Полевой тактический комплекс"))
+                            "ПТК «Горизонт»", "Полевой тактический комплекс"))
     made.append(screen_boot(800, 480, os.path.join(args.outdir, "boot_cft_en.png"),
                             'CFT "Hermes"', "Combat Field Tablet", lang="en"))
     made.append(screen_boot(480, 320, os.path.join(args.outdir, "boot_480x320.png"),
-                            "ПТК «Гермес»", "Полевой тактический комплекс"))
+                            "ПТК «Горизонт»", "Полевой тактический комплекс"))
     for p in made:
         print("записал", os.path.relpath(p, ROOT))
 
@@ -696,7 +696,7 @@ def main():
         sheet.paste(im, (0, y))
         text(d, (6, y + im.height + 4), os.path.basename(p), size=10, fill=DIM)
         y += im.height + 18
-    sheet_path = os.path.join(ROOT, "docs/GERMES-SCREENS.png")
+    sheet_path = os.path.join(ROOT, "docs/HORIZON-SCREENS.png")
     sheet.save(sheet_path)
     print("контактный лист:", os.path.relpath(sheet_path, ROOT))
 

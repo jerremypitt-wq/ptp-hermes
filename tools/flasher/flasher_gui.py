@@ -37,7 +37,7 @@ if _TOOLS not in sys.path:
 from service_center.device_service import (  # noqa: E402
     CHANNEL_KEYS, DeviceWorker, ServiceRejected, apply_device_configuration, apply_profile_settings,
     device_configuration_command, enter_uart_download, probe_device_info, read_device_configuration,
-    request_rom_download, resolve_serial_port,
+    request_rom_download, resolve_serial_port, probe_restarted_device as probe_after_reset, verify_running_version,
 )
 from service_center.usb_diagnostics import UsbLogMonitor, decode_backtraces, anonymous_summary  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
@@ -107,22 +107,7 @@ def service_device(port, vid):
 
 
 def probe_restarted_device(port, panel, expected=None):
-    """Retry the selected port while Windows re-enumerates USB after reset."""
-    for attempt in range(4):
-        try:
-            info = probe_device_info(port, timeout=0.8)
-        except OSError as error:
-            print(f"Проверка USB после записи, попытка {attempt + 1}: {error}")
-            info = None
-        if info:
-            key = "fingerprint" if expected and expected.get("fingerprint") else "node"
-            if ((panel and info["panel"] != panel) or
-                    (expected and expected.get(key) and info.get(key) != expected[key])):
-                raise ValueError("На выбранном порту ответил другой ПДА.")
-            return info
-        if attempt < 3:
-            time.sleep(0.35)
-    return None
+    return probe_after_reset(port, panel, expected, probe=probe_device_info)
 
 
 def map_transport(manifest, port, baud, vid, info=None):
@@ -324,10 +309,14 @@ class FlashWorker(DeviceWorker):
             self.fail(flasher.fail_text("Запись не удалась", code, err, buttonless=service_ack))
             return
         self.q.put(("progress", 100))
-        if port_vid in flasher.VID_PREFERRED:
+        target = m.get("fw_version")
+        known_version = bool(target and target != "unknown")
+        if known_version or port_vid in flasher.VID_PREFERRED:
             self.q.put(("stage", "Проверка запуска Horizon OS по USB…"))
             try:
                 info = probe_restarted_device(port, m.get("panel"), expected_device)
+                if known_version:
+                    verify_running_version(info, target)
             except ValueError as error:
                 return False, f"Запись завершена. {error}"
             if info:

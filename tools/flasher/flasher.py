@@ -812,13 +812,29 @@ def main(argv=None):
 
     try:
         entered = args.manual_boot
-        if m.get("panel") == "50" and not entered:
-            tools_folder = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            if tools_folder not in sys.path:
-                sys.path.insert(0, tools_folder)
-            from service_center.device_service import enter_uart_download
+        panel = m.get("panel")
+        if panel not in ("35", "50"):
+            raise ValueError("В пакете не указана поддерживаемая модель панели. Запись запрещена.")
+        tools_folder = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if tools_folder not in sys.path:
+            sys.path.insert(0, tools_folder)
+        from service_center.device_service import (enter_uart_download, probe_device_info,
+                                                   probe_restarted_device, verify_running_version)
 
-            entered = enter_uart_download(port, "50")
+        info = None
+        if not entered:
+            if panel == "50":
+                info = enter_uart_download(port, panel)
+                entered = True
+            else:
+                # Both boards share a partition layout. Check the running device
+                # before esptool resets it and the model can no longer be read.
+                info = probe_device_info(port)
+                if not info:
+                    raise ValueError("Модель ПДА не подтверждена по USB J2. Проверь подключение. "
+                                     "Для пустой платы используй BOOT+RESET и --manual-boot.")
+                if info.get("panel") != panel:
+                    raise ValueError("ПДА сообщил другую модель панели. Запись запрещена.")
         code, err = program_firmware(
             m, port, baud, not args.write_fs, args.write_layout, args.erase_all,
             preentered_download=entered, writing=lambda: print("Записываю прошивку…"),
@@ -833,7 +849,17 @@ def main(argv=None):
         print("Подсказки: другой кабель/порт USB, --baud 460800, зажать BOOT на время старта.")
         pause_if_needed(args)
         return 1
-    print("ГОТОВО: прошивка записана. Проверь запуск устройства.")
+    target = m.get("fw_version")
+    if target and target != "unknown":
+        try:
+            verify_running_version(probe_restarted_device(port, panel, info), target)
+        except (OSError, ValueError) as error:
+            print(f"Запись завершена. {error}")
+            pause_if_needed(args)
+            return 1
+        print(f"ПДА подтвердил запуск Horizon OS {target}.")
+    else:
+        print("Прошивка записана. Версия пакета неизвестна. Проверь запуск устройства.")
     pause_if_needed(args)
     return 0
 

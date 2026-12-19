@@ -129,13 +129,21 @@ def _read_device_info(link, timeout):
     link.flush()
     deadline = time.monotonic() + max(0.2, float(timeout))
     while time.monotonic() < deadline:
-        line = link.readline().decode("ascii", errors="ignore").strip()
-        if not line.startswith("HZSC/1 INFO "):
+        raw = link.readline()
+        if not raw.startswith(b"HZSC/1 INFO "):
             continue
+        if not raw.endswith(b"\n"):
+            return None
+        try:
+            line = raw.decode("ascii")
+        except UnicodeDecodeError:
+            return None
         fields = {}
         for item in line[len("HZSC/1 INFO "):].split():
             if "=" in item:
                 key, value = item.split("=", 1)
+                if key in fields:
+                    return None
                 fields[key] = value
         public_key = fields.pop("mesh_key", "")
         fields.pop("fingerprint", None)
@@ -166,6 +174,33 @@ def probe_device_info(port, timeout=1.5):
         return _read_device_info(link, timeout)
     finally:
         link.close()
+
+
+def probe_restarted_device(port, panel, expected=None, *, probe=None):
+    """Retry the selected port while Windows re-enumerates USB after reset."""
+    for attempt in range(4):
+        try:
+            info = (probe or probe_device_info)(port, timeout=0.8)
+        except OSError as error:
+            print(f"Проверка USB после записи, попытка {attempt + 1}: {error}")
+            info = None
+        if info:
+            key = "fingerprint" if expected and expected.get("fingerprint") else "node"
+            if ((panel and info["panel"] != panel) or
+                    (expected and expected.get(key) and info.get(key) != expected[key])):
+                raise ValueError("На выбранном порту ответил другой ПДА.")
+            return info
+        if attempt < 3:
+            time.sleep(0.35)
+    return None
+
+
+def verify_running_version(info, target):
+    if not info:
+        raise ServiceRejected("Запуск не подтверждён. Проверь USB и версию в «Обзоре» до повтора.")
+    if info.get("version") != target:
+        raise ServiceRejected(f"ПДА сообщил версию {info.get('version')}, ожидалась {target}. "
+                              "Обновление не подтверждено. Сохрани журнал и проверь устройство.")
 
 
 def request_rom_download(port, timeout=2.5, *, expected=None):

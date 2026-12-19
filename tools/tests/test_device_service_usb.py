@@ -139,6 +139,23 @@ class UsbServiceHandshake(unittest.TestCase):
                 device_service.read_device_configuration("COM3", expected)
             self.assertTrue(FakeSerial.instances[-1].closed)
 
+    def test_partial_info_is_not_a_device_identity(self):
+        link = Mock()
+        link.readline.return_value = b"HZSC/1 INFO panel=35 version=2"
+        self.assertIsNone(device_service._read_device_info(link, 1))
+
+    def test_ambiguous_or_damaged_info_cannot_authorize_boot(self):
+        for fields in (b"panel=50 panel=35 version=2", b"panel=3\xff5 version=2",
+                       b"panel=35 version=1 version=2", b"panel=35 version=2 node=a node=b"):
+            with self.subTest(fields=fields):
+                link = Mock()
+                link.readline.return_value = b"HZSC/1 INFO " + fields + CRLF
+                with patch.object(device_service, "_open_usb_service_port", return_value=link):
+                    with self.assertRaises(device_service.ServiceRejected):
+                        device_service.request_rom_download("COM8", expected={"panel": "35"})
+                link.write.assert_called_once_with(b"HZSC/1 INFO" + NL)
+                link.close.assert_called_once()
+
     def test_device_write_checks_the_fingerprint_on_the_open_port(self):
         class IdentifiedSerial(FakeSerial):
             def write(self, data):

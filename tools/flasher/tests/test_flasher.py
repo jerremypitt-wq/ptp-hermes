@@ -270,7 +270,7 @@ def write_pkg(root):
     for fn, body in files:
         with open(os.path.join(root, fn), "wb") as f:
             f.write(body)
-    m = {"name": "horizon-1.7.0-test", "chip": "esp32s3", "flash_mode": "qio",
+    m = {"name": "horizon-1.7.0-test", "panel": "35", "chip": "esp32s3", "flash_mode": "qio",
          "flash_freq": "80m", "flash_size": "16MB", "baud": 921600,
          "parts": [{"offset": "0x0", "file": "bootloader.bin"},
                    {"offset": "0x8000", "file": "partitions.bin"},
@@ -518,6 +518,8 @@ check("argv-baud", argv[argv.index("--baud") + 1] == "460800", str(argv))
 print("== CLI: данные сохраняются по умолчанию ==")
 flasher.run_esptool = fake_run
 calls.clear()
+probe = patch("service_center.device_service.probe_device_info", return_value={"panel": "35", "version": "2.9.8"})
+probe.start()
 args = ["--package", src, "--port", "COM8", "--no-pause"]
 check("cli-default-exit", flasher.main(args) == 0)
 check("cli-default-preserves", len(calls) == 2 and "read-flash" in calls[0]
@@ -534,4 +536,5 @@ check("cli-erase-guard", flasher.main(args + ["--erase-all"]) == 1 and not calls
 check("cli-erase-layout-guard", flasher.main(args + ["--erase-all", "--write-fs"]) == 1 and not calls)
 check("cli-conflict-guard", flasher.main(args + ["--skip-fs", "--write-fs"]) == 1 and not calls)
 
+probe.stop()
 print(f"\nВСЕГО ПРОШЛО: {len(PASS)}")

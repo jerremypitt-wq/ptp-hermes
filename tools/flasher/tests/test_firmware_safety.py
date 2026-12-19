@@ -61,6 +61,9 @@ def table(fs_offset=FS_OFFSET, fs_size=FS_SIZE, nvs_size=0x5000,
 
 class FirmwareSafety(unittest.TestCase):
     def setUp(self):
+        probe = patch("service_center.device_service.probe_device_info", return_value={"panel": "35", "version": "2.9.8"})
+        self.probe = probe.start()
+        self.addCleanup(probe.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "firmware"
         self.root.mkdir()
@@ -70,7 +73,7 @@ class FirmwareSafety(unittest.TestCase):
                                ("firmware.bin", b"F" * 0x3000),
                                ("littlefs.bin", b"L" * FS_SIZE)):
             (self.root / name).write_bytes(contents)
-        self.spec = {"chip": "esp32s3", "flash_size": "16MB", "parts": [
+        self.spec = {"panel": "35", "chip": "esp32s3", "flash_size": "16MB", "parts": [
             {"offset": "0x0", "file": "bootloader.bin"},
             {"offset": "0x8000", "file": "partitions.bin"},
             {"offset": "0xe000", "file": "boot_app0.bin"},
@@ -100,6 +103,48 @@ class FirmwareSafety(unittest.TestCase):
         with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool), redirect_stdout(io.StringIO()) as out:
             result = flasher.main(["--package", str(self.root), "--port", "COM8", "--no-pause", *extra])
         return result, out.getvalue()
+
+    def test_cli_refuses_unconfirmed_panel_before_esptool(self):
+        for target, actual in (("35", "50"), ("50", "35"), ("35", None), ("50", None),
+                               ("70", "35"), ("", "35"), (None, "35")):
+            with self.subTest(target=target, actual=actual):
+                self.spec["panel"] = target
+                self.save()
+                self.probe.return_value = {"panel": actual, "version": "2.9.8"} if actual else None
+                with patch("service_center.device_service.request_rom_download") as boot:
+                    result, output = self.cli()
+                    self.assertEqual(result, 1, output)
+                    boot.assert_not_called()
+                    self.assertFalse(self.calls)
+
+    def test_cli_checks_running_version_without_retrying_writes(self):
+        self.spec["fw_version"] = "2.11.12"
+        self.save()
+        for running in (None, "2.11.10", "2.11.12"):
+            self.calls.clear()
+            info = {"panel": "35", "version": running} if running else None
+            with patch("service_center.device_service.probe_restarted_device", return_value=info) as probe:
+                code, output = self.cli()
+            probe.assert_called_once_with("COM8", "35", self.probe.return_value)
+            self.assertEqual(code, 0 if running == "2.11.12" else 1, output)
+            self.assertEqual(sum("write-flash" in call for call in self.calls), 1)
+
+    def test_gui_requires_expected_version_after_write(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        manifest["fw_version"] = "2.11.12"
+        for panel, label in (("35", "303A:1001"), ("50", "1A86:7522")):
+            manifest["panel"] = panel
+            for running in (None, "2.11.10", "2.11.12"):
+                with self.subTest(panel=panel, running=running):
+                    worker = flasher_gui.FlashWorker(queue.Queue(), manifest, f"COM8 [{label}]",
+                                                      "921600", False, True, manual_boot=True)
+                    info = {"panel": panel, "version": running} if running else None
+                    with patch.object(flasher, "program_firmware", return_value=(0, None)) as write, \
+                            patch.object(flasher_gui, "probe_restarted_device", return_value=info):
+                        ok, message = worker.go()
+                    write.assert_called_once()
+                    self.assertEqual(ok, running == manifest["fw_version"], message)
 
     def test_usb_aware_reset_modes_for_native_usb_and_usb_uart(self):
         native = [types.SimpleNamespace(device="COM8", vid=0x303A)]

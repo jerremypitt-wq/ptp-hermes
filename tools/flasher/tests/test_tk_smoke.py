@@ -83,6 +83,21 @@ class TkSmoke(unittest.TestCase):
             self.assertNotIn("0123abcd", summary)
             self.assertNotIn("smoke diagnostic", summary)
             app.device_info = None
+            from types import SimpleNamespace
+            devices = [SimpleNamespace(device="COM5",vid=0x303A,pid=1),
+                       SimpleNamespace(device="COM12",vid=0x1A86,pid=2)]
+            with patch.object(flasher_gui.flasher, "list_serial_ports", return_value=(devices,None)):
+                app._refresh_diagnostic_ports()
+            self.assertEqual(len(app.diagnostic_port.cget("values")),2)
+            app._select_capture("COM5")
+            app._diagnostic_append("only5")
+            app._select_capture("COM12")
+            app._diagnostic_append("only12")
+            self.assertNotIn("only5",app.capture.read())
+            app._select_capture("COM5")
+            self.assertIn("only5",app.diag_log.get("1.0","end-1c"))
+            self.assertNotIn("only12",app.capture.read())
+            app._select_capture("")
             self.assertEqual(app.log.cget("background"), "#10171d")
             app.show_page("firmware")
             self.assertEqual(app.pages["firmware"].winfo_manager(), "grid")

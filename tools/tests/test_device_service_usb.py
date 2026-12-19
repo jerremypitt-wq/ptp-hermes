@@ -307,6 +307,94 @@ class UsbServiceHandshake(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SAVE_ERROR"):
                 device_service.apply_profile_settings("COM8", [0, 0, 3, 15], False, "КР")
 
+    def test_diagnostic_streams_are_independent_and_parse_split_lines(self):
+        from service_center.usb_diagnostics import UsbLogMonitor, anonymous_summary, wallet_paths
+        import threading
+        sync = threading.Barrier(2)
+        out = {"COM5": [], "COM12": []}
+        readers = {port: UsbLogMonitor(port, lambda kind, value, port=port: out[port].append((kind,value)),
+                                       uart_service=port=="COM12") for port in out}
+
+        class Link:
+            in_waiting = 0
+            def __init__(self, port):
+                self.port = port
+                self.commands = []
+                panel = "35" if port=="COM5" else "50"
+                packet = (f"HZSC/1 DIAG run=aabbcc{panel} t=10 panel={panel} version=2.11.13 reset=1 screen=10 "
+                          "gap=299 radio=1 config=1 heap=777 min=650 psram=1100 lost=2 cut=1\n"
+                          "HZSC/1 LOG \x1b[32mDEBUG | ??:??:?? 12 [PacketAPI] HZTX packet=12345678 tag=abcdef01 type=4\x1b[0m\n"
+                          "DEBUG | ??:??:?? 16 [RadioIf] Started Tx (id=0x12345678 fr=0x11111111 to=0x22222222, transport = 7)\n"
+                          "HZSC/1 INFO mesh_key=HIDDEN\nPIN=HIDDEN\nHZUI open t=122 from=2 to=10\n"
+                          "HZUI tick t=170 screen=10 elapsed=48\nHZLEDGER t=190 tag=abcdef01 type=4 ms=6 change=debit\n"
+                          "HZPROBE ignored t=200 tag=abcdef01 reason=late\nПроверка\n").encode()
+                self.chunks = iter([packet[:39], packet[39:-2], packet[-2:]])
+            def __enter__(self):
+                sync.wait(3)
+                return self
+            def __exit__(self,*args):
+                pass
+            def write(self, command):
+                self.commands.append(command)
+            def read(self,size):
+                value = next(self.chunks,None)
+                if value is None:
+                    readers[self.port].stopped.set()
+                return value
+            read_until = read
+
+        links = {port: Link(port) for port in out}
+        with patch("service_center.usb_diagnostics._open_usb_service_port", side_effect=links.get):
+            for thread in readers.values():
+                thread.start()
+            for thread in readers.values():
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+        for port, panel, other in (("COM5","35","50"), ("COM12","50","35")):
+            log = "".join(v for k,v in out[port] if k=="usb_log")
+            self.assertIn("panel="+panel,log)
+            self.assertNotIn("panel="+other, log)
+            self.assertNotIn("HIDDEN",log)
+            self.assertNotIn("\x1b",log)
+            self.assertIn("Проверка",log)
+            self.assertIn("event=start elapsed_s=4", "\n".join(wallet_paths(log)))
+            summary = anonymous_summary(None,log)
+            self.assertIn("«Кошелёк» · открытий 1",summary)
+            self.assertIn("списаний 1",summary)
+            self.assertIn("поздних ответов 1",summary)
+            self.assertNotIn(port,summary)
+            self.assertNotIn("Проверка\n",summary)
+            self.assertEqual(b"HZSC/1 LOG\n" in links[port].commands,port=="COM12")
+
+    def test_busy_port_is_not_retried_or_replaced(self):
+        from service_center.usb_diagnostics import UsbLogMonitor
+        events = []
+        reader = UsbLogMonitor("COM5", lambda *event: events.append(event))
+        with patch("service_center.usb_diagnostics._open_usb_service_port",side_effect=PermissionError()) as op:
+            reader.start()
+            reader.join(2)
+            self.assertFalse(reader.is_alive())
+            op.assert_called_once_with("COM5")
+        self.assertIn("занят", events[0][1])
+        self.assertEqual(events[-1], ("usb_done","COM5"))
+
+    def test_full_capture_survives_viewport_trim(self):
+        import io
+        from service_center.usb_diagnostics import SessionLog
+        log = SessionLog()
+        try:
+            data = "начало\n" + "тест журнала\n"*45000
+            log.append(data)
+            self.assertNotIn("начало", log.tail())
+            self.assertEqual(log.read(),data)
+            output = io.StringIO()
+            log.save(output)
+            log.append("more")
+            self.assertEqual(output.getvalue(),data)
+            self.assertEqual(log.read(),data+"more")
+        finally:
+            log.close()
+
     def test_anonymous_export_never_copies_usb_text_or_identifiers(self):
         from service_center.usb_diagnostics import anonymous_summary
         info = dict(panel="50", version="2.10.0", profile="secret", node="0123abcd",

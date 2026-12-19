@@ -1,6 +1,10 @@
 """Live ESP32 USB logging and symbolization using the build's ELF."""
 import codecs
-from collections import deque
+from datetime import datetime, timezone
+import time
+import tempfile
+import shutil
+from collections import Counter, deque
 import hashlib
 from itertools import chain
 from pathlib import Path
@@ -23,6 +27,136 @@ _ARCHIVE = re.compile(r"(?:^|\s)HZSTART archive ms=([0-9]{1,10})$")
 _REPLAY = re.compile(r"(?:^|\s)\[DeviceUI\] restoring ([0-9]{1,10}) messages completed in ([0-9]{1,10})ms\.$")
 _KEY_REQUEST = re.compile(r"(?:^|\s)HZKEY request t=([0-9]{1,10}) queued=([01])$")
 _SGR = re.compile(r"\x1b\[[0-9;]{0,20}m")
+
+
+# Host reception time is independent from uptime on the PDA. Remove only our
+# own prefix before matching strict protocol records or decoding a crash.
+_STAMP = re.compile(r"^\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\] ")
+_SNAPSHOT = re.compile(
+    r"HZSC/1 DIAG run=([0-9a-f]{8}) t=(\d{1,10}) panel=(35|50) version=(\d{1,3}\.\d{1,3}\.\d{1,3}) "
+    r"reset=(\d{1,3}) screen=(\d{1,3}) gap=(\d{1,10}) radio=([01]) config=([01]) "
+    r"heap=(\d{1,10}) min=(\d{1,10}) psram=(\d{1,10}) lost=(\d{1,10}) cut=(\d{1,10})", re.ASCII)
+_ELF = re.compile(r"HZSC/1 ELF run=([0-9a-f]{8}) ELF file SHA256: ([0-9a-f]{64})")
+_SCREENS = (
+    "Загрузка", "Перезапуск профиля", "Меню", "Чат", "Контакты", "Карточка контакта", "Открытые чаты",
+    "Архив", "Досье", "Редактор досье", "Кошелёк", "Перевод", "Настройки кошелька", "Операция",
+    "Настройки", "Каналы", "Канал", "Устройство", "Экран", "PIN", "Безопасность", "Сброс", "Об устройстве",
+    "Время", "Звук", "Батарея", "Инструменты", "Мастер", "Детектор", "Выбор инструмента", "Сканирование",
+    "Маршрут", "Статистика", "Журнал", "Карта", "Редактор точки", "Блокировка",
+)
+_CHANGE = re.compile(r"\bHZLEDGER t=\d{1,10} tag=[0-9a-f]{8} type=\d{1,2} ms=(\d{1,10}) change=(none|credit|debit)$")
+_OPEN = re.compile(r"\bHZUI open t=(\d{1,10}) from=\d{1,3} to=(\d{1,3})$")
+_TICK = re.compile(r"\bHZUI tick t=\d{1,10} screen=(\d{1,3}) elapsed=(\d{1,10})$")
+_REJECT = re.compile(r"\bHZPROBE ignored t=\d{1,10} tag=[0-9a-f]{8} reason=(economy|mismatch|late|no_tx)$")
+_SECRET = re.compile(r"(?i)\b(?:(?:master|user)?pin|password|passphrase|psk|(?:private|public|mesh)[ _-]?key|secret|token)\s*[:=]")
+
+
+def clean_line(line):
+    return _STAMP.sub("", _SGR.sub("", line)).strip()
+
+
+def boot_boundary(line):
+    return "HZBOOT " in line or line.startswith(("ESP-ROM:", "HZCAP connected ", "HZCAP run=", "HZCAP gap "))
+
+
+def screen_label(value):
+    index = int(value)
+    return _SCREENS[index] if 0 <= index < len(_SCREENS) else "неизвестен"
+
+
+def diagnostic_overview(log):
+    """Fixed labels and validated numbers only, safe for an anonymous export."""
+    runs = {}
+    totals = Counter()
+    screens = Counter()
+    times = Counter()
+    rejects = Counter()
+    for raw in log.splitlines():
+        line = clean_line(raw)
+        snap = _SNAPSHOT.fullmatch(line)
+        if snap:
+            run, tick, panel, version, reset, screen, gap, radio, cfg, heap, low, psram, lost, cut = snap.groups()
+            values = tuple(map(int, (tick, gap, heap, low, psram, lost, cut)))
+            if max(values) > 0xffffffff:
+                continue
+            if run not in runs:
+                runs[run] = (int(lost), int(cut), "")
+            first_lost, first_cut, _ = runs[run]
+            status = (f"Запуск {run} · панель {panel} · версия {version} · {tick} мс · код сброса {reset}\n"
+                      f"Экран «{screen_label(screen)}» · максимальный интервал UI {gap} мс · "
+                      f"радио {'подключено' if radio=='1' else 'нет связи'} · "
+                      f"настройки {'загружены' if cfg=='1' else 'ошибка загрузки'}\n"
+                      f"Свободно в байтах · heap {heap} · минимум {low} · PSRAM {psram}\n"
+                      f"UART с запуска · вытеснено {lost} · обрезано {cut} · "
+                      f"после первого снимка +{max(0,int(lost)-first_lost)} / +{max(0,int(cut)-first_cut)}")
+            runs[run] = (first_lost, first_cut, status)
+        opened = _OPEN.search(line)
+        if opened:
+            screens[screen_label(opened[2])] += 1
+        tick = _TICK.search(line)
+        if tick:
+            label = screen_label(tick[1])
+            times[label] = max(times[label], int(tick[2]))
+        change = _CHANGE.search(line)
+        if change:
+            totals[change[2]] += 1
+            totals["duration"] = max(totals["duration"], int(change[1]))
+        ignored = _REJECT.search(line)
+        if ignored:
+            rejects[ignored[1]] += 1
+        for name, token in (("gaps","HZUI gap "), ("local","Got client heartbeat"),
+                            ("phone","Send packet to phone"), ("timeout","HZPROBE timeout "),
+                            ("drop","to make room in the TX queue"), ("merge","HZRAD coalesced "),
+                            ("retire","HZRAD retired "), ("lost","HZCAP gap ")):
+            if token in line:
+                totals[name] += 1
+    rows = ["ОБОЛОЧКА И ПАМЯТЬ"]
+    rows.extend(data[2] for data in runs.values())
+    if not runs:
+        rows.append("Нет снимков состояния оболочки. Для них нужна прошивка с HZSC/1 DIAG.")
+    rows.append(f"Интервалы UI от 1 с · {totals['gaps']} · разрывы захвата · {totals['lost']}")
+    for label, count in screens.items():
+        rows.append(f"«{label}» · открытий {count} · до следующего вызова UI, максимум мс {times.get(label,'—')}")
+    radio = radio_counts(log)
+    rows.extend(["РАДИО И КОШЕЛЁК",
+                 f"Стартов TX {radio['tx']} · завершений {radio['completed']} · повторов {radio['retries']} · "
+                 f"локальных отказов {radio['reliable_failed']}",
+                 f"Полная очередь {radio['queue_full']} · вытеснений {totals['drop']} · "
+                 f"объединено повторов {totals['merge']} · снято с повтора {totals['retire']}",
+                 f"Проверка получателя · истекло {totals['timeout']} · поздних ответов {rejects['late']} · "
+                 f"без TX {rejects['no_tx']} · несовпадений {rejects['mismatch']+rejects['economy']}",
+                 f"Изменений баланса по входящим пакетам · списаний {totals['debit']} · "
+                 f"зачислений {totals['credit']} · обработка до {totals['duration']} мс",
+                 f"Локальная активность · heartbeat {totals['local']} · пакетов клиенту {totals['phone']}",
+                 "Счётчики относятся к полученным строкам. ACK не подтверждает проводку."])
+    return "\n".join(rows)
+
+
+class SessionLog:
+    """Keep the entire current capture even after the Tk viewport rolls over."""
+    def __init__(self):
+        self.file = tempfile.SpooledTemporaryFile(max_size=512*1024, mode="w+t", encoding="utf-8", newline="")
+
+    def append(self, text):
+        self.file.write(text)
+
+    def read(self):
+        self.file.seek(0)
+        return self.file.read()
+
+    def tail(self):
+        self.file.seek(0)
+        return "".join(deque(self.file, maxlen=2500))
+
+    def save(self, stream):
+        self.file.seek(0)
+        try:
+            shutil.copyfileobj(self.file, stream)
+        finally:
+            self.file.seek(0, 2)
+
+    def close(self):
+        self.file.close()
 
 
 def _safe_events(log):
@@ -85,8 +219,8 @@ def radio_counts(log):
                ("[DeviceUI] unhandled meshpacket portnum: 256", "unhandled_256"),
                ("from getTimeOnAir, use configured modem", "airtime_fallback"))
     for number, raw in enumerate(log.splitlines()):
-        line = _SGR.sub("", raw).rstrip()
-        if "HZBOOT " in line:
+        line = clean_line(raw)
+        if boot_boundary(line):
             dropped.clear()
         if "TX queue is full" in line:
             match = _FULL_PACKET.search(line)
@@ -137,9 +271,9 @@ def wallet_paths(log):
     for raw in log.splitlines():
         if len(raw) > 1024:
             continue
-        line = _SGR.sub("", raw).strip()
+        line = clean_line(raw)
         match = _PATH_LINE.fullmatch(line)
-        if "HZBOOT " in line or line.startswith("ESP-ROM:"):
+        if boot_boundary(line):
             pending.clear()
             by_id.clear()
         if not match:
@@ -202,8 +336,8 @@ def backlight_summary(log):
     groups = {}
     pending = None
     for raw in log.splitlines():
-        line = _SGR.sub("", raw).strip()
-        if line.startswith("ESP-ROM:") or "HZBOOT " in line:
+        line = clean_line(raw)
+        if boot_boundary(line):
             pending = None
         start = _WAKE_START.search(line)
         if start:
@@ -233,7 +367,7 @@ def anonymous_summary(info, log):
     version = info.get("version")
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version):
         version = "нет данных"
-    rows = ["Сервисный Центр «Горизонт»", f"Последний опрос ПДА: {panel}, Horizon OS: {version}",
+    rows = ["Сервисный Центр «Горизонт»", diagnostic_overview(log), f"Последний опрос ПДА: {panel}, Horizon OS: {version}",
             "Число строк с признаками событий в открытом журнале:"]
     markers = (
         ("Сбой ядра", "guru meditation error"),
@@ -270,41 +404,97 @@ def anonymous_summary(info, log):
 
 
 class UsbLogMonitor(threading.Thread):
+    """One explicitly selected port per reader. Never search for a replacement."""
     def __init__(self, port, emit, *, uart_service=False):
         super().__init__(daemon=True)
         self.port = port
         self.emit = emit
         self.uart_service = uart_service
         self.stopped = threading.Event()
+        self.run_id = None
+
+    def _record(self, line):
+        line = _SGR.sub("", line).rstrip("\r")
+        if line.startswith("HZSC/1 LOG "):
+            line = line[len("HZSC/1 LOG "):]
+        snap = _SNAPSHOT.fullmatch(line)
+        elf = _ELF.fullmatch(line)
+        if snap:
+            if self.run_id != snap[1]:
+                self.run_id = snap[1]
+                self._record("HZCAP run=" + self.run_id)
+            self.emit("usb_info", {"panel": snap[3], "version": snap[4]})
+        elif elf:
+            if self.run_id != elf[1]:
+                return
+        elif "HZSC/1 " in line or _SECRET.search(line):
+            # Never copy a setup/profile exchange or a key into the trace.
+            line = "[Скрыта служебная строка с настройками доступа]"
+        if line:
+            stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            self.emit("usb_log", f"[{stamp}] {line}\n")
+
+    def _read_port(self, link):
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        partial = ""
+        discard = False
+        next_snapshot = 0
+        self.run_id = None
+        self._record("HZCAP connected port=" + self.port)
+        self.emit("usb_status", f"Чтение журнала · {self.port} · 115200 · время получения UTC")
+        try:
+            while not self.stopped.is_set():
+                now = time.monotonic()
+                if now >= next_snapshot:
+                    link.write(b"HZSC/1 DIAG\n")
+                    next_snapshot = now + 10
+                elif self.uart_service and not link.in_waiting:
+                    link.write(b"HZSC/1 LOG\n")
+                chunk = link.read_until(size=4096) if self.uart_service else link.read(4096)
+                if not chunk:
+                    continue
+                lines = (partial + decoder.decode(chunk)).split("\n")
+                partial = lines.pop()
+                for line in lines:
+                    if not discard:
+                        self._record(line)
+                    discard = False
+                if len(partial) > 8192:
+                    if not discard:
+                        self._record("HZCAP gap oversized_line")
+                    discard = True
+                    partial = ""
+        finally:
+            partial += decoder.decode(b"", final=True)
+            if partial and not discard:
+                self._record(partial)
+                self._record("HZCAP gap partial_line")
 
     def run(self):
+        # pySerial opens Windows COM handles exclusively. Access denied is
+        # terminal: polling it could silently steal a different reader's port.
         disconnected = False
-        while not self.stopped.is_set():
-            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-            try:
-                with _open_usb_service_port(self.port) as link:
-                    self.emit("usb_status", f"Чтение журнала · {self.port} · 115200")
-                    disconnected = False
-                    while not self.stopped.is_set():
-                        if self.uart_service:
-                            link.write(b"HZSC/1 LOG\n")
-                            chunk = link.read_until(size=4096)
-                            if chunk.startswith(b"HZSC/1 LOG "):
-                                chunk = chunk[len(b"HZSC/1 LOG "):]
-                        else:
-                            chunk = link.read(4096)
-                        text = decoder.decode(chunk)
-                        if text:
-                            self.emit("usb_log", text)
-            except OSError as error:
-                if not disconnected:
-                    self.emit("usb_status", f"Ожидание {self.port} · {error}")
-                    disconnected = True
-                self.stopped.wait(0.5)
-            finally:
-                remaining = decoder.decode(b"", final=True)
-                if remaining:
-                    self.emit("usb_log", remaining)
+        try:
+            while not self.stopped.is_set():
+                try:
+                    with _open_usb_service_port(self.port) as link:
+                        disconnected = False
+                        self._read_port(link)
+                except OSError as error:
+                    if isinstance(error, PermissionError) or getattr(error, "winerror", None) == 5 or any(
+                            token in str(error).lower() for token in ("permissionerror", "access is denied",
+                                                                     "отказано в доступе", "exclusively lock")):
+                        self.emit("usb_status", f"{self.port} занят или доступ запрещён. Выбери другой порт.")
+                        return
+                    if not disconnected:
+                        self._record("HZCAP gap disconnected")
+                        self.emit("usb_status", f"Ожидание {self.port} · {error}")
+                        disconnected = True
+                    self.stopped.wait(0.5)
+        except Exception as error:
+            self.emit("usb_status", f"Ошибка чтения {self.port} · {error}")
+        finally:
+            self.emit("usb_done", self.port)
 
 
 def decode_backtraces(log, elf, addr2line):
@@ -314,8 +504,8 @@ def decode_backtraces(log, elf, addr2line):
     unverified = partial = False
     in_trace = False
     for raw in chain(log.splitlines(), ("ESP-ROM:",)):
-        line = _SGR.sub("", raw).strip()
-        if line.startswith("ESP-ROM:") or "HZBOOT " in line:
+        line = clean_line(raw)
+        if boot_boundary(line):
             if in_trace:
                 expected.update(fingerprints)
                 unverified |= not fingerprints

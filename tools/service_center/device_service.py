@@ -120,6 +120,8 @@ def _open_usb_service_port(port):
     link.rtscts = False
     link.dtr = False
     link.rts = False
+    if sys.platform != "win32":
+        link.exclusive = True
     link.open()
     return link
 

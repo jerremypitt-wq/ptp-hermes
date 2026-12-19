@@ -39,7 +39,7 @@ from service_center.device_service import (  # noqa: E402
     device_configuration_command, enter_uart_download, probe_device_info, read_device_configuration,
     request_rom_download, resolve_serial_port, probe_restarted_device as probe_after_reset, verify_running_version,
 )
-from service_center.usb_diagnostics import UsbLogMonitor, decode_backtraces, anonymous_summary  # noqa: E402
+from service_center.usb_diagnostics import SessionLog, UsbLogMonitor, decode_backtraces, anonymous_summary  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
 from service_center.menu_icons import (  # noqa: E402
     MENU_ICON_ACTIONS, MENU_ICON_LABELS, MENU_ICON_SETS, icon_mask,
@@ -431,6 +431,12 @@ class App(tk.Tk):
         self.pkg_baud = 921600
         self.worker = None
         self.usb_monitor = None
+        self.usb_events = queue.Queue()
+        self.capture_port = ""
+        self.capture = SessionLog()
+        self.captures = {"": self.capture}
+        self.capture_info = {}
+        self.diagnostic_devices = {}
         self.map_editor = None
         self.device_info = None
         self.write_stage = False
@@ -848,21 +854,32 @@ class App(tk.Tk):
                   style="Section.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(
             intro,
-            text="Выбери порт ПДА и начни чтение. Журнал можно сохранить или расшифровать по ELF сборки.",
+            text="Для второго ПДА открой ещё одну копию и выбери другой COM. Видны последние строки, сохраняется весь сеанс.",
             style="Muted.TLabel", wraplength=900, justify=tk.LEFT,
         ).grid(row=1, column=0, sticky="ew", pady=(6, 12))
+        ports = ttk.Frame(intro)
+        ports.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        ports.columnconfigure(1, weight=1)
+        ttk.Label(ports, text="COM-порт диагностики").grid(row=0, column=0)
+        self.diagnostic_port = ttk.Combobox(ports, state="readonly")
+        self.diagnostic_port.grid(row=0, column=1, sticky="ew", padx=8)
+        self.diagnostic_port.bind("<<ComboboxSelected>>",
+                                  lambda _event: self._select_capture(self.diagnostic_port.get().split(" ", 1)[0]))
+        self.diagnostic_refresh = ttk.Button(ports, text="Обновить", command=self._refresh_diagnostic_ports)
+        self.diagnostic_refresh.grid(row=0, column=2)
         actions = ttk.Frame(intro)
-        actions.grid(row=2, column=0, sticky="ew")
+        actions.grid(row=3, column=0, sticky="ew")
         self.usb_monitor_button = ttk.Button(actions, text="Читать USB", style="Primary.TButton",
                                              command=self._toggle_usb_monitor)
         self.usb_monitor_button.pack(side=tk.LEFT)
+        ttk.Button(actions, text="Сводка", command=self._diagnostic_summary).pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(actions, text="Расшифровать стек…",
                    command=self._decode_diagnostic_stack).pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(actions, text="Проверить Сервисный Центр",
                    command=self.run_diagnostics).pack(side=tk.LEFT, padx=(8, 0))
         self.diagnostic_status_var = tk.StringVar(value="Диагностика ещё не запускалась")
         ttk.Label(intro, textvariable=self.diagnostic_status_var,
-                  style="Muted.TLabel").grid(row=3, column=0, sticky="w", pady=(10, 0))
+                  style="Muted.TLabel").grid(row=4, column=0, sticky="w", pady=(10, 0))
 
         report = ttk.Frame(page, style="Card.TFrame", padding=14)
         report.grid(row=1, column=0, sticky="nsew")
@@ -892,6 +909,12 @@ class App(tk.Tk):
         self._diagnostic_write(str(message).rstrip() + "\n")
 
     def _diagnostic_write(self, chunk):
+        try:
+            self.capture.append(chunk)
+        except OSError as error:
+            if self.usb_monitor is not None:
+                self.usb_monitor.stopped.set()
+            self.diagnostic_status_var.set(f"Журнал неполный. Ошибка хранения · {error}")
         self.diag_log.configure(state=tk.NORMAL)
         self.diag_log.insert(tk.END, chunk)
         if int(self.diag_log.index("end-1c").split(".")[0]) > LOG_LINE_CAP:
@@ -899,34 +922,103 @@ class App(tk.Tk):
         self.diag_log.see(tk.END)
         self.diag_log.configure(state=tk.DISABLED)
 
+    def _refresh_diagnostic_ports(self):
+        if self.usb_monitor is not None:
+            return
+        ports, error = flasher.list_serial_ports()
+        self.diagnostic_devices = {p.device: p.vid for p in ports or [] if p.device}
+        values = [flasher.describe(p) for p in ports or [] if p.device]
+        values.extend(f"{port} [архив]" for port in self.captures if port and port not in self.diagnostic_devices)
+        combo = self.diagnostic_port
+        combo.configure(values=values)
+        selected = combo.get().split(" ", 1)[0]
+        choice = next((item for item in values if item.split(" ", 1)[0] == selected), "")
+        if not selected and len(self.diagnostic_devices) == 1:
+            choice = values[0]
+        combo.set(choice)
+        if error or not choice:
+            self.diagnostic_status_var.set(error or "Выбери COM-порт этого окна. Для второго ПДА открой ещё одну копию.")
+
+    def _select_capture(self, port):
+        if port == self.capture_port:
+            return
+        if port not in self.captures:
+            self.captures[port] = SessionLog()
+        self.capture_port = port
+        self.capture = self.captures[port]
+        self.diag_log.configure(state=tk.NORMAL)
+        self.diag_log.delete("1.0", tk.END)
+        self.diag_log.insert(tk.END, self.capture.tail())
+        self.diag_log.see(tk.END)
+        self.diag_log.configure(state=tk.DISABLED)
+        self.diagnostic_status_var.set(f"Журнал · {port}" if port else "Проверка приложения")
+
+    def _diagnostic_summary(self):
+        window = tk.Toplevel(self)
+        window.title(f"Сводка · {self.capture_port or 'Сервисный Центр'}")
+        window.geometry("850x540")
+        area = scrolledtext.ScrolledText(window, wrap=tk.WORD, padx=14, pady=12,
+                                        bg="#10171d", fg="#d2dedf", font=("Segoe UI", 10))
+        area.pack(fill=tk.BOTH, expand=True)
+        area.insert(tk.END, self._summary_text())
+        area.configure(state=tk.DISABLED)
+
+    def _summary_text(self):
+        info = self.capture_info.get(self.capture_port) if self.capture_port else self.device_info
+        return anonymous_summary(info, self.capture.read())
+
     def _toggle_usb_monitor(self):
         if self.usb_monitor is not None:
             self._stop_usb_monitor()
             return
         if self.worker is not None and self.worker.is_alive():
             return
-        try:
-            port, vid, _note = resolve_serial_port(
-                self.port_combo.get(), AUTO_PORT, flasher.list_serial_ports,
-                auto_pick, selected_port_vid,
-            )
-        except ValueError as error:
-            self.diagnostic_status_var.set(str(error))
+        port = self.diagnostic_port.get().split(" ", 1)[0]
+        if port not in self.diagnostic_devices:
+            self.diagnostic_status_var.set("Выбери подключённый COM-порт этого окна и обнови список.")
             return
+        self._select_capture(port)
         self.diagnostic_status_var.set(f"Подключение к {port}…")
         self.usb_monitor_button.configure(text="Остановить чтение")
+        self.diagnostic_port.configure(state=tk.DISABLED)
+        self.diagnostic_refresh.configure(state=tk.DISABLED)
+        self.title(f"{port} · {APP_TITLE}")
         self.usb_monitor = UsbLogMonitor(
-            port, lambda *event: self.q.put(event), uart_service=vid in flasher.VID_USB_UART,
-        )
+            port, lambda *event: self.usb_events.put(event),
+            uart_service=self.diagnostic_devices[port] in flasher.VID_USB_UART)
         self.usb_monitor.start()
+
+    def _drain_usb(self):
+        # Drain the old reader fully before any change of port or session.
+        lines = []
+        for _ in range(512):
+            try:
+                kind, value = self.usb_events.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "usb_log":
+                lines.append(value)
+            elif kind == "usb_status":
+                self.diagnostic_status_var.set(value)
+            elif kind == "usb_info":
+                self.capture_info[self.capture_port] = value
+                self.title(f"{self.capture_port} · HorizonOS {value['version']} · {APP_TITLE}")
+            elif kind == "usb_done":
+                self.usb_monitor = None
+                self.usb_monitor_button.configure(text="Читать USB")
+                self.diagnostic_port.configure(state="readonly")
+                self.diagnostic_refresh.configure(state=tk.NORMAL)
+                self.title(APP_TITLE)
+        if lines:
+            self._diagnostic_write("".join(lines))
 
     def _stop_usb_monitor(self):
         if self.usb_monitor is not None:
             self.usb_monitor.stopped.set()
             self.usb_monitor.join()
-            self.usb_monitor = None
-            self.usb_monitor_button.configure(text="Читать USB")
-            self.diagnostic_status_var.set("Чтение остановлено")
+            while not self.usb_events.empty():
+                self._drain_usb()
+            self.diagnostic_status_var.set(f"Чтение остановлено · {self.capture_port}")
 
     def _decode_diagnostic_stack(self):
         import subprocess
@@ -941,12 +1033,15 @@ class App(tk.Tk):
         if not tool:
             return
         try:
-            decoded = decode_backtraces(self.diag_log.get("1.0", "end-1c"), elf, tool)
+            decoded = decode_backtraces(self.capture.read(), elf, tool)
             self._diagnostic_append("\n[РАСШИФРОВКА СТЕКА]\n" + decoded)
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             messagebox.showerror("Расшифровка стека", str(error), parent=self)
 
     def _diagnostic_clear(self):
+        self._select_capture("")
+        self.capture.close()
+        self.captures[""] = self.capture = SessionLog()
         self.diag_log.configure(state=tk.NORMAL)
         self.diag_log.delete("1.0", tk.END)
         self.diag_log.configure(state=tk.DISABLED)
@@ -958,14 +1053,14 @@ class App(tk.Tk):
         return "break"
 
     def copy_anonymous_summary(self):
-        text = anonymous_summary(self.device_info, self.diag_log.get("1.0", "end-1c"))
+        text = self._summary_text()
         self.clipboard_clear()
         self.clipboard_append(text)
         self.update_idletasks()
         self.diagnostic_status_var.set("Скопированы модель, версия и счётчики событий. Исходные строки исключены.")
 
     def copy_diagnostic_log(self):
-        text = self.diag_log.get("1.0", "end-1c")
+        text = self.capture.read()
         if not text:
             self.diagnostic_status_var.set("Журнал пуст")
             return
@@ -977,6 +1072,8 @@ class App(tk.Tk):
     def save_diagnostic_report(self):
         path = filedialog.asksaveasfilename(
             parent=self, title="Сохранить диагностический отчёт",
+            initialfile="Horizon-" + re.sub(r"[^A-Za-z0-9_-]", "_", self.capture_port or "center")
+                        + datetime.now().strftime("-%Y%m%d-%H%M%S-%f.txt"),
             defaultextension=".txt",
             filetypes=[("Текстовые файлы", "*.txt"), ("Все файлы", "*.*")],
         )
@@ -984,7 +1081,7 @@ class App(tk.Tk):
             return
         try:
             with open(path, "w", encoding="utf-8") as stream:
-                stream.write(self.diag_log.get("1.0", "end-1c"))
+                self.capture.save(stream)
             self.diagnostic_status_var.set(f"Отчёт сохранён: {path}")
         except OSError as error:
             messagebox.showerror("Диагностика", f"Не удалось сохранить отчёт:\n{error}",
@@ -1079,6 +1176,8 @@ class App(tk.Tk):
     def show_page(self, page):
         if page == "device":
             self._sync_device_port()
+        if page == "diagnostics":
+            self._refresh_diagnostic_ports()
         if page not in self.pages:
             return
         for frame in self.pages.values():
@@ -2598,7 +2697,12 @@ class App(tk.Tk):
         else:
             self.overview_port.set(f"Порт: найдено {len(devs)} · выбран {self.port_combo.get()}")
             self.status_var.set(f"Порты: найдено {len(devs)} шт.")
-            self._probe_selected_device()
+            if len(devs) > 1 and self.port_combo.get() == AUTO_PORT:
+                self.device_info = None
+                self.overview_device.set("Подключены несколько устройств. Выбери COM-порт.")
+                self._select_embedded_firmware()
+            else:
+                self._probe_selected_device()
 
     def _profile_rank_permission_masks(self):
         masks = [0, 0, 0, 0]
@@ -2691,6 +2795,7 @@ class App(tk.Tk):
         self.worker.start()
 
     def poll(self):
+        self._drain_usb()
         try:
             while True:
                 kind, *rest = self.q.get_nowait()
@@ -2718,11 +2823,6 @@ class App(tk.Tk):
                         self.bar.stop()
                         self.bar.config(mode="determinate")
                         self.bar["value"] = v
-                elif kind == "usb_log":
-                    self._diagnostic_write(rest[0])
-                elif kind == "usb_status":
-                    if self.usb_monitor is not None:
-                        self.diagnostic_status_var.set(rest[0])
                 elif kind == "device_data":
                     self._show_device_configuration(*rest)
                 elif kind == "profile_restart":
@@ -2838,6 +2938,8 @@ class App(tk.Tk):
         if self.map_editor is not None and not self.map_editor.confirm_close():
             return
         self._stop_usb_monitor()
+        for capture in self.captures.values():
+            capture.close()
         self._close_pkg()
         self.destroy()
 

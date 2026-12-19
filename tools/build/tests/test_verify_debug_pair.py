@@ -4,11 +4,13 @@ import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from verify_debug_pair import verify
+from check_panel_package import check, ENVS
+from verify_debug_pair import verify, verify_local
 
 
 def archive(**files):
@@ -34,6 +36,38 @@ class DebugPairTest(unittest.TestCase):
         package = archive(**{"hz/flash.json": json.dumps(meta), "hz/firmware.bin": self.image})
         outer = archive(**{"hz.zip": package})
         return verify(io.BytesIO(outer), io.BytesIO(self.debug), panel, version)
+
+    def test_versioned_symbols(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root/"src"/"horizon"/"HorizonStrings.h"
+            source.parent.mkdir(parents=True)
+            source.write_text('constexpr const char *kFirmwareVersion = "2.11.0";')
+            for panel, env in ENVS.items():
+                build = root/"firmware-hz"/".pio"/"build"/env
+                build.mkdir(parents=True)
+                meta = dict(chip="esp32s3", panel=panel, fw_version="2.11.0")
+                package = root/f"horizon-2.11.0-{panel}in.zip"
+                package.write_bytes(archive(**{"flash.json": json.dumps(meta), "firmware.bin": self.image}))
+                with self.assertRaises(ValueError):
+                    check(root, panel)
+                (build/"firmware-version.elf").write_bytes(self.elf)
+                check(root, panel)
+                (build/"firmware.elf").write_bytes(self.elf)
+                with self.assertRaises(ValueError):
+                    check(root, panel)
+
+    def test_local_before_upload(self):
+        meta = dict(chip="esp32s3", panel="35", fw_version="2.11.0")
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)/"firmware.zip"
+            elf = Path(tmp)/"firmware.elf"
+            package.write_bytes(archive(**{"hz/flash.json": json.dumps(meta), "hz/firmware.bin": self.image}))
+            elf.write_bytes(self.elf)
+            self.assertEqual(verify_local(package, elf, "35", "2.11.0"), self.check_pair())
+            elf.write_bytes(self.elf+b"x")
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                verify_local(package, elf, "35", "2.11.0")
 
     def test_exact_hash_despite_filename(self):
         self.assertEqual(self.check_pair(), hashlib.sha256(self.elf).hexdigest())

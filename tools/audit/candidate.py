@@ -85,6 +85,15 @@ def read_catalog(exe, catalog):
             raise ValueError("Embedded firmware mismatch")
 
 
+def check_frozen_catalog(exe, packages):
+    """Compare the frozen GUI to fresh downloads from both firmware jobs."""
+    with tempfile.TemporaryDirectory() as tmp:
+        catalog = Path(tmp) / "expected"
+        stage_release_catalog(packages, catalog)
+        read_catalog(exe, catalog)
+    print("Both embedded firmware packages match the build downloads")
+
+
 def inspect(paths, version):
     result = {}
     with tempfile.TemporaryDirectory() as tmp:

@@ -100,6 +100,15 @@ jobs:
         run: |
           python tools/tests/test_build_menu.py
           python tools/tests/test_meshtastic_auth_context.py
+      - name: Exercise reset, persistence and wallet recovery
+        if: matrix.panel == '35'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in reset_runtime wallet_protocol_runtime wallet_journal_runtime wallet_fs_fail_closed wallet_pair wallet_ux_runtime settings_transactions_runtime config_safe_write_runtime; do
+            python "tools/tests/test_${suite}.py"
+          done
+          HORIZON_CHAT_SANITIZE=1 python tools/tests/test_stability_runtime.py
       - name: Build and package selected panel
         shell: bash
         run: |
@@ -111,6 +120,9 @@ jobs:
           "$HOME/.platformio/penv/bin/python" -m pip check
           python -u tools/build/package.py --panel "${{ matrix.panel }}"
           python tools/build/audit_firmware.py --build-dir "firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon"
+          python tools/tests/test_firmware_changelog.py
+          python tools/build/tests/test_verify_debug_pair.py
+          python tools/build/check_panel_package.py "${{ matrix.panel }}"
           cp "firmware-hz/.pio/build/elecrow-adv-${{ matrix.panel }}-horizon/horizon-audit.json" "horizon-audit-${{ matrix.panel }}.json"
           echo "CI package only; not hardware tested." > CI-FIRMWARE-UNTESTED.txt
       - uses: actions/upload-artifact@v4
@@ -200,10 +212,14 @@ jobs:
       - name: Build one-file Windows applications
         shell: cmd
         run: tools\flasher\build_exe.bat --ci
+      - name: Verify the two firmware ZIPs inside the frozen GUI
+        run: python -c "from tools.audit.candidate import check_frozen_catalog; check_frozen_catalog('tools/flasher/dist/HorizonServiceCenter.exe', 'release_firmware')"
       - name: Smoke test frozen GUI and CLI
         shell: pwsh
         run: |
-          $gui = Start-Process -FilePath 'tools\flasher\dist\HorizonServiceCenter.exe' -ArgumentList '--self-test' -PassThru
+          $isolated = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+          Copy-Item tools/flasher/dist/HorizonServiceCenter.exe,tools/flasher/dist/HorizonServiceCenter-CLI.exe -Destination $isolated.FullName
+          $gui = Start-Process -WorkingDirectory $isolated.FullName -FilePath (Join-Path $isolated.FullName 'HorizonServiceCenter.exe') -ArgumentList '--self-test' -PassThru
           if (-not $gui.WaitForExit(90000)) {
             $gui.Kill()
             $log = Get-ChildItem -Path $env:TEMP -Filter 'hzflash-selftest-*.txt' -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -219,8 +235,9 @@ jobs:
             Write-Output "::error::Frozen GUI self-test failed%0A$details"
             exit 1
           }
-          & tools\flasher\dist\HorizonServiceCenter-CLI.exe --list-ports --no-pause
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cli = Start-Process -WorkingDirectory $isolated.FullName -FilePath (Join-Path $isolated.FullName 'HorizonServiceCenter-CLI.exe') -ArgumentList '--list-ports --no-pause' -PassThru
+          if (-not $cli.WaitForExit(30000)) { $cli.Kill(); throw 'CLI smoke timeout' }
+          if ($cli.ExitCode -ne 0) { exit $cli.ExitCode }
       - uses: actions/upload-artifact@v4
         with:
           name: Horizon-Service-Center-Windows

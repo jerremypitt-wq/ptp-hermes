@@ -415,6 +415,7 @@ const Pair kTable[] = {
     {"Проверяем доступность получателя…", "Checking recipient availability…"},
     {"Не удалось зарезервировать перевод (%u)", "Could not reserve the transfer (%u)"},
     {"Перевод ожидает подтверждения", "Transfer awaiting confirmation"},
+    {"Кошелёк · %s", "Wallet · %s"},
     {"Получено %s %s", "Received %s %s"},
     {"Переведено %s %s", "Sent %s %s"},
     {"Получатель недоступен. Перевод не начат", "Recipient unavailable. Transfer did not start"},

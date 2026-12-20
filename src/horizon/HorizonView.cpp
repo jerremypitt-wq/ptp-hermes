@@ -1396,6 +1396,28 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
     return handleWalletPayload(payload);
 }
 
+void HorizonView::postWalletNotice(const HzWallet::WirePacket &packet, uint64_t before, uint64_t after,
+                                   uint8_t channel, uint32_t now)
+{
+    if (before == after || packet.receiver != ownNode || !packet.sender ||
+        packet.sender == ownNode || packet.sender == UINT32_MAX) return;
+    const bool received = after > before;
+    if (packet.type != (received ? HzWallet::Message::Commit : HzWallet::Message::Receipt) ||
+        (received ? after - before : before - after) != packet.amount) return;
+    char amount[21], text[128];
+    const char *format = gmTr(received ? "Получено %s %s" : "Переведено %s %s");
+    const int length = snprintf(text, sizeof(text), format, HzWallet::decimalText(packet.amount, amount),
+                                HorizonConfig::instance().walletCurrency);
+    if (length <= 0 || static_cast<size_t>(length) >= sizeof(text)) return;
+    // Only locally confirmed postings get this label. No text packet, PIN,
+    // comment or transaction identifier is sent or copied into the chat.
+    store.addMessage(received ? packet.sender : ownNode, received ? ownNode : packet.sender,
+                     channel, now, text, received, kHzWalletNotice);
+    msgsDirty = true;
+    if (ui) ui->toast("%s", text);
+    if (store.messageSaveFailed()) ILOG_WARN("HZWP chat archive write unavailable");
+}
+
 bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
 {
     HzWallet::WirePacket packet{};
@@ -1447,13 +1469,6 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
     const HzWallet::ProtocolResult result =
         HzWallet::runtime().protocol().receive(packet, payload.from, ownNode, reply,
                                                walletConfig.walletAcceptPayments, completedAt);
-    if (ui && walletConfig.walletNotifications && result == HzWallet::ProtocolResult::Handled &&
-        ledger.state().balance != previousBalance) {
-        const bool received = ledger.state().balance > previousBalance;
-        char amount[21];
-        ui->toast(received ? "Получено %s %s" : "Переведено %s %s",
-                  HzWallet::decimalText(packet.amount, amount), walletConfig.walletCurrency);
-    }
     ILOG_INFO("HZWP ledger t=%u tag=%08x result=%u reply=%u", (unsigned)millis(), walletTrace(packet.id),
               (unsigned)result, (unsigned)reply.send);
     ILOG_INFO("HZLEDGER t=%u tag=%08x type=%u ms=%u change=%s", (unsigned)millis(), walletTrace(packet.id),
@@ -1465,6 +1480,10 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
         if (!queueWalletPacket(reply.packet, channel))
             ILOG_WARN("Horizon wallet: response not queued");
     }
+    // Schedule the protocol response before any chat archive I/O. A duplicate
+    // receipt may need an ACK but must never produce another chat record.
+    if (walletConfig.walletNotifications && result == HzWallet::ProtocolResult::Handled)
+        postWalletNotice(packet, previousBalance, ledger.state().balance, walletConfig.generalCh, now);
     return true; // valid PKI wallet packet consumed even when a response cannot be queued
 }
 

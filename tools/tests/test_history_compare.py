@@ -35,6 +35,8 @@ class Continuity(unittest.TestCase):
             for value in ("private", "1111", "2222"):
                 self.assertNotIn(value, json.dumps(result))
         self.assertEqual(pair(a+a,a+row(9,status=2))["status_changes"],1)
+        for tag in (0x40, 0x80, 0xC0):
+            self.assertEqual(pair(a,row(9,status=tag))["after"]["unexpected_status"], 0)
         self.assertEqual(pair(a,row(9,status=9))["after"]["unexpected_status"],1)
         self.assertEqual(pair(a,a+b[:-1])["after"]["error_offset"], len(a))
 

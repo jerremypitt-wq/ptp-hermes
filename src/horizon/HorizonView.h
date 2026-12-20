@@ -446,6 +446,8 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
         uint32_t lastKeyCheckMs = 0;
     } walletRequest;
     HzWallet::PinGate walletPinGate;
+    void postWalletNotice(const HzWallet::WirePacket &packet, uint64_t before, uint64_t after,
+                          uint8_t channel, uint32_t now);
     bool handleWalletPayload(const HzRxPrivatePayload &payload);
     bool queueWalletPacket(const HzWallet::WirePacket &packet, uint8_t channel);
     size_t walletRetryCursor = 0;

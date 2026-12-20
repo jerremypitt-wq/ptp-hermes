@@ -28,7 +28,8 @@ class RadioViewRuntime(unittest.TestCase):
         names = ("truncate230", "HorizonView::clearTransportHistory", "HorizonView::sendChannelRaw",
                  "HorizonView::sendChannelMessage", "HorizonView::broadcastTimeSync", "HorizonView::handleTimeSync",
                  "HorizonView::onRadioPrivatePayload", "HorizonView::handleTimeSyncPayload", "HorizonView::mapSendDmRaw",
-                 "HorizonView::sendDirectMessage", "HorizonView::handleTextDelivery", "HorizonView::expirePendingTexts")
+                 "HorizonView::sendDirectMessage", "HorizonView::handleTextDelivery", "HorizonView::expirePendingTexts",
+                 "HorizonView::postWalletNotice")
         methods = "\n".join(function(name) for name in names)
         template = HARNESS.read_text(encoding="utf-8")
         self.assertEqual(template.count("// @ACTUAL_METHODS@"), 1)

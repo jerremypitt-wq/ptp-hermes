@@ -46,6 +46,90 @@ class TkSmoke(unittest.TestCase):
                     flasher_gui.App._refresh_profile_preview(app)
                     self.assertTrue(canvas.create_text.called)
 
+    def test_menu_matches_firmware_slots_for_all_icon_sets(self):
+        import flasher_gui
+        from profile_preview import menu_slots
+
+        ui = flasher_gui.builtin_profiles()[0]["ui"]
+        self.assertEqual(menu_slots(ui, False)[5][0], "dossier")
+        self.assertEqual(menu_slots(ui, True)[5], ("wallet", "Кошелёк"))
+        ui = dict(ui, homeSections=[
+            {"id": "maps", "position": 7, "label": "Карта"},
+            {"id": "contacts", "position": 1, "label": "Связь"},
+            {"id": "dossier", "position": 2, "label": "Досье", "enabled": False},
+        ])
+        slots = menu_slots(ui, True)
+        self.assertEqual(slots[:3], [("contacts", "Связь"), ("maps", "Карта"), ("wallet", "Кошелёк")])
+        self.assertEqual(slots[6], ("settings", "Настройки"))
+        self.assertIsNone(slots[7])
+
+    def test_live_layout_and_preview_bounds(self):
+        import flasher_gui
+        from desktop_theme import PANEL
+
+        ports = patch.object(flasher_gui.flasher, "list_serial_ports", return_value=([], None))
+        ports.start()
+        self.addCleanup(ports.stop)
+        try:
+            app = flasher_gui.App()
+        except flasher_gui.tk.TclError as exc:
+            if os.environ.get("HORIZON_REQUIRE_TK") == "1":
+                raise
+            self.skipTest(f"No display: {exc}")
+        self.addCleanup(app.destroy)
+        app.state("normal")
+        app.geometry("1280x800")
+        app.update()
+        self.assertEqual(app.style.lookup("Section.TLabel", "background"), PANEL)
+        self.assertNotEqual(app.style.lookup("TButton", "background"), PANEL)
+        for name in app.pages:
+            app.show_page(name)
+            app.update()
+            self.assertTrue(app.pages[name].winfo_ismapped(), name)
+            self.assertTrue(app.pages[name].winfo_children()[0].winfo_ismapped(), name)
+
+        app.show_page("profiles")
+        notebook = app.profile_editor_notebook
+        tabs = {notebook.tab(t, "text"): t for t in notebook.tabs()}
+        canvas = app.profile_preview_canvas
+        app.profile_callsign_var.set("Очень длинный позывной " * 6)
+        app.profile_wallet_enabled_var.set(True)
+        app.device_info = {"panel": "35", "version": "9.99.1"}
+        app._firmware_catalog_cache = [{"panel": "50", "version": "8.2.3"}]
+        target = app.firmware_target_var.get()
+        for size in ("1020x720", "1440x900"):
+            app.geometry(size)
+            for tab in ("Справочники", "Права", "Темы"):
+                notebook.select(tabs[tab])
+                app.update()
+            for index, aspect in enumerate((320/480, 480/320, 800/480)):
+                app.profile_device_combo.current(index)
+                app._profile_device_changed()
+                for icons in flasher_gui.MENU_ICON_LABELS:
+                    with self.subTest(size=size, panel=index, icons=icons):
+                        app.profile_icon_set_var.set(icons)
+                        app._profile_change_menu_icons()
+                        app.update()
+                        x, y, right, bottom = canvas.coords("device-screen")
+                        self.assertAlmostEqual((right-x)/(bottom-y), aspect)
+                        status = [canvas.bbox(i) for i in canvas.find_withtag("status")]
+                        self.assertEqual(len(status), 4)
+                        for a, b in zip(status, status[1:]):
+                            self.assertLess(a[2], b[0])
+                        self.assertLess(max(b[3] for b in status), canvas.bbox("identity")[1])
+                        self.assertTrue(canvas.itemcget("identity", "text").endswith("…"))
+                        self.assertLess(canvas.bbox("identity")[3], canvas.bbox("tile")[1])
+                        labels = canvas.find_withtag("tile-label")
+                        self.assertEqual(len(labels), 8)
+                        self.assertEqual(canvas.itemcget(labels[5], "text"), "Кошелёк")
+                        self.assertEqual(canvas.itemcget(labels[6], "text"), "Настройки")
+                        for tile, text in zip(canvas.find_withtag("tile"), labels):
+                            l, t, r, b = canvas.bbox(tile)
+                            a, c, d, e = canvas.bbox(text)
+                            self.assertTrue(l <= a < d <= r and t <= c < e <= b)
+                        self.assertIn("9.99.1" if index < 2 else "8.2.3", canvas.itemcget("footer", "text"))
+        self.assertEqual(target, app.firmware_target_var.get())
+
     def test_service_center_and_embedded_map_studio_widgets(self):
         try:
             from tkinter import TclError

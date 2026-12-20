@@ -42,7 +42,7 @@ from service_center.device_service import (  # noqa: E402
 from service_center.usb_diagnostics import SessionLog, UsbLogMonitor, decode_backtraces, anonymous_summary  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
 from service_center.menu_icons import (  # noqa: E402
-    MENU_ICON_ACTIONS, MENU_ICON_LABELS, MENU_ICON_SETS, icon_mask,
+    MENU_ICON_LABELS, MENU_ICON_SETS, icon_mask,
 )
 from service_center.profile_logo import LOGO_HEIGHT, LOGO_WIDTH, MAX_LOGO_PNG, encode_logo  # noqa: E402
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
@@ -57,7 +57,8 @@ import flasher  # noqa: E402
 import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
 import editor_data  # noqa: E402
-from desktop_theme import apply_dark, PANEL  # noqa: E402
+from desktop_theme import apply_dark, BG, log_view, scrollable  # noqa: E402
+from profile_preview import legacy_icon, menu_slots, single_line  # noqa: E402
 
 APP_TITLE = "Сервисный Центр Горизонт — обслуживание ПДА Horizon OS"
 AUTO_PORT = "Авто"
@@ -420,7 +421,7 @@ class MapUploadWorker(MapWorker):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        apply_dark(self)
+        self.style = apply_dark(self)
         self.title(APP_TITLE)
         self.minsize(1020, 720)
         try:
@@ -449,45 +450,20 @@ class App(tk.Tk):
     # --- построение окна ---
 
     def _build(self):
-        self.style = ttk.Style(self)
-        self.style.configure("Title.TLabel", font=("Segoe UI", 22, "bold"), foreground="#f2f5f8")
-        self.style.configure("Subtitle.TLabel", font=("Segoe UI", 10), foreground="#8d9baa")
-        self.style.configure("Section.TLabel", font=("Segoe UI", 12, "bold"), foreground="#e7edf3")
-        self.style.configure("Muted.TLabel", foreground="#8d9baa")
-        self.style.configure("Primary.TButton", font=("Segoe UI", 10, "bold"),
-                             padding=(16, 10), background="#2b8c83", foreground="#ffffff")
-        self.style.map("Primary.TButton", background=[("active", "#36a69a"), ("disabled", "#34434b")],
-                       foreground=[("disabled", "#8d9baa")])
-        self.style.configure("Nav.TButton", anchor="w", padding=(14, 11),
-                             background="#18222b", foreground="#c6d0d9", borderwidth=0)
-        self.style.map("Nav.TButton", background=[("active", "#263640")],
-                       foreground=[("active", "#ffffff")])
-        self.style.configure("NavActive.TButton", anchor="w", padding=(14, 11),
-                             background="#234640", foreground="#8ee0d1", borderwidth=0)
-        self.style.map("NavActive.TButton", background=[("active", "#2b5b54")])
-        self.style.configure("Card.TFrame", background="#18222b")
-        self.style.configure("Surface.TFrame", background="#111920")
-        self.style.configure("TLabel", font=("Segoe UI", 10))
-        self.style.configure("TCheckbutton", padding=(2, 5))
-        self.style.configure("TEntry", padding=8)
-        self.style.configure("TCombobox", padding=7)
-        self.style.configure("TProgressbar", thickness=8, background="#42b8a8",
-                             troughcolor="#26343d", bordercolor="#26343d")
-
         shell = ttk.Frame(self, padding=0)
         shell.pack(fill=tk.BOTH, expand=True)
         shell.columnconfigure(1, weight=1)
         shell.rowconfigure(0, weight=1)
 
         # Fixed navigation rail
-        rail = tk.Frame(shell, bg="#111920", width=218)
+        rail = tk.Frame(shell, bg="#111920", width=188)
         rail.grid(row=0, column=0, sticky="ns")
-        rail.grid_propagate(False)
+        rail.pack_propagate(False)
         brand = tk.Frame(rail, bg="#111920")
-        brand.pack(fill=tk.X, padx=20, pady=(24, 28))
+        brand.pack(fill=tk.X, padx=18, pady=(20, 22))
         tk.Label(brand, text="HORIZON", bg="#111920", fg="#f2f5f8",
                  font=("Segoe UI", 17, "bold")).pack(anchor="w")
-        tk.Label(brand, text="SERVICE CENTER  /  ОС", bg="#111920", fg="#6f9c98",
+        tk.Label(brand, text="Сервисный Центр", bg="#111920", fg="#6f9c98",
                  font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(3, 0))
         tk.Frame(rail, bg="#293740", height=1).pack(fill=tk.X, padx=16, pady=(0, 14))
 
@@ -505,18 +481,19 @@ class App(tk.Tk):
                                 command=lambda page=key: self.show_page(page))
             button.pack(fill=tk.X, padx=10, pady=3)
             self.nav_buttons[key] = button
+        rail.configure(width=max(188, max(b.winfo_reqwidth() for b in self.nav_buttons.values()) + 24))
         tk.Frame(rail, bg="#293740", height=1).pack(fill=tk.X, padx=16, pady=16)
         tk.Label(rail, text="HORIZON OS\nСервисная среда", justify=tk.LEFT,
                  bg="#111920", fg="#657783", font=("Segoe UI", 8)).pack(
                      side=tk.BOTTOM, anchor="w", padx=20, pady=20)
 
-        workspace = ttk.Frame(shell, padding=(28, 22, 28, 16))
+        workspace = ttk.Frame(shell, style="Workspace.TFrame", padding=(20, 16, 20, 16))
         workspace.grid(row=0, column=1, sticky="nsew")
         workspace.columnconfigure(0, weight=1)
         workspace.rowconfigure(1, weight=1)
 
-        header = ttk.Frame(workspace)
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 20))
+        header = ttk.Frame(workspace, style="Workspace.TFrame")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
         header.columnconfigure(0, weight=1)
         self.page_title = ttk.Label(header, text="Обзор", style="Title.TLabel")
         self.page_title.grid(row=0, column=0, sticky="w")
@@ -525,80 +502,92 @@ class App(tk.Tk):
             style="Subtitle.TLabel")
         self.page_subtitle.grid(row=1, column=0, sticky="w", pady=(4, 0))
         self.header_status = ttk.Label(header, text="●  ГОТОВ К РАБОТЕ",
-                                       foreground="#69c7a8", font=("Segoe UI", 9, "bold"))
+                                       background=BG, foreground="#69c7a8", font=("Segoe UI", 9, "bold"))
         self.header_status.grid(row=0, column=1, rowspan=2, sticky="e", padx=(16, 0))
 
         self.page_host = ttk.Frame(workspace)
         self.page_host.grid(row=1, column=0, sticky="nsew")
+        self.page_host.grid_propagate(False)
         self.page_host.rowconfigure(0, weight=1)
         self.page_host.columnconfigure(0, weight=1)
         self.pages = {}
-        self.pages["overview"] = ttk.Frame(self.page_host)
-        self.pages["firmware"] = ttk.Frame(self.page_host)
-        self.pages["profiles"] = ttk.Frame(self.page_host)
-        self.pages["device"] = ttk.Frame(self.page_host)
-        self.pages["maps"] = ttk.Frame(self.page_host)
-        self.pages["diagnostics"] = ttk.Frame(self.page_host)
+        self.pages["overview"] = ttk.Frame(self.page_host, style="Workspace.TFrame")
+        self.pages["firmware"] = ttk.Frame(self.page_host, style="Workspace.TFrame")
+        self.pages["profiles"] = ttk.Frame(self.page_host, style="Workspace.TFrame")
+        self.pages["device"] = ttk.Frame(self.page_host, style="Workspace.TFrame")
+        self.pages["maps"] = ttk.Frame(self.page_host, style="Workspace.TFrame")
+        self.pages["diagnostics"] = ttk.Frame(self.page_host, style="Workspace.TFrame")
         for page in self.pages.values():
             page.grid(row=0, column=0, sticky="nsew")
             page.grid_remove()
 
         # Overview: device status and clear entry points
-        overview = self.pages["overview"]
+        overview = scrollable(self.pages["overview"])
         overview.columnconfigure(0, weight=3)
         overview.columnconfigure(1, weight=2)
         device_card = tk.Frame(overview, bg="#18222b", padx=22, pady=20)
         device_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
-        tk.Label(device_card, text="УСТРОЙСТВО", bg="#18222b", fg="#79aaa4",
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(device_card, text="Устройство", bg="#18222b", fg="#8dded1",
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w")
         tk.Label(device_card, text="ПДА Horizon OS", bg="#18222b", fg="#f2f5f8",
                  font=("Segoe UI", 20, "bold")).pack(anchor="w", pady=(12, 4))
         tk.Label(device_card, text="Подключи устройство по USB, чтобы начать обслуживание.",
                  bg="#18222b", fg="#a6b4bf", font=("Segoe UI", 10),
-                 wraplength=420, justify="left").pack(anchor="w")
+                 wraplength=370, justify="left").pack(anchor="w")
         self.overview_port = tk.StringVar(value="Порт: проверка...")
         self.overview_device = tk.StringVar(value="Версия и модель ПДА недоступны")
         tk.Label(device_card, textvariable=self.overview_device, bg="#18222b", fg="#e7edf3",
-                 font=("Segoe UI", 10), justify="left").pack(anchor="w", pady=(10, 0))
+                 font=("Segoe UI", 10), wraplength=390, justify="left").pack(anchor="w", pady=(10, 0))
         tk.Label(device_card, textvariable=self.overview_port, bg="#18222b",
-                 fg="#d0d9df", font=("Segoe UI", 10)).pack(anchor="w", pady=(22, 0))
+                 fg="#d0d9df", font=("Segoe UI", 10), wraplength=390, justify="left").pack(anchor="w", pady=(22, 0))
         ttk.Button(device_card, text="Обновить список портов",
                    command=self.refresh_ports).pack(anchor="w", pady=(12, 0))
 
         actions = tk.Frame(overview, bg="#18222b", padx=20, pady=20)
         actions.grid(row=0, column=1, sticky="nsew")
-        tk.Label(actions, text="БЫСТРЫЕ ДЕЙСТВИЯ", bg="#18222b", fg="#79aaa4",
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        ttk.Button(actions, text="Перейти к прошивке",
-                   command=lambda: self.show_page("firmware")).pack(fill=tk.X, pady=4)
+        tk.Label(actions, text="Быстрые действия", bg="#18222b", fg="#8dded1",
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        shortcuts = ttk.Frame(actions)
+        shortcuts.pack(anchor="w", pady=(12, 0))
+        for row, (caption, target) in enumerate((
+            ("Перейти к прошивке", "firmware"),
+            ("Настроить профиль", "profiles"),
+            ("Открыть диагностику", "diagnostics"),
+        )):
+            ttk.Button(shortcuts, text=caption, style="Primary.TButton" if not row else "TButton",
+                       command=lambda name=target: self.show_page(name)).grid(
+                           row=row, column=0, sticky="ew", pady=(0, 6))
         self.overview_package = tk.StringVar(value="Ожидает установки")
         tk.Label(actions, textvariable=self.overview_package, bg="#18222b",
-                 fg="#8d9baa", font=("Segoe UI", 9), wraplength=230,
+                 fg="#a6b4bf", font=("Segoe UI", 10), wraplength=310,
                  justify="left").pack(anchor="w", pady=(18, 0))
 
         # Firmware workspace: the catalog is embedded in the EXE; no package picker.
-        page = self.pages["firmware"]
-        page.columnconfigure(0, weight=1)
-        page.rowconfigure(3, weight=1)
+        page = scrollable(self.pages["firmware"])
+        page.columnconfigure((0, 1), weight=1, uniform="setup")
+        page.rowconfigure(1, weight=1)
         package_card = ttk.Frame(page, style="Card.TFrame", padding=18)
-        package_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        package_card.grid(row=0, column=0, sticky="nsew", padx=(0, 6), pady=(0, 12))
+        package_card.rowconfigure(1, weight=1)
         package_card.columnconfigure(0, weight=1)
-        ttk.Label(package_card, text="СВОДКА УСТАНОВКИ", style="Section.TLabel").grid(
+        ttk.Label(package_card, text="Сводка установки", style="Section.TLabel").grid(
             row=0, column=0, sticky="w", pady=(0, 8))
         self.pkg_info = tk.Label(
             package_card,
             text="Подключи ПДА. Сервисный Центр определит панель и подберёт встроенную прошивку.",
             justify=tk.LEFT, anchor=tk.W, bg="#18222b", fg="#a6b4bf",
-            padx=0, pady=4, font=("Segoe UI", 10), wraplength=900)
-        self.pkg_info.grid(row=1, column=0, sticky="ew")
+            padx=0, pady=4, font=("Segoe UI", 10), wraplength=320)
+        self.pkg_info.grid(row=1, column=0, sticky="new")
+        self.pages["firmware"].bind("<Configure>", lambda e: self.pkg_info.configure(
+            wraplength=max(300, e.width // 2 - 54)), add="+")
         version_row = ttk.Frame(package_card)
         version_row.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         version_row.columnconfigure(1, weight=1)
-        ttk.Label(version_row, text="Версия Horizon OS").grid(row=0, column=0, sticky="w")
+        ttk.Label(version_row, text="Версия ОС").grid(row=0, column=0, sticky="w")
         self.firmware_version_var = tk.StringVar(value="")
         self.firmware_version_combo = ttk.Combobox(
             version_row, textvariable=self.firmware_version_var,
-            state="disabled", values=(), width=32)
+            state="disabled", values=(), width=14)
         self.firmware_version_combo.grid(row=0, column=1, sticky="ew", padx=(12, 0))
         self.firmware_version_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._select_embedded_firmware())
@@ -606,27 +595,28 @@ class App(tk.Tk):
         self._firmware_catalog_items = {}
 
         connection_card = ttk.Frame(page, style="Card.TFrame", padding=18)
-        connection_card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        connection_card.grid(row=0, column=1, sticky="nsew", padx=(6, 0), pady=(0, 12))
+        connection_card.rowconfigure(4, weight=1)
         connection_card.columnconfigure(1, weight=1)
-        ttk.Label(connection_card, text="ПОДКЛЮЧЕНИЕ", style="Section.TLabel").grid(
+        ttk.Label(connection_card, text="Подключение", style="Section.TLabel").grid(
             row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
-        ttk.Label(connection_card, text="USB / COM-порт").grid(row=1, column=0, sticky="w")
-        self.port_combo = ttk.Combobox(connection_card, state="readonly", values=[AUTO_PORT])
+        ttk.Label(connection_card, text="COM-порт").grid(row=1, column=0, sticky="w")
+        self.port_combo = ttk.Combobox(connection_card, state="readonly", width=10, values=[AUTO_PORT])
         self.port_combo.set(AUTO_PORT)
         self.port_combo.grid(row=1, column=1, sticky="ew", padx=10)
         self.port_combo.bind("<<ComboboxSelected>>",
                              lambda _event: self._probe_selected_device())
         self.refresh_btn = ttk.Button(connection_card, text="Обновить",
                                       command=self.refresh_ports)
-        self.refresh_btn.grid(row=1, column=2)
-        ttk.Label(connection_card, text="Целевая панель").grid(
+        self.refresh_btn.grid(row=1, column=2, sticky="e")
+        ttk.Label(connection_card, text="Панель").grid(
             row=2, column=0, sticky="w", pady=(12, 0))
         self.firmware_target_var = tk.StringVar(value="3.5″ · SPI")
         self.firmware_target_combo = ttk.Combobox(
             connection_card, textvariable=self.firmware_target_var,
             state="readonly", values=("3.5″ · SPI", "5.0″ · RGB"), width=22)
         self.firmware_target_combo.grid(
-            row=2, column=1, sticky="w", padx=10, pady=(12, 0))
+            row=2, column=1, columnspan=2, sticky="ew", padx=(10, 0), pady=(12, 0))
         self.firmware_target_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._select_embedded_firmware())
         self.first_install_var = tk.BooleanVar(value=False)
@@ -639,35 +629,30 @@ class App(tk.Tk):
         self.boot_mode_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(connection_card, text="ПДА уже в загрузчике (BOOT/RESET)",
                         variable=self.boot_mode_var).grid(row=4, column=0, columnspan=3, sticky="w")
-        options_card = ttk.Frame(page, style="Card.TFrame", padding=18)
-        options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
-        options_card.columnconfigure(0, weight=1)
-        ttk.Label(options_card, text="УСТАНОВКА", style="Section.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, 8))
         self.flash_btn = ttk.Button(
-            options_card, text="УСТАНОВИТЬ ПРОШИВКУ", style="Primary.TButton",
+            connection_card, text="УСТАНОВИТЬ ПРОШИВКУ", style="Primary.TButton",
             command=self.start_flash, state=tk.DISABLED)
-        self.flash_btn.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        self.flash_btn.grid(row=5, column=0, columnspan=3, sticky="e", pady=(12, 0))
 
         activity_card = ttk.Frame(page, style="Card.TFrame", padding=16)
-        activity_card.grid(row=3, column=0, sticky="nsew")
+        activity_card.grid(row=1, column=0, columnspan=2, sticky="nsew")
         activity_card.columnconfigure(0, weight=1)
         activity_card.rowconfigure(3, weight=1)
-        ttk.Label(activity_card, text="ХОД ОПЕРАЦИИ", style="Section.TLabel").grid(
+        ttk.Label(activity_card, text="Ход операции", style="Section.TLabel").grid(
             row=0, column=0, sticky="w", pady=(0, 8))
         self.bar = ttk.Progressbar(activity_card, mode="determinate", maximum=100, value=0)
         self.bar.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         self.status_var = tk.StringVar(value="Ожидание операции")
-        ttk.Label(activity_card, textvariable=self.status_var, style="Muted.TLabel").grid(
+        ttk.Label(activity_card, textvariable=self.status_var, style="Muted.TLabel", wraplength=700).grid(
             row=2, column=0, sticky="nw")
-        self.log = scrolledtext.ScrolledText(
+        log_frame, self.log = log_view(
             activity_card, wrap=tk.WORD, state=tk.DISABLED, height=7,
             font=("Consolas", 9), bg="#10171d", fg="#d2dedf",
             insertbackground="#ffffff", relief="flat", padx=10, pady=8)
-        self.log.grid(row=3, column=0, sticky="nsew", pady=(10, 0))
+        log_frame.grid(row=3, column=0, sticky="nsew", pady=(10, 0))
         self.savelog_btn = ttk.Button(activity_card, text="Сохранить журнал…",
                                       command=self.save_log)
-        self.savelog_btn.grid(row=4, column=0, sticky="e", pady=(8, 0))
+        self.savelog_btn.grid(row=0, column=0, sticky="e", pady=(0, 8))
 
         self._build_device_page()
         self._build_profile_page()
@@ -676,47 +661,53 @@ class App(tk.Tk):
         self.show_page("overview")
 
     def _build_device_page(self):
-        page = self.pages["device"]
+        page = scrollable(self.pages["device"])
         page.columnconfigure(0, weight=1)
-        card = ttk.Frame(page, style="Card.TFrame", padding=18)
+        card = ttk.Frame(page, padding=16)
         card.grid(sticky="ew")
-        card.columnconfigure(1, weight=1)
-        ttk.Label(card, text="ПЕРСОНАЖ", style="Section.TLabel").grid(
-            row=0, column=0, columnspan=2, sticky="w")
+        card.columnconfigure((1, 3), weight=1, uniform="fields")
+        ttk.Label(card, text="Персонаж", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
         self.profile_callsign_var = tk.StringVar()
         self.profile_character_var = tk.StringVar()
         self.profile_rank_var = tk.StringVar()
         self.profile_group_var = tk.StringVar()
         self.device_balance_var = tk.StringVar()
         self.device_current_balance = tk.StringVar()
-        for row, label, var in (
-            (1, "Позывной", self.profile_callsign_var),
-            (2, "Имя персонажа", self.profile_character_var),
-            (5, "Новый баланс", self.device_balance_var),
+        for row, column, label, var in (
+            (1, 0, "Позывной", self.profile_callsign_var),
+            (1, 2, "Имя персонажа", self.profile_character_var),
+            (2, 0, "Ранг", self.profile_rank_var),
+            (2, 2, "Группировка", self.profile_group_var),
+            (3, 0, "Новый баланс", self.device_balance_var),
         ):
-            ttk.Label(card, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=6)
-            ttk.Entry(card, textvariable=var).grid(row=row, column=1, sticky="ew", pady=6)
-        for row, label, var, name in (
-            (3, "Ранг", self.profile_rank_var, "profile_rank_combo"),
-            (4, "Группировка", self.profile_group_var, "profile_group_combo"),
-        ):
-            ttk.Label(card, text=label).grid(row=row, column=0, sticky="w", pady=6)
-            combo = ttk.Combobox(card, textvariable=var, state="readonly")
-            combo.grid(row=row, column=1, sticky="ew", pady=6)
-            setattr(self, name, combo)
-        ttk.Label(card, text="Пустое поле баланса сохраняет текущую сумму.",
-                  style="Muted.TLabel").grid(row=6, column=1, sticky="w")
+            ttk.Label(card, text=label).grid(row=row, column=column, sticky="w",
+                                             padx=(16 if column else 0, 12), pady=5)
+            if row == 2:
+                field = ttk.Combobox(card, textvariable=var, state="readonly")
+                if column:
+                    self.profile_group_combo = field
+                else:
+                    self.profile_rank_combo = field
+            else:
+                field = ttk.Entry(card, textvariable=var)
+            field.grid(row=row, column=column+1, sticky="ew", pady=5)
+        ttk.Label(card, text="Пустое поле сохраняет текущий баланс.",
+                  style="Muted.TLabel").grid(row=3, column=2, columnspan=2, sticky="w", padx=(16, 0))
         ttk.Label(card, textvariable=self.device_current_balance, style="Muted.TLabel").grid(
-            row=6, column=0, sticky="w")
-        ttk.Label(card, text="НАЗНАЧЕНИЕ РАДИОКАНАЛОВ", style="Section.TLabel").grid(
-            row=7, column=0, columnspan=2, sticky="w", pady=(16, 0))
+            row=4, column=1, columnspan=3, sticky="w")
+        card = ttk.Frame(page, padding=16)
+        card.grid(row=1, column=0, sticky="ew", pady=12)
+        card.columnconfigure(0, weight=1)
+        ttk.Label(card, text="Назначение радиоканалов", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 6))
         self.device_channels = []
         self.device_radio = []
         radio = ttk.Frame(card)
-        radio.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        radio.grid(row=1, column=0, sticky="ew", pady=(6, 0))
         radio.columnconfigure(2, weight=1)
-        for column, title in enumerate(("Раздел", "Канал", "Имя в эфире", "Ключ")):
-            ttk.Label(radio, text=title).grid(row=0, column=column, sticky="w", padx=4)
+        for column, title in enumerate(("Раздел", "Канал", "Имя в эфире", "Ключ", "По умолчанию")):
+            ttk.Label(radio, text=title, style="Muted.TLabel").grid(row=0, column=column, sticky="w", padx=4, pady=(0, 4))
         for index, (label, default_name) in enumerate((
             ("Общий чат", "GENERAL"), ("Группировка", "GROUP"), ("Объявления", "INFO")
         )):
@@ -728,14 +719,17 @@ class App(tk.Tk):
             self.device_radio.append((air_name, key))
             ttk.Label(radio, text=label).grid(row=row, column=0, sticky="w", padx=4, pady=4)
             ttk.Combobox(radio, textvariable=slot, state="readonly", width=4,
-                         values=tuple(range(0 if index == 0 else 1, 8))).grid(row=row, column=1, padx=4)
+                         values=tuple(range(0 if index == 0 else 1, 8))).grid(row=row, column=1, padx=4, pady=4)
             ttk.Entry(radio, textvariable=air_name).grid(row=row, column=2, sticky="ew", padx=4)
-            ttk.Label(radio, text=f"По умолчанию: {default_name}", style="Muted.TLabel").grid(
+            ttk.Label(radio, text=default_name, style="Muted.TLabel").grid(
                 row=row, column=4, sticky="w", padx=4)
             ttk.Combobox(radio, textvariable=key, state="readonly", values=CHANNEL_KEYS).grid(
                 row=row, column=3, sticky="ew", padx=4)
+        card = ttk.Frame(page, padding=16)
+        card.grid(row=2, column=0, sticky="ew")
+        card.columnconfigure(0, weight=1)
         ports = ttk.Frame(card)
-        ports.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        ports.grid(row=0, column=0, columnspan=2, sticky="ew")
         ports.columnconfigure(1, weight=1)
         ttk.Label(ports, text="USB / COM-порт").grid(row=0, column=0, padx=(0, 12))
         self.device_port_combo = ttk.Combobox(ports, state="readonly")
@@ -744,10 +738,10 @@ class App(tk.Tk):
         ttk.Button(ports, text="Обновить", command=self._refresh_device_ports).grid(
             row=0, column=2, padx=(8, 0))
         self.device_read_btn = ttk.Button(card, text="Прочитать данные", command=self._device_read)
-        self.device_read_btn.grid(row=12, column=0, sticky="w", pady=(14, 0))
+        self.device_read_btn.grid(row=1, column=0, sticky="e", padx=(0, 8), pady=(12, 0))
         self.device_apply_btn = ttk.Button(card, text="Записать настройки устройства…",
                                            style="Primary.TButton", command=self._device_apply)
-        self.device_apply_btn.grid(row=12, column=1, sticky="e", pady=(14, 0))
+        self.device_apply_btn.grid(row=1, column=1, sticky="e", pady=(12, 0))
 
     def _device_port_changed(self, _event=None):
         self.port_combo.set(self.device_port_combo.get())
@@ -844,19 +838,19 @@ class App(tk.Tk):
         self.worker.start()
 
     def _build_diagnostics_page(self):
-        page = self.pages["diagnostics"]
+        page = scrollable(self.pages["diagnostics"])
         page.columnconfigure(0, weight=1)
         page.rowconfigure(1, weight=1)
 
         intro = ttk.Frame(page, style="Card.TFrame", padding=18)
         intro.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         intro.columnconfigure(0, weight=1)
-        ttk.Label(intro, text="ЖИВОЙ ЖУРНАЛ ПДА",
+        ttk.Label(intro, text="Живой журнал ПДА",
                   style="Section.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(
             intro,
             text="Для второго ПДА открой ещё одну копию и выбери другой COM. Видны последние строки, сохраняется весь сеанс.",
-            style="Muted.TLabel", wraplength=900, justify=tk.LEFT,
+            style="Muted.TLabel", wraplength=680, justify=tk.LEFT,
         ).grid(row=1, column=0, sticky="ew", pady=(6, 12))
         ports = ttk.Frame(intro)
         ports.grid(row=2, column=0, sticky="ew", pady=(0, 8))
@@ -880,21 +874,21 @@ class App(tk.Tk):
                    command=self.run_diagnostics).pack(side=tk.LEFT, padx=(8, 0))
         self.diagnostic_status_var = tk.StringVar(value="Диагностика ещё не запускалась")
         ttk.Label(intro, textvariable=self.diagnostic_status_var,
-                  style="Muted.TLabel").grid(row=4, column=0, sticky="w", pady=(10, 0))
+                  style="Muted.TLabel", wraplength=700).grid(row=4, column=0, sticky="w", pady=(10, 0))
 
         report = ttk.Frame(page, style="Card.TFrame", padding=14)
         report.grid(row=1, column=0, sticky="nsew")
         report.columnconfigure(0, weight=1)
         report.rowconfigure(1, weight=1)
-        ttk.Label(report, text="ЖУРНАЛ ДИАГНОСТИКИ",
+        ttk.Label(report, text="Журнал диагностики",
                   style="Section.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 8))
-        self.diag_log = scrolledtext.ScrolledText(
-            report, wrap=tk.WORD, state=tk.DISABLED, height=18,
+        log_frame, self.diag_log = log_view(
+            report, wrap=tk.WORD, state=tk.DISABLED, height=6,
             font=("Consolas", 9), bg="#10171d", fg="#d2dedf",
             insertbackground="#ffffff", selectbackground="#285b66",
             selectforeground="#ffffff", relief="flat", padx=12, pady=10,
         )
-        self.diag_log.grid(row=1, column=0, sticky="nsew")
+        log_frame.grid(row=1, column=0, sticky="nsew")
         self.diag_log.bind("<Control-a>", self._diagnostic_select_all)
         self.diag_log.bind("<Control-A>", self._diagnostic_select_all)
         controls = ttk.Frame(report)
@@ -1166,7 +1160,7 @@ class App(tk.Tk):
 
     def _build_map_page(self):
         from map_editor import MapEditor
-        page = self.pages["maps"]
+        page = scrollable(self.pages["maps"])
         page.columnconfigure(0, weight=1)
         page.rowconfigure(0, weight=1)
         self.map_editor = MapEditor(page, self.start_map_upload, self.start_map_zip_upload)
@@ -1174,7 +1168,7 @@ class App(tk.Tk):
         self.map_editor.profile_types = self._current_point_types
         self.map_editor.grid(row=0, column=0, sticky="nsew")
         self.map_space = tk.StringVar(value="LittleFS: объём будет измерен при чтении ПДА.")
-        ttk.Label(page, textvariable=self.map_space, wraplength=760).grid(row=1, column=0, sticky="ew")
+        ttk.Label(page, textvariable=self.map_space, style="Subtitle.TLabel", padding=(0, 6), wraplength=720).grid(row=1, column=0, sticky="ew")
 
     def show_page(self, page):
         if page == "device":
@@ -1183,11 +1177,15 @@ class App(tk.Tk):
             self._refresh_diagnostic_ports()
         if page not in self.pages:
             return
-        for frame in self.pages.values():
-            frame.grid_remove()
+        # Keep the host populated while switching between scrollable pages.
         self.pages[page].grid()
+        for name, frame in self.pages.items():
+            if name != page:
+                frame.grid_remove()
         if page == "firmware":
             self._select_embedded_firmware()
+        elif page == "profiles":
+            self._refresh_profile_preview()
         titles = {
             "overview": ("Обзор", "Управление устройствами и обслуживание Horizon OS"),
             "firmware": ("Прошивка", "Установка обновлений, обслуживание прошивки и данных устройства"),
@@ -1209,19 +1207,19 @@ class App(tk.Tk):
     # --- редактор переносимых профилей ---
 
     def _build_profile_page(self):
-        page = self.pages["profiles"]
+        page = scrollable(self.pages["profiles"])
         page.columnconfigure(0, weight=1)
-        page.columnconfigure(1, weight=1)
+        page.columnconfigure(1, weight=3)
         page.rowconfigure(1, weight=1)
 
         source = ttk.Frame(page, style="Card.TFrame", padding=12)
         source.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         source.columnconfigure(1, weight=1)
-        ttk.Label(source, text="ПРОФИЛЬ", style="Section.TLabel").grid(
+        ttk.Label(source, text="Профиль", style="Section.TLabel").grid(
             row=0, column=0, sticky="w", padx=(0, 10))
         self.profile_source_var = tk.StringVar()
         self.profile_source_combo = ttk.Combobox(
-            source, textvariable=self.profile_source_var, state="readonly")
+            source, textvariable=self.profile_source_var, state="readonly", width=15)
         self.profile_source_combo.grid(row=0, column=1, sticky="ew")
         self.profile_source_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._profile_load_selected())
@@ -1237,7 +1235,7 @@ class App(tk.Tk):
                   style="Muted.TLabel").grid(row=1, column=0, columnspan=5, sticky="w", pady=(8, 0))
 
         editor = ttk.Frame(page, style="Card.TFrame", padding=12)
-        editor.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
+        editor.grid(row=1, column=0, sticky="nsew")
         editor.columnconfigure(0, weight=1)
         editor.rowconfigure(0, weight=1)
         self.profile_editor_notebook = ttk.Notebook(editor)
@@ -1248,7 +1246,7 @@ class App(tk.Tk):
         profile_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         profile_tab.columnconfigure(1, weight=1)
         self.profile_editor_notebook.add(profile_tab, text="Параметры профиля")
-        ttk.Label(profile_tab, text="ИДЕНТИФИКАЦИЯ УСТРОЙСТВА",
+        ttk.Label(profile_tab, text="Идентификация устройства",
                   style="Section.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 14))
         self.profile_name_var = tk.StringVar()
@@ -1298,30 +1296,31 @@ class App(tk.Tk):
                   "Для своих форм нужна HorizonOS 2.11.16 или новее.", wraplength=460).grid(
                       row=4, column=0, columnspan=2, sticky="w", pady=8)
 
-        themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
+        themes_tab = ttk.Frame(self.profile_editor_notebook, padding=14)
         themes_tab.columnconfigure(0, weight=1)
         self.profile_editor_notebook.add(themes_tab, text="Темы")
-        ttk.Label(themes_tab, text="НАБОРЫ ОФОРМЛЕНИЯ",
-                  style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(themes_tab, text="Оформление", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w")
         self.profile_theme_var = tk.StringVar()
         self.profile_theme_name_var = tk.StringVar()
         self.profile_variant_var = tk.StringVar()
         self.profile_accent_var = tk.StringVar()
         self.profile_bg_var = tk.StringVar()
         self.profile_text_color_var = tk.StringVar()
+        theme_actions = ttk.Frame(themes_tab)
+        theme_actions.grid(row=1, column=0, sticky="ew", pady=(8, 6))
+        theme_actions.columnconfigure(0, weight=1)
         self.profile_theme_combo = ttk.Combobox(
-            themes_tab, textvariable=self.profile_theme_var, state="readonly")
-        self.profile_theme_combo.grid(row=1, column=0, sticky="ew", pady=(7, 5))
+            theme_actions, textvariable=self.profile_theme_var, state="readonly", width=12)
+        self.profile_theme_combo.grid(row=0, column=0, sticky="ew")
         self.profile_theme_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._profile_theme_changed())
-        theme_actions = ttk.Frame(themes_tab)
-        theme_actions.grid(row=2, column=0, sticky="ew", pady=(0, 10))
-        ttk.Button(theme_actions, text="＋ Новая тема",
-                   command=self._profile_add_theme).pack(side=tk.LEFT)
-        ttk.Button(theme_actions, text="Удалить",
-                   command=self._profile_delete_theme).pack(side=tk.LEFT, padx=(7, 0))
-        ttk.Label(themes_tab, text="Название выбранной темы").grid(
-            row=3, column=0, sticky="w", pady=(4, 3))
+        ttk.Button(theme_actions, text="Новая тема", command=self._profile_add_theme).grid(
+            row=0, column=1, padx=(8, 0))
+        ttk.Button(theme_actions, text="Удалить", command=self._profile_delete_theme).grid(
+            row=0, column=2, padx=(8, 0))
+        ttk.Label(themes_tab, text="Название темы", style="Muted.TLabel").grid(
+            row=3, column=0, sticky="w", pady=(2, 4))
         theme_name_row = ttk.Frame(themes_tab)
         theme_name_row.grid(row=4, column=0, sticky="ew")
         theme_name_row.columnconfigure(0, weight=1)
@@ -1329,8 +1328,9 @@ class App(tk.Tk):
             row=0, column=0, sticky="ew")
         ttk.Button(theme_name_row, text="Переименовать",
                    command=self._profile_rename_theme).grid(row=0, column=1, padx=(7, 0))
-        ttk.Label(themes_tab, text="ПАЛИТРА", style="Section.TLabel").grid(
-            row=7, column=0, sticky="w", pady=(18, 8))
+        ttk.Label(themes_tab, text="Палитра", style="Section.TLabel").grid(
+            row=7, column=0, sticky="w", pady=(12, 6))
+        self.profile_swatches = {}
         for row, label, key, var in (
             (8, "Фон", "bg", self.profile_bg_var),
             (9, "Акцент", "accent", self.profile_accent_var),
@@ -1340,13 +1340,17 @@ class App(tk.Tk):
             color_row.grid(row=row, column=0, sticky="ew", pady=3)
             color_row.columnconfigure(1, weight=1)
             ttk.Label(color_row, text=label).grid(row=0, column=0, sticky="w", padx=(0, 10))
-            ttk.Label(color_row, textvariable=var, width=10).grid(
-                row=0, column=1, sticky="e", padx=(0, 8))
+            sample = tk.Frame(color_row, width=26, height=20, highlightthickness=1,
+                              highlightbackground="#56717d")
+            sample.grid(row=0, column=1, sticky="e", padx=(0, 10))
+            self.profile_swatches[key] = sample
+            ttk.Label(color_row, textvariable=var, width=9, font="TkFixedFont").grid(
+                row=0, column=2, sticky="e", padx=(0, 8))
             ttk.Button(color_row, text="Выбрать…",
                        command=lambda color_key=key: self._profile_choose_color(color_key)).grid(
-                row=0, column=2, sticky="e")
-        ttk.Label(themes_tab, text="ШРИФТ ИНТЕРФЕЙСА",
-                  style="Section.TLabel").grid(row=11, column=0, sticky="w", pady=(18, 7))
+                row=0, column=3, sticky="e")
+        ttk.Label(themes_tab, text="Шрифт интерфейса",
+                  style="Section.TLabel").grid(row=11, column=0, sticky="w", pady=(12, 6))
         self.profile_font_var = tk.StringVar(value="dejavu-sans-mono")
         self.profile_font_combo = ttk.Combobox(
             themes_tab, textvariable=self.profile_font_var, state="readonly",
@@ -1356,11 +1360,11 @@ class App(tk.Tk):
             "<<ComboboxSelected>>", lambda _event: self._profile_change_font())
         self.profile_font_hint = ttk.Label(
             themes_tab,
-            text="10 технических гарнитур с кириллицей. Выбор сохраняется в профиле; применение на устройстве подключим вместе с развёртыванием профилей.",
+            text="На ПДА вид шрифта зависит от прошивки.",
             style="Muted.TLabel", wraplength=420, justify="left")
         self.profile_font_hint.grid(row=13, column=0, sticky="w", pady=(6, 0))
-        ttk.Label(themes_tab, text="ЗНАЧКИ ГЛАВНОГО МЕНЮ",
-                  style="Section.TLabel").grid(row=14, column=0, sticky="w", pady=(18, 7))
+        ttk.Label(themes_tab, text="Значки главного меню",
+                  style="Section.TLabel").grid(row=14, column=0, sticky="w", pady=(12, 6))
         self.profile_icon_set_var = tk.StringVar(value=MENU_ICON_LABELS[0])
         icon_set_combo = ttk.Combobox(themes_tab, textvariable=self.profile_icon_set_var,
                                       state="readonly", values=MENU_ICON_LABELS)
@@ -1372,7 +1376,7 @@ class App(tk.Tk):
         sections_tab.columnconfigure(0, weight=1)
         sections_tab.rowconfigure(1, weight=1)
         self.profile_editor_notebook.add(sections_tab, text="Разделы")
-        ttk.Label(sections_tab, text="ГЛАВНОЕ МЕНЮ ПДА",
+        ttk.Label(sections_tab, text="Главное меню ПДА",
                   style="Section.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 10))
         self.profile_sections_list = tk.Listbox(
             sections_tab, height=12, exportselection=False, relief="flat",
@@ -1415,7 +1419,7 @@ class App(tk.Tk):
         ttk.Button(rights_tab, text="Справочники рангов и подразделений",
                    command=self._profile_open_dossier_editor).grid(
             row=4, column=0, columnspan=4, sticky="ew", pady=(20, 7))
-        ttk.Label(rights_tab, text="ПРАВА ДЛЯ РАНГА", style="Section.TLabel").grid(
+        ttk.Label(rights_tab, text="Права для ранга", style="Section.TLabel").grid(
             row=6, column=0, columnspan=4, sticky="w", pady=(20, 8))
         self.profile_rights_rank_var = tk.StringVar()
         self.profile_rights_rank_combo = ttk.Combobox(
@@ -1437,7 +1441,7 @@ class App(tk.Tk):
             row=12, column=0, columnspan=4, sticky="w", pady=(10, 4))
         ttk.Button(rights_tab, text="Применить права к рангу",
                    style="Primary.TButton", command=self._profile_apply_rank_permissions).grid(
-            row=13, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+            row=13, column=0, columnspan=4, sticky="e", pady=(8, 0))
 
         self.profile_dossier_tab = ttk.Frame(self.profile_editor_notebook, padding=12)
         self.profile_editor_notebook.add(self.profile_dossier_tab, text="Справочники")
@@ -1448,36 +1452,36 @@ class App(tk.Tk):
         preview = ttk.Frame(page, style="Card.TFrame", padding=12)
         self.profile_preview_frame = preview
         self.profile_editor_frame = editor
-        preview.grid(row=1, column=1, sticky="nsew")
+        preview.grid(row=1, column=1, sticky="nsew", padx=(12, 0))
         preview.columnconfigure(0, weight=1)
         preview.rowconfigure(2, weight=1)
         preview_header = ttk.Frame(preview)
         preview_header.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        preview_header.columnconfigure(1, weight=1)
-        ttk.Label(preview_header, text="ПРЕДПРОСМОТР УСТРОЙСТВА",
-                  style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        preview_header.columnconfigure((0, 1), weight=1, uniform="preview")
+        ttk.Label(preview_header, text="Экран ПДА", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
         self.profile_device_var = tk.StringVar(value="3.5″ · книжная")
         self.profile_device_combo = ttk.Combobox(
             preview_header, textvariable=self.profile_device_var, state="readonly",
-            values=("3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная", "7″ · альбомная"), width=19)
-        self.profile_device_combo.grid(row=0, column=1, sticky="e", padx=(8, 0))
+            values=("3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная", "7″ · альбомная"), width=12)
+        self.profile_device_combo.grid(row=1, column=0, sticky="ew", padx=(0, 4))
         self.profile_device_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._profile_device_changed())
         self.profile_preview_screen_var = tk.StringVar(value="Главное меню")
         self.profile_preview_screen_combo = ttk.Combobox(
             preview_header, textvariable=self.profile_preview_screen_var,
-            state="readonly", values=("Главное меню", "Общий чат"), width=18)
-        self.profile_preview_screen_combo.grid(row=1, column=0, columnspan=2,
-                                              sticky="e", pady=(8, 0))
+            state="readonly", values=("Главное меню", "Общий чат"), width=12)
+        self.profile_preview_screen_combo.grid(row=1, column=1, sticky="ew", padx=(4, 0))
         self.profile_preview_screen_combo.bind(
             "<<ComboboxSelected>>", lambda _event: self._refresh_profile_preview())
         self.profile_preview_canvas = tk.Canvas(
             preview, bg="#0b1116", highlightthickness=0, bd=0,
-            width=480, height=560)
+            width=258, height=320)
         self.profile_preview_canvas.grid(row=2, column=0, sticky="nsew")
         self.profile_preview_canvas.bind(
             "<Configure>", lambda _event: self._refresh_profile_preview())
         self.profile_preview_tiles = self.profile_preview_canvas
+        preview_header.bind("<Configure>", self._layout_preview_controls)
 
         self.profile_model = None
         self.profile_sources = {}
@@ -1614,18 +1618,18 @@ class App(tk.Tk):
         pages = {}
         for kind, title in (("rank", "Ранги"), ("group", "Подразделения")):
             frame = ttk.Frame(notebook, padding=12)
-            frame.columnconfigure(0, weight=1)
+            frame.columnconfigure(1, weight=1)
             frame.rowconfigure(0, weight=1)
             notebook.add(frame, text=title)
-            listing = tk.Listbox(frame, height=12, exportselection=False,
+            listing = tk.Listbox(frame, height=8, exportselection=False,
                                  bg="#10171d", fg="#e7edf3",
                                  selectbackground="#285b56", relief="flat")
             listing.grid(row=0, column=0, columnspan=3, sticky="nsew")
             label_var, tag_var = tk.StringVar(), tk.StringVar()
-            ttk.Label(frame, text="Название").grid(row=1, column=0, sticky="w", pady=(10, 0))
+            ttk.Label(frame, text="Название").grid(row=1, column=0, sticky="w", pady=(10, 0), padx=(0, 12))
             ttk.Entry(frame, textvariable=label_var).grid(row=1, column=1, columnspan=2,
                                                          sticky="ew", pady=(10, 0))
-            ttk.Label(frame, text="Короткий тег (для подразделения)").grid(
+            ttk.Label(frame, text="Короткий тег").grid(padx=(0, 12),
                 row=2, column=0, sticky="w", pady=(6, 0))
             ttk.Entry(frame, textvariable=tag_var, width=14).grid(
                 row=2, column=1, sticky="w", pady=(6, 0))
@@ -1716,8 +1720,8 @@ class App(tk.Tk):
                                side=tk.LEFT, padx=(0, 8))
             refresh(kind)
         self._profile_dossier_refresh = lambda: (refresh("rank"), refresh("group"))
-        ttk.Label(window, text="Удаление заблокировано, если запись используется в стартовом досье или профиле доступа.",
-                  style="Muted.TLabel").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 12))
+        ttk.Label(window, text="Запись из стартового досье или профиля доступа удалить нельзя.",
+                  style="Muted.TLabel", wraplength=440).grid(row=1, column=0, sticky="w", padx=14, pady=(0, 12))
 
     def _profile_refresh_rank_permission_controls(self, selected_id=None):
         if not self.profile_model:
@@ -1750,6 +1754,7 @@ class App(tk.Tk):
         self.profile_rights_status_var.set(
             f'Настройки прав для ранга «{rank["label"]}». '
             "Изменения попадут в профиль после нажатия «Применить».")
+        self._refresh_profile_preview()
 
     def _profile_apply_rank_permissions(self):
         if not self.profile_model:
@@ -1806,6 +1811,8 @@ class App(tk.Tk):
         self.profile_variant_var.set(selected if selected in variants else next(iter(variants)))
         _theme, palette = self._profile_current_theme()
         if palette:
+            for key, swatch in self.profile_swatches.items():
+                swatch.configure(background=palette.get(key, BG))
             self.profile_bg_var.set(palette.get("bg", "#10151B"))
             self.profile_accent_var.set(palette.get("accent", "#2b8c83"))
             self.profile_text_color_var.set(palette.get("text", "#E7EDF3"))
@@ -2003,6 +2010,20 @@ class App(tk.Tk):
             "Права": "rights",
         }.get(label, "profile")
 
+    def _layout_preview_controls(self, _event=None):
+        device, screen = self.profile_device_combo, self.profile_preview_screen_combo
+        width = device.master.winfo_width()
+        rights = self._profile_preview_mode() == "rights"
+        stacked = width < self.winfo_pixels("276p")
+        device.grid_configure(columnspan=2 if stacked or rights else 1,
+                              padx=0 if stacked or rights else (0, 4))
+        if rights:
+            screen.grid_remove()
+        elif stacked:
+            screen.grid(row=2, column=0, columnspan=2, padx=0, pady=(6, 0))
+        else:
+            screen.grid(row=1, column=1, columnspan=1, padx=(4, 0), pady=0)
+
     def _refresh_profile_preview(self):
         """Draw a pixel-proportional mock of the actual Horizon LVGL screens."""
         panel = getattr(self, "profile_preview_frame", None)
@@ -2014,6 +2035,7 @@ class App(tk.Tk):
                 return
             self.profile_editor_frame.grid_configure(columnspan=1)
             panel.grid()
+            self._layout_preview_controls()
         canvas = getattr(self, "profile_preview_canvas", None)
         if canvas is None or not getattr(self, "profile_model", None):
             return
@@ -2072,80 +2094,17 @@ class App(tk.Tk):
                                    width=max(1, q(stroke)),
                                    tags=(tag,) if tag else ())
 
-        def txt(x, y, value, color, size=12, bold=False, anchor="nw",
-                family=None, width=None, justify="left"):
-            canvas.create_text(
-                sx + q(x), sy + q(y), text=str(value), fill=color,
-                anchor=anchor,
-                font=(family or font_family, max(5, int(q(size))),
-                      "bold" if bold else "normal"),
-                width=q(width) if width else 0, justify=justify)
+        def txt(x, y, value, color, size=12, bold=False, anchor="nw", width=None, tag=None):
+            # LVGL uses pixels. A positive Tk size is in points and applies
+            # Windows DPI scaling a second time inside the scaled canvas.
+            font = (font_family, -max(1, round(q(size))), "bold" if bold else "normal")
+            if width is not None:
+                value = single_line(canvas, value, font, q(width))
+            canvas.create_text(sx + q(x), sy + q(y), text=value, fill=color,
+                               font=font, anchor=anchor, tags=(tag,) if tag else ())
 
-        def line(points, color, stroke=1):
-            coords = []
-            for x, y in points:
-                coords.extend((sx + q(x), sy + q(y)))
-            canvas.create_line(*coords, fill=color, width=max(1, q(stroke)),
-                              capstyle=tk.ROUND, joinstyle=tk.ROUND)
-
-        def icon(kind, cx, cy, size, color):
-            r = size / 2
-            sw = max(1, q(1.25))
-            # Minimal vector glyphs matching the line icons in the firmware,
-            # rather than emoji/font glyphs that differ across Windows PCs.
-            if kind in ("chat", "group", "announce", "contact", "chats",
-                        "dossier", "settings", "map"):
-                if kind in ("chat", "chats"):
-                    canvas.create_oval(sx+q(cx-r*.65), sy+q(cy-r*.48),
-                                      sx+q(cx+r*.65), sy+q(cy+r*.36),
-                                      outline=color, width=sw)
-                    line([(cx-r*.25,cy+r*.35),(cx-r*.48,cy+r*.65),
-                          (cx-r*.05,cy+r*.42)], color, 1.2)
-                    if kind == "chats":
-                        canvas.create_oval(sx+q(cx-r*.48),sy+q(cy-r*.65),
-                                          sx+q(cx+r*.42),sy+q(cy+r*.1),
-                                          outline=color,width=sw)
-                elif kind == "group":
-                    for dx, rr in ((-r*.38,r*.22),(r*.38,r*.22),(0,r*.28)):
-                        canvas.create_oval(sx+q(cx+dx-rr),sy+q(cy-r*.65-rr),
-                                          sx+q(cx+dx+rr),sy+q(cy-r*.65+rr),
-                                          outline=color,width=sw)
-                    line([(cx-r*.72,cy+r*.52),(cx-r*.62,cy+r*.05),
-                          (cx-r*.2,cy-r*.02),(cx,cy+r*.4),
-                          (cx+r*.2,cy-r*.02),(cx+r*.62,cy+r*.05),
-                          (cx+r*.72,cy+r*.52)],color,1.3)
-                elif kind == "announce":
-                    line([(cx-r*.7,cy-r*.28),(cx+r*.4,cy-r*.62),
-                          (cx+r*.4,cy+r*.5),(cx-r*.7,cy+r*.18),
-                          (cx-r*.7,cy-r*.28)],color,1.5)
-                    line([(cx-r*.48,cy+r*.25),(cx-r*.25,cy+r*.7),
-                          (cx+r*.05,cy+r*.62)],color,1.3)
-                    line([(cx+r*.58,cy-r*.25),(cx+r*.82,cy-r*.42),
-                          (cx+r*.82,cy+r*.3),(cx+r*.58,cy+r*.12)],color,1.2)
-                elif kind == "contact":
-                    canvas.create_oval(sx+q(cx-r*.3),sy+q(cy-r*.72),
-                                      sx+q(cx+r*.3),sy+q(cy-r*.12),
-                                      outline=color,width=sw)
-                    line([(cx-r*.62,cy+r*.62),(cx-r*.5,cy+r*.08),
-                          (cx,cy-r*.02),(cx+r*.5,cy+r*.08),
-                          (cx+r*.62,cy+r*.62)],color,1.5)
-                elif kind == "dossier":
-                    box(cx-r*.48,cy-r*.68,r*.96,r*1.35,"",color,1.2)
-                    for yy,ww in ((-.28,.62),(0,.62),(.28,.42)):
-                        line([(cx-r*.28,cy+r*yy),(cx+r*ww,cy+r*yy)],color,1)
-                elif kind == "settings":
-                    # wrench silhouette
-                    line([(cx-r*.55,cy+r*.55),(cx+r*.25,cy-r*.25),
-                          (cx+r*.55,cy-r*.55),(cx+r*.7,cy-r*.25),
-                          (cx+r*.38,cy+r*.05),(cx+r*.05,cy+r*.38),
-                          (cx-r*.25,cy+r*.7),(cx-r*.55,cy+r*.55)],color,1.6)
-                elif kind == "map":
-                    box(cx-r*.62,cy-r*.62,r*1.24,r*1.24,"",color,1.2)
-                    line([(cx-r*.2,cy-r*.62),(cx-r*.2,cy+r*.62),
-                          (cx+r*.22,cy+r*.62),(cx+r*.22,cy-r*.62)],color,1)
-                    canvas.create_oval(sx+q(cx-r*.17),sy+q(cy-r*.17),
-                                      sx+q(cx+r*.17),sy+q(cy+r*.17),
-                                      outline=color,width=sw)
+        def icon(kind, x, y, size, color):
+            legacy_icon(canvas, kind, sx + q(x), sy + q(y), q(size), color)
 
         theme, palette = self._profile_current_theme()
         palette = palette or {}
@@ -2170,209 +2129,159 @@ class App(tk.Tk):
 
         mode = self._profile_preview_mode()
 
-        # Real status strip: time, mesh/network state and battery indicators.
-        status_h = 22 if compact else 26
-        box(0, 0, logical_w, status_h, palette.get("headerBg", panel2), border)
-        txt(8, status_h/2, "◉  ~19:34", text_color, 12 if compact else 16,
-            False, "w")
-        txt(logical_w*.50, status_h/2, "Сеть: 1", text_color,
-            12 if compact else 16, False, "center")
-        txt(logical_w-46, status_h/2, "65%", text_color,
-            12 if compact else 16, False, "e")
-        txt(logical_w-8, status_h/2, "MESH", dim,
-            12 if compact else 16, True, "e")
+        pad, gap = (6, 4) if compact else (10, 6)
+        small, normal, medium = (12, 14, 16) if compact else (16, 16, 20)
+        status_h, header_h = (22, 40) if compact else (26, 48)
+        header_bg = palette.get("headerBg", panel2)
+        ok = palette.get("ok", "#80D8A3")
+        ui = self.profile_model.get("ui", {})
+        titles = {item["id"]: item["label"] for item in ui.get("homeSections", ())}
+        defaults = self.profile_model.get("dossier", {}).get("defaults", {})
+        callsign = self.profile_callsign_var.get() or defaults.get("callsign") or "ПДА"
+        group = self.profile_group_var.get() or "Подразделение"
+        rank = self.profile_rank_var.get() or "Ранг"
 
-        def menu_screen(y0=status_h):
-            pad = 6 if compact else 10
+        # HorizonUI::addStatusBar places five independent elements in a row.
+        box(0, 0, logical_w, status_h, header_bg)
+        box(0, status_h-1, logical_w, 1, accent)
+        cy = status_h / 2
+        txt(pad, cy, "~19:34", text_color, small, anchor="w", tag="status")
+        txt(logical_w * .32, cy, "В сети: 1", text_color, small, anchor="center", tag="status")
+        battery_x = logical_w * .734
+        if not compact:
+            icon("battery", battery_x-30, cy, 16, ok)
+            icon("radio", logical_w-pad-53, cy, 16, ok)
+        txt(battery_x, cy, "65%", text_color, small, anchor="center", tag="status")
+        txt(logical_w-pad, cy, "MESH", ok, small, anchor="e", tag="status")
+
+        def menu_screen():
             title_h = 30 if compact else 44
-            box(0, y0, logical_w, title_h, panel, border)
-            d = self.profile_model.get("dossier", {})
-            defaults = d.get("defaults", {})
-            callsign = self.profile_callsign_var.get() or defaults.get("callsign", "ПДА")
-            rank_id, group_id = defaults.get("rankId"), defaults.get("groupId")
-            ranks = {item.get("id"): item.get("label") for item in d.get("rankOptions", [])}
-            groups = {item.get("id"): item.get("label") for item in d.get("groupOptions", [])}
-            rank = ranks.get(rank_id, self.profile_rank_var.get() or "Ранг")
-            group = groups.get(group_id, self.profile_group_var.get() or "Подразделение")
-            dossier_line = f'"{callsign}"  //  {group}  //  {rank}'
-            txt(pad, y0+title_h/2, dossier_line, accent,
-                14 if compact else 20, True, "w", width=logical_w-2*pad,
-                justify="left")
-
-            fixed = copy.deepcopy(self.profile_model.get("ui", {}).get(
-                "fixedOsSection", {"id":"os.settings","label":"Настройки","position":6}))
-            sections = copy.deepcopy(self.profile_model.get("ui", {}).get("homeSections", []))
-            sections.append(fixed)
-            sections.sort(key=lambda item: item.get("position", 0))
-            sections = sections[:8]
-            icon_set = self.profile_model.get("ui", {}).get("menuIconSet", "legacy")
-            tactical = icon_set in MENU_ICON_SETS[1:]
-            sections_by_position = {item["position"]: item for item in sections
-                                    if item.get("enabled", True) and item.get("id") in MENU_ICON_ACTIONS}
-
-            cols = 2 if logical_w < 400 else 4
-            rows = 4 if cols == 2 else 2
-            gap = 4 if compact else 6
             footer_h = 20 if compact else 26
-            grid_y = y0 + title_h + gap
-            grid_h = logical_h-grid_y-footer_h-gap
-            cell_w = (logical_w-2*pad-gap*(cols-1))/cols
-            cell_h = (grid_h-2*pad-gap*(rows-1))/rows
-            kinds = ("chat","group","announce","contact","chats","dossier","settings","map")
-            default_labels = ("Общий чат","Подразделение","Объявления","Контакты",
-                              "Открытые чаты","Досье","Настройки","Карта")
-            for idx in range(cols*rows):
+            box(0, status_h, logical_w, title_h, header_bg)
+            box(0, status_h+title_h-2, logical_w, 2, accent)
+            txt(pad+4, status_h+title_h/2, f'"{callsign}" // {group} // {rank}', accent,
+                14 if compact else 20, True, "w", width=logical_w-2*pad-8, tag="identity")
+            wallet = getattr(self, "profile_wallet_enabled_var", None)
+            slots = menu_slots(ui, wallet.get() if wallet else False)
+            icon_set = ui.get("menuIconSet", "legacy")
+            portrait = logical_h > logical_w
+            cols, rows = (2, 4) if portrait else (4, 2)
+            top = status_h + title_h + gap
+            grid_h = logical_h - top - footer_h - gap
+            cell_w = (logical_w - 2*pad - gap*(cols-1)) / cols
+            cell_h = (grid_h - 2*pad - gap*(rows-1)) / rows
+            for idx, item in enumerate(slots):
+                if item is None:
+                    continue
+                kind, label = item
                 row, col = divmod(idx, cols)
-                x = pad+col*(cell_w+gap)
-                y = grid_y+pad+row*(cell_h+gap)
-                if tactical:
-                    item = sections_by_position.get(idx)
-                    if item is None:
-                        continue
-                else:
-                    item = sections[idx] if idx < len(sections) else {
-                        "label": default_labels[idx], "icon": kinds[idx], "id": "builtin"}
-                # Actual LVGL tile: flat surface, only its upper edge is accented.
-                box(x, y, cell_w, cell_h, panel, border, 1)
-                box(x, y, cell_w, 2 if compact else 3, accent)
-                kind = str(item.get("icon", kinds[idx])).lower()
-                if not any(token in kind for token in kinds):
-                    kind = kinds[idx]
-                else:
-                    kind = next((token for token in kinds if token in kind), kinds[idx])
+                x = pad + col*(cell_w+gap)
+                y = top + pad + row*(cell_h+gap)
+                box(x, y, cell_w, cell_h, panel, tag="tile")
+                box(x, y, cell_w, 1, accent)
                 icon_size = 22 if compact else 34
-                portrait = logical_h > logical_w
                 glyph_dy = -16 if compact and portrait else (-12 if compact else -26)
                 label_dy = 18 if compact and portrait else (14 if compact else 26)
-                label = item.get("label", default_labels[idx])
-                if tactical:
+                cx, cy = x+cell_w/2, y+cell_h/2
+                if icon_set in MENU_ICON_SETS[1:]:
                     from PIL import Image, ImageTk
-                    icon_id = MENU_ICON_ACTIONS[item["id"]]
-                    if icon_id == "dossier" and self.profile_wallet_enabled_var.get():
-                        icon_id, label = "wallet", "Кошелёк"
-                    pixels = max(1, q(icon_size))
-                    alpha = icon_mask(icon_set, icon_id).resize((pixels, pixels), Image.Resampling.BOX)
+                    pixels = max(1, round(q(icon_size)))
+                    alpha = icon_mask(icon_set, kind).resize((pixels, pixels), Image.Resampling.LANCZOS)
                     bitmap = Image.new("RGBA", (pixels, pixels), accent)
                     bitmap.putalpha(alpha)
                     preview = ImageTk.PhotoImage(bitmap, master=canvas)
                     self._profile_preview_icon_images.append(preview)
-                    canvas.create_image(sx+q(x+cell_w/2), sy+q(y+cell_h/2+glyph_dy), image=preview)
+                    canvas.create_image(sx+q(cx), sy+q(cy+glyph_dy), image=preview)
                 else:
-                    icon(kind, x+cell_w/2, y+cell_h/2+glyph_dy, icon_size, accent)
-                txt(x+cell_w/2, y+cell_h/2+label_dy,
-                    label, text_color,
-                    12 if compact else 16, False, "center",
-                    width=cell_w-10, justify="center")
-            footer = "ПДА «Горизонт»  v.1.15.8" if compact else "HORIZON OS  ·  СИСТЕМА ПОЛЕВОЙ СВЯЗИ"
-            box(0, logical_h-footer_h, logical_w, footer_h, panel2, border)
-            txt(logical_w/2, logical_h-footer_h/2, footer, dim,
-                12 if compact else 16, False, "center", width=logical_w-12,
-                justify="center")
+                    icon(kind, cx, cy+glyph_dy, icon_size, accent)
+                txt(cx, cy+label_dy, label, text_color,
+                    12 if compact else 16, False, "center", width=cell_w-8, tag="tile-label")
+
+            brand = getattr(self, "profile_brand_var", None)
+            title = (brand.get().strip() if brand else "") or ui.get("branding", {}).get("appTitle", "Horizon OS")
+            panel_id = "35" if compact else "50"
+            detected = getattr(self, "device_info", None) or {}
+            version = detected.get("version") if detected.get("panel") == panel_id else None
+            if not version:
+                catalog = getattr(self, "_firmware_catalog_cache", None) or ()
+                versions = [entry["version"] for entry in catalog
+                            if entry.get("panel") == panel_id and entry.get("version")]
+                version = max(versions, key=App._firmware_version_key, default=None)
+            footer = f"{title} v.{version}" if version and not form.startswith("7") else title
+            txt(logical_w/2, logical_h-footer_h/2, footer, dim, small,
+                anchor="center", width=logical_w-12, tag="footer")
+
+        def nav_header(title, subtitle):
+            box(0, status_h, logical_w, header_h, header_bg)
+            box(0, status_h+header_h-2, logical_w, 2, accent)
+            for x, label in ((pad/2+4, "<"), (logical_w-68-pad/2, "Домой")):
+                box(x, status_h+gap, 64, header_h-2*gap, accent)
+                txt(x+32, status_h+header_h/2, label, accent_text,
+                    medium if label == "<" else small, anchor="center", width=60)
+            x = 68 + pad
+            txt(x, status_h+header_h*.27, title, text_color, medium,
+                anchor="w", width=logical_w-2*x)
+            txt(x, status_h+header_h*.70, subtitle, dim, small,
+                anchor="w", width=logical_w-2*x)
 
         def chat_screen(split=False):
-            header_h = 40 if compact else 48
-            box(0, status_h, logical_w, header_h, panel, border)
-            back_w = 64
-            box(4, status_h+3, back_w-8, header_h-6, accent, accent)
-            txt(back_w/2, status_h+header_h/2, "<", accent_text,
-                20 if compact else 26, True, "center")
-            txt(back_w+8, status_h+header_h*.38, "Общий чат",
-                text_color, 16 if compact else 20, True, "w")
-            txt(back_w+8, status_h+header_h*.72, "GENERAL  ·  🔒",
-                dim, 12 if compact else 16, False, "w")
-            top = status_h+header_h+2
+            nav_header(titles.get("chat.general", "Общий чат"), "GENERAL · PSK")
+            top = status_h + header_h + 2
             input_h = 48 if compact else 52
-            if split and not compact:
-                split_w = int(logical_w*.30)
-                box(0, top, split_w, logical_h-top-input_h, panel2, border)
-                nav_items = (("GENERAL","Общий чат"),("GROUP","Подразделение"),
-                             ("ANNOUNCE","Объявления"),("CONTACTS","Контакты"),
-                             ("OPEN CHATS","Открытые чаты"))
-                for i,(tag,label) in enumerate(nav_items):
-                    yy=top+8+i*48
-                    selected=i==0
-                    box(6,yy,split_w-12,42,accent if selected else panel,
-                        accent if selected else border)
-                    txt(14,yy+12,tag,accent_text if selected else dim,16,True)
-                    txt(14,yy+27,label,accent_text if selected else text_color,16)
-                chat_x=split_w
-                box(chat_x,top,logical_w-chat_x,logical_h-top-input_h,bg,border)
-                txt(chat_x+(logical_w-chat_x)/2,top+55,
-                    "Пока тихо в эфире…",dim,16,False,"center")
-                txt(chat_x+(logical_w-chat_x)/2,top+78,
-                    "Напиши первым.",dim,16,False,"center")
-            else:
-                box(0,top,logical_w,logical_h-top-input_h,bg,border)
-                txt(logical_w/2,top+30,"Пока тихо в эфире…",
-                    dim,14 if compact else 16,False,"center")
-                txt(logical_w/2,top+52,"Напиши первым.",
-                    dim,14 if compact else 16,False,"center")
-            box(0,logical_h-input_h,logical_w,input_h,panel,border)
-            field_w=logical_w-86
-            box(6,logical_h-input_h+4,field_w,input_h-8,panel2,border)
-            txt(14,logical_h-input_h/2,"Сообщение...",dim,
-                14 if compact else 16,False,"w")
-            box(logical_w-78,logical_h-input_h+4,72,input_h-8,accent,accent)
-            txt(logical_w-42,logical_h-input_h/2,">>",accent_text,
-                14 if compact else 16,True,"center")
+            left = int(logical_w*.30) if split else 0
+            if split:
+                box(0, top, left, logical_h-top, panel2)
+                for i, (key, kind, fallback) in enumerate((
+                    ("chat.general", "general", "Общий чат"),
+                    ("chat.group", "group", "Подразделение"),
+                    ("chat.announcements", "announce", "Объявления"),
+                )):
+                    yy = top+8+i*54
+                    box(6, yy, left-12, 48, accent if i == 0 else panel)
+                    color = accent_text if i == 0 else text_color
+                    icon(kind, 26, yy+24, 20, color)
+                    txt(48, yy+24, titles.get(key, fallback), color, normal, anchor="w", width=left-60)
+            width = logical_w-left
+            box(left, top, width, logical_h-top-input_h-4, bg)
+            for i, msg in enumerate(("Пока тихо в эфире...", "Напиши первым.")):
+                txt(left+width/2, top+20+i*(normal+4), msg, dim, normal, anchor="center", width=width-10)
+            bar = logical_h-input_h
+            box(left, bar, width, input_h, header_bg)
+            box(left, bar, width, 2, accent)
+            box(left+4, bar+(input_h-38)/2, width-90, 38, panel2, border)
+            txt(left+12, bar+input_h/2, "Сообщение...", dim, normal, anchor="w", width=width-110)
+            box(logical_w-80, bar+(input_h-38)/2, 76, 38, accent)
+            txt(logical_w-42, bar+input_h/2, ">>", accent_text, normal, True, "center")
 
-        if mode == "themes":
-            selected_screen = getattr(self, "profile_preview_screen_var", None)
-            selected_screen = selected_screen.get() if selected_screen else "Главное меню"
+        if mode == "rights":
+            nav_header(titles.get("dossier", "Досье"), "Персонаж игрока")
+            top = status_h+header_h+10
+            box(8, top, logical_w-16, 86, panel, border)
+            box(19, top+11, 64, 64, accent)
+            txt(51, top+43, callsign[:1], accent_text, 26, True, "center")
+            txt(95, top+24, f"«{callsign}»", text_color, medium, True, "w", width=logical_w-116)
+            character = self.profile_character_var.get() or defaults.get("characterName") or "Досье не заполнено"
+            txt(95, top+53, character, dim, normal, anchor="w", width=logical_w-116)
+            selected = getattr(self, "profile_rights_rank_var", None)
+            if selected:
+                rank = selected.get() or rank
+            row_h = 36 if compact else 46
+            for i, (label, value) in enumerate((("Ранг", rank), ("Подразделение", group))):
+                y = top + 92 + i*(row_h+6)
+                box(8, y, logical_w-16, row_h, panel, border)
+                txt(18, y+row_h/2, label, dim, small, anchor="w")
+                txt(logical_w-18, y+row_h/2, value, text_color, normal, anchor="e", width=logical_w-154)
+            box(8, logical_h-48, 64, 40, accent)
+            icon("edit", 40, logical_h-28, 24, accent_text)
+        else:
+            screen = getattr(self, "profile_preview_screen_var", None)
+            selected_screen = screen.get() if screen and mode == "themes" else "Главное меню"
             if logical_w >= 700 and selected_screen == "Общий чат":
                 chat_screen(split=True)
             elif selected_screen == "Общий чат":
                 chat_screen()
             else:
                 menu_screen()
-            return
-
-        if mode == "rights":
-            # The Rights editor previews the real dossier screen, not a settings card.
-            top = status_h+2
-            header_h = 40 if compact else 48
-            box(0,top,logical_w,header_h,panel,border)
-            txt(12,top+header_h/2,"Личное досье",text_color,
-                12 if compact else 16,True,"w")
-            d=self.profile_model.get("dossier",{})
-            defaults=d.get("defaults",{})
-            callsign=self.profile_callsign_var.get() or defaults.get("callsign","—")
-            character=self.profile_character_var.get() or defaults.get("characterName","—")
-            rank=self.profile_rank_var.get() or "Не назначено"
-            group=self.profile_group_var.get() or "Не назначено"
-            fields=(("ПОЗЫВНОЙ",callsign),("ПЕРСОНАЖ",character),
-                    ("ЗВАНИЕ",rank),("ПОДРАЗДЕЛЕНИЕ",group))
-            card_y=top+header_h+8
-            card_w=logical_w-2*12
-            row_h=58 if compact else 76
-            box(12,card_y,card_w,row_h*4+12,panel,border)
-            for i,(label,value) in enumerate(fields):
-                yy=card_y+8+i*row_h
-                txt(22,yy,label,dim,7 if compact else 9,True)
-                txt(22,yy+18,value,text_color,10 if compact else 14,True)
-                if i<3:
-                    line([(22,yy+row_h-3),(logical_w-22,yy+row_h-3)],border,1)
-            rank_var = getattr(self, "profile_rights_rank_var", None)
-            rank_label = rank_var.get() if rank_var is not None else ""
-            selected_rank = next((item for item in d.get("rankOptions", [])
-                                  if item.get("label") == rank_label), None)
-            selected_rank_index = selected_rank.get("legacyIndex") if selected_rank else None
-            permissions = []
-            for item in d.get("accessProfiles", []):
-                if item.get("legacyRankIndex") == selected_rank_index:
-                    permissions = item.get("permissions", [])
-            pnames={"chat.announcements.send":"Канал объявлений",
-                    "map.poi.publish.global":"Создание общих точек",
-                    "map.poi.edit.any":"Редактирование общих точек",
-                    "map.poi.delete.any":"Удаление общих точек"}
-            py=card_y+row_h*4+22
-            txt(18,py,"ПРАВА ЗВАНИЯ",accent,8 if compact else 10,True)
-            for i,perm in enumerate(permissions[:4]):
-                txt(18,py+18+i*20,"✓  "+pnames.get(perm,perm),text_color,
-                    7 if compact else 10)
-            return
-
-        menu_screen()
 
     def _profile_update_logo_label(self):
         filename = next((asset["path"] for asset in self.profile_model.get("assets", [])

@@ -43,7 +43,7 @@ class MapEditor(tk.Frame):
         self._build()
 
     def _build(self):
-        bar = ttk.Frame(self, padding=8)
+        bar = ttk.Frame(self, padding=(9, 12, 9, 8))
         bar.pack(fill=tk.X)
         ttk.Button(bar, text="Открыть JPG", command=self.open_jpg).pack(side=tk.LEFT, padx=3)
         ttk.Button(bar, text="Открыть проект", command=self.open_project).pack(side=tk.LEFT, padx=3)
@@ -57,14 +57,14 @@ class MapEditor(tk.Frame):
             self.upload_zip_btn = ttk.Button(bar, text="Установить ZIP…", command=self.on_upload_zip)
             self.upload_zip_btn.pack(side=tk.RIGHT, padx=3)
 
-        maps = ttk.Frame(self, padding=(8, 0, 8, 4))
+        maps = ttk.Frame(self, padding=(12, 0, 9, 8))
         maps.pack(fill=tk.X)
         ttk.Label(maps, text="Карта / этаж:").pack(side=tk.LEFT, padx=(0, 4))
         self.tabs_combo = ttk.Combobox(maps, state="readonly", width=24)
         self.tabs_combo.pack(side=tk.LEFT, padx=2)
         self.tabs_combo.bind("<<ComboboxSelected>>", self.select_tab)
         ttk.Button(maps, text="+ карта", command=self.add_tab).pack(side=tk.LEFT, padx=2)
-        extra = ttk.Menubutton(maps, text="Ещё ▾")
+        extra = ttk.Menubutton(maps, text="Ещё")
         menu = tk.Menu(extra, tearoff=False)
         extra.configure(menu=menu)
         for title, action in (("Переименовать карту", self.rename_tab), ("Удалить карту…", self.remove_tab),
@@ -82,18 +82,18 @@ class MapEditor(tk.Frame):
         self.geo_mode_btn.pack(side=tk.RIGHT, padx=4)
         ttk.Label(self, text="Щелчок — выбрать или поставить точку. Правая кнопка — сдвиг. "
                   "Ctrl + колесо — масштаб. Панель определяется по USB.",
-                  wraplength=900).pack(fill=tk.X, padx=10)
-        main = ttk.Frame(self, padding=8)
+                  style="Muted.TLabel", wraplength=740).pack(fill=tk.X, padx=12)
+        main = ttk.Frame(self, padding=(12, 10, 12, 2))
         main.pack(fill=tk.BOTH, expand=True)
         main.columnconfigure(0, weight=4)
         main.columnconfigure(1, weight=2)
         main.rowconfigure(0, weight=1)
 
         frame = ttk.Frame(main)
-        frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        frame.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        self.canvas = tk.Canvas(frame, bg="#0d0d0d", highlightthickness=0, cursor="crosshair")
+        self.canvas = tk.Canvas(frame, bg="#0d141a", width=290, height=240, highlightthickness=0, cursor="crosshair")
         self.canvas.grid(row=0, column=0, sticky="nsew")
         sx = ttk.Scrollbar(frame, orient=tk.HORIZONTAL, command=self.canvas.xview)
         sy = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=self.canvas.yview)
@@ -111,14 +111,14 @@ class MapEditor(tk.Frame):
         right = ttk.Frame(main)
         right.grid(row=0, column=1, sticky="nsew")
         right.columnconfigure(0, weight=1)
-        self.count_label = ttk.Label(right, text="Стартовые точки (0/50)")
+        self.count_label = ttk.Label(right, text="Стартовые точки (0/50)", style="Section.TLabel")
         self.count_label.grid(row=0, column=0, sticky="w")
         self.listbox = tk.Listbox(right, height=4, exportselection=False)
-        self.listbox.grid(row=1, column=0, sticky="nsew", pady=(3, 12))
+        self.listbox.grid(row=1, column=0, sticky="nsew", pady=(6, 12))
         right.rowconfigure(1, weight=1)
         self.listbox.bind("<<ListboxSelect>>", self.from_list)
 
-        form = ttk.LabelFrame(right, text="Карточка стартовой точки", padding=9)
+        form = ttk.LabelFrame(right, text="Карточка стартовой точки", padding=10)
         form.grid(row=2, column=0, sticky="ew")
         form.columnconfigure(1, weight=1)
         self.name = tk.StringVar()
@@ -131,7 +131,7 @@ class MapEditor(tk.Frame):
         kind = ttk.Combobox(form, textvariable=self.kind, state="readonly", values=("Точка", "Площадь"))
         kind.grid(row=0, column=1, sticky="ew", padx=(8, 0))
         kind.bind("<<ComboboxSelected>>", self._change_kind)
-        ttk.Button(form, text="Новая", command=self._new_object).grid(row=0, column=2, padx=3)
+        ttk.Button(form, text="Новая", command=self._new_object).grid(row=0, column=2, padx=(8, 0))
         self.xy_fields = []
         self.x_label = ttk.Label(form, text="X")
         self.y_label = ttk.Label(form, text="Y")
@@ -145,10 +145,11 @@ class MapEditor(tk.Frame):
                                        values=editor_data.poi_pack.TYPES)
                 self.types_combo = widget
                 widget.bind("<<ComboboxSelected>>", lambda _e: self._draw_points())
-                ttk.Button(form, text="Типы…", command=self._edit_types).grid(row=row, column=2, padx=3)
+                ttk.Button(form, text="Типы…", command=self._edit_types).grid(row=row, column=2, padx=(8, 0))
             else:
                 widget = ttk.Entry(form, textvariable=var)
-            widget.grid(row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
+            widget.grid(row=row, column=1, columnspan=1 if caption == "Тип" else 2,
+                        sticky="ew", padx=(8, 0), pady=3)
             if caption in ("X", "Y"):
                 self.xy_fields.extend((label, widget))
             if caption == "Название":
@@ -162,31 +163,31 @@ class MapEditor(tk.Frame):
         self.area_box.grid_remove()
         ttk.Label(form, text="Комментарий (до 150 символов)").grid(row=6, column=0,
                                                                       columnspan=2, sticky="w")
-        self.comment = tk.Text(form, width=24, height=2, wrap=tk.WORD)
-        self.comment.grid(row=7, column=0, columnspan=2, sticky="ew")
+        self.comment = tk.Text(form, width=24, height=2, wrap=tk.WORD, padx=6, pady=4, font="TkTextFont")
+        self.comment.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(4, 0))
         buttons = ttk.Frame(form)
-        buttons.grid(row=8, column=0, columnspan=2, sticky="ew", pady=8)
+        buttons.grid(row=8, column=0, columnspan=3, sticky="e", pady=(8, 0))
         self.apply_btn = ttk.Button(buttons, text="Сохранить", command=self.apply)
-        self.apply_btn.pack(side=tk.LEFT, padx=2)
-        ttk.Button(buttons, text="Удалить", command=self.delete).pack(side=tk.LEFT, padx=2)
+        self.apply_btn.pack(side=tk.RIGHT)
+        ttk.Button(buttons, text="Удалить", command=self.delete).pack(side=tk.RIGHT, padx=(0, 8))
         self.points_panel = right
         self.geo_panel = self._build_geo_panel(main)
         self.geo_panel.grid_remove()
         self.status = tk.StringVar(value="Открой JPG 3:2 от 480×320 до 1281×854 или сохранённый проект.")
-        ttk.Label(self, textvariable=self.status, wraplength=1050).pack(fill=tk.X, padx=12, pady=6)
+        ttk.Label(self, textvariable=self.status, wraplength=740, style="Muted.TLabel").pack(fill=tk.X, padx=12, pady=8)
 
     def _build_geo_panel(self, main):
         panel = ttk.Frame(main, padding=10)
         panel.columnconfigure(0, weight=1)
         panel.rowconfigure(2, weight=1)
-        ttk.Label(panel, text="ГЕОПРИВЯЗКА · текущая карта",
-                  font=("Arial", 11, "bold")).grid(row=0, column=0, sticky="w")
+        ttk.Label(panel, text="Геопривязка карты",
+                  style="Section.TLabel").grid(row=0, column=0, sticky="w")
         self.geo_count = ttk.Label(panel, text="0/20 опорных точек")
         self.geo_count.grid(row=1, column=0, sticky="w", pady=(4, 0))
         self.geo_list = tk.Listbox(panel, height=7, exportselection=False)
         self.geo_list.grid(row=2, column=0, sticky="nsew", pady=(5, 10))
         self.geo_list.bind("<<ListboxSelect>>", self._geo_from_list)
-        card = ttk.LabelFrame(panel, text="Опорная точка · WGS84", padding=9)
+        card = ttk.LabelFrame(panel, text="Опорная точка · WGS84", padding=10)
         card.grid(row=3, column=0, sticky="ew")
         card.columnconfigure(1, weight=1)
         self.geo_name = tk.StringVar()

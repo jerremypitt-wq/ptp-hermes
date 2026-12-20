@@ -188,8 +188,10 @@ def write_csv(pois, dst):
             ident = p.get("id", f"B{i:03d}")
             row = "%s|%d|%s|%d|%d|%s|%s" % (
                 ident, p["type"], p["name"], p["x"], p["y"], p["sender"], p["comment"])
-            if p.get("tab", 0):
-                row += f"|{p['tab']}"
+            if p.get("tab", 0) or p.get("radius_m"):
+                row += f"|{p.get('tab', 0)}"
+            if p.get("radius_m"):
+                row += f"|R1:{p['radius_m']}"
             f.write(row + "\n")
 
 

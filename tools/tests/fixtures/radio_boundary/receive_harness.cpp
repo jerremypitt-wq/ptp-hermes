@@ -33,6 +33,8 @@ constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
 constexpr const char *kPoi2Prefix = "GM:POI2:";
 constexpr size_t kPoi2PrefixLen = sizeof("GM:POI2:") - 1;
+constexpr const char *kPoi3Prefix = "GM:POI3:";
+constexpr size_t kPoi3PrefixLen = sizeof("GM:POI3:") - 1;
 constexpr const char *kPoiDelPrefix = "GM:POID:";
 constexpr size_t kPoiDelPrefixLen = sizeof("GM:POID:") - 1;
 

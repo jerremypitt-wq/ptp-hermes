@@ -250,17 +250,22 @@ static void test_config() {
 
 static void test_tabs() {
     PortduinoFS.files.clear();
-    PortduinoFS.seed("/gmmap/tabs.csv", "0|Ground\n3|First\n3|Duplicate\n77|Roof\n255|Top\n1|Too many\n256|Overflow\n");
+    PortduinoFS.seed("/gmmap/tabs.csv", "0|Ground\n3|First\n3|Duplicate\n77|Roof\n255|Top\n1|Too many\n256|Overflow\nS1:77|1000\nS1:255|1000001\n");
     PortduinoFS.seed("/gmmap/pois.csv", "B001|0|Old|1|2|Maker|comment\n"
-        "B002|1|Upper|100|200|Maker|comment|77\nB003|1|Bad|1|2|Maker||256\n");
+        "B002|1|Upper|100|200|Maker|comment|77|R1:50\nB004|1|Bad|1|2|Maker||0|R1:65536\nB003|1|Bad|1|2|Maker||256\n");
     PortduinoFS.seed("/gmmap/my.csv", "10-1|0|Legacy|1|2|Me|a|0|0\n"
-        "10-2|1|Missing|3|4|Me|b|0|0|0||200\n");
+        "10-2|1|Missing|3|4|Me|b|0|0|0||200|R1:25\n");
     PortduinoFS.seed("/gmmap/net.csv", "20-1|0|Old net|1|2|Peer|a|1\n"
-        "20-2|0|New net|3|4|Peer|b|1|77\n");
+        "20-2|0|New net|3|4|Peer|b|1|77|R1:65535\n");
     GmMapStore map; map.loadAll();
     assert(map.tabs().size() == 4 && map.tabs()[0].id == 0 && map.tabs()[0].name == "Ground");
     assert(map.hasTab(3) && map.hasTab(77) && map.hasTab(255) && !map.hasTab(1));
     assert(map.baked().size() == 2 && map.find("B001")->tab == 0 && map.find("B002")->tab == 77);
+    assert(map.widthMeters(77) == 1000 && !map.widthMeters(255));
+    assert(map.zonePixels(*map.find("B002"), 1001) == 50);
+    assert(map.zonePixels(*map.find("B002"), 501) == 25);
+    assert(!map.zonePixels(*map.find("10-2"), 1001));
+    assert(!map.zonePixels(*map.find("20-2"), 1001));
     assert(map.my().size() == 2 && map.find("10-1")->tab == 0 && map.find("10-2")->tab == 200);
     assert(map.net().size() == 2 && map.find("20-1")->tab == 0 && map.find("20-2")->tab == 77);
     char path[48]; gmMapFilePath(path, sizeof(path), 0, false);
@@ -269,6 +274,7 @@ static void test_tabs() {
     assert(std::string(path) == "/gmmap/map77_preview.rgb565");
     map.saveMy(); map.saveNet();
     GmMapStore again; again.loadAll();
+    assert(again.find("10-2")->radiusM == 25 && again.find("20-2")->radiusM == 65535);
     assert(again.find("10-1")->tab == 0 && again.find("10-2")->tab == 200);
     assert(again.find("20-1")->tab == 0 && again.find("20-2")->tab == 77);
     PortduinoFS.seed("/gmmap/tabs.csv", "0|Map\nT1:0|\nT1:1|Station\nT1:2|Park\nT1:3|\nT1:4|Cafe\n");

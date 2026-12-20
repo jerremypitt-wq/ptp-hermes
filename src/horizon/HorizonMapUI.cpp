@@ -137,6 +137,8 @@ bool readMapFile(const char *path, uint8_t *dst, size_t len)
 struct GmMapMarker {
     lv_obj_t *dot;
     uint16_t x, y; // координаты точки в тысячных долях
+    lv_obj_t *ring = nullptr;
+    float radiusPx = 0;
 };
 
 struct GmMapUi {
@@ -165,6 +167,7 @@ struct GmMapUi {
     int lastEmptyX = 0;
     int lastEmptyY = 0;
     lv_obj_t *formName = nullptr;
+    lv_obj_t *formRadius = nullptr;
     lv_obj_t *formComment = nullptr;
     uint8_t formTypeIds[HZ_POI_COUNT]{};
     lv_obj_t *formType = nullptr;
@@ -179,6 +182,7 @@ struct GmMapUi {
     uint32_t formPeerShown = 0xFFFFFFFFu; // подпись контакта уже отрисована для
     // Черновик формы (пережить выбор контакта на соседнем экране).
     bool formDraft = false;
+    char draftRadius[6] = "";
     char draftName[96] = "";
     char draftComment[640] = "";
     uint8_t draftType = 0;
@@ -387,6 +391,17 @@ void moveMarkers(GmMapUi *m)
         float py = (mark.y * (m->mapH - 1)) / 1000.0f;
         int sx = rndPx((px - m->ox) * m->scale);
         int sy = rndPx((py - m->oy) * m->scale);
+        // A zone can intersect the viewport even when the marker is off screen.
+        if (mark.ring) {
+            const int r = rndPx(mark.radiusPx * m->scale);
+            if (r < 1 || sx + r < 0 || sy + r < 0 || sx - r >= m->viewW || sy - r >= m->viewH)
+                lv_obj_add_flag(mark.ring, LV_OBJ_FLAG_HIDDEN);
+            else {
+                lv_obj_set_size(mark.ring, r * 2, r * 2);
+                lv_obj_set_pos(mark.ring, sx - r, sy - r);
+                lv_obj_remove_flag(mark.ring, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
         if (sx < -20 || sy < -20 || sx > m->viewW + 20 || sy > m->viewH + 20)
             lv_obj_add_flag(mark.dot, LV_OBJ_FLAG_HIDDEN);
         else {
@@ -412,6 +427,19 @@ void addMarkersFor(GmMapUi *m, const std::vector<GmPoi> &v, GmMapStore &st, bool
         lv_obj_remove_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
         m->dots.push_back({dot, p.x, p.y});
+        const float radius = st.zonePixels(p, m->mapW);
+        if (radius > 0) {
+            lv_obj_t *ring = lv_obj_create(m->markers);
+            lv_obj_remove_style_all(ring);
+            lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_remove_flag(ring, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, LV_PART_MAIN);
+            lv_obj_set_style_border_color(ring, gmColor(col), LV_PART_MAIN);
+            lv_obj_set_style_border_width(ring, 2, LV_PART_MAIN);
+            m->dots.back().ring = ring;
+            m->dots.back().radiusPx = radius;
+        }
     }
 }
 
@@ -454,6 +482,7 @@ void HorizonUI::mapDropWidgets(void)
     mapUi->zin = nullptr;
     mapUi->zout = nullptr;
     mapUi->formName = nullptr;
+    mapUi->formRadius = nullptr;
     mapUi->formComment = nullptr;
     mapUi->formType = nullptr;
     mapUi->formVis = nullptr;
@@ -1246,6 +1275,13 @@ void HorizonUI::mapOpenPopup(const char *id)
     lv_obj_set_style_text_color(snd, gmColor(pal.textDim), LV_PART_MAIN);
     lv_obj_set_width(snd, lv_pct(100));
 
+    if (p->radiusM) {
+        lv_obj_t *zone = lv_label_create(card);
+        lv_label_set_text_fmt(zone, "Радиус %u м", (unsigned)p->radiusM);
+        lv_obj_set_style_text_font(zone, HorizonTheme::fontSmall(), LV_PART_MAIN);
+        if (!st.widthMeters(p->tab))
+            sectionLabel(card, "Нет масштаба карты");
+    }
     if (!p->comment.empty()) {
         lv_obj_t *cm = lv_label_create(card);
         lv_label_set_text(cm, p->comment.c_str());
@@ -1392,6 +1428,29 @@ void HorizonUI::buildMapForm(void)
     lv_obj_set_width(m->formType, lv_pct(100));
     styleDropdownListLocal(m->formType);
 
+    if (st.widthMeters(m->tab)) {
+        sectionLabel(body, "Радиус, м (0 — без зоны)");
+        m->formRadius = lv_textarea_create(body);
+        HorizonTheme::styleField(m->formRadius);
+        lv_textarea_set_one_line(m->formRadius, true);
+        lv_textarea_set_max_length(m->formRadius, 5);
+        lv_textarea_set_accepted_chars(m->formRadius, "0123456789");
+        lv_textarea_set_placeholder_text(m->formRadius, "0");
+        if (m->formDraft)
+            lv_textarea_set_text(m->formRadius, m->draftRadius);
+        else if (cur && cur->radiusM) {
+            char value[6];
+            snprintf(value, sizeof(value), "%u", (unsigned)cur->radiusM);
+            lv_textarea_set_text(m->formRadius, value);
+        }
+        lv_obj_set_width(m->formRadius, lv_pct(100));
+        lv_obj_set_height(m->formRadius, 40);
+        lv_obj_add_event_cb(m->formRadius, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
+        lv_obj_add_event_cb(m->formRadius, cbInputFocus, LV_EVENT_DEFOCUSED, this);
+    } else {
+        sectionLabel(body, "Для зон задай масштаб в Сервисном Центре");
+    }
+
     sectionLabel(body, "Комментарий (до 150 букв)");
     m->formComment = lv_textarea_create(body);
     HorizonTheme::styleField(m->formComment);
@@ -1514,6 +1573,12 @@ void HorizonUI::mapSaveForm(void)
         vis = 0;
     GmMapStore &st = view->getMapStore();
     const GmPoi *existing = m->formEditId[0] ? st.find(m->formEditId) : nullptr;
+    const unsigned radius = m->formRadius ? (unsigned)atoi(lv_textarea_get_text(m->formRadius))
+                                          : (existing ? existing->radiusM : 0);
+    if (radius > 65535) {
+        toast("Радиус до 65535 м");
+        return;
+    }
     const bool imported = existing && existing->sourceId[0];
     if (imported)
         vis = 1; // даже при подменённом виджете чужая копия остаётся личной
@@ -1583,6 +1648,7 @@ void HorizonUI::mapSaveForm(void)
             }
         }
         e->type = type;
+        e->radiusM = (uint16_t)radius;
         e->name = name;
         e->comment = comment;
         if (!imported)
@@ -1623,6 +1689,7 @@ void HorizonUI::mapSaveForm(void)
     }
     p.type = type;
     p.tab = m->tab;
+    p.radiusM = (uint16_t)radius;
     p.name = name;
     p.x = (uint16_t)m->formX;
     p.y = (uint16_t)m->formY;
@@ -1997,6 +2064,7 @@ void HorizonUI::cbMapPeerPick(lv_event_t *e)
         return;
     const char *nm = m->formName ? lv_textarea_get_text(m->formName) : "";
     const char *cm = m->formComment ? lv_textarea_get_text(m->formComment) : "";
+    snprintf(m->draftRadius, sizeof(m->draftRadius), "%s", m->formRadius ? lv_textarea_get_text(m->formRadius) : "");
     gmUtf8Trunc(m->draftName, sizeof(m->draftName), nm ? nm : "", GmMapStore::kMaxNameChars);
     gmUtf8Trunc(m->draftComment, sizeof(m->draftComment), cm ? cm : "", GmMapStore::kMaxCommentChars);
     m->draftType = m->formType ? (uint8_t)lv_dropdown_get_selected(m->formType) : 0;

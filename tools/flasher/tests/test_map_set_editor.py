@@ -59,6 +59,39 @@ def sample_set():
 
 
 class MapSetTests(unittest.TestCase):
+    def test_zone_scale_roundtrip_and_partial_update(self):
+        project = sample_set()
+        with self.assertRaisesRegex(ValueError, "масштаб"):
+            project.add_point(3, dict(point(), radius_m=50))
+        project.tab(3).width_m = 1000
+        for radius in (0, 65536, -1, True, 1.1):
+            with self.assertRaises(ValueError):
+                project.add_point(3, dict(point(), radius_m=radius))
+        project.add_point(3, dict(point(), radius_m=50))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project.snapshot().save(root / "zone.hzmap")
+            restored = editor_data.MapSetProject.load(root / "zone.hzmap")
+            self.assertEqual(restored.tab(3).width_m, 1000)
+            self.assertEqual(restored.tab(0).width_m, 0)
+            self.assertEqual(restored.tab(3).project.points[-1]["radius_m"], 50)
+            manifest = editor_data.prepare_package(restored, OFFSET, SIZE, "spiffs", root)
+            metadata = (root / "tabs.csv").read_bytes()
+            self.assertEqual(data_update.parse_scales(metadata), {3: 1000})
+            rows = (root / "pois.csv").read_bytes()
+            self.assertTrue(rows.rstrip().endswith(b"|3|R1:50"))
+            with self.assertRaises(ValueError):
+                data_update.parse_points(rows, {0, 3}, {0: 10})
+            for extra in (b"S1:3|7", b"S1:2|10", b"S1:0|0", b"S1:0|1000001"):
+                with self.assertRaises(ValueError):
+                    data_update.parse_tabs(metadata + extra)
+            original = image_with({"/gmmap/tabs.csv": b"0|Ground\n3|Floor\n"})
+            for partial in ({"map"}, {"points"}):
+                with self.assertRaisesRegex(ValueError, "Масштаб"):
+                    data_update.patch_image(original, SIZE, root, partial, manifest)
+            updated = data_update.patch_image(original, SIZE, root, {"map", "points"}, manifest)
+            data_update.patch_image(updated, SIZE, root, {"points"}, manifest)
+
     def test_catalog_roundtrip_and_install(self):
         project = sample_set()
         names = [None, "Штаб", "Вход", "Парк", "Дом"]

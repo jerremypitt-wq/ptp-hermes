@@ -25,6 +25,7 @@ struct GmPoi {
     std::string name;
     uint16_t x = 0;
     uint16_t y = 0;
+    uint16_t radiusM = 0; // 0 — обычная точка
     std::string sender;
     std::string comment;
     bool shared = true;
@@ -39,6 +40,7 @@ struct GmPoi {
 struct GmMapTab {
     uint8_t id;
     std::string name;
+    uint32_t widthM = 0;
 };
 
 // ID 0 использует исторические имена файлов; остальные — map<ID>.
@@ -66,6 +68,22 @@ class GmMapStore
 
     const std::vector<GmMapTab> &tabs(void) const { return tabs_; }
     bool hasTab(uint8_t id) const;
+    uint32_t widthMeters(uint8_t id) const
+    {
+        for (const auto &tab : tabs_)
+            if (tab.id == id)
+                return tab.widthM;
+        return 0;
+    }
+    // Same horizontal span as marker coordinates. Reject invisible oversized
+    // outlines before multiplying by the current zoom or allocating a widget.
+    float zonePixels(const GmPoi &p, int imageWidth) const
+    {
+        const uint32_t width = widthMeters(p.tab);
+        if (!width || !p.radiusM || imageWidth < 2 || p.radiusM > 2 * width)
+            return 0;
+        return float(imageWidth - 1) * p.radiusM / width;
+    }
     bool typeActive(uint8_t code) const {
         return code < HZ_POI_COUNT && (!customTypes_ || !typeNames_[code].empty());
     }

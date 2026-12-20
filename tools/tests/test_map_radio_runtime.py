@@ -44,6 +44,8 @@ constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
 constexpr const char *kPoi2Prefix = "GM:POI2:";
 constexpr size_t kPoi2PrefixLen = sizeof("GM:POI2:") - 1;
+constexpr const char *kPoi3Prefix = "GM:POI3:";
+constexpr size_t kPoi3PrefixLen = sizeof("GM:POI3:") - 1;
 constexpr const char *kPoiDelPrefix = "GM:POID:";
 constexpr size_t kPoiDelPrefixLen = sizeof("GM:POID:") - 1;
 constexpr size_t kPoiChunkMax = 96;
@@ -245,6 +247,23 @@ int main() {
     mixed.handlePoiDelete(42, 0xffffffffu, 0, "GM:POID:42-8|42|3\\r\\n", false);
     assert(mixed.mapStore.find("42-8")); // self-claimed rank is never authority
 
+    {
+        HorizonView receiver; receiver.ownNode = 123;
+        GmPoi zone = p; zone.tab = 0; zone.radiusM = 250;
+        tx.sent.clear();
+        assert(tx.mapSendPoint(zone) && tx.sent.size() >= 2);
+        for (auto &part : tx.sent) {
+            assert(part.size() <= 220 && part.rfind("GM:POI3:", 0) == 0);
+            receiver.newMessage(42, 0xffffffffu, 0, part.c_str(), time);
+        }
+        auto stored = receiver.mapStore.find(zone.id);
+        assert(stored && stored->radiusM == 250 && stored->tab == 0 && stored->comment == zone.comment);
+        receiver.handlePoiBeacon(42, 0xffffffffu, 0, "GM:POI3:42-9|1|1|0|X|0|0|A|3|65536|Bad", false);
+        receiver.handlePoiBeacon(42, 0xffffffffu, 0, "GM:POI3:42-9|1|1|0|X|0|0|A|3|0|Bad", false);
+        receiver.handlePoiBeacon(42, 0xffffffffu, 0, "GM:POI3:42-9|2|1|0|X|0|0|A|3|10|A", false);
+        receiver.handlePoiBeacon(42, 0xffffffffu, 0, "GM:POI3:42-9|2|2|0|X|0|0|A|3|20|B", false);
+        assert(!receiver.mapStore.find("42-9"));
+    }
     tx.sent.clear(); p.tab = 0; p.comment = "old";
     assert(tx.mapSendPoint(p));
     assert(tx.sent.size() == 1 && tx.sent[0].rfind("GM:POI:", 0) == 0);

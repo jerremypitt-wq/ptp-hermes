@@ -126,12 +126,13 @@ class MapEditor(tk.Frame):
         self.sender = tk.StringVar(value="Мастер")
         self.x = tk.StringVar(value="0")
         self.y = tk.StringVar(value="0")
+        self.radius_m = tk.StringVar(value="0")
         self.type_name = tk.StringVar(value=editor_data.poi_pack.TYPES[0])
         self.x_label = ttk.Label(form, text="X")
         self.y_label = ttk.Label(form, text="Y")
         for row, (caption, var) in enumerate((("Название", self.name), ("Тип", self.type_name),
                                               ("Автор", self.sender), ("X", self.x),
-                                              ("Y", self.y))):
+                                              ("Y", self.y), ("Радиус, м", self.radius_m))):
             label = self.x_label if caption == "X" else self.y_label if caption == "Y" else ttk.Label(form, text=caption)
             label.grid(row=row, column=0, sticky="w", pady=3)
             if caption == "Тип":
@@ -142,14 +143,16 @@ class MapEditor(tk.Frame):
             else:
                 widget = ttk.Entry(form, textvariable=var)
             widget.grid(row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
+            if caption == "Радиус, м":
+                ttk.Button(form, text="Масштаб…", command=self._set_width).grid(row=row, column=2, padx=3)
             if caption == "Название":
                 self.name_entry = widget
-        ttk.Label(form, text="Комментарий (до 150 символов)").grid(row=5, column=0,
+        ttk.Label(form, text="Комментарий (до 150 символов)").grid(row=6, column=0,
                                                                       columnspan=2, sticky="w")
         self.comment = tk.Text(form, width=24, height=4, wrap=tk.WORD)
-        self.comment.grid(row=6, column=0, columnspan=2, sticky="ew")
+        self.comment.grid(row=7, column=0, columnspan=2, sticky="ew")
         buttons = ttk.Frame(form)
-        buttons.grid(row=7, column=0, columnspan=2, sticky="ew", pady=8)
+        buttons.grid(row=8, column=0, columnspan=2, sticky="ew", pady=8)
         self.apply_btn = ttk.Button(buttons, text="Добавить / сохранить точку", command=self.apply)
         self.apply_btn.pack(side=tk.LEFT, padx=2)
         ttk.Button(buttons, text="Удалить точку", command=self.delete).pack(side=tk.LEFT, padx=2)
@@ -338,6 +341,21 @@ class MapEditor(tk.Frame):
         if self.upload_zip_btn:
             self.upload_zip_btn.config(state=tk.DISABLED if busy else tk.NORMAL)
 
+    def _set_width(self):
+        if self.busy or not self.map_set:
+            return
+        tab = self.map_set.tab(self.tab_id)
+        width = simpledialog.askinteger("Масштаб карты",
+                                        f"Ширина всей карты «{tab.name}» на местности, м.\n"
+                                        "У всех зон на этой карте изменится размер на экране.",
+                                        minvalue=1, maxvalue=1000000, initialvalue=tab.width_m or None,
+                                        parent=self)
+        if width and width != tab.width_m:
+            tab.width_m = width
+            self.dirty = True
+            self._draw_points()
+            self.set_status(f"Ширина карты {width} м. Радиус 0 отключает зону.")
+
     def _edit_types(self):
         if self.busy or not self.map_set or not self._commit_form():
             return
@@ -377,6 +395,7 @@ class MapEditor(tk.Frame):
         point = self.project.points[self.selected]
         return (self.name.get() != point["name"] or self.sender.get() != point["sender"] or
                 self.x.get() != str(point["x"]) or self.y.get() != str(point["y"]) or
+                self.radius_m.get() != str(point.get("radius_m", 0)) or
                 self.type_name.get() != self.map_set.types[point["type"]] or
                 self.comment.get("1.0", "end-1c") != point["comment"])
 
@@ -597,6 +616,12 @@ class MapEditor(tk.Frame):
             return
         for index, p in enumerate(self.project.points):
             sx, sy = p["x"] * self.scale, p["y"] * self.scale
+            if p.get("radius_m"):
+                width_m = self.map_set.tab(self.tab_id).width_m
+                if width_m and p["radius_m"] <= 2 * width_m:
+                    r = p["radius_m"] * (self.project.width - 1) * self.scale / width_m
+                    self.canvas.create_oval(sx-r, sy-r, sx+r, sy+r, outline=editor_data.COLORS[p["type"]],
+                                            width=2, tags="points")
             r = 9 if index == self.selected else 7
             self.canvas.create_oval(sx-r, sy-r, sx+r, sy+r,
                                     fill=editor_data.COLORS[p["type"]],
@@ -650,6 +675,7 @@ class MapEditor(tk.Frame):
         self.type_name.set(names[p["type"]] if p else choices[0])
         self.sender.set(p["sender"] if p else "Мастер")
         self.x.set(str(p["x"] if p else (self.pending[0] if self.pending else 0)))
+        self.radius_m.set(str(p.get("radius_m", 0) if p else 0))
         self.y.set(str(p["y"] if p else (self.pending[1] if self.pending else 0)))
         self.comment.delete("1.0", tk.END)
         if p:
@@ -661,7 +687,14 @@ class MapEditor(tk.Frame):
             typ = self.map_set.types.index(self.type_name.get())
         except (ValueError, TypeError) as e:
             raise ValueError("координаты должны быть целыми числами, а тип — выбран из списка") from e
-        return editor_data.validate_point({"x": x, "y": y, "type": typ,
+        try:
+            radius = int(self.radius_m.get().strip() or "0")
+        except ValueError as exc:
+            raise ValueError("Радиус должен быть целым числом метров") from exc
+        if radius and not self.map_set.tab(self.tab_id).width_m:
+            raise ValueError("Сначала укажи ширину карты кнопкой «Масштаб…»")
+        zone = {"radius_m": radius} if radius else {}
+        return editor_data.validate_point({"x": x, "y": y, "type": typ, **zone,
                                            "name": self.name.get().strip(),
                                            "sender": self.sender.get().strip(),
                                            "comment": self.comment.get("1.0", "end-1c").strip()},

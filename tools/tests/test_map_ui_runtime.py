@@ -48,7 +48,12 @@ fs::FS PortduinoFS;
 static fs::FS &mapFs = PortduinoFS;
 constexpr int kMinMapUnit = 160, kMaxMapUnit = 320, kOldMapW = 480, kOldMapH = 320;
 constexpr int kPrevMapW = 800, kPrevMapH = 480;
-struct lv_obj_t { bool valid = true; };
+struct lv_obj_t { bool valid = true, hidden = false; int x = 0, y = 0, w = 0, h = 0; };
+constexpr int LV_OBJ_FLAG_HIDDEN = 1;
+void lv_obj_add_flag(lv_obj_t *o, int) { o->hidden = true; }
+void lv_obj_remove_flag(lv_obj_t *o, int) { o->hidden = false; }
+void lv_obj_set_pos(lv_obj_t *o, int x, int y) { o->x = x; o->y = y; }
+void lv_obj_set_size(lv_obj_t *o, int w, int h) { o->w = w; o->h = h; }
 struct lv_image_dsc_t { int unused = 0; };
 bool lv_obj_is_valid(lv_obj_t *o) { return o && o->valid; }
 void lv_obj_invalidate(lv_obj_t *) {}
@@ -77,6 +82,24 @@ static std::string image(size_t pixels, uint16_t color) {
     return std::string(reinterpret_cast<char *>(data.data()), data.size() * 2);
 }
 int main() {
+    {
+        GmMapUi viewport;
+        viewport.mapW = 1001; viewport.mapH = 601; viewport.viewW = 480; viewport.viewH = 320;
+        viewport.ox = 300; viewport.oy = 200;
+        lv_obj_t dot, ring;
+        viewport.dots.push_back({&dot, 500, 500, &ring, 50.0f});
+        moveMarkers(&viewport);
+        assert(ring.w == 100 && ring.h == 100 && ring.x == 150 && ring.y == 50);
+        viewport.scale = 2;
+        moveMarkers(&viewport);
+        assert(ring.w == 200 && ring.h == 200 && ring.x == 300 && ring.y == 100);
+        viewport.ox = 530;
+        moveMarkers(&viewport);
+        assert(dot.hidden && !ring.hidden && ring.x == -160);
+        viewport.ox = 560;
+        moveMarkers(&viewport);
+        assert(dot.hidden && ring.hidden);
+    }
     PortduinoFS.seed("/gmmap/tabs.csv", "0|Ground\n3|Upper\n");
     PortduinoFS.seed("/gmmap/map.rgb565", image(480 * 320, 0x1111));
     PortduinoFS.seed("/gmmap/map3.rgb565", image(480 * 320, 0x3456));
@@ -136,7 +159,7 @@ class MapUiRuntime(unittest.TestCase):
         compiler = shutil.which("g++")
         if not compiler:
             self.skipTest("g++ not installed")
-        sources = [function(MAP_UI, n) for n in ("readMapFile", "clampView", "renderView", "HorizonUI::mapSelectTab")]
+        sources = [function(MAP_UI, n) for n in ("rndPx", "moveMarkers", "readMapFile", "clampView", "renderView", "HorizonUI::mapSelectTab")]
         with tempfile.TemporaryDirectory(prefix="gm-map-ui-") as directory:
             tmp = Path(directory)
             (tmp / "PortduinoFS.h").write_text(FS_STUB, encoding="utf-8")

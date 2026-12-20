@@ -178,6 +178,9 @@ static void testDeliveryJournal() {
     PortduinoFS.reset();
     HorizonStore s;
     s.setMyNode(1);
+    s.addMessage(1,51,0,49,"timeout",false,kHzSendPending,80);
+    assert(s.expireText(80) && !s.markTextDelivered(80,true));
+    assert(s.dmConvo(51).messages.back().sendStatus==kHzSendUnknown);
     s.addMessage(1,2,0,50,"same",false,kHzSendPending,81);
     s.addMessage(1,2,0,50,"same",false,kHzSendPending,82);
     for (uint32_t peer=3;peer<34;++peer)
@@ -203,6 +206,7 @@ static void testDeliveryJournal() {
     again.addMessage(1,50,0,100,"ack after delete",false,kHzSendPending,99);
     assert(again.clearConvo(again.dmConvo(2)));
     assert(again.markTextDelivered(99,true));
+    assert(again.loadDmHistory(51) && again.dmConvo(51).messages.back().sendStatus==kHzSendUnknown);
     PortduinoFS.failRenames.insert("/horizon.idx.tmp");
     assert(!again.flushDeliveryUpdates() && again.messageSaveFailed());
     PortduinoFS.failRenames.clear();

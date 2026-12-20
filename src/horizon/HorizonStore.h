@@ -89,7 +89,7 @@ class HorizonStore
 
     // Доставка лички: отметить pending-сообщение с reqId (false - не найдено).
     bool markTextDelivered(uint32_t reqId, bool ok);
-    const HorizonMessage *findTextByReq(uint32_t reqId) const;
+    bool expireText(uint32_t reqId); // нет подтверждения, исход неизвестен
 
     // Персист истории.
     void loadMessages(void);
@@ -148,6 +148,7 @@ class HorizonStore
     // keyed by the record CRC and one-based byte position.
     struct Cursor { uint32_t key, end; uint8_t kind; };
     struct Tracking { uint32_t request, crc, position; uint8_t result; };
+    bool resolveText(uint32_t reqId, uint8_t status);
     Tracking tracking[16]{}; // same bound as HorizonView::pendingTexts
     bool indexDirty = false, compactPending = false;
     bool saveIndex();

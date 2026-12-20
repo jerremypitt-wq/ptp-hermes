@@ -52,8 +52,14 @@ struct RecordingRadio : IHzRadioTx {
     bool configureOwnerNames(uint32_t, const char *, const char *) override { return false; }
 };
 
-struct ResponseHandler { enum { TextMessageRequest = 1 }; };
+struct meshtastic_Routing { int which_variant=1, error_reason=0; };
+constexpr int meshtastic_Routing_error_reason_tag=1, meshtastic_Routing_Error_NONE=0;
+struct ResponseHandler { enum { TextMessageRequest = 1 }; struct Request { int type; }; };
 struct FakeRequests {
+    ResponseHandler::Request findRequest(uint32_t id) {
+        for (const auto done : removed) if (done == id) return {0};
+        return {ResponseHandler::TextMessageRequest};
+    }
     uint32_t next = 100;
     std::vector<uint32_t> targets, removed;
     uint32_t addRequest(uint32_t target, int, void *, void *) { targets.push_back(target); return next++; }
@@ -69,7 +75,9 @@ struct FakeStore {
     {
         ++added; from = f; to = t; channel = ch; status = state; tracked = req; text = s;
     }
-    void markTextDelivered(uint32_t, bool) { ++failed; }
+    int confirmed=0, expired=0;
+    bool markTextDelivered(uint32_t, bool ok) { if(ok) ++confirmed; else ++failed; return true; }
+    bool expireText(uint32_t) { ++expired; return true; }
 };
 struct HorizonUI {
     std::vector<std::string> toasts;
@@ -95,7 +103,7 @@ class HorizonView : public IHzRadioRx
     bool connected = true, gotLoRa = false, timeStale = false, msgsDirty = false;
     int online = 1, timeSets = 0;
     struct { uint32_t hop_limit = 0; } lora;
-    struct GmPendingText { uint32_t reqId = 0, sentMs = 0; };
+    struct GmPendingText { uint32_t reqId = 0, sentMs = 0, peer = 0; };
     std::vector<GmPendingText> pendingTexts;
     uint32_t getActTime() const { return now; }
     bool radioConnected() const { return connected; }
@@ -126,6 +134,8 @@ class HorizonView : public IHzRadioRx
     bool handleTimeSyncPayload(uint32_t, const uint8_t *, size_t);
     bool mapSendDmRaw(uint32_t, uint8_t, const char *);
     void sendDirectMessage(uint32_t, const char *);
+    void handleTextDelivery(uint32_t, uint32_t, const meshtastic_Routing &);
+    void expirePendingTexts(uint32_t);
 };
 
 // @ACTUAL_METHODS@
@@ -171,7 +181,16 @@ int main()
     assert(view.pendingTexts.size() == 1 && view.pendingTexts[0].reqId == 102);
     view.online = 0;
     view.sendDirectMessage(43, "no peers");
-    assert(view.store.status == kHzSendFailed && view.requests.removed.back() == 103);
+    assert(view.store.status == kHzSendPending && view.store.tracked == 103);
+    assert(view.pendingTexts.size() == 2);
+    view.handleTextDelivery(7,103,{}); // local echo
+    view.handleTextDelivery(7,103,{1,3}); // local failure followed by peer ACK
+    view.handleTextDelivery(42,103,{}); // same id, wrong peer
+    view.handleTextDelivery(43,103,{0,0}); // non-ACK
+    assert(!view.store.confirmed && !view.store.failed && view.pendingTexts.size()==2);
+    view.handleTextDelivery(43,103,{});
+    view.handleTextDelivery(43,103,{});
+    assert(view.store.confirmed==1 && view.pendingTexts.size()==1 && view.requests.removed.back()==103);
     view.connected = false;
     assert(!view.mapSendDmRaw(42, 6, "point"));
     view.connected = true;
@@ -194,6 +213,20 @@ int main()
     radio.textResult = HzTxResult::Queued;
     assert(view.mapSendDmRaw(42, 6, "point")); // очередь — ещё не доставка
     assert(radio.events.back().options.requestId == 108);
+    view.expirePendingTexts(12345+59999);
+    assert(view.pendingTexts.size()==1);
+    view.expirePendingTexts(12345+60000);
+    assert(view.pendingTexts.empty() && view.store.expired==1 && !view.store.failed);
+    view.handleTextDelivery(42,102,{});
+    assert(view.store.confirmed==1);
+    view.online=0;
+    view.sendDirectMessage(55,"queued");
+    assert(view.store.status==kHzSendPending);
+    view.handleTextDelivery(55,109,{1,3});
+    assert(view.store.failed==1 && view.pendingTexts.empty());
+    for (unsigned i=0; i<17; ++i) view.sendDirectMessage(57,"burst");
+    assert(view.store.expired==2 && view.store.failed==1 && view.pendingTexts.size()==16);
+
 
     view.broadcastTimeSync();
     assert(radio.timeCalls == 1 && radio.timeChannel == 5 && radio.timeHop == 6 && radio.timeEpoch == view.now);

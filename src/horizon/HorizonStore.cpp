@@ -305,13 +305,27 @@ HorizonConvo &HorizonStore::addMessage(uint32_t from, uint32_t to, uint8_t ch, u
 
 bool HorizonStore::markTextDelivered(uint32_t reqId, bool ok)
 {
+    return resolveText(reqId, ok ? kHzSendOk : kHzSendFailed);
+}
+
+bool HorizonStore::expireText(uint32_t reqId)
+{
+    return resolveText(reqId, kHzSendUnknown);
+}
+
+bool HorizonStore::resolveText(uint32_t reqId, uint8_t status)
+{
+    const bool ok = status == kHzSendOk;
     if (reqId == 0)
         return false;
     size_t position = (size_t)-1;
     for (auto &t : tracking) {
         if (t.request != reqId || t.result) continue;
         position = t.position;
-        if (cursorCount < kCursorLimit) {
+        if (status == kHzSendUnknown) {
+            // encodeRecord already stored this pending record as unknown.
+            t = {};
+        } else if (cursorCount < kCursorLimit) {
             cursors[cursorCount++] = {t.crc, t.position + 1, uint8_t(ok ? 2 : 3)};
             t = {};
             indexDirty = true;
@@ -322,11 +336,11 @@ bool HorizonStore::markTextDelivered(uint32_t reqId, bool ok)
         }
         break;
     }
-    auto sweep = [reqId, ok, position](HorizonConvo &c) {
+    auto sweep = [reqId, status, position](HorizonConvo &c) {
         for (auto &m : c.messages) {
             if (m.outgoing && ((m.reqId == reqId && m.sendStatus == kHzSendPending) ||
                                (position != (size_t)-1 && position == m.archiveOffset))) {
-                m.sendStatus = ok ? kHzSendOk : kHzSendFailed;
+                m.sendStatus = status;
                 m.reqId = 0;
                 c.rev++;
                 return true;
@@ -345,34 +359,15 @@ bool HorizonStore::markTextDelivered(uint32_t reqId, bool ok)
             hitDm = true;
         }
     }
-    if (hit && position == (size_t)-1) compactPending = true;
+    if (hit && position == (size_t)-1 && status != kHzSendUnknown) compactPending = true;
     hit = hit || position != (size_t)-1;
     if (hit) {
         if (hitDm)
             dmRev++;
         // Keep flash I/O off the packet callback.
-        setRewritePending();
+        if (status != kHzSendUnknown) setRewritePending();
     }
     return hit;
-}
-
-const HorizonMessage *HorizonStore::findTextByReq(uint32_t reqId) const
-{
-    if (reqId == 0)
-        return nullptr;
-    for (uint8_t i = 0; i < kMaxChannels; i++) {
-        for (auto &m : chanConvos[i].messages) {
-            if (m.reqId == reqId)
-                return &m;
-        }
-    }
-    for (auto &c : dms) {
-        for (auto &m : c.messages) {
-            if (m.reqId == reqId)
-                return &m;
-        }
-    }
-    return nullptr;
 }
 
 namespace {

@@ -2059,15 +2059,17 @@ void HorizonView::sendDirectMessage(uint32_t peer, const char *text)
         ui->toast("Личное сообщение не отправлено");
     uint8_t st;
     uint32_t track = 0;
-    if (result == HzTxResult::Rejected || onlineCount() == 0) {
-        st = kHzSendFailed; // отклонено бэкендом или в эфире никого
+    // After boot, the online list can be empty even when the radio has
+    // accepted a unicast. Only an explicit rejection terminates it here.
+    if (result == HzTxResult::Rejected) {
+        st = kHzSendFailed;
         requests.removeRequest(reqId);
     } else {
         st = kHzSendPending; // ждём ACK (резолв в handleResponse/pollTools)
         track = reqId;
-        pendingTexts.push_back({reqId, millis()});
+        pendingTexts.push_back({reqId, millis(), peer});
         while (pendingTexts.size() > 16) {
-            store.markTextDelivered(pendingTexts.front().reqId, false);
+            store.expireText(pendingTexts.front().reqId);
             requests.removeRequest(pendingTexts.front().reqId);
             pendingTexts.erase(pendingTexts.begin());
         }
@@ -2487,24 +2489,7 @@ void HorizonView::pollTools(uint32_t nowMs)
             toolsDirty = true;
         }
     }
-    // Таймаут доставки лички: 60 с без ACK - не доставлено (пузырь краснеет
-    // сам: msgsDirty перерисует открытый чат).
-    for (size_t i = 0; i < pendingTexts.size();) {
-        uint32_t rid = pendingTexts[i].reqId;
-        const HorizonMessage *m = store.findTextByReq(rid);
-        if (!m || m->sendStatus != kHzSendPending) {
-            pendingTexts.erase(pendingTexts.begin() + i); // резолвлён в handleResponse
-            continue;
-        }
-        if (nowMs - pendingTexts[i].sentMs >= 60000) {
-            store.markTextDelivered(rid, false);
-            requests.removeRequest(rid);
-            pendingTexts.erase(pendingTexts.begin() + i);
-            msgsDirty = true;
-            continue;
-        }
-        i++;
-    }
+    expirePendingTexts(nowMs);
     if (traceRunning && nowMs - traceStartMs >= kTraceTimeoutMs) {
         traceFail = true;
         traceRunning = false;
@@ -2545,30 +2530,39 @@ void HorizonView::handleResponse(uint32_t from, uint32_t id, const meshtastic_Ro
     handleTextDelivery(from, id, routing);
 }
 
-// Доставка текстов (вызывается из handleResponse выше, когда id - не маршрут).
-// Как в штатном виде: локальное эхо (from==ownNode) - только факт передачи
-// своей радиостанцией, ошибка в нём - провал сразу; ответ сети -
-// настоящий ACK/ошибка доставки. Сообщения каналов reqId не хранят,
-// поэтому их отклики здесь - тихий no-op.
+void HorizonView::expirePendingTexts(uint32_t nowMs)
+{
+    // An evicted conversation may still have an archive tracking slot.
+    for (auto it = pendingTexts.begin(); it != pendingTexts.end();) {
+        if (nowMs - it->sentMs < 60000) {
+            ++it;
+            continue;
+        }
+        if (store.expireText(it->reqId)) msgsDirty = true;
+        requests.removeRequest(it->reqId);
+        it = pendingTexts.erase(it);
+    }
+}
+
 void HorizonView::handleTextDelivery(uint32_t from, uint32_t id, const meshtastic_Routing &routing)
 {
-    if (routing.which_variant != meshtastic_Routing_error_reason_tag)
+    if (routing.which_variant != meshtastic_Routing_error_reason_tag ||
+        requests.findRequest(id).type != ResponseHandler::TextMessageRequest)
         return;
-    ResponseHandler::Request req = requests.findRequest(id);
-    if (req.type != ResponseHandler::TextMessageRequest)
-        return;
-    if (from == ownNode) {
-        if (routing.error_reason != meshtastic_Routing_Error_NONE) {
-            if (store.markTextDelivered(id, false))
-                msgsDirty = true;
-            requests.removeRequest(id);
+    const bool ok = routing.error_reason == meshtastic_Routing_Error_NONE;
+    if (from == ownNode && ok) return; // Local echo is not the peer's ACK.
+    for (auto it = pendingTexts.begin(); it != pendingTexts.end(); ++it) {
+        if (it->reqId != id) continue;
+        if (from != it->peer) {
+            // A local route failure can precede a late ACK. Keep waiting
+            // for the addressed peer, and ignore unrelated replies.
+            return;
         }
-        // Чистый локальный ACK: доставка ещё впереди - ждём дальше.
-        return;
+        if (store.markTextDelivered(id, ok)) msgsDirty = true;
+        pendingTexts.erase(it);
+        break;
     }
-    bool ok = (routing.error_reason == meshtastic_Routing_Error_NONE);
-    if (store.markTextDelivered(id, ok))
-        msgsDirty = true;
+    // Channel and map requests have no DM entry but still need cleanup.
     requests.removeRequest(id);
 }
 

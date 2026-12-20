@@ -381,7 +381,9 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     struct GmPendingText {
         uint32_t reqId = 0;
         uint32_t sentMs = 0;
+        uint32_t peer = 0;
     };
+    void expirePendingTexts(uint32_t nowMs);
     std::vector<GmPendingText> pendingTexts;
 
     void notePacketTools(const meshtastic_MeshPacket &p); // лог+статистика из packetReceived

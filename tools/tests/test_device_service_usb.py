@@ -237,6 +237,13 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertEqual(FakeSerial.instances[-1].writes,
                          ["HZSC/1 WALLET 1 Игровой жетон".encode("utf-8") + NL])
 
+    def test_profile_currency_forms(self):
+        with patch.dict(sys.modules, {"serial": self.module}):
+            device_service.apply_profile_settings("COM8", [0, 0, 3, 15], True, "талер",
+                                                  currency_forms=["талера", "талеров"])
+        self.assertEqual(FakeSerial.instances[-1].writes,
+                         ["HZSC/1 PROFILE 0,0,3,15 1 HORIZON_FORMS_V1|талер|талера|талеров".encode() + NL])
+
     def test_profile_transfer_sends_settings_in_one_request(self):
         with patch.dict(sys.modules, {"serial": self.module}):
             device_service.apply_profile_settings("COM8", [0, 0, 3, 15], True, "Игровой жетон")

@@ -258,9 +258,21 @@ def validate_wallet_currency(label: object) -> str:
     return label
 
 
+def currency_wire(label: str, forms=None) -> str:
+    label = validate_wallet_currency(label)
+    if forms is None:
+        return label
+    if not isinstance(forms, list) or len(forms) != 2:
+        raise ProfileError("Укажите обе формы валюты для 2 и 5 единиц")
+    words = [label, *(validate_wallet_currency(name) for name in forms)]
+    if any("|" in name for name in words):
+        raise ProfileError("Формы валюты не должны содержать знак |")
+    return "HORIZON_FORMS_V1|" + "|".join(words)
+
+
 def set_wallet_options(profile: object, enabled: bool, currency_label: str = "КР",
                       decimal_places: int = 0, *, starting_balance: int = 0,
-                      apply_starting_balance: bool = False) -> dict:
+                      apply_starting_balance: bool = False, currency_forms=None) -> dict:
     """Set profile wallet visibility/configuration without touching device funds."""
     data = copy.deepcopy(profile)
     if not isinstance(data, dict):
@@ -272,6 +284,8 @@ def set_wallet_options(profile: object, enabled: bool, currency_label: str = "К
         "startingBalance": starting_balance,
         "applyStartingBalance": apply_starting_balance,
     }
+    if currency_forms is not None:
+        data["wallet"]["currencyForms"] = copy.deepcopy(currency_forms)
     return validate_profile(data)
 def validate_profile(profile: object) -> dict:
     if not isinstance(profile,dict): raise ProfileError("Профиль должен быть JSON-объектом")
@@ -509,14 +523,16 @@ def validate_profile(profile: object) -> dict:
         elif isinstance(value,list):
             for i,child in enumerate(value): scan(child,f"{path}[{i}]",depth+1)
     wallet=profile.get("wallet", {})
-    if not isinstance(wallet,dict) or set(wallet)-{"enabled","currencyLabel","decimalPlaces","startingBalance","applyStartingBalance"}:
+    if not isinstance(wallet,dict) or set(wallet)-{"enabled","currencyLabel","currencyForms","decimalPlaces","startingBalance","applyStartingBalance"}:
         raise ProfileError("Некорректные параметры кошелька профиля")
     enabled=wallet.get("enabled",False)
     currency_label=wallet.get("currencyLabel","КР")
     decimal_places=wallet.get("decimalPlaces",0)
     if not isinstance(enabled,bool):
         raise ProfileError("wallet.enabled должен быть boolean")
-    validate_wallet_currency(currency_label)
+    if "currencyForms" in wallet and wallet["currencyForms"] is None:
+        raise ProfileError("Не заданы формы валюты")
+    currency_wire(currency_label, wallet.get("currencyForms"))
     if type(decimal_places) is not int or decimal_places != 0:
         raise ProfileError("Кошелёк поддерживает только целые суммы")
     starting_balance = wallet.get("startingBalance", 0)

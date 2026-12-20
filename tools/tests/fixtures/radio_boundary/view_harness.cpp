@@ -91,7 +91,7 @@ struct HorizonUI {
 };
 struct HorizonConfig {
     uint8_t generalCh = 5;
-    const char *walletCurrency = "КР";
+    const char *currencyFor(uint64_t) const { return "КР"; }
     bool walletEnabled = false;
     bool walletAcceptPayments = true;
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }

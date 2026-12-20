@@ -204,6 +204,22 @@ static void test_config() {
     c.lockEnabled = true;
     assert(!c.save() && c.saveFailed());
 
+    PortduinoFS.seed("/horizon.cfg", "walletCurrency=жетон\n");
+    c.load();
+    for (unsigned n : {1,21,101,121}) assert(std::string(c.currencyFor(n))=="жетон");
+    for (unsigned n : {2,3,4,22,24,104}) assert(std::string(c.currencyFor(n))=="жетона");
+    for (unsigned n : {0,5,11,12,13,14,20,25,111,114}) assert(std::string(c.currencyFor(n))=="жетонов");
+    assert(HorizonConfig::parseCurrency("HORIZON_FORMS_V1|талер|талера|талеров",c.walletCurrency,c.currencyForms));
+    assert(c.save());
+    HorizonConfig reload; reload.load();
+    assert(!reload.loadFailed() && std::string(reload.currencyFor(21))=="талер");
+    assert(std::string(reload.currencyFor(22))=="талера" && std::string(reload.currencyFor(12))=="талеров");
+    assert(HorizonConfig::parseCurrency("КР",c.walletCurrency,c.currencyForms));
+    assert(std::string(c.currencyFor(5))=="КР");
+    for (auto bad : {"HORIZON_FORMS_V1|x|y", "HORIZON_FORMS_V1|x|y|", "HORIZON_FORMS_V1|x|y|z|w",
+                     "HORIZON_FORMS_V1|1|12345678901234567|5", "HORIZON_FORMS_V1|x|y|z\n"}) {
+        assert(!HorizonConfig::parseCurrency(bad,c.walletCurrency,c.currencyForms));
+    }
     // Hex bounds and numeric garbage must be platform-independent (32/64 bit).
     PortduinoFS.seed("/horizon.cfg", "meshNode=ffffffff\ngeneralCh=3oops\n"
         "brightness=-99999999999999999999999\n");

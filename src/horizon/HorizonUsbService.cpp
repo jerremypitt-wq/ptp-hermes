@@ -257,14 +257,16 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
     }
 #endif
     uint8_t masks[HorizonStrings::kRankCount]{};
+    char currency[HorizonConfig::kWalletCurrencyBytes]{};
+    HorizonConfig::CurrencyForms forms;
     if (!parseRankMasks(arguments, masks) || arguments[0] != ' ' ||
         (arguments[1] != '0' && arguments[1] != '1') || arguments[2] != ' ' ||
-        !HorizonConfig::validWalletCurrency(arguments + 3)) {
+        !HorizonConfig::parseCurrency(arguments + 3, currency, forms)) {
         writeLine("HZSC/1 PROFILE INVALID\n");
         return;
     }
     const char enabled = arguments[1];
-    const char *currency = arguments + 3;
+
 
 #ifdef HORIZON_PACKET_LINK
     if (config.walletEnabled && enabled == '0' && !walletChangeAllowed("PROFILE")) return;
@@ -272,6 +274,7 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
     const auto previousSlot = config.profileSlot;
     const auto previousCrc = config.profileCrc;
     const auto previousProfileTheme = config.profileTheme;
+    const auto previousForms = config.currencyForms;
     const auto previousRankId = config.characterRankId;
     const auto previousGroupId = config.characterGroupId;
     if (installBundle) {
@@ -301,6 +304,7 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
         config.rankPermissions[i] = static_cast<uint8_t>(masks[i]);
     config.walletEnabled = enabled == '1';
     strcpy(config.walletCurrency, currency);
+    config.currencyForms = forms;
     if (!config.save()) {
         memcpy(config.rankPermissions, previousMasks, sizeof(previousMasks));
         strcpy(config.walletCurrency, previousCurrency);
@@ -309,6 +313,7 @@ void applyProfileSettings(const char *arguments, bool installBundle = false)
         config.profileSlot = previousSlot;
         config.profileCrc = previousCrc;
         config.profileTheme = previousProfileTheme;
+        config.currencyForms = previousForms;
         config.characterRankId = previousRankId;
         config.characterGroupId = previousGroupId;
         writeLine("HZSC/1 PROFILE SAVE_ERROR\n");
@@ -753,11 +758,15 @@ void handleCommand(void)
         char previousCurrency[HorizonConfig::kWalletCurrencyBytes];
         strcpy(previousCurrency, config.walletCurrency);
         config.walletEnabled = value[0] == '1';
-        if (value[1])
+        const auto previousForms = config.currencyForms;
+        if (value[1]) {
             strcpy(config.walletCurrency, value + 2);
+            config.currencyForms = {};
+        }
         if (!config.save()) {
             config.walletEnabled = previousEnabled;
             strcpy(config.walletCurrency, previousCurrency);
+            config.currencyForms = previousForms;
             writeLine("HZSC/1 WALLET SAVE_ERROR\n");
         } else {
             writeLine("HZSC/1 WALLET OK\n");

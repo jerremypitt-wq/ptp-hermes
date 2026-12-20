@@ -1407,7 +1407,7 @@ void HorizonView::postWalletNotice(const HzWallet::WirePacket &packet, uint64_t 
     char amount[21], text[128];
     const char *format = gmTr(received ? "Получено %s %s" : "Переведено %s %s");
     const int length = snprintf(text, sizeof(text), format, HzWallet::decimalText(packet.amount, amount),
-                                HorizonConfig::instance().walletCurrency);
+                                HorizonConfig::instance().currencyFor(packet.amount));
     if (length <= 0 || static_cast<size_t>(length) >= sizeof(text)) return;
     // Only locally confirmed postings get this label. No text packet, PIN,
     // comment or transaction identifier is sent or copied into the chat.

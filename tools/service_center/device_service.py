@@ -343,14 +343,14 @@ def _send_service_frames(port, frames, reply_group, timeout, *, expected=None):
         link.close()
 
 
-def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *, bundle=None, expected=None):
+def apply_profile_settings(port, masks, enabled, currency_label, timeout=8.0, *, bundle=None, expected=None, currency_forms=None):
     """Apply the portable profile without changing character, channels or funds."""
-    from .horizon_profiles import validate_wallet_currency
+    from .horizon_profiles import currency_wire
 
     values = tuple(masks)
     if len(values) != 4 or any(type(value) is not int or not 0 <= value <= 15 for value in values):
         raise ValueError("Для игровых прав нужны четыре маски 0..15")
-    currency = validate_wallet_currency(currency_label).encode("utf-8")
+    currency = currency_wire(currency_label, currency_forms).encode("utf-8")
     fields = ",".join(map(str, values))
     settings = f"{fields} {int(enabled)} ".encode("ascii") + currency + b"\n"
     if bundle is None:

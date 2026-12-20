@@ -493,9 +493,9 @@ void HorizonUI::updateWalletBalance()
     const auto &cfg = HorizonConfig::instance();
     char text[128];
     char amount[21];
-    snprintf(text, sizeof(text), "%s %s", HzWallet::decimalText(ledger.available(), amount), cfg.walletCurrency);
+    snprintf(text, sizeof(text), "%s %s", HzWallet::decimalText(ledger.available(), amount), cfg.currencyFor(ledger.available()));
     lv_label_set_text(walletAvailableLabel, text);
-    gsnprintf(text, sizeof(text), "В резерве: %s %s", HzWallet::decimalText(ledger.reserved(), amount), cfg.walletCurrency);
+    gsnprintf(text, sizeof(text), "В резерве: %s %s", HzWallet::decimalText(ledger.reserved(), amount), cfg.currencyFor(ledger.reserved()));
     lv_label_set_text(walletReservedLabel, text);
     walletDisplaySequence = ledger.state().sequence;
 }
@@ -523,7 +523,7 @@ void HorizonUI::buildWalletDetail(const HzWallet::Entry &entry)
     char amount[21];
     lv_label_set_text_fmt(lv_label_create(body), "%s %s", HzWallet::decimalText(entry.amount, amount),
                          entry.economy == HzWallet::runtime().ledger().state().economy
-                             ? HorizonConfig::instance().walletCurrency : "");
+                             ? HorizonConfig::instance().currencyFor(entry.amount) : "");
     if (entry.phase <= HzWallet::Phase::Rejected || entry.phase == HzWallet::Phase::Granted) {
         const char *sender = view ? view->walletCallsign(entry.sender) : "";
         const char *recipient = view ? view->walletCallsign(entry.receiver) : "";

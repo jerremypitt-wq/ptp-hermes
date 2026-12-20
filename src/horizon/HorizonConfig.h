@@ -21,7 +21,14 @@ class HorizonConfig
 
     static constexpr size_t kWalletCurrencyBytes = 65;
     static bool validWalletCurrency(const char *label);
+    struct CurrencyForms {
+        char few[kWalletCurrencyBytes]{};
+        char many[kWalletCurrencyBytes]{};
+    };
+    static bool parseCurrency(const char *wire, char (&one)[kWalletCurrencyBytes], CurrencyForms &forms);
     char walletCurrency[kWalletCurrencyBytes] = "КР";
+    CurrencyForms currencyForms{};
+    const char *currencyFor(uint64_t amount) const;
     uint8_t profileSlot = 0xff; // no transferred profile
     uint8_t profileTheme = 0;
     uint32_t profileCrc = 0;

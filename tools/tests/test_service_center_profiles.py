@@ -178,6 +178,14 @@ class ProfileStoreTests(unittest.TestCase):
   legacy=json.loads(json.dumps(self.profile)); legacy.pop("wallet",None)
   self.assertEqual(validate_profile(legacy)["profileId"],self.profile["profileId"])
 
+ def test_currency_forms_are_paired_and_bounded(self):
+  forms=["талера","талеров"]
+  p=set_wallet_options(self.profile,True,"талер",currency_forms=forms)
+  forms.clear()
+  self.assertEqual(validate_profile(p)["wallet"]["currencyForms"],["талера","талеров"])
+  for bad in ([],["т"],["т",""],["x|y","z"],["x"*17,"y"],["a","b","c"],"xy",[12,15]):
+   with self.assertRaises(ProfileError): set_wallet_options(self.profile,True,"т",currency_forms=bad)
+
  def test_wallet_profile_rejects_bad_values(self):
   for wallet in ({"enabled":1},{"enabled":True,"currencyLabel":""},
                  {"enabled":False,"decimalPlaces":True},

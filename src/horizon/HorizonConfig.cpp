@@ -105,6 +105,7 @@ void HorizonConfig::resetToDefaults(void)
     walletAcceptPayments = true;
     walletNotifications = true;
     strcpy(walletCurrency, "КР");
+    currencyForms = {};
     generalCh = 0;
     groupCh = 1;
     announceCh = 2;
@@ -198,6 +199,54 @@ bool HorizonConfig::validWalletCurrency(const char *label)
         visible |= cp != 0x20;
     }
     return visible;
+}
+
+bool HorizonConfig::parseCurrency(const char *wire, char (&one)[kWalletCurrencyBytes], CurrencyForms &forms)
+{
+    // Prefix longer than the legacy 16-character limit. Old firmware
+    // rejects this optional extension before installing a profile.
+    constexpr char prefix[] = "HORIZON_FORMS_V1|";
+    if (!wire) return false;
+    if (strncmp(wire, prefix, sizeof(prefix)-1)) {
+        if (!validWalletCurrency(wire)) return false;
+        strcpy(one, wire);
+        forms = {};
+        return true;
+    }
+    const char *begin = wire + sizeof(prefix)-1;
+    const char *first = strchr(begin, '|');
+    const char *second = first ? strchr(first+1, '|') : nullptr;
+    if (!second || strchr(second+1, '|')) return false;
+    const auto copy = [](char *dst, const char *start, const char *end) {
+        const size_t n = end-start;
+        if (n >= kWalletCurrencyBytes) return false;
+        memcpy(dst,start,n);
+        dst[n]=0;
+        return validWalletCurrency(dst);
+    };
+    return copy(one,begin,first) && copy(forms.few,first+1,second) &&
+           copy(forms.many,second+1,second+1+strlen(second+1));
+}
+
+const char *HorizonConfig::currencyFor(uint64_t amount) const
+{
+    const unsigned last = amount % 10, pair = amount % 100;
+    if (last == 1 && pair != 11) return walletCurrency;
+    const bool few = last >= 2 && last <= 4 && (pair < 12 || pair > 14);
+    if (currencyForms.few[0] && currencyForms.many[0])
+        return few ? currencyForms.few : currencyForms.many;
+    // Keep abbreviations and arbitrary game vocabulary intact.
+    static const struct { const char *one, *few, *many; } names[] = {
+        {"рубль","рубля","рублей"}, {"Рубль","Рубля","Рублей"},
+        {"жетон","жетона","жетонов"}, {"Жетон","Жетона","Жетонов"},
+        {"монета","монеты","монет"}, {"Монета","Монеты","Монет"},
+        {"кредит","кредита","кредитов"}, {"Кредит","Кредита","Кредитов"},
+        {"балл","балла","баллов"}, {"Балл","Балла","Баллов"},
+        {"очко","очка","очков"}, {"Очко","Очка","Очков"}
+    };
+    for (const auto &name : names)
+        if (!strcmp(walletCurrency, name.one)) return few ? name.few : name.many;
+    return walletCurrency;
 }
 
 namespace {
@@ -332,6 +381,10 @@ void HorizonConfig::load(void)
         else if (!strcmp(key, "walletCurrency")) {
             if (validWalletCurrency(val))
                 strcpy(walletCurrency, val);
+        } else if (!strcmp(key, "walletFew")) {
+            if (validWalletCurrency(val)) strcpy(currencyForms.few, val);
+        } else if (!strcmp(key, "walletMany")) {
+            if (validWalletCurrency(val)) strcpy(currencyForms.many, val);
         } else if (!strcmp(key, "generalCh"))
             generalCh = (uint8_t)parseInt(val, 0, 0, 7);
         else if (!strcmp(key, "groupCh"))
@@ -463,6 +516,10 @@ bool HorizonConfig::save(void) const
                  HzWallet::decimalText(walletProfileBalance, amount));
     }
     f.printf("walletCurrency=%s\n", walletCurrency);
+    if (currencyForms.few[0] && currencyForms.many[0]) {
+        f.printf("walletFew=%s\n", currencyForms.few);
+        f.printf("walletMany=%s\n", currencyForms.many);
+    }
     f.printf("walletAcceptPayments=%u\n", walletAcceptPayments ? 1 : 0);
     f.printf("walletNotifications=%u\n", walletNotifications ? 1 : 0);
     f.printf("generalCh=%u\n", generalCh);

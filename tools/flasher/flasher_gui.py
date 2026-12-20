@@ -349,6 +349,7 @@ class ProfileTransferWorker(DeviceWorker):
         wallet = self.profile["wallet"]
         restart = apply_profile_settings(
             self.port, self.masks, wallet["enabled"], wallet["currencyLabel"],
+            currency_forms=wallet.get("currencyForms"),
             bundle=self.bundle, expected=self.expected,
         )
         if restart:
@@ -1278,12 +1279,22 @@ class App(tk.Tk):
         self.profile_editor_notebook.add(wallet_tab, text="Кошелёк")
         self.profile_wallet_enabled_var = tk.BooleanVar(value=False)
         self.profile_wallet_currency_var = tk.StringVar(value="КР")
+        self.profile_currency_few = tk.StringVar()
+        self.profile_currency_many = tk.StringVar()
         ttk.Checkbutton(
             wallet_tab, text="Включить модуль «Кошелёк»",
             variable=self.profile_wallet_enabled_var,
         ).grid(row=0, column=0, columnspan=2, sticky="w")
         ttk.Label(wallet_tab, text="Название валюты").grid(row=1, column=0, sticky="w", padx=(0, 12), pady=8)
         ttk.Entry(wallet_tab, textvariable=self.profile_wallet_currency_var).grid(row=1, column=1, sticky="ew", pady=8)
+
+        for row, label, variable in ((2, "Форма для 2", self.profile_currency_few),
+                                     (3, "Форма для 5", self.profile_currency_many)):
+            ttk.Label(wallet_tab, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=5)
+            ttk.Entry(wallet_tab, textvariable=variable).grid(row=row, column=1, sticky="ew", pady=5)
+        ttk.Label(wallet_tab, text="Пример — 1 жетон, 2 жетона, 5 жетонов. Можно оставить обе формы пустыми. "
+                  "Для своих форм нужна HorizonOS 2.11.15 или новее.", wraplength=460).grid(
+                      row=4, column=0, columnspan=2, sticky="w", pady=8)
 
         themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         themes_tab.columnconfigure(0, weight=1)
@@ -1514,6 +1525,9 @@ class App(tk.Tk):
             bool(profile.get("wallet", {}).get("enabled", False)))
         wallet = profile.get("wallet", {})
         self.profile_wallet_currency_var.set(wallet.get("currencyLabel", "КР"))
+        few, many = wallet.get("currencyForms", ("", ""))
+        self.profile_currency_few.set(few)
+        self.profile_currency_many.set(many)
         self.profile_is_builtin = is_builtin
         dossier = self.profile_model.get("dossier", {})
         defaults = dossier.get("defaults", {})
@@ -2415,8 +2429,10 @@ class App(tk.Tk):
         if font_id is None:
             raise ProfileError("Выбран неизвестный шрифт")
         profile["ui"].setdefault("typography", {})["fontFamily"] = font_id
+        forms = [self.profile_currency_few.get().strip(), self.profile_currency_many.get().strip()]
         profile = set_wallet_options(
             profile, bool(self.profile_wallet_enabled_var.get()), self.profile_wallet_currency_var.get(),
+            currency_forms=forms if any(forms) else None,
         )
         if self.profile_is_builtin:
             base = "custom." + profile["profileId"].removeprefix("builtin.")

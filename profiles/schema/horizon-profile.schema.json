@@ -360,6 +360,13 @@
           "maxLength": 16,
           "default": "КР"
         },
+        "currencyForms": {
+          "description": "Optional names for 2 and 5 units. currencyLabel is the form for 1.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {"type": "string", "minLength": 1, "maxLength": 16, "pattern": "^[^|]+$"}
+        },
         "decimalPlaces": {
           "type": "integer",
           "minimum": 0,

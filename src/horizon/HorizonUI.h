@@ -114,6 +114,9 @@ class HorizonUI
     lv_obj_t *addStatusBar(lv_obj_t *parent); // тонкая верхняя строка
     static const char *profileSectionTitle(const char *id, const char *fallback);
     static const char *chatSectionTitle(int role);
+    lv_obj_t *addHomeButton(lv_obj_t *parent, int16_t width, int16_t height);
+    void returnHome();
+    void confirmChannelRestart(bool home);
     lv_obj_t *addNavHeader(lv_obj_t *parent, const char *title, const char *sub);
     lv_obj_t *addFooterHint(lv_obj_t *parent, const char *text);
     void refreshStatus(void);
@@ -238,7 +241,12 @@ class HorizonUI
     // --- Кошелёк ---
     void buildWallet(void);
     lv_obj_t *walletScreenBody(Screen screen, const char *title);
-    void buildWalletTransfer();
+    void buildWalletTransfer(uint32_t contact = 0);
+    void pollWalletDiscovery(uint32_t now);
+    bool walletWasAsleep = false;
+    uint8_t walletSearchTries = 0;
+    uint32_t walletSearchAt = 0;
+    uint32_t walletContact = 0;
     void buildWalletSettings();
     void buildWalletDetail(const HzWallet::Entry &entry);
     void setUserPin(std::function<void()> onSaved);

@@ -651,6 +651,11 @@ void HorizonUI::updateWalletRecipients()
 {
     if (!view || !walletRecipient || lv_dropdown_is_open(walletRecipient)) return;
     auto peers = view->walletRecipientNodes();
+    if (walletContact) {
+        // A contact shortcut must never silently select another wallet.
+        peers.erase(std::remove_if(peers.begin(), peers.end(),
+                                   [this](uint32_t id) { return id != walletContact; }), peers.end());
+    }
     std::vector<std::string> callsigns;
     for (const uint32_t node : peers) {
         std::string callsign = view->walletCallsign(node);
@@ -669,7 +674,8 @@ void HorizonUI::updateWalletRecipients()
     }
     if (walletPeers == peers && options == lv_dropdown_get_options(walletRecipient)) return;
     const auto index = lv_dropdown_get_selected(walletRecipient);
-    const uint32_t selected = index && index <= walletPeers.size() ? walletPeers[index - 1] : 0;
+    const uint32_t selected = walletContact ? walletContact :
+        (index && index <= walletPeers.size() ? walletPeers[index - 1] : 0);
     walletPeers = std::move(peers);
     lv_dropdown_set_options(walletRecipient, options.c_str());
     const auto replacement = std::find(walletPeers.begin(), walletPeers.end(), selected);
@@ -677,16 +683,25 @@ void HorizonUI::updateWalletRecipients()
                              replacement == walletPeers.end() ? 0 : replacement - walletPeers.begin() + 1);
 }
 
-void HorizonUI::buildWalletTransfer()
+void HorizonUI::buildWalletTransfer(uint32_t contact)
 {
-    if (!view) return;
+    if (!view || !HorizonConfig::instance().walletEnabled) return;
+    if (contact && (contact == UINT32_MAX || contact == view->getMyNodeNum())) return;
+    if (contact && HzWallet::runtime().open(view->getMyNodeNum()) != HzWallet::BootResult::Ready) {
+        showWallet(); // same storage and identity diagnostics as the normal entry point
+        return;
+    }
     auto *body = walletScreenBody(Screen::WALLET_SEND, "Отправить");
+    walletContact = contact;
     walletBody = body;
     walletPeers.clear();
     walletRecipient = lv_dropdown_create(body);
     lv_obj_set_width(walletRecipient, lv_pct(100));
+    if (walletContact) lv_obj_add_state(walletRecipient, LV_STATE_DISABLED);
     updateWalletRecipients();
     view->announceWalletPresence(true);
+    walletSearchTries = 1;
+    walletSearchAt = nowMs() + 30000;
     styleDropdownList(walletRecipient);
     const auto addField = [&](const char *placeholder, uint32_t maxLength) {
         auto *input = lv_textarea_create(body);

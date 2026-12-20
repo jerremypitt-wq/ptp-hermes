@@ -839,6 +839,9 @@ void HorizonUI::buildMap(void)
     lv_obj_center(bl);
     lv_obj_add_event_cb(back, cbBack, LV_EVENT_CLICKED, this);
 
+    auto *home = addHomeButton(box, mm.backW, ctrlH);
+    lv_obj_set_pos(home, ctrlX + ctrlW + mm.gap, gStatusH() + (mm.compact ? 4 : mm.gap));
+
     lv_obj_t *flt = lv_btn_create(box);
     HorizonTheme::styleButton(flt, true);
     lv_obj_set_size(flt, ctrlW, ctrlH);

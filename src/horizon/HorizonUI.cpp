@@ -394,6 +394,65 @@ void HorizonUI::maybeShowRadioSaveNotice(void)
     toast("Ошибка базы или записи радио. Данные могут не сохраняться.");
 }
 
+lv_obj_t *HorizonUI::addHomeButton(lv_obj_t *parent, int16_t width, int16_t height)
+{
+    auto *home = lv_btn_create(parent);
+    HorizonTheme::styleButton(home, true);
+    lv_obj_set_size(home, width, height);
+    lv_obj_set_style_pad_all(home, 0, LV_PART_MAIN);
+    auto *label = lv_label_create(home);
+    lv_obj_set_style_text_font(label, HorizonTheme::fontSmall(), LV_PART_MAIN);
+    lv_label_set_text(label, "Домой");
+    lv_obj_center(label);
+    lv_obj_add_event_cb(home, [](lv_event_t *event) {
+        static_cast<HorizonUI *>(lv_event_get_user_data(event))->returnHome();
+    }, LV_EVENT_CLICKED, this);
+    return home;
+}
+
+void HorizonUI::returnHome()
+{
+    if (!view || modal || current == Screen::LOCK || current == Screen::BOOT ||
+        current == Screen::PROFILE_RESTART || horizonPanelAsleep()) return;
+    if (displayDirty) {
+        if (!HorizonConfig::instance().save()) {
+            toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
+            return;
+        }
+        displayDirty = false;
+    }
+    if (current == Screen::TOOL_SCAN || toolPane) view->stopScan();
+    if (current == Screen::TOOL_ROUTE || toolPane) view->stopTrace();
+    mapPickMode = false;
+    dossierReturnToSettings = false;
+    if (channelsDirty) {
+        channelsDirty = false;
+        confirmChannelRestart(true);
+        return;
+    }
+    showMenu();
+}
+
+void HorizonUI::confirmChannelRestart(bool home)
+{
+#ifdef HORIZON_PACKET_LINK
+    const char *prompt = "Перезагрузить прибор, чтобы ключи вступили в силу?";
+#else
+    const char *prompt = "Перезагрузить радиомодуль, чтобы ключи вступили в силу?";
+#endif
+    askConfirm(prompt, "Да", [this]() {
+        view->rebootNode();
+#ifdef HORIZON_PACKET_LINK
+        toast("Прибор перезагружается...");
+#else
+        toast("Узел перезагружается...");
+#endif
+    }, [this, home]() {
+        if (home) showMenu();
+        else showMaster();
+    });
+}
+
 lv_obj_t *HorizonUI::addNavHeader(lv_obj_t *parent, const char *title, const char *sub)
 {
     lv_obj_t *hdr = lv_obj_create(parent);
@@ -415,12 +474,15 @@ lv_obj_t *HorizonUI::addNavHeader(lv_obj_t *parent, const char *title, const cha
     lv_obj_center(bl);
     lv_obj_add_event_cb(back, cbBack, LV_EVENT_CLICKED, this);
 
+    auto *home = addHomeButton(hdr, m.backW, m.headerH - 2 * m.gap);
+    lv_obj_align(home, LV_ALIGN_RIGHT_MID, -m.pad / 2, 0);
     const int16_t textX = m.backW + m.pad;
+    const int16_t textWidth = W() - 2 * textX - 8; // styleHeader pads both sides by 4 px
     lv_obj_t *t = lv_label_create(hdr);
     lv_label_set_text(t, title);
     lv_obj_set_style_text_font(t, HorizonTheme::fontMedium(), LV_PART_MAIN);
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(t, W() - textX - 3 * m.pad);
+    lv_obj_set_width(t, textWidth);
     lv_obj_align(t, LV_ALIGN_LEFT_MID, textX, sub ? -(m.headerH / 5) : 0);
 
     if (sub) {
@@ -428,7 +490,7 @@ lv_obj_t *HorizonUI::addNavHeader(lv_obj_t *parent, const char *title, const cha
         lv_label_set_text(chatSub, sub);
         lv_obj_set_style_text_font(chatSub, HorizonTheme::fontSmall(), LV_PART_MAIN);
         lv_obj_set_style_text_color(chatSub, gmColor(HorizonTheme::current().textDim), LV_PART_MAIN);
-        lv_obj_set_width(chatSub, W() - textX - 3 * m.pad);
+        lv_obj_set_width(chatSub, textWidth);
         lv_label_set_long_mode(chatSub, LV_LABEL_LONG_DOT);
         lv_obj_align(chatSub, LV_ALIGN_LEFT_MID, textX, m.headerH / 5);
     } else {
@@ -1155,6 +1217,7 @@ void HorizonUI::showSleepGuard(void)
     // а не только перехватываем нажатие: в поле важно не жечь батарею и не
     // светить позицию.
     HorizonPanelCtrl::backlight(false);
+    walletWasAsleep = horizonPanelAsleep();
 }
 
 void HorizonUI::hideSleepGuard(void)
@@ -1599,6 +1662,9 @@ void HorizonUI::cbBack(lv_event_t *e)
             self->buildOpenChats();
         break;
     case Screen::WALLET_SEND:
+        if (self->walletContact) self->showContactCard(self->walletContact);
+        else self->showWallet();
+        break;
     case Screen::WALLET_SETTINGS:
     case Screen::WALLET_DETAIL:
         self->showWallet();
@@ -1622,23 +1688,7 @@ void HorizonUI::cbBack(lv_event_t *e)
         // реальные изменения имени/ключа на радио. Один раз - дальше молча.
         if (self->channelsDirty) {
             self->channelsDirty = false;
-#ifdef HORIZON_PACKET_LINK
-            self->askConfirm(
-                "Перезагрузить прибор, чтобы ключи вступили в силу?", "Да",
-                [self]() {
-                    self->view->rebootNode();
-                    self->toast("Прибор перезагружается...");
-                },
-                [self]() { self->showMaster(); });
-#else
-            self->askConfirm(
-                "Перезагрузить радиомодуль, чтобы ключи вступили в силу?", "Да",
-                [self]() {
-                    self->view->rebootNode();
-                    self->toast("Узел перезагружается...");
-                },
-                [self]() { self->showMaster(); });
-#endif
+            self->confirmChannelRestart(false);
             break;
         }
         self->showMaster();
@@ -1779,6 +1829,41 @@ void HorizonUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *te
 
 // ---------------- tick ----------------
 
+void HorizonUI::pollWalletDiscovery(uint32_t now)
+{
+    // Touch can wake the panel directly in the display driver. Observe the
+    // transition here, outside the input callback, including an open form.
+    if (horizonPanelAsleep()) {
+        walletWasAsleep = true;
+        return;
+    }
+    if (!view || current == Screen::LOCK || current == Screen::BOOT) return;
+    const bool woke = walletWasAsleep;
+    walletWasAsleep = false;
+    if (!HorizonConfig::instance().walletEnabled) return;
+    if (woke) {
+        walletSearchTries = 0;
+        walletSearchAt = now;
+        if (walletRecipient && lv_dropdown_is_open(walletRecipient))
+            lv_dropdown_close(walletRecipient);
+    }
+    const bool form = current == Screen::WALLET_SEND;
+    if (form) updateWalletRecipients();
+    if (!form && !woke) return;
+    if (form && !walletPeers.empty() && !woke) {
+        walletSearchTries = 0;
+        walletSearchAt = now;
+        return;
+    }
+    // One wake hint and at most two further attempts while the form is
+    // empty. The view also enforces channel pressure and a shared cooldown.
+    if (walletSearchTries < 3 && static_cast<int32_t>(now - walletSearchAt) >= 0) {
+        view->announceWalletPresence(true);
+        ++walletSearchTries;
+        walletSearchAt = now + 30000;
+    }
+}
+
 void HorizonUI::tick(void)
 {
     // First UI pass after screen construction. Not a VSYNC or first-pixel measurement.
@@ -1810,8 +1895,7 @@ void HorizonUI::tick(void)
         mapSyncFormRows();
     if (current == Screen::MAP)
         mapPulseTick(now);
-    if (current == Screen::WALLET_SEND)
-        updateWalletRecipients();
+    pollWalletDiscovery(now);
     if (current == Screen::WALLET && walletAvailableLabel && walletReservedLabel &&
         HzWallet::runtime().ledger().ready() &&
         walletDisplaySequence != HzWallet::runtime().ledger().state().sequence) {

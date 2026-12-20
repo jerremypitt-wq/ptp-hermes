@@ -1018,24 +1018,51 @@ void HorizonUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
     lv_obj_align(btnrow, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_bg_opa(btnrow, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(btnrow, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(btnrow, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(btnrow, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(btnrow, 4, LV_PART_MAIN);
     lv_obj_set_flex_flow(btnrow, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(btnrow, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(btnrow, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *write = lv_btn_create(btnrow);
     HorizonTheme::styleButton(write, true);
-    lv_obj_set_size(write, 140, 40);
+    lv_obj_set_size(write, 0, 40);
+    lv_obj_set_flex_grow(write, 1);
+    lv_obj_set_style_pad_hor(write, 0, LV_PART_MAIN);
     lv_obj_t *wl = lv_label_create(write);
     lv_label_set_text(wl, "Написать");
     lv_obj_center(wl);
+    lv_obj_set_style_text_font(wl, HorizonTheme::fontSmall(), LV_PART_MAIN);
     lv_obj_add_event_cb(write, cbCardWrite, LV_EVENT_CLICKED, this);
+
+    const bool pay = cfg.walletEnabled && id && id != UINT32_MAX && id != view->getMyNodeNum();
+    if (pay) {
+        auto *transfer = lv_btn_create(btnrow);
+        HorizonTheme::styleButton(transfer, true);
+        lv_obj_set_size(transfer, 0, 40);
+        lv_obj_set_style_pad_hor(transfer, 0, LV_PART_MAIN);
+        lv_obj_set_flex_grow(transfer, 1);
+        auto *caption = lv_label_create(transfer);
+        lv_label_set_text(caption, "Перевести");
+        lv_obj_set_style_text_font(caption, HorizonTheme::fontSmall(), LV_PART_MAIN);
+        lv_obj_center(caption);
+        lv_obj_set_user_data(transfer, (void *)(uintptr_t)id);
+        lv_obj_add_event_cb(transfer, [](lv_event_t *event) {
+            auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+            const auto target = (uint32_t)(uintptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(event));
+            if (target && target == self->cardNode) self->buildWalletTransfer(target);
+        }, LV_EVENT_CLICKED, this);
+    }
 
     lv_obj_t *favb = lv_btn_create(btnrow);
     HorizonTheme::styleButton(favb, false);
-    lv_obj_set_size(favb, 150, 40);
+    const bool compact = pay && HorizonBoard::ui().compact;
+    lv_obj_set_size(favb, compact ? 44 : 150, 40);
+    lv_obj_set_style_pad_hor(favb, 0, LV_PART_MAIN);
     lv_obj_t *fl = lv_label_create(favb);
-    lv_label_set_text(fl, cfg.isFavorite(id) ? "★ В избранном" : "☆ В избранное");
+    lv_obj_set_style_text_font(fl, HorizonTheme::fontSmall(), LV_PART_MAIN);
+    lv_label_set_text(fl, compact ? (cfg.isFavorite(id) ? "★" : "☆") :
+                         (cfg.isFavorite(id) ? "★ В избранном" : "☆ В избранное"));
     lv_obj_center(fl);
     lv_obj_add_event_cb(favb, cbCardFav, LV_EVENT_CLICKED, this);
 }

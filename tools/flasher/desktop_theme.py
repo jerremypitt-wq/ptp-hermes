@@ -106,6 +106,9 @@ def log_view(parent, **options):
 
 def scrollable(parent):
     """Keep forms accessible when their requested size exceeds the viewport."""
+    # The host allocates the viewport. Hiding a scrollbar must not ask Tk
+    # to shrink the whole page to its 1x1 canvas while the window grows.
+    parent.grid_propagate(False)
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
     canvas = tk.Canvas(parent, highlightthickness=0, width=1, height=1, background=BG)

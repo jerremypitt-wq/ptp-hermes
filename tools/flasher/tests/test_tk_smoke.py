@@ -130,6 +130,16 @@ class TkSmoke(unittest.TestCase):
                         self.assertIn("9.99.1" if index < 2 else "8.2.3", canvas.itemcget("footer", "text"))
         self.assertEqual(target, app.firmware_target_var.get())
 
+        # A canvas could disappear when both scrollbars were removed on grow.
+        for size in ("1020x720", "1280x720", "1440x900", "1020x720"):
+            app.geometry(size)
+            for name in ("profiles", "maps", "diagnostics"):
+                app.show_page(name)
+                app.update()
+                viewport = app.pages[name].winfo_children()[0]
+                self.assertTrue(viewport.winfo_ismapped(), (size, name))
+                self.assertGreater(viewport.winfo_width(), 400, (size, name))
+
     def test_service_center_and_embedded_map_studio_widgets(self):
         try:
             from tkinter import TclError

@@ -55,7 +55,7 @@ def records(stream, size, state):
             state["error_offset"] = offset
             return
         state["records"] += 1
-        if body[13] not in (0, 2, 3, 0x40, 0x80, 0xC0):  # local notice and unread variants
+        if body[13] not in (0, 2, 3):
             state["unexpected_status"] += 1
         yield body
         offset += length + 3

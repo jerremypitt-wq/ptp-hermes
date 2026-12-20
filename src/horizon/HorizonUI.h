@@ -206,7 +206,7 @@ class HorizonUI
     static void cbChatNav(lv_event_t *e);
     static void cbChatNavDm(lv_event_t *e);
     void appendChatBubble(uint32_t from, const char *text, uint32_t time, bool outgoing, bool failed = false,
-                          bool deferLayout = false, bool unknown = false, bool walletNotice = false);
+                          bool deferLayout = false, bool unknown = false);
     void sendChatInput(void);
     lv_obj_t *chatList = nullptr;
     lv_obj_t *chatInput = nullptr;

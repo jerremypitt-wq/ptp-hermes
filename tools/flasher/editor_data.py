@@ -52,10 +52,8 @@ def validate_image(data):
 
 
 def validate_point(point, width, height):
-    if not isinstance(point, dict) or set(point) - {"radius_m"} != {"x", "y", "type", "name", "sender", "comment"}:
+    if not isinstance(point, dict) or set(point) != {"x", "y", "type", "name", "sender", "comment"}:
         raise ValueError("неверный формат точки")
-    if "radius_m" in point and (type(point["radius_m"]) is not int or not 1 <= point["radius_m"] <= 65535):
-        raise ValueError("Радиус зоны должен быть от 1 до 65535 м")
     x, y, typ = point["x"], point["y"], point["type"]
     if any(isinstance(v, bool) or not isinstance(v, int) for v in (x, y, typ)):
         raise ValueError("координаты и тип точки должны быть целыми числами")
@@ -179,14 +177,13 @@ def validate_anchors(anchors, width, height):
 class MapTab:
     """Одна карта в наборе; point_ids параллелен списку точек проекта."""
 
-    def __init__(self, tab_id, name, project, point_ids, preview=False, anchors=None, width_m=0):
+    def __init__(self, tab_id, name, project, point_ids, preview=False, anchors=None):
         self.id = tab_id
         self.name = name
         self.project = project
         self.point_ids = list(point_ids)
         self.preview = preview
         self.anchors = list(anchors or [])
-        self.width_m = width_m
 
 
 class MapSetProject:
@@ -234,16 +231,12 @@ class MapSetProject:
                     type(tab.preview) is not bool or not isinstance(tab.project, MapProject) or
                     len(tab.point_ids) != len(tab.project.points)):
                 raise ValueError("неверная вкладка или повтор ID карты")
-            if type(tab.width_m) is not int or not 0 <= tab.width_m <= 1000000:
-                raise ValueError("Некорректная ширина карты на местности")
             tab.anchors = validate_anchors(tab.anchors, tab.project.width, tab.project.height)
             width, height = validate_image(tab.project.image)
             if (width, height) != (tab.project.width, tab.project.height):
                 raise ValueError("размер изображения проекта изменился")
             for point, number in zip(tab.project.points, tab.point_ids):
                 validate_point(point, width, height)
-                if "radius_m" in point and not tab.width_m:
-                    raise ValueError("Для зоны необходим масштаб карты")
                 if self.types[point["type"]] is None:
                     raise ValueError("Тип точки удалён")
                 if type(number) is not int or not 1 <= number <= self.MAX_POINT_ID or number in point_ids:
@@ -309,8 +302,6 @@ class MapSetProject:
             raise ValueError("закончились ID стартовых точек")
         tab = self.tab(tab_id)
         checked = validate_point(point, tab.project.width, tab.project.height)
-        if "radius_m" in checked and not tab.width_m:
-            raise ValueError("Для зоны необходим масштаб карты")
         if self.types[checked["type"]] is None:
             raise ValueError("Тип точки удалён")
         tab.project.add(point)
@@ -325,7 +316,7 @@ class MapSetProject:
     def snapshot(self):
         self.validate()
         out = object.__new__(MapSetProject)
-        out.tabs = [MapTab(t.id, t.name, t.project.snapshot(), t.point_ids, t.preview, t.anchors, t.width_m) for t in self.tabs]
+        out.tabs = [MapTab(t.id, t.name, t.project.snapshot(), t.point_ids, t.preview, t.anchors) for t in self.tabs]
         out.types = self.types.copy()
         out.used_tab_ids = set(self.used_tab_ids)
         out.next_point_id = self.next_point_id
@@ -343,10 +334,6 @@ class MapSetProject:
                "used_tab_ids": sorted(self.used_tab_ids), "tabs": tab_data}
         if self.types != poi_pack.TYPES:
             raw.update(format=4, types=self.types)
-        if any(tab.width_m for tab in self.tabs):
-            raw.update(format=5, types=self.types)
-            for item, tab in zip(tab_data, self.tabs):
-                item["width_m"] = tab.width_m
         body = json.dumps(raw, ensure_ascii=False).encode("utf-8")
         if len(body) > MAX_PROJECT_BYTES:
             raise ValueError("проект слишком большой")
@@ -378,7 +365,7 @@ class MapSetProject:
                         zf.getinfo("project.json").file_size > MAX_PROJECT_BYTES):
                     raise ValueError("неверный состав или размер проекта")
                 raw = json.loads(zf.read("project.json").decode("utf-8"))
-                if not isinstance(raw, dict) or type(raw.get("format")) is not int or raw["format"] not in (2, cls.FORMAT, 4, 5):
+                if not isinstance(raw, dict) or type(raw.get("format")) is not int or raw["format"] not in (2, cls.FORMAT, 4):
                     raise ValueError("неизвестная версия проекта")
 
                 # Horizon's legacy format 2 uses map<ID>.jpg and does not
@@ -430,7 +417,7 @@ class MapSetProject:
 
                 # Hermes v2/v3: maps/<id>.jpg, stable point IDs and used IDs.
                 required = {"format", "panel", "next_point_id", "used_tab_ids", "tabs"}
-                if raw["format"] in (4, 5):
+                if raw["format"] == 4:
                     required.add("types")
                 if (set(raw) != required or not isinstance(raw["tabs"], list) or
                         not 1 <= len(raw["tabs"]) <= data_update.MAX_TABS or
@@ -449,8 +436,7 @@ class MapSetProject:
                 for item in raw["tabs"]:
                     old_keys = {"id", "name", "preview", "points"}
                     new_keys = old_keys | {"anchors"}
-                    allowed = (new_keys | {"width_m"},) if raw["format"] == 5 else (old_keys, new_keys)
-                    if (not isinstance(item, dict) or set(item) not in allowed or
+                    if (not isinstance(item, dict) or set(item) not in (old_keys, new_keys) or
                             type(item["id"]) is not int or not 0 <= item["id"] <= 255 or
                             not isinstance(item["points"], list) or len(item["points"]) > poi_pack.MAX_POINTS):
                         raise ValueError("неверная вкладка проекта Hermes")
@@ -467,7 +453,7 @@ class MapSetProject:
                     page = MapProject(zf.read(image_name), points)
                     tab_anchors = validate_anchors(item.get("anchors", []), page.width, page.height)
                     out.tabs.append(MapTab(item["id"], item["name"], page, ids,
-                                           item["preview"], tab_anchors, item.get("width_m", 0)))
+                                           item["preview"], tab_anchors))
                 if set(names) != expected:
                     raise ValueError("лишние файлы в проекте")
                 return out.validate()
@@ -495,8 +481,6 @@ def prepare_package(project, offset, size, label, out):
         raise ValueError("сначала открой карту")
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    if any("radius_m" in point for point in project.points):
-        raise ValueError("Для зон необходим проект с масштабом карты")
     (out / "map.jpg").write_bytes(project.image)
     poi_pack.convert_map(str(out / "map.jpg"), str(out / "map.rgb565"), str(out / "map_preview.rgb565"))
     width, height = project.width, project.height
@@ -536,14 +520,13 @@ def _prepare_map_set(project, offset, size, label, out):
                 names.add(preview)
             for number, point in zip(tab.point_ids, tab.project.points):
                 rows.append({"id": f"B{number:03d}", "tab": tab.id, "type": point["type"],
-                             "name": point["name"], "radius_m": point.get("radius_m", 0),
+                             "name": point["name"],
                              "x": poi_pack.to_promille(point["x"], tab.project.width - 1),
                              "y": poi_pack.to_promille(point["y"], tab.project.height - 1),
                              "sender": point["sender"], "comment": point["comment"]})
     metadata = "".join(f"{tab.id}|{tab.name}\n" for tab in tabs)
     if project.types != poi_pack.TYPES:
         metadata += "".join(f"T1:{i}|{name or ''}\n" for i, name in enumerate(project.types))
-    metadata += "".join(f"S1:{tab.id}|{tab.width_m}\n" for tab in tabs if tab.width_m)
     (out / "tabs.csv").write_text(metadata, encoding="utf-8")
     poi_pack.write_csv(rows, str(out / "pois.csv"))
     files = {}

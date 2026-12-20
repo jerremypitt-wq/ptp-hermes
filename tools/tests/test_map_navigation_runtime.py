@@ -55,7 +55,7 @@ struct GmMapUi {
     uint32_t pulseStartedMs = 0;
     int formX = 0, formY = 0;
     bool formDraft = false;
-    lv_obj_t *formRadius = nullptr, *formName = nullptr, *formComment = nullptr, *formType = nullptr;
+    lv_obj_t *formName = nullptr, *formComment = nullptr, *formType = nullptr;
     uint8_t formTypeIds[HZ_POI_COUNT] = {0, 1, 2, 3, 4};
     lv_obj_t *formVis = nullptr, *formDest = nullptr;
 };
@@ -148,15 +148,9 @@ int main() {
     ui.storage.tab = 3; ui.storage.formX = 120; ui.storage.formY = 220;
     // 99-1 was deleted, so advance the fake allocator to avoid reusing it.
     view.seq = 1;
-    lv_obj_t radius;
-    ui.storage.formRadius = &radius;
-    radius.text = "65536";
-    ui.mapSaveForm();
-    assert(view.seq == 1 && !view.map.find("99-2"));
-    radius.text = "200";
     ui.mapSaveForm();
     const GmPoi *local = view.map.find("99-2");
-    assert(local && local->radiusM == 200 && local->tab == 3 && !local->shared && local->type == 2);
+    assert(local && local->tab == 3 && !local->shared && local->type == 2);
     assert(view.broadcasts == 0 && view.direct == 0);
     name.text = "Shared"; vis.choice = 2; ui.mapPickPeer = 55;
     ui.storage.formTypeIds[2] = 4; // Two inactive codes before the selected option.

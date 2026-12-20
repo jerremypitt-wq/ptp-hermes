@@ -291,7 +291,7 @@ void HorizonUI::rebuildChatList(void)
     } else {
         for (auto &m : c.messages)
             appendChatBubble(m.from, m.text.c_str(), m.time, m.outgoing, m.sendStatus == kHzSendFailed,
-                             true, m.sendStatus == kHzSendUnknown, m.sendStatus == kHzWalletNotice); // раскладка один раз в конце, а не O(n^2)
+                             true, m.sendStatus == kHzSendUnknown); // раскладка один раз в конце, а не O(n^2)
         // в конец
         uint32_t n = lv_obj_get_child_count(chatList);
         if (n > 0) {
@@ -306,7 +306,7 @@ void HorizonUI::rebuildChatList(void)
 }
 
 void HorizonUI::appendChatBubble(uint32_t from, const char *text, uint32_t time, bool outgoing, bool failed,
-                                bool deferLayout, bool unknown, bool walletNotice)
+                                bool deferLayout, bool unknown)
 {
     if (current != Screen::CHAT || !chatList || !lv_obj_is_valid(chatList))
         return;
@@ -354,9 +354,7 @@ void HorizonUI::appendChatBubble(uint32_t from, const char *text, uint32_t time,
     char tm[8];
     fmtTime(time, tm, sizeof(tm));
     lv_obj_t *meta = lv_label_create(b);
-    if (walletNotice) {
-        lv_label_set_text_fmt(meta, "Кошелёк · %s", tm);
-    } else if (outgoing) {
+    if (outgoing) {
         if (failed)
             lv_label_set_text_fmt(meta, "Вы · %s · не доставлено", tm);
         else if (unknown)

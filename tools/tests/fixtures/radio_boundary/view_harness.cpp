@@ -1,6 +1,5 @@
 // Тестовый каркас для реальных методов HorizonView.cpp, вставляемых скриптом.
 #include "horizon/HzWalletPresence.h"
-#include "horizon/HzWalletDecimal.h"
 #include "horizon/HzWalletKeyExchange.h"
 #include "horizon/IHzRadioTx.h"
 #include "horizon/HorizonMeshtasticRx.h"
@@ -18,8 +17,7 @@
 constexpr int c_max_channels = 8;
 constexpr uint32_t kTimeSyncMinEpoch = 1704067200;
 constexpr uint32_t kTimeSyncMaxEpoch = 2082758400;
-constexpr uint8_t kHzSendOk = 0, kHzSendPending = 1, kHzSendFailed = 2, kHzWalletNotice = 0x40;
-const char *gmTr(const char *text) { return text; }
+constexpr uint8_t kHzSendOk = 0, kHzSendPending = 1, kHzSendFailed = 2;
 uint32_t millis() { return 12345; }
 
 struct Event {
@@ -72,12 +70,10 @@ struct FakeStore {
     uint8_t channel = 0, status = 0;
     std::string text;
     int added = 0, failed = 0;
-    bool unread = false;
-    bool messageSaveFailed() const { return false; }
-    void addMessage(uint32_t f, uint32_t t, uint8_t ch, uint32_t, const char *s, bool countUnread, uint8_t state,
+    void addMessage(uint32_t f, uint32_t t, uint8_t ch, uint32_t, const char *s, bool, uint8_t state,
                     uint32_t req = 0)
     {
-        ++added; unread = countUnread; from = f; to = t; channel = ch; status = state; tracked = req; text = s;
+        ++added; from = f; to = t; channel = ch; status = state; tracked = req; text = s;
     }
     int confirmed=0, expired=0;
     bool markTextDelivered(uint32_t, bool ok) { if(ok) ++confirmed; else ++failed; return true; }
@@ -91,7 +87,6 @@ struct HorizonUI {
 };
 struct HorizonConfig {
     uint8_t generalCh = 5;
-    const char *currencyFor(uint64_t) const { return "КР"; }
     bool walletEnabled = false;
     bool walletAcceptPayments = true;
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
@@ -141,7 +136,6 @@ class HorizonView : public IHzRadioRx
     void sendDirectMessage(uint32_t, const char *);
     void handleTextDelivery(uint32_t, uint32_t, const meshtastic_Routing &);
     void expirePendingTexts(uint32_t);
-    void postWalletNotice(const HzWallet::WirePacket &, uint64_t, uint64_t, uint8_t, uint32_t);
 };
 
 // @ACTUAL_METHODS@
@@ -153,26 +147,6 @@ int main()
     HorizonView view;
     view.radioTx = &radio;
     view.ui = &ui;
-    {
-        HorizonView client;
-        client.radioTx=&radio;
-        HzWallet::WirePacket tx{};
-        tx.type=HzWallet::Message::Commit; tx.sender=42; tx.receiver=7; tx.amount=200;
-        client.postWalletNotice(tx, 30, 230, 0, 100);
-        assert(client.store.added==1 && client.store.from==42 && client.store.to==7);
-        assert(client.store.status==kHzWalletNotice && client.store.unread && client.store.text=="Получено 200 КР");
-        client.postWalletNotice(tx, 230, 230, 0, 101); // duplicate
-        client.postWalletNotice(tx, 230, 30, 0, 102);  // wrong direction
-        tx.type=HzWallet::Message::Ready;
-        client.postWalletNotice(tx, 230, 30, 0, 103);
-        tx.type=HzWallet::Message::Receipt;
-        client.postWalletNotice(tx, 230, 29, 0, 104);
-        assert(client.store.added==1);
-        client.postWalletNotice(tx, 230, 30, 0, 105);
-        assert(client.store.added==2 && client.store.from==7 && client.store.to==42);
-        assert(!client.store.unread && client.store.text=="Переведено 200 КР");
-        assert(client.msgsDirty && radio.events.empty());
-    }
     view.loading = true;
     assert(!view.clearTransportHistory() && !radio.clearCalls);
     view.loading = false;

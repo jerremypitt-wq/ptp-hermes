@@ -376,12 +376,6 @@ constexpr char kReadTmp[] = "/horizon.idx.tmp";
 // V1 extends only the status of newly received messages. Old records have
 // no unread evidence. A legacy reader treats this status as unknown.
 constexpr uint8_t kIncomingUnread = 0x80;
-constexpr uint8_t kWalletUnread = kIncomingUnread | kHzWalletNotice;
-bool unreadTag(uint8_t value) { return value == kIncomingUnread || value == kWalletUnread; }
-uint8_t withoutUnread(uint8_t value)
-{
-    return value == kWalletUnread ? kHzWalletNotice : value == kIncomingUnread ? kHzSendOk : value;
-}
 
 uint32_t readCrc(const uint8_t *p, size_t n)
 {
@@ -514,7 +508,7 @@ bool HorizonStore::applyDelivery(uint8_t *record, size_t size, size_t pos, uint3
     for (size_t i = 0; i < cursorCount; ++i) {
         const auto &entry = cursors[i];
         if (entry.kind < 2 || entry.end != pos + 1) continue;
-        if (unreadTag(record[16]) || record[16] == kHzWalletNotice || identityCrc(record, size) != entry.key)
+        if (record[16] == kIncomingUnread || identityCrc(record, size) != entry.key)
             return false;
         record[16] = entry.kind == 2 ? kHzSendOk : kHzSendFailed;
         seen |= uint32_t(1) << i;
@@ -564,7 +558,7 @@ bool HorizonStore::saveMessage(HorizonMessage &m, bool unread)
         messageSaveFailure = true;
         return false;
     }
-    if (unread) record[16] = m.sendStatus == kHzWalletNotice ? kWalletUnread : kIncomingUnread;
+    if (unread) record[16] = kIncomingUnread;
     // Append mode would silently recreate a missing archive.
     if (archiveBytes != (size_t)-1 && archiveBytes && !msgFs.exists(kMsgPath))
         return checkArchiveSize(0);
@@ -678,7 +672,7 @@ void HorizonStore::scanArchive(HzArchivePage &page, size_t budget) const
         auto &row = rows[at];
         row.time = getU32(record + 12);
         row.outgoing = from == myNode;
-        if (!row.outgoing && unreadTag(record[16]) &&
+        if (!row.outgoing && record[16] == kIncomingUnread &&
             !isRead(from, to, record[11], position - 1))
             ++row.unread;
         if (page.peer)
@@ -747,11 +741,11 @@ bool HorizonStore::loadHistory(bool onlyPeer, uint32_t peer)
             messageSaveFailure = messageWritesBlocked = true;
             record[16] = kHzSendUnknown;
         }
-        const bool unread = unreadTag(record[16]) && from != myNode &&
+        const bool unread = record[16] == kIncomingUnread && from != myNode &&
                             !isRead(from, to, record[11], position);
         if (onlyPeer && unread) ++peerUnread;
-        uint8_t status = withoutUnread(record[16]);
-        if ((status > kHzSendUnknown && status != kHzWalletNotice) || status == kHzSendPending)
+        uint8_t status = record[16] == kIncomingUnread ? kHzSendOk : record[16];
+        if (status > kHzSendUnknown || status == kHzSendPending)
             status = kHzSendUnknown;
         char text[kMsgTextMax + 1];
         const size_t length = size - 17;
@@ -889,9 +883,9 @@ bool HorizonStore::rewriteArchive(HistoryFilter filter, uint32_t key)
                 source.close();
                 return false;
             }
-            const bool tagged = unreadTag(record[16]);
+            const bool tagged = record[16] == kIncomingUnread;
             if (tagged && isRead(getU32(record + 3), getU32(record + 7), record[11], position))
-                record[16] = withoutUnread(record[16]);
+                record[16] = kHzSendOk;
             const bool retain = keep(getU32(record + 3), getU32(record + 7), record[11]);
             if (current != cached.end() && current->message->archiveOffset == position) {
                 auto entry = current++;

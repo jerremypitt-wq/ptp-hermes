@@ -49,7 +49,7 @@ bool parseU(const char *s, uint32_t &out)
 }
 
 // mode: 0 - запечённые (7/8 полей), 1 - свои (9/10/11/12),
-// 2 - принятые (8/9). После ID вкладки для зон пишется R1:<радиус в метрах>.
+// 2 - принятые (8/9). Последнее поле нового формата — ID вкладки.
 bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
 {
     File f = mapFs.open(path, "r");
@@ -65,16 +65,8 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
         }
         if (!line[0])
             continue;
-        char *fld[13] = {nullptr};
-        size_t nf = splitFields(line, fld, want + 1);
-        uint32_t radius = 0;
-        if (nf == want + 1) {
-            if (strncmp(fld[want], "R1:", 3) || !parseU(fld[want] + 3, radius) || !radius || radius > 65535) {
-                ++bad;
-                continue;
-            }
-            --nf;
-        }
+        char *fld[12] = {nullptr};
+        size_t nf = splitFields(line, fld, want);
         if (mode == 1 ? (nf < 9 || nf > 12) : (nf != want && nf != want - 1)) {
             bad++;
             continue;
@@ -106,7 +98,6 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
         }
         GmPoi p;
         p.tab = (uint8_t)tab;
-        p.radiusM = (uint16_t)radius;
         strcpy(p.id, fld[0]); // gmPoiIdOk гарантирует ≤27
         p.type = (uint8_t)type;
         p.name = fld[2];
@@ -144,10 +135,8 @@ void saveCsv(const char *path, const std::vector<GmPoi> &v, int mode)
             f.printf("|%u", p.ch);
         // Нулевой этаж сохраняем в прежнем формате: его прочитает и старая
         // прошивка. Для ненулевого добавляем постоянный ID последним полем.
-        if (p.tab != 0 || p.radiusM)
+        if (p.tab != 0)
             f.printf("|%u", (unsigned)p.tab);
-        if (p.radiusM)
-            f.printf("|R1:%u", (unsigned)p.radiusM);
         f.printf("\n");
     }
     f.close();
@@ -189,18 +178,6 @@ void GmMapStore::loadAll(void)
         while (tf.available()) {
             if (!HorizonFileParsing::readLine(tf, line))
                 continue;
-            if (strncmp(line, "S1:", 3) == 0) {
-                char *sep = strchr(line + 3, '|');
-                if (!sep)
-                    continue;
-                *sep = '\0';
-                uint32_t id = 0, width = 0;
-                if (parseU(line + 3, id) && id <= 255 && parseU(sep + 1, width) && width && width <= 1000000)
-                    for (auto &tab : tabs_)
-                        if (tab.id == id && !tab.widthM)
-                            tab.widthM = width;
-                continue;
-            }
             if (strncmp(line, "T1:", 3) == 0) {
                 if (nextType >= HZ_POI_COUNT || line[3] != '0' + int(nextType) ||
                     line[4] != '|' || strlen(line + 5) > 48) {

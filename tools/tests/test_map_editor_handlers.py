@@ -149,24 +149,11 @@ class EditorHandlers(unittest.TestCase):
         self.e.sender = Var("A")
         self.e.x = Var("1")
         self.e.y = Var("2")
-        self.e.radius_m = Var("0")
         self.e.type_name = Var(data.poi_pack.TYPES[0])
         self.e.comment = Var("")
         self.assertTrue(editor.MapEditor._form_changed(self.e))
         self.e.name.set("First")
         self.assertFalse(editor.MapEditor._form_changed(self.e))
-        self.e.radius_m.set("50")
-        self.assertTrue(editor.MapEditor._form_changed(self.e))
-        with self.assertRaisesRegex(ValueError, "Масштаб"):
-            editor.MapEditor._form_point(self.e)
-        self.e._draw_points = Mock()
-        tk.simpledialog.askinteger.return_value = 1000
-        editor.MapEditor._set_width(self.e)
-        self.assertEqual(self.e.map_set.tab(0).width_m, 1000)
-        self.assertEqual(self.e.map_set.tab(3).width_m, 0)
-        self.assertEqual(editor.MapEditor._form_point(self.e)["radius_m"], 50)
-        self.e.radius_m.set("0")
-        self.assertNotIn("radius_m", editor.MapEditor._form_point(self.e))
 
 
 if __name__ == "__main__":

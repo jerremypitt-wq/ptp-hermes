@@ -66,34 +66,17 @@ def parse_types(data):
     return validate_types([row[5:] or None for row in rows])
 
 
-def parse_scales(data):
-    widths = {}
-    for row in data.decode("utf-8").splitlines():
-        if not row.startswith("S1:"):
-            continue
-        match = re.fullmatch(r"S1:(0|[1-9][0-9]{0,2})[|]([1-9][0-9]{0,6})", row)
-        if not match or int(match[1]) in widths or int(match[1]) > 255 or int(match[2]) > 1000000:
-            raise ValueError("Некорректный или повторный масштаб вкладки")
-        widths[int(match[1])] = int(match[2])
-    return widths
-
-
 def parse_tabs(data):
     """До четырёх вкладок с обязательным ID 0 и необязательный справочник T1."""
-    if len(data) > MAX_TABS * 116 + 5 * 54:
+    if len(data) > MAX_TABS * 96 + 5 * 54:
         raise ValueError("tabs.csv слишком велик")
     try:
         lines = data.decode("utf-8").splitlines()
     except UnicodeError as e:
         raise ValueError(f"не прочитать tabs.csv: {e}") from e
     parse_types(data)
-    parse_scales(data)
     tabs = {}
     for line in lines:
-        if line.startswith("S1:"):
-            if line[3:].split("|")[0] not in {str(tab) for tab in tabs}:
-                raise ValueError("Масштаб без вкладки")
-            continue
         if line.startswith("T1:"):
             continue
         parts = line.split("|")
@@ -113,7 +96,7 @@ def read_tabs(path):
     return parse_tabs(Path(path).read_bytes())
 
 
-def parse_points(data, tab_ids, scales=None):
+def parse_points(data, tab_ids):
     """Проверить запечённые точки и вернуть использованные ID вкладок."""
     if len(data) > MAX_POINTS * 1024:
         raise ValueError("pois.csv слишком велик")
@@ -126,7 +109,7 @@ def parse_points(data, tab_ids, scales=None):
     ids, point_tabs = set(), set()
     for line in lines:
         f = line.split("|")
-        if len(f) not in (7, 8, 9):
+        if len(f) not in (7, 8):
             raise ValueError("неверный формат стартовых точек")
         ident = f[0]
         match = re.fullmatch(r"B([0-9]{3,7})", ident)
@@ -136,13 +119,10 @@ def parse_points(data, tab_ids, scales=None):
                 len(line.encode("utf-8")) > 1023):
             raise ValueError("неверная или повторная стартовая точка")
         tab = 0
-        if len(f) >= 8:
+        if len(f) == 8:
             if not _ascii_uint(f[7], 255):
                 raise ValueError("неверный ID вкладки точки")
             tab = int(f[7])
-        if len(f) == 9 and (not re.fullmatch(r"R1:[1-9][0-9]{0,4}", f[8]) or
-                            int(f[8][3:]) > 65535 or not scales or not scales.get(tab)):
-            raise ValueError("Некорректный радиус или не задан масштаб карты")
         if tab not in tab_ids:
             raise ValueError("стартовая точка ссылается на отсутствующую вкладку")
         ids.add(ident)
@@ -199,8 +179,7 @@ def validate_manifest(m, pkgdir):
     if set(files) != allowed:
         raise ValueError("лишний файл или карта без соответствующей вкладки")
     points_path = Path(pkgdir) / "pois.csv"
-    scales = parse_scales((Path(pkgdir) / "tabs.csv").read_bytes()) if "tabs.csv" in files else {}
-    parse_points(points_path.read_bytes(), tabs, scales)
+    read_points(points_path, tabs)
     if "tabs.csv" in files:
         names = parse_types((Path(pkgdir) / "tabs.csv").read_bytes())
         if names and any(names[int(row.split("|")[1])] is None
@@ -338,13 +317,10 @@ def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
         if len(selected) == 1 and ("tabs.csv" in payload or "points" in selected):
             try:
                 with fs.open("/gmmap/tabs.csv", "rb") as installed:
-                    old_metadata = installed.read()
+                    previous_types = parse_types(installed.read())
             except FileNotFoundError:
-                old_metadata = b""
-            new_metadata = payload.get("tabs.csv", b"")
-            if parse_scales(old_metadata) != parse_scales(new_metadata):
-                raise ValueError("Масштаб отличается. Загрузи карты и точки вместе")
-            if parse_types(old_metadata) != parse_types(new_metadata):
+                previous_types = None
+            if previous_types != parse_types(payload.get("tabs.csv", b"")):
                 raise ValueError("Справочник отличается. Загрузи карты и точки вместе")
         # Only known tabs can be removed, and only during a complete project update.
         if selected == {"map", "points"} and "tabs.csv" in payload:
@@ -370,12 +346,12 @@ def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
                 raise ValueError("не прочитать существующие стартовые точки; запись запрещена") from e
             for line in old_points.splitlines():
                 fields = line.split("|")
-                if len(fields) >= 8 and fields[7] != "0":
+                if len(fields) == 8 and fields[7] != "0":
                     raise ValueError("однокарточный пакет стёр бы точки других вкладок; используй многокарточный пакет")
         # У многокарточного пакета отдельная загрузка точек допустима лишь на
         # те же карты: одного совпадения числового ID недостаточно.
         if "tabs.csv" in payload and selected == {"points"}:
-            point_tabs = parse_points(payload["pois.csv"], tabs, parse_scales(payload["tabs.csv"]))
+            point_tabs = parse_points(payload["pois.csv"], tabs)
             try:
                 with fs.open("/gmmap/tabs.csv", "rb") as f:
                     installed_tabs = parse_tabs(f.read())

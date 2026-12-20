@@ -94,14 +94,11 @@ constexpr uint32_t kTimeSyncMaxEpoch = 2082758400; // 2036-01-01 UTC
 // который ПТП перехватывают и не показывают.
 // GM:POI:<id>|<total>|<idx>|<type>|<name>|<x>|<y>|<sender>|<chunk>
 // GM:POI2:<id>|<total>|<idx>|<type>|<name>|<x>|<y>|<sender>|<tab>|<chunk>
-// GM:POI3:<id>|<total>|<idx>|<type>|<name>|<x>|<y>|<sender>|<tab>|<radius_m>|<chunk>
 // GM:POID:<id>|<node>|<rank>
 constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
 constexpr const char *kPoi2Prefix = "GM:POI2:";
 constexpr size_t kPoi2PrefixLen = sizeof("GM:POI2:") - 1;
-constexpr const char *kPoi3Prefix = "GM:POI3:";
-constexpr size_t kPoi3PrefixLen = sizeof("GM:POI3:") - 1;
 constexpr const char *kPoiDelPrefix = "GM:POID:";
 constexpr size_t kPoiDelPrefixLen = sizeof("GM:POID:") - 1;
 constexpr size_t kPoiChunkMax = 96; // байт комментария в части (бюджет части - 220)
@@ -756,8 +753,7 @@ void HorizonView::onRadioText(HzRxText &message)
         handlePoiDelete(from, to, ch, msg, !restore);
         return;
     }
-    if (!strncmp(msg, kPoiPrefix, kPoiPrefixLen) || !strncmp(msg, kPoi2Prefix, kPoi2PrefixLen) ||
-        !strncmp(msg, kPoi3Prefix, kPoi3PrefixLen)) {
+    if (!strncmp(msg, kPoiPrefix, kPoiPrefixLen) || !strncmp(msg, kPoi2Prefix, kPoi2PrefixLen)) {
         // Точка карты: собрать, в историю/тосты не идёт (тост - только по факту).
         handlePoiBeacon(from, to, ch, msg, !restore);
         return;
@@ -1400,28 +1396,6 @@ bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
     return handleWalletPayload(payload);
 }
 
-void HorizonView::postWalletNotice(const HzWallet::WirePacket &packet, uint64_t before, uint64_t after,
-                                   uint8_t channel, uint32_t now)
-{
-    if (before == after || packet.receiver != ownNode || !packet.sender ||
-        packet.sender == ownNode || packet.sender == UINT32_MAX) return;
-    const bool received = after > before;
-    if (packet.type != (received ? HzWallet::Message::Commit : HzWallet::Message::Receipt) ||
-        (received ? after - before : before - after) != packet.amount) return;
-    char amount[21], text[128];
-    const char *format = gmTr(received ? "Получено %s %s" : "Переведено %s %s");
-    const int length = snprintf(text, sizeof(text), format, HzWallet::decimalText(packet.amount, amount),
-                                HorizonConfig::instance().currencyFor(packet.amount));
-    if (length <= 0 || static_cast<size_t>(length) >= sizeof(text)) return;
-    // Only locally confirmed postings get this label. No text packet, PIN,
-    // comment or transaction identifier is sent or copied into the chat.
-    store.addMessage(received ? packet.sender : ownNode, received ? ownNode : packet.sender,
-                     channel, now, text, received, kHzWalletNotice);
-    msgsDirty = true;
-    if (ui) ui->toast("%s", text);
-    if (store.messageSaveFailed()) ILOG_WARN("HZWP chat archive write unavailable");
-}
-
 bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
 {
     HzWallet::WirePacket packet{};
@@ -1473,6 +1447,13 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
     const HzWallet::ProtocolResult result =
         HzWallet::runtime().protocol().receive(packet, payload.from, ownNode, reply,
                                                walletConfig.walletAcceptPayments, completedAt);
+    if (ui && walletConfig.walletNotifications && result == HzWallet::ProtocolResult::Handled &&
+        ledger.state().balance != previousBalance) {
+        const bool received = ledger.state().balance > previousBalance;
+        char amount[21];
+        ui->toast(received ? "Получено %s %s" : "Переведено %s %s",
+                  HzWallet::decimalText(packet.amount, amount), walletConfig.currencyFor(packet.amount));
+    }
     ILOG_INFO("HZWP ledger t=%u tag=%08x result=%u reply=%u", (unsigned)millis(), walletTrace(packet.id),
               (unsigned)result, (unsigned)reply.send);
     ILOG_INFO("HZLEDGER t=%u tag=%08x type=%u ms=%u change=%s", (unsigned)millis(), walletTrace(packet.id),
@@ -1484,10 +1465,6 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
         if (!queueWalletPacket(reply.packet, channel))
             ILOG_WARN("Horizon wallet: response not queued");
     }
-    // Schedule the protocol response before any chat archive I/O. A duplicate
-    // receipt may need an ACK but must never produce another chat record.
-    if (walletConfig.walletNotifications && result == HzWallet::ProtocolResult::Handled)
-        postWalletNotice(packet, previousBalance, ledger.state().balance, walletConfig.generalCh, now);
     return true; // valid PKI wallet packet consumed even when a response cannot be queued
 }
 
@@ -1673,16 +1650,14 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to)
         gmUtf8Len(p.comment.c_str()) > GmMapStore::kMaxCommentChars ||
         badField(p.name) || badField(p.sender) || badField(p.comment))
         return false;
-    // Only zones need POI3. Keep POI and POI2 byte-compatible for ordinary points.
-    const char *prefix = p.radiusM ? kPoi3Prefix : (p.tab ? kPoi2Prefix : kPoiPrefix);
-    char extension[16] = {};
-    if (p.radiusM)
-        snprintf(extension, sizeof(extension), "%u|%u|", (unsigned)p.tab, (unsigned)p.radiusM);
-    else if (p.tab)
-        snprintf(extension, sizeof(extension), "%u|", (unsigned)p.tab);
+    // Нулевой этаж отправляем старым форматом. Для остальных POI2 содержит
+    // постоянный ID после отправителя. Запас минимум 4 байта под UTF-8.
+    const char *prefix = p.tab ? kPoi2Prefix : kPoiPrefix;
     char head[256];
-    int headLen = snprintf(head, sizeof(head), "%s%s|1|1|%u|%s|%u|%u|%s|%s", prefix, p.id,
-                           p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), extension);
+    int headLen = p.tab ? snprintf(head, sizeof(head), "%s%s|1|1|%u|%s|%u|%u|%s|%u|", prefix, p.id,
+                                  p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), (unsigned)p.tab)
+                        : snprintf(head, sizeof(head), "%s%s|1|1|%u|%s|%u|%u|%s|", prefix, p.id,
+                                   p.type, p.name.c_str(), p.x, p.y, p.sender.c_str());
     if (headLen < 0 || headLen > 216)
         return false;
     size_t chunkMax = (size_t)(220 - headLen);
@@ -1717,8 +1692,12 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to)
         memcpy(chunk, cm + start, cl);
         chunk[cl] = '\0';
         char buf[256];
-        snprintf(buf, sizeof(buf), "%s%s|%u|%u|%u|%s|%u|%u|%s|%s%s", prefix, p.id, total, i + 1,
-                 p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), extension, chunk);
+        if (p.tab)
+            snprintf(buf, sizeof(buf), "%s%s|%u|%u|%u|%s|%u|%u|%s|%u|%s", prefix, p.id, total, i + 1,
+                     p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), (unsigned)p.tab, chunk);
+        else
+            snprintf(buf, sizeof(buf), "%s%s|%u|%u|%u|%s|%u|%u|%s|%s", prefix, p.id, total, i + 1,
+                     p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), chunk);
         if (to == 0xFFFFFFFFu) {
             if (sendChannelRaw(ch, buf) == HzTxResult::Rejected)
                 return false; // предыдущие части уже могли попасть в очередь
@@ -1832,10 +1811,9 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         (to != 0xFFFFFFFFu && (!ownNode || to != ownNode)))
         return;
     const bool v2 = !strncmp(msg, kPoi2Prefix, kPoi2PrefixLen);
-    const bool v3 = !strncmp(msg, kPoi3Prefix, kPoi3PrefixLen);
-    if (!v3 && !v2 && strncmp(msg, kPoiPrefix, kPoiPrefixLen))
+    if (!v2 && strncmp(msg, kPoiPrefix, kPoiPrefixLen))
         return;
-    const char *p = msg + (v3 ? kPoi3PrefixLen : (v2 ? kPoi2PrefixLen : kPoiPrefixLen));
+    const char *p = msg + (v2 ? kPoi2PrefixLen : kPoiPrefixLen);
     const char *sep = strchr(p, '|');
     if (!sep || sep == p || (size_t)(sep - p) > 27)
         return;
@@ -1876,10 +1854,7 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
     if (!s6 || s6 == sender || (size_t)(s6 - sender) > 96)
         return;
     cursor = s6 + 1;
-    uint32_t radius = 0;
-    if ((v2 || v3) && (!number(cursor, tab) || (v2 && tab == 0) || tab > 255))
-        return;
-    if (v3 && (!number(cursor, radius) || !radius || radius > 65535))
+    if (v2 && (!number(cursor, tab) || tab == 0 || tab > 255))
         return;
     const char *chunk = cursor;
     if (total < 1 || total > kPoiTotalMax || idx < 1 || idx > total || type >= HZ_POI_COUNT ||
@@ -1912,7 +1887,6 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         nr.direct = direct;
         nr.head.type = (uint8_t)type;
         nr.head.tab = (uint8_t)tab;
-        nr.head.radiusM = (uint16_t)radius;
         nr.head.name.assign(name, (size_t)(s4 - name));
         nr.head.x = (uint16_t)x;
         nr.head.y = (uint16_t)y;
@@ -1922,7 +1896,6 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         poiRx_.push_back(nr);
         rx = &poiRx_.back();
     } else if (rx->total != total || rx->ch != (ch > 7 ? 0 : ch) || rx->head.tab != tab ||
-               rx->head.radiusM != radius ||
                rx->head.type != type || rx->head.x != x || rx->head.y != y ||
                rx->head.name.size() != (size_t)(s4 - name) || memcmp(rx->head.name.data(), name, s4 - name) ||
                rx->head.sender.size() != (size_t)(s6 - sender) || memcmp(rx->head.sender.data(), sender, s6 - sender)) {

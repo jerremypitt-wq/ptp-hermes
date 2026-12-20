@@ -253,32 +253,7 @@ static void testJournalLimit() {
     assert(retained.clearAll() && retained.saveMessage(test));
 }
 
-static void testLocalPaymentNotice() {
-    PortduinoFS.reset();
-    HorizonStore s;
-    s.setMyNode(1);
-    s.addMessage(2,1,0,50,"credit",true,kHzWalletNotice);
-    s.addMessage(1,2,0,51,"debit",false,kHzWalletNotice);
-    s.addMessage(2,1,0,52,"credit",true); // same text from the peer, never a local notice
-    HorizonStore boot;
-    boot.setMyNode(1); boot.loadMessages();
-    auto &c=boot.dmConvo(2);
-    assert(c.unread==2 && c.messages.size()==3);
-    assert(c.messages[0].sendStatus==kHzWalletNotice && !c.messages[0].outgoing);
-    assert(c.messages[1].sendStatus==kHzWalletNotice && c.messages[1].outgoing);
-    assert(c.messages[2].sendStatus==kHzSendOk);
-    boot.markRead(c);
-    assert(boot.rewriteMessages());
-    HorizonStore again;
-    again.setMyNode(1); again.loadMessages();
-    const auto &dm=again.dmConvo(2);
-    assert(dm.unread==0 && dm.messages.size()==3);
-    assert(dm.messages[0].sendStatus==kHzWalletNotice && dm.messages[1].sendStatus==kHzWalletNotice);
-    assert(dm.messages[2].sendStatus==kHzSendOk);
-}
-
 int main() {
-    testLocalPaymentNotice();
     testJournalLimit();
     testDeliveryJournal();
     testCursorFailures();

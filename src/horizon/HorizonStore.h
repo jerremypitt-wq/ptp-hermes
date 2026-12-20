@@ -19,9 +19,6 @@ constexpr uint8_t kHzSendPending = 1; // личка ждёт ACK
 constexpr uint8_t kHzSendUnknown = 3; // restart/invalid legacy status: no delivery proof
 constexpr uint8_t kHzSendFailed = 2;  // не доставлено (красный пузырь)
 
-// Local-only metadata. Radio text always enters the archive as kHzSendOk.
-constexpr uint8_t kHzWalletNotice = 0x40;
-
 struct HorizonMessage {
     uint32_t from = 0;
     uint32_t to = 0;

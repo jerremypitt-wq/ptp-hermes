@@ -250,6 +250,7 @@ void HorizonView::init(IClientBase *client)
     // Наблюдения за батареей живут в LittleFS между загрузками: без этого
     // «сколько раз заряжали» обнулялось бы при каждом включении.
     batStats.load();
+    if (batStats.persistenceBlocked) ILOG_WARN("HZBAT unreadable history, writes blocked");
     HorizonConfig::instance().loadTime();
     // RTC точнее файла настроек: у него своя батарейка и счёт идёт всё время,
     // пока плата выключена. Если часы валидны - берём их и НЕ помечаем время
@@ -373,12 +374,14 @@ void HorizonView::pollBattery(uint32_t nowMs)
         bool phaseStarted = batStats.observe(HorizonFuel::instance().milliVolts(), exactPct,
                                              HorizonFuel::instance().rateKnown(),
                                              HorizonFuel::instance().percentPerHour(), nowMs);
-        // LittleFS не дёргаем каждые 30 с: переход фазы или раз в 10 минут.
-        if (batStats.dirty && (phaseStarted || nowMs - lastBatterySaveMs >= 600000) &&
-            batStats.save())
+        if (batStats.checkpointDue(nowMs, lastBatterySaveMs, phaseStarted)) {
             lastBatterySaveMs = nowMs;
+            batStats.save(); // keeps dirty on failure and reports HZBAT once
+        }
         return;
     }
+    // Never span a missed MAX17048 reading with a divider/USB estimate.
+    batStats.observe(-1, -1, false, 0, nowMs);
     gmBatteryPoll(vbat, HorizonConfig::instance().vbatScale);
     if (vbat.percent >= 0)
         battery = vbat.percent; // делитель главнее телеметрии радио
@@ -2259,6 +2262,7 @@ void HorizonView::pushOwnerFromDossier(void)
 void HorizonView::rebootNode(void)
 {
 #ifdef HORIZON_PACKET_LINK
+    batStats.save();
     // Радио и экран на одном ESP32. Команда reboot идёт в ТУ ЖЕ очередь,
     // что и sendConfig: сначала ядро применит и сохранит настройки (saveChanges),
     // затем запланирует перезапуск с нулевой задержкой. Прямой ESP.restart()

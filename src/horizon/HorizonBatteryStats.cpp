@@ -2,6 +2,8 @@
 #ifdef HORIZON_UI
 #include "horizon/HorizonBatteryStats.h"
 #include "util/ILog.h"
+#include "horizon/HorizonCheckedTextFile.h"
+#include "horizon/HorizonFileParsing.h"
 #include <stdio.h>
 #if defined(ARCH_PORTDUINO)
 #include "PortduinoFS.h"
@@ -37,55 +39,69 @@ void GmBatteryStats::finishSession(bool incomplete)
 
 void GmBatteryStats::load(void)
 {
+    // Fail closed on a short read. Never replace an unreadable prior session
+    // with the first sample of this boot.
+    *this = GmBatteryStats{};
+    if (!statsFs.exists(kStatsPath)) return;
+    persistenceBlocked = true;
     File f = statsFs.open(kStatsPath, "r");
     if (!f) return;
     char line[320] = {};
-    size_t n = f.readBytesUntil('\n', line, sizeof(line) - 1);
+    const size_t size = f.size();
+    const bool complete = size && size < sizeof(line) &&
+        f.read(reinterpret_cast<uint8_t *>(line), size) == size;
     f.close();
-    line[n] = '\0';
-
-    unsigned long cs=0, ds=0, ct=0, dt=0, soc=0;
-    int lo=0, hi=0;
-    if (sscanf(line, "GMBAT1 %lu %lu %lu %lu %lu %d %d",
-               &cs,&ds,&ct,&dt,&soc,&lo,&hi) == 7) {
-        chargeStarts=cs; dischargeStarts=ds; chargeSeconds=ct; dischargeSeconds=dt;
-        charged256=soc; minMv=lo; maxMv=hi; dirty=false; return;
+    if (!complete || memchr(line, 0, size)) return;
+    size_t n = size;
+    if (line[n-1] == '\n') line[--n] = 0;
+    if (n && line[n-1] == '\r') line[--n] = 0;
+    const bool legacy = !strncmp(line, "GMBAT1 ", 7);
+    if (!legacy && strncmp(line, "GMBAT2 ", 7)) return;
+    // Only the four SOC fields allow the sentinel -1. Bound all numbers
+    // before conversion, including counters on a 64-bit host.
+    uint32_t v[21]{};
+    const char *at = line + 7;
+    const size_t count = legacy ? 7 : 21;
+    for (size_t i=0; i<count; ++i) {
+        const char *end = strchr(at, ' ');
+        if ((end == nullptr) != (i+1 == count)) return;
+        if (!end) end = line+n;
+        const bool pct = i==9 || i==10 || i==16 || i==17;
+        if (pct && end-at==2 && at[0]=='-' && at[1]=='1') v[i]=UINT32_MAX;
+        else if (!HorizonFileParsing::parseUnsigned(at,end,10,v[i]) || (pct && v[i]>100)) return;
+        at = end+1;
     }
-
-    unsigned long sessionsIn=0, sessionSecsIn=0, lastSecsIn=0;
-    int startPctIn=-1, endPctIn=-1, startMvIn=0, sessionMinIn=0, sessionMaxIn=0;
-    int activeIn=0, lastStartIn=-1, lastEndIn=-1, lastMinIn=0, lastMaxIn=0, incompleteIn=0;
-    const int fields=sscanf(line,
-        "GMBAT2 %lu %lu %lu %lu %lu %d %d %lu %lu %d %d %d %d %d %d %lu %d %d %d %d %d",
-        &cs,&ds,&ct,&dt,&soc,&lo,&hi,&sessionsIn,&sessionSecsIn,
-        &startPctIn,&endPctIn,&startMvIn,&sessionMinIn,&sessionMaxIn,&activeIn,
-        &lastSecsIn,&lastStartIn,&lastEndIn,&lastMinIn,&lastMaxIn,&incompleteIn);
-    if(fields!=21 || lo<0 || lo>4500 || hi<lo || hi>4500 ||
-       startPctIn < -1 || startPctIn > 100 || endPctIn < -1 || endPctIn > 100 ||
-       lastStartIn < -1 || lastStartIn > 100 || lastEndIn < -1 || lastEndIn > 100) {
-        ILOG_INFO("Horizon: battery stats damaged, ignored");
-        return;
+    if (v[5]>v[6] || v[6]>4500 || v[11]>4500 || v[12]>v[13] || v[13]>4500 ||
+        v[14]>1 || v[18]>v[19] || v[19]>4500 || v[20]>1 ||
+        (v[14] && (v[9]>100 || v[10]>100 || v[12]<2500 || v[11]<v[12] || v[11]>v[13]))) return;
+    const auto soc = [](uint32_t v) { return v==UINT32_MAX ? -1 : static_cast<int>(v); };
+    chargeStarts=v[0]; dischargeStarts=v[1]; chargeSeconds=v[2]; dischargeSeconds=v[3];
+    charged256=v[4]; minMv=v[5]; maxMv=v[6];
+    if (!legacy) {
+        sessions=v[7]; sessionSeconds=v[8]; sessionStartPct=soc(v[9]); sessionEndPct=soc(v[10]);
+        sessionStartMv=v[11]; sessionMinMv=v[12]; sessionMaxMv=v[13]; sessionActive=v[14];
+        lastSessionSeconds=v[15]; lastSessionStartPct=soc(v[16]); lastSessionEndPct=soc(v[17]);
+        lastSessionMinMv=v[18]; lastSessionMaxMv=v[19]; lastSessionIncomplete=v[20];
     }
-    chargeStarts=cs; dischargeStarts=ds; chargeSeconds=ct; dischargeSeconds=dt;
-    charged256=soc; minMv=lo; maxMv=hi; sessions=sessionsIn;
-    sessionSeconds=sessionSecsIn; sessionStartPct=startPctIn; sessionEndPct=endPctIn;
-    sessionStartMv=startMvIn; sessionMinMv=sessionMinIn; sessionMaxMv=sessionMaxIn;
-    sessionActive=(activeIn!=0); lastSessionSeconds=lastSecsIn;
-    lastSessionStartPct=lastStartIn; lastSessionEndPct=lastEndIn;
-    lastSessionMinMv=lastMinIn; lastSessionMaxMv=lastMaxIn;
-    lastSessionIncomplete=(incompleteIn!=0);
-    dirty=false;
-    // После перезапуска не засчитываем время выключения. Закрываем сохранённую
-    // сессию как неполную; новая начнётся после подтверждённого CRATE-разряда.
-    if(sessionActive) finishSession(true);
+    // Preserve the discharge session. The time base remains invalid until
+    // a new sample, so off-time cannot be added, even after millis() wraps.
+    persistenceBlocked=false;
+}
+
+bool GmBatteryStats::checkpointDue(uint32_t nowMs, uint32_t lastSaveMs, bool transition) const
+{
+    if (!dirty || persistenceBlocked) return false;
+    if (saveFailed) return nowMs - lastSaveMs >= 30000;
+    return transition || (sessionActive && firstInterval && sessionSeconds) ||
+           nowMs - lastSaveMs >= (sessionActive ? 120000u : 600000u);
 }
 
 bool GmBatteryStats::save(void)
 {
     if(!dirty) return true;
-    File f=statsFs.open(kTmpPath,"w");
-    if(!f) return false;
-    size_t n=f.printf(
+    if (persistenceBlocked) return false;
+    HorizonCheckedTextFile::Builder file;
+    file.printf(
         "GMBAT2 %lu %lu %lu %lu %lu %d %d %lu %lu %d %d %d %d %d %d %lu %d %d %d %d %d\n",
         (unsigned long)chargeStarts,(unsigned long)dischargeStarts,
         (unsigned long)chargeSeconds,(unsigned long)dischargeSeconds,
@@ -94,10 +110,13 @@ bool GmBatteryStats::save(void)
         sessionMinMv,sessionMaxMv,sessionActive?1:0,(unsigned long)lastSessionSeconds,
         lastSessionStartPct,lastSessionEndPct,lastSessionMinMv,lastSessionMaxMv,
         lastSessionIncomplete?1:0);
-    f.flush(); f.close();
-    if(n==0 || !statsFs.rename(kTmpPath,kStatsPath)) {
-        statsFs.remove(kTmpPath); return false;
+    if (!file.ok() || !HorizonCheckedTextFile::replace(statsFs, kStatsPath, kTmpPath, file.text())) {
+        if (!saveFailed) ILOG_INFO("HZBAT checkpoint failed");
+        saveFailed=true;
+        return false;
     }
+    saveFailed=false;
+    if (sessionActive && sessionSeconds) firstInterval=false;
     dirty=false; return true;
 }
 
@@ -109,11 +128,6 @@ bool GmBatteryStats::observe(int mv,int pct,bool rateKnown,float ratePerHour,uin
     bool changed=false;
     if(!minMv || mv<minMv){minMv=mv;changed=true;}
     if(mv>maxMv){maxMv=mv;changed=true;}
-    if(sessionActive) {
-        sessionEndPct=pct;
-        if(!sessionMinMv || mv<sessionMinMv) sessionMinMv=mv;
-        if(mv>sessionMaxMv) sessionMaxMv=mv;
-    }
     if(!rateKnown) {
         phase=0; lastValid=false; dirty|=changed; return false;
     }
@@ -124,16 +138,26 @@ bool GmBatteryStats::observe(int mv,int pct,bool rateKnown,float ratePerHour,uin
             if(chargeStarts!=UINT32_MAX) ++chargeStarts;
             if(sessionActive) finishSession(false);
         } else {
-            if(dischargeStarts!=UINT32_MAX) ++dischargeStarts;
             if(!sessionActive) {
+                firstInterval=true;
+                if(dischargeStarts!=UINT32_MAX) ++dischargeStarts;
                 sessionActive=true; sessionSeconds=0; sessionStartPct=pct; sessionEndPct=pct;
                 sessionStartMv=sessionMinMv=sessionMaxMv=mv;
             }
         }
         changed=true;
     }
-    if(lastValid && phase==next && next!=0 && nowMs>lastMs && nowMs-lastMs<=120000) {
-        const uint32_t secs=(nowMs-lastMs)/1000;
+    if (sessionActive && next==-1) {
+        if (sessionEndPct!=pct || mv<sessionMinMv || mv>sessionMaxMv) changed=true;
+        sessionEndPct=pct;
+        if(mv<sessionMinMv) sessionMinMv=mv;
+        if(mv>sessionMaxMv) sessionMaxMv=mv;
+    }
+    if (phase!=next) remainderMs=0;
+    const uint32_t elapsed = nowMs - lastMs;
+    if(lastValid && phase==next && next!=0 && elapsed && elapsed<=120000) {
+        const uint32_t secs=(elapsed+remainderMs)/1000;
+        remainderMs=(elapsed+remainderMs)%1000;
         uint32_t &total=next==1?chargeSeconds:dischargeSeconds;
         total=satAdd(total,secs);
         if(next==-1 && sessionActive) sessionSeconds=satAdd(sessionSeconds,secs);

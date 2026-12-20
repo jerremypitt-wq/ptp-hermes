@@ -2505,6 +2505,7 @@ void HorizonUI::cbSetApplyDisplay(lv_event_t *e)
                 return;
             }
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+            self->view->batteryStats().save();
             delay(300);
             ESP.restart();
 #else
@@ -2586,7 +2587,10 @@ void HorizonUI::refreshVbatInfo(int scale)
                 (unsigned long)bs.sessions, (unsigned long)(bs.dischargeSeconds / 3600),
                 (unsigned long)((bs.dischargeSeconds % 3600) / 60));
         }
-        lv_label_set_text(setVbatInfo, text);
+        if (bs.persistenceBlocked || bs.saveFailed)
+            lv_label_set_text_fmt(setVbatInfo, "%s\n%s", text, gmTr("Статистика батареи не сохранена"));
+        else
+            lv_label_set_text(setVbatInfo, text);
         return;
     }
     int raw = view->batteryRawMv();
@@ -3104,6 +3108,7 @@ void HorizonUI::cbSetReset(lv_event_t *e)
             if (oldOrient != HorizonConfig::instance().orientation) {
                 self->askConfirm("Нужна перезагрузка прибора. Перезагрузить?", "Да", [self]() {
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
+                    self->view->batteryStats().save();
                     delay(300);
                     ESP.restart();
 #endif

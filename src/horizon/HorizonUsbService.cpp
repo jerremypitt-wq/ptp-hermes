@@ -766,6 +766,9 @@ void handleCommand(void)
     }
     if (!strcmp(commandLine, "HZSC/1 BOOT")) {
         // Ответ должен уйти до перезапуска, иначе ПК не успеет закрыть COM-порт.
+#ifdef HORIZON_PACKET_LINK
+        if (serviceView) serviceView->batteryStats().save();
+#endif
         writeLine("HZSC/1 READY\n");
         delay(120);
         // Preserve the other RTC options while requesting ROM download mode.
@@ -811,7 +814,12 @@ void poll(void)
     pollDeviceChannels();
 #endif
     if (profileRestartPending) {
-        if (static_cast<int32_t>(millis() - profileRestartAt) >= 0) esp_restart();
+        if (static_cast<int32_t>(millis() - profileRestartAt) >= 0) {
+#ifdef HORIZON_PACKET_LINK
+            if (serviceView) serviceView->batteryStats().save();
+#endif
+            esp_restart();
+        }
         return;
     }
     while (!profileRestartPending && serviceUsb.available() > 0) {

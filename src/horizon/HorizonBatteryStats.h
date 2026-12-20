@@ -34,6 +34,9 @@ struct GmBatteryStats {
     bool lastSessionIncomplete = false;
 
     bool dirty = false;
+    bool persistenceBlocked = false;
+    bool saveFailed = false;
+    bool checkpointDue(uint32_t nowMs, uint32_t lastSaveMs, bool transition) const;
     void load(void);
     bool save(void);
     bool observe(int mv, int pct, bool rateKnown, float ratePerHour, uint32_t nowMs);
@@ -43,6 +46,8 @@ struct GmBatteryStats {
 
   private:
     uint32_t lastMs = 0;
+    uint16_t remainderMs = 0;
+    bool firstInterval = true;
     int lastPct = 0;
     int phase = 0; // 1 заряд, -1 разряд, 0 покой/нет достоверной фазы
     bool lastValid = false;

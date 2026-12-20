@@ -619,6 +619,7 @@ const Pair kTable[] = {
     {"Последний разряд: %s · %d%% → %d%%%s", "Last discharge: %s · %d%% → %d%%%s"},
     {"Прогноз строится по CRATE и наблюдаемому расходу SOC. Он уточняется по мере работы; расчёт ведётся до 10% заряда. После перезапуска время выключения не прибавляется.", "The estimate uses CRATE and observed SOC consumption. It improves during operation and is calculated down to 10 percent charge. Time while powered off is not added after a restart."},
     {"Прогноз: %s", "Estimate: %s"},
+    {"Статистика батареи не сохранена", "Battery statistics not saved"},
     {"Работа от батареи: %s", "Battery runtime: %s"},
     {"Работа от батареи: ожидание подтверждения разряда", "Battery runtime: waiting for discharge confirmation"},
     {"Сессий: %lu · всего разряд: %lu ч %02lu мин", "Sessions: %lu · total discharge: %lu h %02lu min"},

@@ -540,6 +540,8 @@ class HorizonUI
     static void cbMapTabPick(lv_event_t *e);
     static void cbMapPopup(lv_event_t *e);
     static void cbMapFormSave(lv_event_t *e);
+    static void cbAreaEdit(lv_event_t *e);
+    static void cbAreaTool(lv_event_t *e);
     static void cbMapPeerPick(lv_event_t *e); // строка контакта: выбор получателя
     static void cbMapFilter(lv_event_t *e);
     static void cbMapFilterRow(lv_event_t *e);

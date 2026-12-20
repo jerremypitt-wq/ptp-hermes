@@ -3,6 +3,7 @@
 // ПТК «Горизонт» - точки карты: данные, файлы, лимиты (см. docs/MAP.md).
 #ifdef HORIZON_UI
 
+#include "horizon/HorizonArea.h"
 #include <stdint.h>
 #include <string>
 #include <vector>
@@ -25,6 +26,7 @@ struct GmPoi {
     std::string name;
     uint16_t x = 0;
     uint16_t y = 0;
+    GmArea area;
     std::string sender;
     std::string comment;
     bool shared = true;

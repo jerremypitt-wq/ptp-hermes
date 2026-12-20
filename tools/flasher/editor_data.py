@@ -7,6 +7,7 @@
 Импортируются также старые многокарточные проекты Horizon версии 2.
 Координаты точек хранятся в пикселях исходного JPG и переводятся на ПДА в тысячные доли.
 """
+import copy
 import hashlib
 import io
 import json
@@ -51,14 +52,28 @@ def validate_image(data):
     return size
 
 
+def area_promille(point, width, height):
+    if "vertices" not in point:
+        return []
+    coords = [[poi_pack.to_promille(x, width-1), poi_pack.to_promille(y, height-1)]
+              for x, y in point["vertices"]]
+    try:
+        return data_update.validate_area(coords, 1001, 1001, *coords[0])
+    except ValueError as exc:
+        raise ValueError("На ПДА вершины сливаются или пересекаются. Раздвиньте вершины.") from exc
+
+
 def validate_point(point, width, height):
-    if not isinstance(point, dict) or set(point) != {"x", "y", "type", "name", "sender", "comment"}:
+    if not isinstance(point, dict) or set(point) - {"vertices"} != {"x", "y", "type", "name", "sender", "comment"}:
         raise ValueError("неверный формат точки")
     x, y, typ = point["x"], point["y"], point["type"]
     if any(isinstance(v, bool) or not isinstance(v, int) for v in (x, y, typ)):
         raise ValueError("координаты и тип точки должны быть целыми числами")
     if not (0 <= x < width and 0 <= y < height and 0 <= typ < len(poi_pack.TYPES)):
         raise ValueError("точка выходит за границу карты или тип неизвестен")
+    if "vertices" in point:
+        data_update.validate_area(point["vertices"], width, height, x, y)
+        area_promille(point, width, height)
     for key, limit, optional in (("name", 20, False), ("sender", 40, False), ("comment", 150, True)):
         text = point[key]
         if not isinstance(text, str) or len(text) > limit or (not optional and not text.strip()):
@@ -77,7 +92,7 @@ class MapProject:
         self.image = image
         if points is not None and not isinstance(points, list):
             raise ValueError("неверный список точек")
-        self.points = [validate_point(p, self.width, self.height).copy() for p in (points or [])]
+        self.points = [copy.deepcopy(validate_point(p, self.width, self.height)) for p in (points or [])]
         if len(self.points) > poi_pack.MAX_POINTS:
             raise ValueError("не больше 50 стартовых точек")
 
@@ -109,10 +124,10 @@ class MapProject:
     def add(self, point):
         if len(self.points) >= poi_pack.MAX_POINTS:
             raise ValueError("лимит — 50 стартовых точек")
-        self.points.append(validate_point(point.copy(), self.width, self.height).copy())
+        self.points.append(copy.deepcopy(validate_point(point, self.width, self.height)))
 
     def replace(self, index, point):
-        self.points[index] = validate_point(point.copy(), self.width, self.height).copy()
+        self.points[index] = copy.deepcopy(validate_point(point, self.width, self.height))
 
     def save(self, path):
         """Атомарно сохранить самодостаточный проект (JPG внутри ZIP)."""
@@ -334,6 +349,8 @@ class MapSetProject:
                "used_tab_ids": sorted(self.used_tab_ids), "tabs": tab_data}
         if self.types != poi_pack.TYPES:
             raw.update(format=4, types=self.types)
+        if any("vertices" in p for tab in self.tabs for p in tab.project.points):
+            raw.update(format=6, types=self.types)
         body = json.dumps(raw, ensure_ascii=False).encode("utf-8")
         if len(body) > MAX_PROJECT_BYTES:
             raise ValueError("проект слишком большой")
@@ -365,7 +382,7 @@ class MapSetProject:
                         zf.getinfo("project.json").file_size > MAX_PROJECT_BYTES):
                     raise ValueError("неверный состав или размер проекта")
                 raw = json.loads(zf.read("project.json").decode("utf-8"))
-                if not isinstance(raw, dict) or type(raw.get("format")) is not int or raw["format"] not in (2, cls.FORMAT, 4):
+                if not isinstance(raw, dict) or type(raw.get("format")) is not int or raw["format"] not in (2, cls.FORMAT, 4, 6):
                     raise ValueError("неизвестная версия проекта")
 
                 # Horizon's legacy format 2 uses map<ID>.jpg and does not
@@ -417,7 +434,7 @@ class MapSetProject:
 
                 # Hermes v2/v3: maps/<id>.jpg, stable point IDs and used IDs.
                 required = {"format", "panel", "next_point_id", "used_tab_ids", "tabs"}
-                if raw["format"] == 4:
+                if raw["format"] in (4, 6):
                     required.add("types")
                 if (set(raw) != required or not isinstance(raw["tabs"], list) or
                         not 1 <= len(raw["tabs"]) <= data_update.MAX_TABS or
@@ -487,6 +504,7 @@ def prepare_package(project, offset, size, label, out):
     rows = [{"type": p["type"], "name": p["name"],
              "x": poi_pack.to_promille(p["x"], width - 1),
              "y": poi_pack.to_promille(p["y"], height - 1),
+             "vertices": area_promille(p, width, height),
              "sender": p["sender"], "comment": p["comment"]} for p in project.points]
     poi_pack.write_csv(rows, str(out / "pois.csv"))
     files = {}
@@ -521,6 +539,7 @@ def _prepare_map_set(project, offset, size, label, out):
             for number, point in zip(tab.point_ids, tab.project.points):
                 rows.append({"id": f"B{number:03d}", "tab": tab.id, "type": point["type"],
                              "name": point["name"],
+                             "vertices": area_promille(point, tab.project.width, tab.project.height),
                              "x": poi_pack.to_promille(point["x"], tab.project.width - 1),
                              "y": poi_pack.to_promille(point["y"], tab.project.height - 1),
                              "sender": point["sender"], "comment": point["comment"]})

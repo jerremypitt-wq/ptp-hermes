@@ -17,6 +17,11 @@
     "network"
   ],
   "properties": {
+    "pointTypes": {
+      "type": "array", "minItems": 5, "maxItems": 5,
+      "description": "Stable map type slots 0–4. A null slot is disabled.",
+      "items": {"type": ["string", "null"], "minLength": 1, "maxLength": 48}
+    },
     "$schema": {
       "type": "string"
     },

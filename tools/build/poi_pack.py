@@ -188,8 +188,10 @@ def write_csv(pois, dst):
             ident = p.get("id", f"B{i:03d}")
             row = "%s|%d|%s|%d|%d|%s|%s" % (
                 ident, p["type"], p["name"], p["x"], p["y"], p["sender"], p["comment"])
-            if p.get("tab", 0):
-                row += f"|{p['tab']}"
+            if p.get("tab", 0) or p.get("vertices"):
+                row += f"|{p.get('tab', 0)}"
+            if p.get("vertices"):
+                row += "|A1:" + ";".join(f"{x},{y}" for x,y in p["vertices"][1:])
             f.write(row + "\n")
 
 

@@ -49,7 +49,7 @@ bool parseU(const char *s, uint32_t &out)
 }
 
 // mode: 0 - запечённые (7/8 полей), 1 - свои (9/10/11/12),
-// 2 - принятые (8/9). Последнее поле нового формата — ID вкладки.
+// 2 - принятые (8/9). Для площади после ID вкладки следует A1 с вершинами 2–6.
 bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
 {
     File f = mapFs.open(path, "r");
@@ -65,8 +65,9 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
         }
         if (!line[0])
             continue;
-        char *fld[12] = {nullptr};
-        size_t nf = splitFields(line, fld, want);
+        char *fld[13] = {nullptr};
+        size_t nf = splitFields(line, fld, want + 1);
+        const char *area = nf == want+1 ? fld[--nf] : nullptr;
         if (mode == 1 ? (nf < 9 || nf > 12) : (nf != want && nf != want - 1)) {
             bad++;
             continue;
@@ -98,6 +99,10 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
         }
         GmPoi p;
         p.tab = (uint8_t)tab;
+        if (area && (strncmp(area, "A1:", 3) || !p.area.parse(area+3, area+strlen(area), x, y))) {
+            ++bad;
+            continue;
+        }
         strcpy(p.id, fld[0]); // gmPoiIdOk гарантирует ≤27
         p.type = (uint8_t)type;
         p.name = fld[2];
@@ -133,10 +138,14 @@ void saveCsv(const char *path, const std::vector<GmPoi> &v, int mode)
             f.printf("|%u|%u|%u|%s", p.shared ? 1 : 0, p.ch, (unsigned)p.dmPeer, p.sourceId);
         else if (mode == 2)
             f.printf("|%u", p.ch);
-        // Нулевой этаж сохраняем в прежнем формате: его прочитает и старая
-        // прошивка. Для ненулевого добавляем постоянный ID последним полем.
-        if (p.tab != 0)
+        // Старый формат сохранён для обычной точки на основной карте.
+        if (p.tab != 0 || p.area.count)
             f.printf("|%u", (unsigned)p.tab);
+        if (p.area.count) {
+            char coordinates[52];
+            if (p.area.encode(coordinates, sizeof(coordinates), p.x, p.y))
+                f.printf("|A1:%s", coordinates);
+        }
         f.printf("\n");
     }
     f.close();

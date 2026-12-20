@@ -89,6 +89,27 @@ class EditorHandlers(unittest.TestCase):
             e.pending = None
         e._activate_tab = Mock(side_effect=activate)
 
+    def test_draw_six_vertices_undo_and_move(self):
+        e = self.e
+        e.vertices, e.scale, e.vertex_text = [], 1, Var("")
+        e.kind, e.x, e.y = Var("Площадь"), Var("0"), Var("0")
+        e._draw_points = Mock()
+        e.sender, e.type_name, e.comment = Var("A"), Var(data.poi_pack.TYPES[0]), Var("")
+        for xy in ((10,10),(100,10),(200,100),(180,150),(80,200),(5,90),(15,40)):
+            e._place_vertex(xy)
+        self.assertEqual(len(e.vertices), 6)
+        self.assertIn("6.", e.vertex_text.get())
+        obj = editor.MapEditor._form_point(e)
+        self.assertEqual(obj["vertices"][0], [10,10])
+        e._undo_vertex()
+        self.assertEqual(len(e.vertices), 5)
+        e._place_vertex((10,10))
+        e._map_pos = Mock(return_value=(12,15))
+        e.motion(None)
+        self.assertEqual(e.vertices[0], [12,15])
+        self.assertEqual((e.x.get(),e.y.get()), ("12","15"))
+        self.assertEqual(obj["vertices"][0], [10,10])
+
     def test_switch_saves_form_to_original_tab(self):
         editor.MapEditor.select_tab(self.e)
         self.assertEqual(self.e.tab_id, 3)

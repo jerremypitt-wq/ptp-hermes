@@ -1170,6 +1170,8 @@ class App(tk.Tk):
         page.columnconfigure(0, weight=1)
         page.rowconfigure(0, weight=1)
         self.map_editor = MapEditor(page, self.start_map_upload, self.start_map_zip_upload)
+        self.map_editor.detect_panel = lambda: (self.device_info or {}).get("panel")
+        self.map_editor.profile_types = self._current_point_types
         self.map_editor.grid(row=0, column=0, sticky="nsew")
         self.map_space = tk.StringVar(value="LittleFS: объём будет измерен при чтении ПДА.")
         ttk.Label(page, textvariable=self.map_space, wraplength=760).grid(row=1, column=0, sticky="ew")
@@ -1293,7 +1295,7 @@ class App(tk.Tk):
             ttk.Label(wallet_tab, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=5)
             ttk.Entry(wallet_tab, textvariable=variable).grid(row=row, column=1, sticky="ew", pady=5)
         ttk.Label(wallet_tab, text="Пример — 1 жетон, 2 жетона, 5 жетонов. Можно оставить обе формы пустыми. "
-                  "Для своих форм нужна HorizonOS 2.11.15 или новее.", wraplength=460).grid(
+                  "Для своих форм нужна HorizonOS 2.11.16 или новее.", wraplength=460).grid(
                       row=4, column=0, columnspan=2, sticky="w", pady=8)
 
         themes_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
@@ -1513,6 +1515,7 @@ class App(tk.Tk):
             return
         profile, is_builtin = self.profile_sources[source]
         self.profile_model = copy.deepcopy(profile)
+        self._load_profile_point_types()
         boot = profile["boot"]
         self._profile_asset_source_id = profile["profileId"]
         self._profile_logo_asset = boot.get("logoAsset")
@@ -1565,6 +1568,21 @@ class App(tk.Tk):
         if self.profile_editor_notebook.select() == str(self.profile_dossier_tab):
             self._profile_open_dossier_editor()
 
+    def _load_profile_point_types(self):
+        if not getattr(self, "profile_point_fields", None):
+            return
+        names = self.profile_model.get("pointTypes", editor_data.poi_pack.TYPES)
+        for var, name in zip(self.profile_point_fields, names):
+            var.set(name or "")
+        self.override_point_types.set("pointTypes" in self.profile_model)
+
+    def _current_point_types(self):
+        if getattr(self, "profile_point_fields", None):
+            if not self.override_point_types.get():
+                return None
+            return data_update.validate_types([var.get().strip() or None for var in self.profile_point_fields])
+        return (self.profile_model or {}).get("pointTypes")
+
     def _profile_open_dossier_editor(self):
         """Show rank/group dictionaries inside the Profile Designer workspace."""
         if not self.profile_model:
@@ -1578,6 +1596,21 @@ class App(tk.Tk):
         notebook = ttk.Notebook(window)
         notebook.grid(row=0, column=0, sticky="nsew")
         window._profile_dossier_notebook = notebook
+        types_tab = ttk.Frame(notebook, padding=12)
+        types_tab.columnconfigure(1, weight=1)
+        self.override_point_types = tk.BooleanVar()
+        ttk.Checkbutton(types_tab, text="Использовать типы профиля на ПДА",
+                        variable=self.override_point_types).grid(row=0, columnspan=2, sticky="w")
+        self.profile_point_fields = [tk.StringVar() for _ in range(5)]
+        for index, var in enumerate(self.profile_point_fields):
+            ttk.Label(types_tab, text=f"ID {index}").grid(row=index+1, column=0, padx=6, pady=3)
+            entry = ttk.Entry(types_tab, textvariable=var)
+            entry.grid(row=index+1, column=1, sticky="ew", pady=3)
+            entry.bind("<KeyRelease>", lambda _e: self.override_point_types.set(True))
+        ttk.Label(types_tab, text="Пустое название отключает тип для новых точек. Коды сохраняются. "
+                  "Снимите флажок для использования справочника карты. Нужна HorizonOS 2.11.17 или новее.",
+                  wraplength=450).grid(row=6, columnspan=2, sticky="w", pady=6)
+        self._load_profile_point_types()
         pages = {}
         for kind, title in (("rank", "Ранги"), ("group", "Подразделения")):
             frame = ttk.Frame(notebook, padding=12)
@@ -1604,6 +1637,8 @@ class App(tk.Tk):
         def options(kind):
             key = "rankOptions" if kind == "rank" else "groupOptions"
             return self.profile_model["dossier"][key]
+
+        notebook.add(types_tab, text="Типы точек")
 
         def refresh(kind, select_id=None):
             widgets = pages[kind]
@@ -2388,6 +2423,14 @@ class App(tk.Tk):
         if not self.profile_model:
             raise ProfileError("Сначала выбери профиль")
         profile = copy.deepcopy(self.profile_model)
+        try:
+            names = self._current_point_types()
+        except ValueError as exc:
+            raise ProfileError(str(exc)) from exc
+        if names:
+            profile["pointTypes"] = names
+        else:
+            profile.pop("pointTypes", None)
         profile["name"] = self.profile_name_var.get().strip()
         if not profile["name"]:
             raise ProfileError("Название профиля не может быть пустым")

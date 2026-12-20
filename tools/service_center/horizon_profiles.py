@@ -287,9 +287,30 @@ def set_wallet_options(profile: object, enabled: bool, currency_label: str = "К
     if currency_forms is not None:
         data["wallet"]["currencyForms"] = copy.deepcopy(currency_forms)
     return validate_profile(data)
+def validate_point_types(names):
+    if not isinstance(names, list) or len(names) != 5:
+        raise ProfileError("Нужно пять постоянных кодов типов точек")
+    keys = set()
+    for value in names:
+        if value is None:
+            continue
+        if (not isinstance(value, str) or not value or value.strip() != value or "|" in value or
+                any(ord(c) < 32 or 127 <= ord(c) <= 159 or 0xd800 <= ord(c) <= 0xdfff or
+                    c in "\u2028\u2029" for c in value) or len(value.encode("utf-8")) > 48):
+            raise ProfileError("Название типа должно занимать до 48 байт UTF-8 без разделителей")
+        if value.casefold() in keys:
+            raise ProfileError("Названия типов точек должны различаться")
+        keys.add(value.casefold())
+    if not keys:
+        raise ProfileError("Оставьте хотя бы один тип точки")
+    return names
+
+
 def validate_profile(profile: object) -> dict:
     if not isinstance(profile,dict): raise ProfileError("Профиль должен быть JSON-объектом")
     required={"schemaVersion","profileId","name","profileState","ui","themes","dossier","boot","network"}
+    if "pointTypes" in profile:
+        validate_point_types(profile["pointTypes"])
     missing=required-profile.keys()
     if missing: raise ProfileError("Не хватает обязательных полей: "+", ".join(sorted(missing)))
     if not isinstance(profile.get("schemaVersion"),int) or isinstance(profile.get("schemaVersion"),bool) or profile["schemaVersion"]!=1:

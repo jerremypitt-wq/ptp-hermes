@@ -44,6 +44,8 @@ constexpr const char *kPoiPrefix = "GM:POI:";
 constexpr size_t kPoiPrefixLen = sizeof("GM:POI:") - 1;
 constexpr const char *kPoi2Prefix = "GM:POI2:";
 constexpr size_t kPoi2PrefixLen = sizeof("GM:POI2:") - 1;
+constexpr const char *kAreaPrefix = "GM:POIA:";
+constexpr size_t kAreaPrefixLen = sizeof("GM:POIA:") - 1;
 constexpr const char *kPoiDelPrefix = "GM:POID:";
 constexpr size_t kPoiDelPrefixLen = sizeof("GM:POID:") - 1;
 constexpr size_t kPoiChunkMax = 96;
@@ -245,6 +247,25 @@ int main() {
     mixed.handlePoiDelete(42, 0xffffffffu, 0, "GM:POID:42-8|42|3\\r\\n", false);
     assert(mixed.mapStore.find("42-8")); // self-claimed rank is never authority
 
+    {
+        HorizonView receiver; receiver.ownNode = 123;
+        GmPoi zone = p; zone.tab = 0; zone.x = 10; zone.y = 10;
+        const char *vertices = "400,10;500,100;400,300;250,200;10,300";
+        assert(zone.area.parse(vertices, vertices+strlen(vertices), zone.x, zone.y));
+        tx.sent.clear();
+        assert(tx.mapSendPoint(zone) && tx.sent.size() >= 2);
+        for (auto &part : tx.sent) {
+            assert(part.size() <= 220 && part.rfind("GM:POIA:", 0) == 0);
+            receiver.newMessage(42, 0xffffffffu, 0, part.c_str(), time);
+        }
+        auto stored = receiver.mapStore.find(zone.id);
+        assert(stored && stored->area == zone.area && stored->tab == 0 && stored->comment == zone.comment);
+        receiver.handlePoiBeacon(42, 0xffffffffu, 0, "GM:POIA:42-9|1|1|0|X|0|0|A|3|1001,1;0,7|Bad", false);
+        receiver.handlePoiBeacon(42, 0xffffffffu, 0, "GM:POIA:42-9|1|1|0|X|0|0|A|3|0,0;0,1|Bad", false);
+        receiver.handlePoiBeacon(42, 0xffffffffu, 0, "GM:POIA:42-9|2|1|0|X|0|0|A|3|10,1;4,4|A", false);
+        receiver.handlePoiBeacon(42, 0xffffffffu, 0, "GM:POIA:42-9|2|2|0|X|0|0|A|3|20,1;4,4|B", false);
+        assert(!receiver.mapStore.find("42-9"));
+    }
     tx.sent.clear(); p.tab = 0; p.comment = "old";
     assert(tx.mapSendPoint(p));
     assert(tx.sent.size() == 1 && tx.sent[0].rfind("GM:POI:", 0) == 0);

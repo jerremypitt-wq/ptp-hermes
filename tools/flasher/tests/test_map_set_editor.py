@@ -59,6 +59,38 @@ def sample_set():
 
 
 class MapSetTests(unittest.TestCase):
+    def test_areas_one_id_snapshot_and_install(self):
+        project = sample_set()
+        pts = [[10,10], [420,15], [460,150], [300,300], [200,140], [10,280]]
+        for invalid in (pts[:2], pts + [[5,13]], [pts[0],pts[1],pts[0]],
+                        [[10,10],[20,10],[30,10]], [[10,10],[70,70],[70,10],[10,70]],
+                        [[10,10],[480,20],[20,80]], [[10,10],[True,20],[20,80]]):
+            with self.assertRaises(ValueError):
+                project.add_point(3, dict(point("Bad",10,10),vertices=invalid))
+        count = project.point_count()
+        project.add_point(3, dict(point("Zone",10,10),vertices=pts))
+        self.assertEqual(project.point_count(), count+1)
+        snapshot = project.snapshot()
+        project.tab(3).project.points[-1]["vertices"][1][0] = 100
+        self.assertEqual(snapshot.tab(3).project.points[-1]["vertices"], pts)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snapshot.save(root / "area.hzmap")
+            restored = editor_data.MapSetProject.load(root / "area.hzmap")
+            self.assertEqual(restored.tab(3).project.points[-1]["vertices"], pts)
+            manifest = editor_data.prepare_package(restored, OFFSET, SIZE, "spiffs", root)
+            rows = (root / "pois.csv").read_bytes()
+            self.assertEqual(rows.count(b"|A1:"), 1)
+            self.assertEqual(data_update.parse_points(rows, {0,3}), {0,3})
+            for bad in (b"1,2", b"1001,5;0,4", b"12,3;12,3", b"25,1;2,3;"):
+                with self.assertRaises(ValueError):
+                    data_update.parse_points(rows.split(b"|A1:")[0] + b"|A1:" + bad, {0,3})
+            image = data_update.patch_image(image_with({}), SIZE, root, {"map","points"}, manifest)
+            fs, _ = data_update.mount_existing(image, SIZE)
+            with fs.open("/gmmap/pois.csv", "rb") as installed:
+                self.assertEqual(installed.read(), rows)
+            fs.unmount()
+
     def test_catalog_roundtrip_and_install(self):
         project = sample_set()
         names = [None, "Штаб", "Вход", "Парк", "Дом"]

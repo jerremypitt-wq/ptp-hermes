@@ -96,6 +96,36 @@ def read_tabs(path):
     return parse_tabs(Path(path).read_bytes())
 
 
+def validate_area(vertices, width, height, x, y):
+    """A simple polygon. Vertex 1 also anchors the single POI marker."""
+    if not isinstance(vertices, list) or not 3 <= len(vertices) <= 6:
+        raise ValueError("Для площади нужно от 3 до 6 вершин")
+    for v in vertices:
+        if (not isinstance(v, list) or len(v) != 2 or any(type(i) is not int for i in v)
+                or not 0 <= v[0] < width or not 0 <= v[1] < height):
+            raise ValueError("Вершина площади за границами карты")
+    if vertices[0] != [x, y] or len(set(map(tuple, vertices))) != len(vertices):
+        raise ValueError("Проверьте первую вершину и повторяющиеся координаты")
+
+    def turn(a, b, c):
+        return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])
+
+    n = len(vertices)
+    for i, a in enumerate(vertices):
+        b = vertices[(i+1) % n]
+        if not turn(a, b, vertices[(i+2) % n]):
+            raise ValueError("Три соседние вершины лежат на одной прямой")
+        for j in range(i+2, n):
+            if i == 0 and j == n-1:
+                continue
+            c, d = vertices[j], vertices[(j+1) % n]
+            if (turn(a,b,c)*turn(a,b,d) <= 0 and turn(c,d,a)*turn(c,d,b) <= 0 and
+                    all(max(min(a[k],b[k]), min(c[k],d[k])) <= min(max(a[k],b[k]), max(c[k],d[k]))
+                        for k in (0,1))):
+                raise ValueError("Стороны площади пересекаются")
+    return vertices
+
+
 def parse_points(data, tab_ids):
     """Проверить запечённые точки и вернуть использованные ID вкладок."""
     if len(data) > MAX_POINTS * 1024:
@@ -109,7 +139,7 @@ def parse_points(data, tab_ids):
     ids, point_tabs = set(), set()
     for line in lines:
         f = line.split("|")
-        if len(f) not in (7, 8):
+        if len(f) not in (7, 8, 9):
             raise ValueError("неверный формат стартовых точек")
         ident = f[0]
         match = re.fullmatch(r"B([0-9]{3,7})", ident)
@@ -119,10 +149,15 @@ def parse_points(data, tab_ids):
                 len(line.encode("utf-8")) > 1023):
             raise ValueError("неверная или повторная стартовая точка")
         tab = 0
-        if len(f) == 8:
+        if len(f) >= 8:
             if not _ascii_uint(f[7], 255):
                 raise ValueError("неверный ID вкладки точки")
             tab = int(f[7])
+        if len(f) == 9:
+            if not re.fullmatch(r"A1:[0-9]{1,4},[0-9]{1,4}(;[0-9]{1,4},[0-9]{1,4}){1,4}", f[8]):
+                raise ValueError("Неверный формат площади")
+            vertices = [[int(f[3]), int(f[4])]] + [list(map(int, v.split(","))) for v in f[8][3:].split(";")]
+            validate_area(vertices, 1001, 1001, *vertices[0])
         if tab not in tab_ids:
             raise ValueError("стартовая точка ссылается на отсутствующую вкладку")
         ids.add(ident)
@@ -346,7 +381,7 @@ def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
                 raise ValueError("не прочитать существующие стартовые точки; запись запрещена") from e
             for line in old_points.splitlines():
                 fields = line.split("|")
-                if len(fields) == 8 and fields[7] != "0":
+                if len(fields) >= 8 and fields[7] != "0":
                     raise ValueError("однокарточный пакет стёр бы точки других вкладок; используй многокарточный пакет")
         # У многокарточного пакета отдельная загрузка точек допустима лишь на
         # те же карты: одного совпадения числового ID недостаточно.

@@ -5,7 +5,7 @@ import struct
 import re
 import zlib
 
-from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, validate_profile
+from .horizon_profiles import ACCESS_PERMISSION_BITS, ProfileError, validate_profile, validate_point_types
 from .menu_icons import MENU_ICON_SETS
 from .profile_logo import LOGO_BYTES, encode_logo
 
@@ -14,6 +14,7 @@ VERSION = 5
 LEGACY_VERSION = 4
 LOGO_VERSION = 6
 MENU_ICON_VERSION = 7
+POINT_TYPES_VERSION = 8
 MAX_RANKS = 64
 MAX_GROUPS = 15
 MAX_BUNDLE_BYTES = 12288 + 2 + LOGO_BYTES
@@ -119,6 +120,8 @@ def encode_dossier_bundle(profile: object, *, logo_png: bytes | None = None) -> 
         logo_mode = 1 if not boot["logoEnabled"] else 3 if boot["logoAsset"] else 2
     icon_set = MENU_ICON_SETS.index(data["ui"].get("menuIconSet", "legacy"))
     version = MENU_ICON_VERSION if icon_set else LOGO_VERSION if logo_mode else VERSION
+    if "pointTypes" in data:
+        version = POINT_TYPES_VERSION
     out = bytearray(_HEADER.pack(MAGIC, version, len(ranks), len(groups), len(profile_id),
                                   len(app_title), len(subtitle), len(menu_records)))
     out.extend(profile_id)
@@ -192,6 +195,11 @@ def encode_dossier_bundle(profile: object, *, logo_png: bytes | None = None) -> 
                 raise ProfileError(f"Некорректный цвет темы «{theme['name']}»: {field}")
             out.extend(bytes.fromhex(color[1:]))
 
+    if version == POINT_TYPES_VERSION:
+        for name in data["pointTypes"]:
+            encoded = (name or "").encode("utf-8")
+            out.append(len(encoded))
+            out.extend(encoded)
     if len(out) > 12288:
         raise ProfileError("Пакет досье превышает допустимый размер")
     if version >= LOGO_VERSION:
@@ -200,7 +208,7 @@ def encode_dossier_bundle(profile: object, *, logo_png: bytes | None = None) -> 
             if logo_png is None:
                 raise ProfileError("Файл логотипа профиля отсутствует.")
             out.extend(encode_logo(logo_png))
-    if icon_set:
+    if version >= MENU_ICON_VERSION:
         out.append(icon_set)
     if len(out) > MAX_BUNDLE_BYTES:
         raise ProfileError("Пакет досье превышает допустимый размер")
@@ -232,7 +240,7 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     if len(raw) < _HEADER.size + _DEFAULTS.size or len(raw) > MAX_BUNDLE_BYTES:
         raise ProfileError("Некорректный размер пакета досье")
     magic, version, rank_count, group_count, profile_len, title_len, subtitle_len, menu_count = _HEADER.unpack_from(raw)
-    if magic != MAGIC or version not in {LEGACY_VERSION, VERSION, LOGO_VERSION, MENU_ICON_VERSION}:
+    if magic != MAGIC or version not in {LEGACY_VERSION, VERSION, LOGO_VERSION, MENU_ICON_VERSION, POINT_TYPES_VERSION}:
         raise ProfileError("Неизвестный формат пакета досье")
     if not 1 <= rank_count <= MAX_RANKS or not 1 <= group_count <= MAX_GROUPS or not 1 <= menu_count <= 32:
         raise ProfileError("Некорректное количество каталогов или разделов меню")
@@ -350,6 +358,20 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
                       for n, field in enumerate(_PALETTE_FIELDS)}
             offset += 48
             themes.append({"name": name, "palette": colors})
+    point_types = []
+    if version == POINT_TYPES_VERSION:
+        for _ in range(5):
+            if offset >= len(raw):
+                raise ProfileError("Неполный справочник типов")
+            size = raw[offset]
+            offset += 1
+            if size > 48 or offset + size > len(raw):
+                raise ProfileError("Повреждённый тип точки")
+            point_types.append(_decode_utf8(raw[offset:offset+size], "pointTypes", 48) if size else None)
+            offset += size
+        validate_point_types(point_types)
+        if offset > 12288:
+            raise ProfileError("Справочник не помещается в пакет")
     logo_mode = 0
     if version >= LOGO_VERSION:
         allowed_logo_modes = {1, 2, 3} if version == LOGO_VERSION else {0, 1, 2, 3}
@@ -360,8 +382,9 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
         if logo_mode == 3:
             offset += LOGO_BYTES
     icon_set = 0
-    if version == MENU_ICON_VERSION:
-        if offset >= len(raw) or not 1 <= raw[offset] < len(MENU_ICON_SETS):
+    if version >= MENU_ICON_VERSION:
+        minimum = 1 if version == MENU_ICON_VERSION else 0
+        if offset >= len(raw) or not minimum <= raw[offset] < len(MENU_ICON_SETS):
             raise ProfileError("Некорректный набор значков главного меню")
         icon_set = raw[offset]
         offset += 1
@@ -376,6 +399,7 @@ def decode_dossier_bundle(bundle: bytes) -> dict:
     if default_group not in {item["legacyIndex"] for item in groups}:
         raise ProfileError("Стартовое подразделение отсутствует в каталоге")
     return {
+        **({"pointTypes": point_types} if point_types else {}),
         "profileId": profile_id,
         "appTitle": app_title,
         "bootLogoMode": logo_mode,

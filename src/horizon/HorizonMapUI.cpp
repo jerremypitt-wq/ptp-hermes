@@ -179,6 +179,14 @@ struct GmMapUi {
     uint32_t formPeerShown = 0xFFFFFFFFu; // подпись контакта уже отрисована для
     // Черновик формы (пережить выбор контакта на соседнем экране).
     bool formDraft = false;
+    bool drawing = false;
+    bool areaKind = false;
+    GmArea shape, drawingShape;
+    lv_obj_t *kind = nullptr;
+    lv_obj_t *areaCount = nullptr;
+    struct Fill { GmArea shape; uint32_t color; };
+    std::vector<Fill> fills;
+    uint32_t draftColor = 0;
     char draftName[96] = "";
     char draftComment[640] = "";
     uint8_t draftType = 0;
@@ -370,6 +378,12 @@ bool renderView(GmMapUi *m)
     }
     if (stream)
         file.close();
+    for (const auto &fill : m->fills)
+        fill.shape.paint((uint16_t *)m->viewBuf, m->viewW, m->viewH, m->mapW, m->mapH,
+                         m->ox, m->oy, m->scale, fill.color);
+    if (m->drawing)
+        m->drawingShape.paint((uint16_t *)m->viewBuf, m->viewW, m->viewH, m->mapW, m->mapH,
+                              m->ox, m->oy, m->scale, m->draftColor, true);
     if (m->img && lv_obj_is_valid(m->img))
         lv_obj_invalidate(m->img);
     m->lastFrameMs = millis();
@@ -404,6 +418,8 @@ void addMarkersFor(GmMapUi *m, const std::vector<GmPoi> &v, GmMapStore &st, bool
         lv_obj_t *dot = lv_obj_create(m->markers);
         lv_obj_set_size(dot, 14, 14);
         uint32_t col = kPoiColors[p.type < HZ_POI_COUNT ? p.type : 0];
+        if (p.area.count && !(m->drawing && !strcmp(p.id,m->formEditId)))
+            m->fills.push_back({p.area,col});
         lv_obj_set_style_bg_color(dot, gmColor(col), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_border_width(dot, 2, LV_PART_MAIN);
@@ -420,6 +436,9 @@ void addMarkersFor(GmMapUi *m, const std::vector<GmPoi> &v, GmMapStore &st, bool
 const GmPoi *pickAt(GmMapUi *m, GmMapStore &st, int lx, int ly)
 {
     const GmPoi *best = nullptr;
+    const GmPoi *inside = nullptr;
+    int tapX = 0, tapY = 0;
+    screenToPm(m, lx, ly, &tapX, &tapY);
     int bestD2 = kMarkerHitPx * kMarkerHitPx;
     const std::vector<GmPoi> *pools[3] = {&st.baked(), &st.net(), &st.my()};
     for (int i = 0; i < 3; i++) {
@@ -429,6 +448,7 @@ const GmPoi *pickAt(GmMapUi *m, GmMapStore &st, int lx, int ly)
             if (!mapShown(m, p))
                 continue;
             int sx = 0, sy = 0;
+            if (p.area.contains(tapX,tapY)) inside = &p;
             poiToScreen(m, &p, &sx, &sy);
             int dx = sx - lx, dy = sy - ly;
             int d2 = dx * dx + dy * dy;
@@ -438,7 +458,7 @@ const GmPoi *pickAt(GmMapUi *m, GmMapStore &st, int lx, int ly)
             }
         }
     }
-    return best;
+    return best ? best : inside;
 }
 } // namespace
 
@@ -453,7 +473,7 @@ void HorizonUI::mapDropWidgets(void)
     mapUi->popup = nullptr;
     mapUi->zin = nullptr;
     mapUi->zout = nullptr;
-    mapUi->formName = nullptr;
+    mapUi->formName = mapUi->kind = mapUi->areaCount = nullptr;
     mapUi->formComment = nullptr;
     mapUi->formType = nullptr;
     mapUi->formVis = nullptr;
@@ -654,7 +674,7 @@ void HorizonUI::buildMap(void)
     if (!mapUi)
         mapUi = new GmMapUi();
     GmMapUi *m = mapUi;
-    m->formDraft = false; // черновик жил только для выбора контакта
+    if (!m->drawing) m->formDraft = false;
     char mapPath[48], previewPath[48];
     gmMapFilePath(mapPath, sizeof(mapPath), m->tab, false);
     gmMapFilePath(previewPath, sizeof(previewPath), m->tab, true);
@@ -837,7 +857,7 @@ void HorizonUI::buildMap(void)
     lv_label_set_text(bl, "<");
     lv_obj_set_style_text_font(bl, HorizonTheme::fontBig(), LV_PART_MAIN);
     lv_obj_center(bl);
-    lv_obj_add_event_cb(back, cbBack, LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(back, m->drawing ? cbAreaTool : cbBack, LV_EVENT_CLICKED, this);
 
     auto *home = addHomeButton(box, mm.backW, ctrlH);
     lv_obj_set_pos(home, ctrlX + ctrlW + mm.gap, gStatusH() + (mm.compact ? 4 : mm.gap));
@@ -878,7 +898,26 @@ void HorizonUI::buildMap(void)
     lv_obj_set_user_data(m->zout, (void *)(intptr_t)(-1));
     lv_obj_add_event_cb(m->zout, cbMapZoom, LV_EVENT_CLICKED, this);
 
-    if (st.tabs().size() > 1) {
+    if (m->drawing) {
+        lv_obj_add_flag(flt, LV_OBJ_FLAG_HIDDEN);
+        const int width = (m->viewW - 4 * ctrlX) / 3;
+        for (int i = 0; i < 3; ++i) {
+            lv_obj_t *tool = lv_btn_create(box);
+            HorizonTheme::styleButton(tool, i == 2);
+            lv_obj_set_size(tool, width, ctrlH);
+            lv_obj_align(tool, LV_ALIGN_BOTTOM_LEFT, ctrlX + i*(width+ctrlX), -ctrlX);
+            lv_obj_set_user_data(tool, (void *)(intptr_t)(i+1));
+            lv_obj_add_event_cb(tool, cbAreaTool, LV_EVENT_CLICKED, this);
+            auto *label = lv_label_create(tool);
+            lv_obj_set_style_text_font(label, HorizonTheme::fontSmall(), LV_PART_MAIN);
+            if (i == 1) {
+                m->areaCount = label;
+                lv_label_set_text_fmt(label, "%u / 6", (unsigned)m->drawingShape.count);
+                lv_obj_remove_flag(tool, LV_OBJ_FLAG_CLICKABLE);
+            } else lv_label_set_text(label, i == 0 ? "Убрать" : "Готово");
+            lv_obj_center(label);
+        }
+    } else if (st.tabs().size() > 1) {
         m->tabBtn = lv_btn_create(box);
         HorizonTheme::styleButton(m->tabBtn, true);
         lv_obj_set_size(m->tabBtn, ctrlW, mm.compact ? 40 : 56);
@@ -984,10 +1023,14 @@ void HorizonUI::mapRefreshMarkers(void)
     lv_obj_clean(mapUi->markers);
     mapUi->pulseRings[0] = mapUi->pulseRings[1] = nullptr;
     mapUi->dots.clear();
+    const bool hadFills = !mapUi->fills.empty();
+    mapUi->fills.clear();
     GmMapStore &st = view->getMapStore();
     addMarkersFor(mapUi, st.baked(), st, true);
     addMarkersFor(mapUi, st.net(), st, false);
     addMarkersFor(mapUi, st.my(), st, false);
+    if ((hadFills || !mapUi->fills.empty() || mapUi->drawing) && !renderView(mapUi))
+        toast("Карта: ошибка чтения данных");
     moveMarkers(mapUi);
 }
 
@@ -1009,7 +1052,7 @@ void HorizonUI::mapOnNetUpdate(void)
 // и выдёргивать его на карту без спроса нельзя.
 void HorizonUI::onMapPoint(const char *id, const char *name, bool preferDirect)
 {
-    if (current == Screen::LOCK || !id || !gmPoiIdOk(id))
+    if (current == Screen::LOCK || (mapUi && mapUi->drawing) || !id || !gmPoiIdOk(id))
         return;
     // Ожидание включается только после явного нажатия ссылки. Если параллельно
     // приходит публичная версия, входящую личку ждём до личной копии.
@@ -1039,7 +1082,7 @@ void HorizonUI::onMapPoint(const char *id, const char *name, bool preferDirect)
 // не подменяет ожидаемую личную копию; исходящая ссылка ищет оригинал.
 void HorizonUI::mapOpenPoint(const char *id, bool preferDirect)
 {
-    if (current == Screen::LOCK || !id || !gmPoiIdOk(id))
+    if (current == Screen::LOCK || (mapUi && mapUi->drawing) || !id || !gmPoiIdOk(id))
         return;
     GmMapStore &st = view->getMapStore();
     if (!st.loaded)
@@ -1149,6 +1192,21 @@ void HorizonUI::mapTap(int lx, int ly)
     if (m->popup && lv_obj_is_valid(m->popup))
         return; // попап открыт: сначала закрыть
     GmMapStore &st = view->getMapStore();
+    if (m->drawing) {
+        if (m->drawingShape.count == 6) {
+            toast("Максимум 6 вершин");
+            return;
+        }
+        int x, y;
+        screenToPm(m,lx,ly,&x,&y);
+        auto &area = m->drawingShape;
+        for (unsigned i = 0; i < area.count; ++i)
+            if (area.v[i].x == x && area.v[i].y == y) return;
+        area.v[area.count++] = {(uint16_t)x,(uint16_t)y};
+        lv_label_set_text_fmt(m->areaCount, "%u / 6", (unsigned)area.count);
+        if (!renderView(m)) toast("Карта: ошибка чтения данных");
+        return;
+    }
     const GmPoi *hit = pickAt(m, st, lx, ly);
     if (hit) {
         m->lastEmptyMs = 0; // сбить двойной тап
@@ -1246,6 +1304,14 @@ void HorizonUI::mapOpenPopup(const char *id)
     lv_obj_set_style_text_color(snd, gmColor(pal.textDim), LV_PART_MAIN);
     lv_obj_set_width(snd, lv_pct(100));
 
+    if (p->area.count) {
+        sectionLabel(card, "Площадь");
+        for (unsigned i = 0; i < p->area.count; ++i) {
+            auto *v = lv_label_create(card);
+            lv_label_set_text_fmt(v, "%u.  X %u    Y %u", i+1, unsigned(p->area.v[i].x), unsigned(p->area.v[i].y));
+            lv_obj_set_style_text_font(v, HorizonTheme::fontSmall(), LV_PART_MAIN);
+        }
+    }
     if (!p->comment.empty()) {
         lv_obj_t *cm = lv_label_create(card);
         lv_label_set_text(cm, p->comment.c_str());
@@ -1288,6 +1354,22 @@ void HorizonUI::mapOpenPopup(const char *id)
         lv_obj_add_event_cb(b, cbMapPopup, LV_EVENT_CLICKED, this);
     }
     m->popup = card;
+}
+
+namespace {
+bool pointTypeEnabled(GmMapStore &store, unsigned code)
+{
+    const auto *profile = HorizonProfileRuntime::active();
+    return profile && profile->hasPointTypes ? profile->pointTypes[code][0] != 0 : store.typeActive(code);
+}
+
+const char *pointLabel(GmMapStore &store, unsigned code)
+{
+    const auto *profile = HorizonProfileRuntime::active();
+    if (profile && profile->hasPointTypes && profile->pointTypes[code][0])
+        return profile->pointTypes[code];
+    return store.typeName(code, kPoiTypes[code]);
+}
 }
 
 void HorizonUI::buildMapForm(void)
@@ -1374,6 +1456,32 @@ void HorizonUI::buildMapForm(void)
     lv_obj_add_event_cb(m->formName, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(m->formName, cbInputFocus, LV_EVENT_DEFOCUSED, this);
 
+    if (!m->formDraft) {
+        m->shape = cur ? cur->area : GmArea{};
+        m->areaKind = m->shape.count != 0;
+        if (cur) { m->formX = cur->x; m->formY = cur->y; }
+    }
+    sectionLabel(body, "Вид");
+    m->kind = lv_dropdown_create(body);
+    HorizonTheme::styleField(m->kind);
+    lv_dropdown_set_options(m->kind, "Точка\nПлощадь");
+    lv_dropdown_set_selected(m->kind, m->areaKind ? 1 : 0);
+    lv_obj_set_width(m->kind, lv_pct(100));
+    styleDropdownListLocal(m->kind);
+    lv_obj_add_event_cb(m->kind, cbAreaEdit, LV_EVENT_VALUE_CHANGED, this);
+    if (m->areaKind) {
+        auto *edit = lv_btn_create(body);
+        lv_obj_set_size(edit, lv_pct(100), 40);
+        HorizonTheme::styleButton(edit, false);
+        auto *title = lv_label_create(edit);
+        lv_label_set_text(title, "Изменить контур");
+        lv_obj_center(title);
+        lv_obj_add_event_cb(edit, cbAreaEdit, LV_EVENT_CLICKED, this);
+        for (unsigned i = 0; i < m->shape.count; ++i) {
+            auto *v = lv_label_create(body);
+            lv_label_set_text_fmt(v, "%u.  X %u    Y %u", i+1, unsigned(m->shape.v[i].x), unsigned(m->shape.v[i].y));
+        }
+    }
     sectionLabel(body, "Тип");
     m->formType = lv_dropdown_create(body);
     HorizonTheme::styleField(m->formType);
@@ -1381,11 +1489,11 @@ void HorizonUI::buildMapForm(void)
     uint8_t selectedType = 0, typeCount = 0;
     for (uint8_t i = 0; i < kPoiTypeCount; ++i) {
         // Preserve the ID on pre-existing local points from an older catalog.
-        if (!st.typeActive(i) && !(cur && cur->type == i)) continue;
+        if (!pointTypeEnabled(st, i) && !(cur && cur->type == i)) continue;
         if (typeCount) typeOptions += '\n';
         if (i == vType) selectedType = typeCount;
         m->formTypeIds[typeCount++] = i;
-        typeOptions += st.typeName(i, kPoiTypes[i]);
+        typeOptions += pointLabel(st, i);
     }
     lv_dropdown_set_options(m->formType, typeOptions.c_str());
     lv_dropdown_set_selected(m->formType, selectedType);
@@ -1514,6 +1622,11 @@ void HorizonUI::mapSaveForm(void)
         vis = 0;
     GmMapStore &st = view->getMapStore();
     const GmPoi *existing = m->formEditId[0] ? st.find(m->formEditId) : nullptr;
+    const bool areaKind = m->kind && lv_dropdown_get_selected(m->kind) == 1;
+    if (areaKind && !m->shape.valid(m->formX,m->formY)) {
+        toast("Нужны 3–6 вершин без пересечений");
+        return;
+    }
     const bool imported = existing && existing->sourceId[0];
     if (imported)
         vis = 1; // даже при подменённом виджете чужая копия остаётся личной
@@ -1583,6 +1696,9 @@ void HorizonUI::mapSaveForm(void)
             }
         }
         e->type = type;
+        e->area = areaKind ? m->shape : GmArea{};
+        e->x = (uint16_t)m->formX;
+        e->y = (uint16_t)m->formY;
         e->name = name;
         e->comment = comment;
         if (!imported)
@@ -1623,6 +1739,7 @@ void HorizonUI::mapSaveForm(void)
     }
     p.type = type;
     p.tab = m->tab;
+    if (areaKind) p.area = m->shape;
     p.name = name;
     p.x = (uint16_t)m->formX;
     p.y = (uint16_t)m->formY;
@@ -1887,8 +2004,8 @@ void HorizonUI::mapBuildFilterPanel(void)
             sectionLabel(panel, "По доступу");
         bool on = i < 5 ? m->fType[i] : (i == 5 ? m->fShared : m->fPriv);
         int cnt = i < 5 ? cntType[i] : (i == 5 ? cntShared : cntPriv);
-        if (i < 5 && !st.typeActive(i) && !cnt) continue;
-        const char *nm = i < 5 ? st.typeName(i, kPoiTypes[i]) : (i == 5 ? "Общие" : "Личные");
+        if (i < 5 && !pointTypeEnabled(st, i) && !cnt) continue;
+        const char *nm = i < 5 ? pointLabel(st, i) : (i == 5 ? "Общие" : "Личные");
         char cap[64];
         gsnprintf(cap, sizeof(cap), "%s (%d)", nm, cnt);
         lv_obj_t *b = lv_btn_create(panel);
@@ -1988,13 +2105,9 @@ void HorizonUI::mapSyncFormRows(void)
     }
 }
 
-// Строка контакта: сохранить черновик и открыть выбор.
-void HorizonUI::cbMapPeerPick(lv_event_t *e)
+static void captureMapDraft(GmMapUi *m)
 {
-    HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
-    GmMapUi *m = self->mapUi;
-    if (!m)
-        return;
+    m->areaKind = m->kind && lv_dropdown_get_selected(m->kind) == 1;
     const char *nm = m->formName ? lv_textarea_get_text(m->formName) : "";
     const char *cm = m->formComment ? lv_textarea_get_text(m->formComment) : "";
     gmUtf8Trunc(m->draftName, sizeof(m->draftName), nm ? nm : "", GmMapStore::kMaxNameChars);
@@ -2010,6 +2123,62 @@ void HorizonUI::cbMapPeerPick(lv_event_t *e)
     if (m->draftDest > 1)
         m->draftDest = 0;
     m->formDraft = true;
+}
+
+void HorizonUI::cbAreaEdit(lv_event_t *e)
+{
+    auto *self = (HorizonUI *)lv_event_get_user_data(e);
+    auto *m = self->mapUi;
+    if (!m || !m->kind) return;
+    captureMapDraft(m);
+    if (!m->areaKind) {
+        self->buildMapForm();
+        return;
+    }
+    m->drawingShape = m->shape;
+    if (!m->drawingShape.count)
+        m->drawingShape.v[m->drawingShape.count++] = {(uint16_t)m->formX,(uint16_t)m->formY};
+    m->draftColor = kPoiColors[m->draftType];
+    m->drawing = true;
+    self->buildMap();
+}
+
+void HorizonUI::cbAreaTool(lv_event_t *e)
+{
+    auto *self = (HorizonUI *)lv_event_get_user_data(e);
+    auto *m = self->mapUi;
+    if (!m || !m->drawing) return;
+    const int tool = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+    auto &area = m->drawingShape;
+    if (tool == 1) {
+        if (area.count) --area.count;
+        lv_label_set_text_fmt(m->areaCount, "%u / 6", (unsigned)area.count);
+        if (!renderView(m)) self->toast("Карта: ошибка чтения данных");
+        return;
+    }
+    if (tool == 3) {
+        if (!area.valid(area.v[0].x,area.v[0].y)) {
+            self->toast("Нужны 3–6 вершин без пересечений");
+            return;
+        }
+        m->shape = area;
+        m->formX = area.v[0].x;
+        m->formY = area.v[0].y;
+    }
+    m->drawing = false;
+    m->areaKind = m->shape.count != 0;
+    m->frameReady = false;
+    self->buildMapForm();
+}
+
+// Строка контакта: сохранить черновик и открыть выбор.
+void HorizonUI::cbMapPeerPick(lv_event_t *e)
+{
+    HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
+    GmMapUi *m = self->mapUi;
+    if (!m)
+        return;
+    captureMapDraft(m);
     self->mapPickMode = true;
     self->buildContacts();
 }

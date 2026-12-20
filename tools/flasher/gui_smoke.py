@@ -200,9 +200,15 @@ def run(app):
         dossier_window = app.profile_dossier_tab
         _require(dossier_window.winfo_exists() and
                  app.profile_editor_notebook.select() == str(dossier_window) and
-                 len(dossier_window._profile_dossier_notebook.tabs()) == 2 and
+                 len(dossier_window._profile_dossier_notebook.tabs()) == 3 and
+                 dossier_window._profile_dossier_notebook.tab(2, "text") == "Типы точек" and
                  not hasattr(app, "_profile_dossier_editor_window"),
                  "rank/group dossier editor is not embedded in Profile Designer")
+        app.override_point_types.set(True)
+        app.profile_point_fields[0].set("Smoke HQ")
+        _require(app._profile_prepare_for_save()["pointTypes"][0] == "Smoke HQ",
+                 "point type edits missing from the profile")
+        app.override_point_types.set(False)
         app.show_page("device")
         _require(app.pages["device"].winfo_manager() == "grid" and
                  app.device_apply_btn.winfo_exists(),
@@ -281,6 +287,14 @@ def run(app):
             editor._set_project(project, str(project_path))
             app.update_idletasks()
             _require(editor.tabs_combo.current() == 0 and editor.photo is not None, "initial map not displayed")
+            _require(not hasattr(editor, "panel_combo"), "redundant panel selector")
+            editor.kind.set("Площадь")
+            editor._change_kind()
+            editor.name.set("Area")
+            for vertex in ((20,20),(150,20),(150,140),(20,140)):
+                editor._place_vertex(vertex)
+            editor.apply_btn.invoke()
+            _require(len(project.tab(0).project.points[0]["vertices"]) == 4, "area was not saved")
             editor.tabs_combo.current(1)
             editor.select_tab()
             _require(editor.tab_id == 3, "could not select second map")
@@ -289,7 +303,7 @@ def run(app):
             editor.x.set("42")
             editor.y.set("21")
             editor.apply_btn.invoke()
-            _require(project.tab(3).point_ids == [1] and "B001" in editor.listbox.get(0),
+            _require(project.tab(3).point_ids == [2] and "B002" in editor.listbox.get(0),
                      "point not added to selected map")
             editor.toggle_geo_mode()
             editor.geo_name.set("Main entrance")
@@ -308,8 +322,9 @@ def run(app):
             editor.select_tab()
             _require(editor.tab_id == 0 and editor.save_project(), "project not saved")
             restored = editor_data.MapSetProject.load(project_path)
+            _require(len(restored.tab(0).project.points[0]["vertices"]) == 4, "area missing after reopening")
             tab = restored.tab(3)
-            _require(tab.point_ids == [1] and tab.preview and tab.project.points[0]["name"] == "Door",
+            _require(tab.point_ids == [2] and tab.preview and tab.project.points[0]["name"] == "Door",
                      "saved project did not retain its map and point")
             _require(tab.anchors[0]["name"] == "Main entrance",
                      "saved project did not retain georeference anchor")

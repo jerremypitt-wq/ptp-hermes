@@ -19,6 +19,17 @@ class ProfileBundleWireTests(unittest.TestCase):
         from service_center.profile_bundle import encode_dossier_bundle
 
         bundle = encode_dossier_bundle(builtin_profiles()[0])
+        from service_center.profile_bundle import decode_dossier_bundle
+        from service_center.horizon_profiles import ProfileError
+        custom = builtin_profiles()[0]
+        for invalid in ([], ["A"]*5, [None]*5, ["A|B",None,None,None,None], ["X"*49,None,None,None,None]):
+            with self.assertRaises(ProfileError):
+                encode_dossier_bundle(dict(custom, pointTypes=invalid))
+        custom["pointTypes"] = ["Штаб", None, "Пост", "Портал", "База"]
+        area = encode_dossier_bundle(custom)
+        self.assertEqual(area[4], 8)
+        self.assertEqual(decode_dossier_bundle(area)["pointTypes"], custom["pointTypes"])
+        area_bytes = ", ".join(map(str, area))
         values = ", ".join(f"0x{byte:02x}" for byte in bundle)
         tactical = builtin_profiles()[0]
         tactical["ui"]["menuIconSet"] = "tactical-solid"
@@ -37,6 +48,12 @@ int main() {{
     assert(parsed.subtitle[0] != '\\0');
     assert(parsed.rankCount > 0 && parsed.groupCount > 0);
     assert(parsed.menuIconSet == 0);
+    assert(!parsed.hasPointTypes);
+    const uint8_t types[] = {{{area_bytes}}};
+    assert(HzDossierProfileBundle::parse(types, sizeof(types), parsed));
+    assert(parsed.hasPointTypes && !strcmp(parsed.pointTypes[0], "Штаб") && !parsed.pointTypes[1][0]);
+    assert(!strcmp(parsed.pointTypes[4], "База"));
+    assert(!HzDossierProfileBundle::parse(types, sizeof(types)-1, parsed));
     uint8_t tactical[] = {{{tactical_values}}};
     assert(HzDossierProfileBundle::parse(tactical, sizeof(tactical), parsed));
     assert(parsed.menuIconSet == 3 && parsed.logoMode == HzDossierProfileBundle::LogoMode::Horizon);

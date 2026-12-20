@@ -53,6 +53,9 @@ struct GmMapUi {
     float ox = 0, oy = 0, scale = 1;
     char selId[28] = "", pulseId[28] = "", formEditId[28] = "";
     uint32_t pulseStartedMs = 0;
+    GmArea shape;
+    bool drawing = false;
+    lv_obj_t *kind = nullptr;
     int formX = 0, formY = 0;
     bool formDraft = false;
     lv_obj_t *formName = nullptr, *formComment = nullptr, *formType = nullptr;
@@ -148,9 +151,16 @@ int main() {
     ui.storage.tab = 3; ui.storage.formX = 120; ui.storage.formY = 220;
     // 99-1 was deleted, so advance the fake allocator to avoid reusing it.
     view.seq = 1;
+    lv_obj_t kind; kind.choice = 1;
+    ui.storage.kind = &kind;
     ui.mapSaveForm();
+    assert(view.seq == 1 && !view.map.find("99-2"));
+    const char *vertices = "200,220;200,350";
+    assert(ui.storage.shape.parse(vertices, vertices+strlen(vertices),120,220));
+    ui.mapSaveForm();
+    kind.choice = 0;
     const GmPoi *local = view.map.find("99-2");
-    assert(local && local->tab == 3 && !local->shared && local->type == 2);
+    assert(local && local->area.count == 3 && local->tab == 3 && !local->shared && local->type == 2);
     assert(view.broadcasts == 0 && view.direct == 0);
     name.text = "Shared"; vis.choice = 2; ui.mapPickPeer = 55;
     ui.storage.formTypeIds[2] = 4; // Two inactive codes before the selected option.

@@ -10,6 +10,7 @@ static const uint8_t VERSION = 5;
 static const uint8_t LEGACY_VERSION = 4;
 static const uint8_t LOGO_VERSION = 6;
 static const uint8_t MENU_ICON_VERSION = 7;
+static const uint8_t POINT_TYPES_VERSION = 8;
 static constexpr uint16_t LogoWidth = 113;
 static constexpr uint16_t LogoHeight = 132;
 static constexpr size_t LogoBytes = 256 * 4 + LogoWidth * LogoHeight;
@@ -61,6 +62,8 @@ struct Bundle {
     bool hasPalette;
     LogoMode logoMode;
     uint8_t menuIconSet;
+    bool hasPointTypes;
+    char pointTypes[5][49];
     uint16_t logoOffset;
     uint8_t themeCount;
     Theme themes[MAX_THEMES];
@@ -145,7 +148,7 @@ inline bool menuIconValid(const uint8_t *data, size_t length)
 inline bool parse(const uint8_t *data, size_t length, Bundle &out)
 {
     if (!data || length < 11 || length > MAX_BYTES) return false;
-    if (memcmp(data, "HZDP", 4) != 0 || data[4] < LEGACY_VERSION || data[4] > MENU_ICON_VERSION) return false;
+    if (memcmp(data, "HZDP", 4) != 0 || data[4] < LEGACY_VERSION || data[4] > POINT_TYPES_VERSION) return false;
     const uint8_t rankCount = data[5];
     const uint8_t groupCount = data[6];
     const uint8_t profileLength = data[7];
@@ -306,20 +309,35 @@ inline bool parse(const uint8_t *data, size_t length, Bundle &out)
             }
         }
     }
+    if (data[4] == POINT_TYPES_VERSION) {
+        for (unsigned i = 0; i < 5; ++i) {
+            if (offset >= length) return false;
+            const size_t n = data[offset++];
+            if (!n) continue;
+            if (offset + n > length || !utf8(data + offset, n, 48) ||
+                memchr(data + offset, '|', n) || data[offset] == ' ' || data[offset+n-1] == ' ') return false;
+            memcpy(out.pointTypes[i], data + offset, n);
+            offset += n;
+            for (unsigned j = 0; j < i; ++j)
+                if (!strcmp(out.pointTypes[i], out.pointTypes[j])) return false;
+            out.hasPointTypes = true;
+        }
+        if (!out.hasPointTypes) return false;
+    }
     if (offset > 12288) return false;
     if (data[4] >= LOGO_VERSION) {
         const uint8_t minimum = data[4] == LOGO_VERSION ? uint8_t(LogoMode::Hidden) : uint8_t(LogoMode::Legacy);
         if (offset >= length || data[offset] < minimum || data[offset] > uint8_t(LogoMode::Custom)) return false;
         out.logoMode = static_cast<LogoMode>(data[offset++]);
         if (out.logoMode == LogoMode::Custom) {
-            const size_t iconBytes = data[4] == MENU_ICON_VERSION ? 1 : 0;
+            const size_t iconBytes = data[4] >= MENU_ICON_VERSION ? 1 : 0;
             if (length - offset != LogoBytes + iconBytes) return false;
             out.logoOffset = static_cast<uint16_t>(offset);
             offset += LogoBytes;
         }
     }
-    if (data[4] == MENU_ICON_VERSION) {
-        if (offset >= length || data[offset] < 1 || data[offset] > 3) return false;
+    if (data[4] >= MENU_ICON_VERSION) {
+        if (offset >= length || (!data[offset] && data[4] == MENU_ICON_VERSION) || data[offset] > 3) return false;
         out.menuIconSet = data[offset++];
     }
     if (offset != length || !defaultRankFound || !defaultGroupFound) return false;

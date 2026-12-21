@@ -219,6 +219,17 @@ void buildShape(HorizonIcon::Id id, Shape &s)
         s.line(0.61f, 0.28f, 0.74f, 0.41f, 0.06f);
         s.line(0.48f, 0.85f, 0.86f, 0.85f, 0.06f);
         break;
+    case HorizonIcon::Home: // дом с открытым дверным проёмом
+        s.line(0.08f, 0.47f, 0.50f, 0.11f);
+        s.line(0.50f, 0.11f, 0.92f, 0.47f);
+        s.line(0.20f, 0.37f, 0.20f, 0.87f);
+        s.line(0.20f, 0.87f, 0.40f, 0.87f);
+        s.line(0.40f, 0.87f, 0.40f, 0.58f);
+        s.line(0.40f, 0.58f, 0.60f, 0.58f);
+        s.line(0.60f, 0.58f, 0.60f, 0.87f);
+        s.line(0.60f, 0.87f, 0.80f, 0.87f);
+        s.line(0.80f, 0.87f, 0.80f, 0.37f);
+        break;
     default:
         s.rect(0.2f, 0.2f, 0.6f, 0.6f);
         break;
@@ -329,6 +340,7 @@ lv_obj_t *HorizonTheme::icon(lv_obj_t *parent, HorizonIcon::Id id, int16_t size,
         lv_obj_set_size(ph, size, size);
         lv_obj_set_style_bg_opa(ph, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_border_width(ph, 0, LV_PART_MAIN);
+        lv_obj_remove_flag(ph, LV_OBJ_FLAG_CLICKABLE);
         return ph;
     }
     if (!rasterizeTactical(id, menuSet, buf, size))

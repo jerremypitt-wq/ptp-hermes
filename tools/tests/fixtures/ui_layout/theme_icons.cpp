@@ -84,13 +84,19 @@ int main(int argc,char **argv){
         lv_obj_add_state(button,LV_STATE_PRESSED);
         assert(lv_obj_get_style_border_width(button,0)==3);
         lv_obj_delete(button);
-        for(int size:{22,24,34}){
+        for(int size:{22,24,28,34}){
             for(uint8_t id=0;id<HorizonIcon::Count;++id){
                 std::vector<uint8_t> mask(size*size);
                 assert(horizonIconRasterDump(id,mask.data(),size));
                 unsigned visible=0;
                 for(auto alpha:mask)if(alpha>64)++visible;
                 assert(visible>10 && visible<(unsigned)(size*size*3/4));
+                if (id == HorizonIcon::Home) {
+                    // Roof peak, left wall, lintel and open door.
+                    auto at = [&](int x, int y) { return mask[(size*y/100)*size + size*x/100]; };
+                    assert(at(50, 11) > 64 && at(20, 65) > 64 && at(50, 58) > 64);
+                    assert(at(50, 80) == 0 && at(50, 34) == 0);
+                }
                 auto *icon=HorizonTheme::icon(screen,(HorizonIcon::Id)id,size,HorizonTheme::current().accent);
                 assert(!lv_obj_has_flag(icon,LV_OBJ_FLAG_CLICKABLE));
                 lv_obj_delete(icon); // release the allocated A8 mask under ASan

@@ -60,4 +60,4 @@ if [ -n "${HORIZON_ICON_DUMP_DIR:-}" ]; then
   args+=("$HORIZON_ICON_DUMP_DIR")
 fi
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/theme-icons" "${args[@]}"
-echo 'Real LVGL theme/button/icon checks: PASS (2 families x 5 colors, 100 palette pairs, 16 icons, 3 sizes, ASan/UBSan)'
+echo 'Real LVGL theme/button/icon checks: PASS (2 families x 5 colors, 100 palette pairs, 18 icons, 4 sizes, ASan/UBSan)'

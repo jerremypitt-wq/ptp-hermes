@@ -179,6 +179,19 @@ def run(app):
             if app.profile_preview_canvas.type(item) == "text")
         _require("Общий чат" in preview_text and "Сообщение..." in preview_text,
                  "5-inch preview is missing the actual split chat/input layout")
+        # Run through the frozen EXE as well. A failure after canvas.delete()
+        # previously left the title visible but no menu tiles.
+        buttons = app.profile_icon_picker.buttons
+        _require(len(buttons) == 4, "missing menu icon choices")
+        for style, button in reversed(list(buttons.items())):
+            button.invoke()
+            app.update_idletasks()
+            canvas = app.profile_preview_canvas
+            _require(app.profile_model["ui"]["menuIconSet"] == style and
+                     len(canvas.find_withtag("tile")) == 8 and
+                     len(canvas.find_withtag("tile-label")) == 8 and
+                     len(canvas.find_withtag("menu-bitmap")) == (0 if style == "legacy" else 8),
+                     f"incomplete menu preview for {style}")
         app.profile_editor_notebook.select(tabs["Права"])
         app.update_idletasks()
         _require(app._profile_preview_mode() == "rights",

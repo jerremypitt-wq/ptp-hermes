@@ -63,11 +63,26 @@ def apply_dark(root):
     style.map("TCheckbutton", background=[("active", PANEL)],
               indicatorbackground=[("selected", TEAL), ("active", "#354f5e")],
               foreground=[("disabled", MUTED)])
+    style.layout("Icon.TRadiobutton", [
+        ("Radiobutton.padding", {"sticky": "nswe", "children": [
+            ("Radiobutton.focus", {"sticky": "", "children": [
+                ("Radiobutton.indicator", {"side": "left", "sticky": ""}),
+                ("Radiobutton.label", {"side": "left", "sticky": ""}),
+            ]}),
+        ]}),
+    ])
+    style.configure("Icon.TRadiobutton", padding=(3, 5),
+                    font=(family, 9), background=FIELD, indicatorbackground=FIELD)
+    style.map("Icon.TRadiobutton", foreground=[("selected", "#c4fff3")],
+              background=[("selected", "#22544d"), ("active", "#314856")],
+              indicatorbackground=[("selected", TEAL), ("active", "#354f5e")])
     style.configure("TLabelframe.Label", font=(family, 10, "bold"), foreground=TEAL)
     style.configure("TNotebook", borderwidth=0, tabmargins=(0, 0, 0, 0))
     style.configure("TNotebook.Tab", background="#21313d", foreground=MUTED,
                     bordercolor=PANEL, lightcolor="#21313d", darkcolor="#21313d",
                     padding=(9, 9), font=(family, 9))
+    style.configure("Compact.TNotebook.Tab", padding=(3, 9))
+    style.map("Compact.TNotebook.Tab", padding=[("selected", (3, 9))])
     style.map("TNotebook.Tab", expand=[("selected", (0, 0, 0, 0))],
               padding=[("selected", (9, 9))],
               background=[("selected", "#22544d"), ("active", "#314856")],

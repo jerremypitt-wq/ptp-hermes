@@ -21,7 +21,7 @@ namespace HorizonStrings {
 // Версия прошивки: MAJOR.MINOR.PATCH. Бампить КАЖДЫМ функциональным
 // изменением (MINOR - фича/партия, PATCH - хотфикс), чтобы по экрану «О приборе»,
 // сплэшу и логу было видно, что зашито в устройство.
-constexpr const char *kFirmwareVersion = "2.11.17";
+constexpr const char *kFirmwareVersion = "2.11.18";
 
 // Звания (досье). Порядок = индекс в HorizonConfig::rank.
 constexpr uint8_t kRankCount = 4;
@@ -147,6 +147,7 @@ enum Id : uint8_t {
     Trash,           // корзина
     Clock,           // часы
     Edit,            // карандаш; не зависит от наличия emoji в шрифте
+    Home,            // возврат в главное меню
     Count
 };
 } // namespace HorizonIcon

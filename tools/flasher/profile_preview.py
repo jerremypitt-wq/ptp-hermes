@@ -1,8 +1,72 @@
 """Presentation helpers mirroring HorizonUI::buildMenu and HorizonIcon.cpp."""
 import math
 import tkinter as tk
+from tkinter import ttk
 
-from service_center.menu_icons import MENU_ICON_ACTIONS
+from desktop_theme import EDGE, TEAL
+from service_center.menu_icons import MENU_ICON_ACTIONS, MENU_ICON_LABELS, MENU_ICON_SETS, icon_mask
+
+
+def draw_menu_icon(canvas, images, style, kind, cx, cy, size, color):
+    """Keep each canvas's PhotoImages alive until that canvas is repainted."""
+    if style not in MENU_ICON_SETS[1:]:
+        legacy_icon(canvas, kind, cx, cy, size, color)
+        return
+    from PIL import Image, ImageTk
+    # Projected tile dimensions are fractional even at 100% desktop scaling.
+    pixels = max(1, round(size))
+    alpha = icon_mask(style, kind).resize((pixels, pixels), Image.Resampling.LANCZOS)
+    bitmap = Image.new("RGBA", alpha.size, color)
+    bitmap.putalpha(alpha)
+    image = ImageTk.PhotoImage(bitmap, master=canvas)
+    images.append(image)
+    canvas.create_image(cx, cy, image=image, tags=("menu-bitmap",))
+
+
+class IconPicker:
+    """Compare the same three actions in all sets, using the profile palette."""
+    def __init__(self, parent, variable, command):
+        self.frame = ttk.Frame(parent)
+        self.buttons = {}
+        self.samples = {}
+        self._images = {}
+        self._palette = None
+        for column, (style, label) in enumerate(zip(MENU_ICON_SETS, MENU_ICON_LABELS)):
+            self.frame.columnconfigure(column, weight=1, uniform="icons")
+            card = tk.Frame(self.frame, highlightthickness=1, bd=0)
+            card.grid(row=0, column=column, padx=(6 if column else 0, 0), sticky="ew")
+            sample = tk.Canvas(card, width=100, height=40, bd=0, highlightthickness=0, cursor="hand2")
+            sample.pack(fill="x")
+            button = ttk.Radiobutton(card, text=label, value=label, variable=variable, command=command,
+                                     style="Icon.TRadiobutton", cursor="hand2", takefocus=True)
+            button.pack(fill="x")
+            self.buttons[style] = button
+            self.samples[style] = sample
+            sample.bind("<Button-1>", lambda _e, b=button: b.invoke())
+            sample.bind("<Configure>", lambda _e, key=style: self._paint(key))
+
+    def refresh(self, selected, background, accent):
+        repaint = self._palette != (background, accent)
+        self._palette = background, accent
+        for style, sample in self.samples.items():
+            color = TEAL if style == selected else EDGE
+            sample.master.configure(highlightbackground=color, highlightcolor=color)
+            if repaint:
+                self._paint(style)
+
+    def _paint(self, style):
+        if not self._palette:
+            return
+        background, accent = self._palette
+        canvas = self.samples[style]
+        canvas.configure(background=background)
+        canvas.delete("all")
+        self._images[style] = []
+        width = max(canvas.winfo_width(), canvas.winfo_reqwidth())
+        step = min(38, width / 3)
+        for i, action in enumerate(("group", "chats", "settings")):
+            draw_menu_icon(canvas, self._images[style], style, action,
+                           width / 2 + (i-1)*step, 20, 24, accent)
 
 
 def menu_slots(ui, wallet):
@@ -49,10 +113,10 @@ def single_line(canvas, text, font, pixels):
 
 def legacy_icon(canvas, kind, cx, cy, size, color):
     """Normalized paths in the firmware's action order, independent of OS glyphs."""
-    def path(*xy, stroke=.085):
+    def path(*xy, stroke=.085, tag=None):
         points = [(cx if i % 2 == 0 else cy) + (v - .5) * size for i, v in enumerate(xy)]
         canvas.create_line(*points, fill=color, width=max(1, stroke * size),
-                           capstyle="round", joinstyle="round")
+                           capstyle="round", joinstyle="round", tags=(tag,) if tag else ())
 
     def arc(x, y, radius, start=0, end=360, stroke=.085):
         steps = max(6, (end - start) // 15)
@@ -111,6 +175,10 @@ def legacy_icon(canvas, kind, cx, cy, size, color):
         arc(.5, .34, .07)
         arc(.5, .34, .2, -60, 60, .06)
         arc(.5, .34, .32, -50, 50, .06)
+    elif kind == "home":
+        path(.08,.47, .50,.11, .92,.47, stroke=.09, tag="home-icon")
+        path(.20,.37, .20,.87, .40,.87, .40,.58, .60,.58, .60,.87, .80,.87, .80,.37,
+             stroke=.09, tag="home-icon")
     elif kind == "edit":
         path(.14,.84, .2,.62, .72,.1, .9,.28, .38,.8, .14,.84)
         path(.6,.22, .78,.4)

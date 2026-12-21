@@ -400,10 +400,9 @@ lv_obj_t *HorizonUI::addHomeButton(lv_obj_t *parent, int16_t width, int16_t heig
     HorizonTheme::styleButton(home, true);
     lv_obj_set_size(home, width, height);
     lv_obj_set_style_pad_all(home, 0, LV_PART_MAIN);
-    auto *label = lv_label_create(home);
-    lv_obj_set_style_text_font(label, HorizonTheme::fontSmall(), LV_PART_MAIN);
-    lv_label_set_text(label, "Домой");
-    lv_obj_center(label);
+    auto *glyph = HorizonTheme::icon(home, HorizonIcon::Home, height >= 36 ? 28 : 24,
+                                     HorizonTheme::current().accentText);
+    lv_obj_center(glyph);
     lv_obj_add_event_cb(home, [](lv_event_t *event) {
         static_cast<HorizonUI *>(lv_event_get_user_data(event))->returnHome();
     }, LV_EVENT_CLICKED, this);

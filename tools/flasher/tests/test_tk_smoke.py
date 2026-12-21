@@ -105,11 +105,27 @@ class TkSmoke(unittest.TestCase):
             for index, aspect in enumerate((320/480, 480/320, 800/480)):
                 app.profile_device_combo.current(index)
                 app._profile_device_changed()
-                for icons in flasher_gui.MENU_ICON_LABELS:
+                picker = app.profile_icon_picker
+                self.assertEqual(tuple(picker.buttons), flasher_gui.MENU_ICON_SETS)
+                for style, icons in zip(flasher_gui.MENU_ICON_SETS, flasher_gui.MENU_ICON_LABELS):
                     with self.subTest(size=size, panel=index, icons=icons):
-                        app.profile_icon_set_var.set(icons)
-                        app._profile_change_menu_icons()
+                        app.profile_preview_screen_var.set("Общий чат")
+                        app._refresh_profile_preview()
+                        self.assertTrue(canvas.find_withtag("home-icon"))
+                        self.assertLessEqual(canvas.bbox("nav-title")[3], canvas.bbox("nav-subtitle")[1])
+                        self.assertLess(canvas.bbox("nav-title")[2], canvas.bbox("home-icon")[0])
+                        self.assertFalse(any(canvas.itemcget(i, "text") == "Домой"
+                                             for i in canvas.find_all() if canvas.type(i) == "text"))
+                        self.assertTrue(picker.samples[style].find_all())
+                        picker.samples[style].event_generate("<Button-1>", x=10, y=10)
                         app.update()
+                        self.assertEqual(app.profile_model["ui"]["menuIconSet"], style)
+                        self.assertEqual(app.profile_icon_set_var.get(), icons)
+                        self.assertEqual(app.profile_preview_screen_var.get(), "Главное меню")
+                        self.assertEqual([s for s, btn in picker.buttons.items()
+                                          if btn.instate(["selected"])], [style])
+                        self.assertEqual(len(canvas.find_withtag("tile")), 8)
+                        self.assertEqual(len(canvas.find_withtag("menu-bitmap")), 0 if style == "legacy" else 8)
                         x, y, right, bottom = canvas.coords("device-screen")
                         self.assertAlmostEqual((right-x)/(bottom-y), aspect)
                         status = [canvas.bbox(i) for i in canvas.find_withtag("status")]
@@ -129,6 +145,31 @@ class TkSmoke(unittest.TestCase):
                             self.assertTrue(l <= a < d <= r and t <= c < e <= b)
                         self.assertIn("9.99.1" if index < 2 else "8.2.3", canvas.itemcget("footer", "text"))
         self.assertEqual(target, app.firmware_target_var.get())
+        for index in (0, 2, 1):
+            app.profile_device_combo.current(index)
+            app._profile_device_changed()
+            app.update()
+            self.assertEqual(len(canvas.find_withtag("menu-bitmap")), 8)
+        app.profile_preview_screen_combo.current(1)
+        app.profile_preview_screen_combo.event_generate("<<ComboboxSelected>>")
+        app.profile_device_combo.current(2)
+        app._profile_device_changed()
+        app.update()
+        self.assertTrue(canvas.find_withtag("home-icon"))
+        # Repeat through the actual radio controls after changing theme.
+        app.profile_theme_combo.current(1)
+        app._profile_theme_changed()
+        palette = app._profile_current_theme()[1]
+        for style, button in reversed(list(picker.buttons.items())):
+            button.invoke()
+            app.update()
+            self.assertEqual(canvas.itemcget("tile", "fill"), palette["panel"])
+            self.assertEqual(picker.samples[style].cget("background"), palette["panel"])
+            self.assertEqual(len(canvas.find_withtag("tile-label")), 8)
+            self.assertEqual(app._profile_prepare_for_save()["ui"]["menuIconSet"], style)
+        notebook.select(tabs["Права"])
+        app.update()
+        self.assertTrue(canvas.find_withtag("home-icon"))
 
         # A canvas could disappear when both scrollbars were removed on grow.
         for size in ("1020x720", "1280x720", "1440x900", "1020x720"):

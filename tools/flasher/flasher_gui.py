@@ -42,7 +42,7 @@ from service_center.device_service import (  # noqa: E402
 from service_center.usb_diagnostics import SessionLog, UsbLogMonitor, decode_backtraces, anonymous_summary  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
 from service_center.menu_icons import (  # noqa: E402
-    MENU_ICON_LABELS, MENU_ICON_SETS, icon_mask,
+    MENU_ICON_LABELS, MENU_ICON_SETS,
 )
 from service_center.profile_logo import LOGO_HEIGHT, LOGO_WIDTH, MAX_LOGO_PNG, encode_logo  # noqa: E402
 from firmware_catalog import CatalogError, load_catalog  # noqa: E402
@@ -58,7 +58,7 @@ import package as zpkg  # noqa: E402
 import data_update  # noqa: E402
 import editor_data  # noqa: E402
 from desktop_theme import apply_dark, BG, log_view, scrollable  # noqa: E402
-from profile_preview import legacy_icon, menu_slots, single_line  # noqa: E402
+from profile_preview import IconPicker, draw_menu_icon, legacy_icon, menu_slots, single_line  # noqa: E402
 
 APP_TITLE = "Сервисный Центр Горизонт — обслуживание ПДА Horizon OS"
 AUTO_PORT = "Авто"
@@ -1240,6 +1240,13 @@ class App(tk.Tk):
         editor.rowconfigure(0, weight=1)
         self.profile_editor_notebook = ttk.Notebook(editor)
         self.profile_editor_notebook.grid(row=0, column=0, sticky="nsew")
+
+        def fit_tabs(event):
+            style = "Compact.TNotebook" if event.width < self.winfo_pixels("670p") else "TNotebook"
+            if self.profile_editor_notebook.cget("style") != style:
+                self.profile_editor_notebook.configure(style=style)
+
+        self.pages["profiles"].bind("<Configure>", fit_tabs, add="+")
         self.profile_editor_notebook.bind(
             "<<NotebookTabChanged>>", lambda _event: self._refresh_profile_preview())
 
@@ -1328,6 +1335,12 @@ class App(tk.Tk):
             row=0, column=0, sticky="ew")
         ttk.Button(theme_name_row, text="Переименовать",
                    command=self._profile_rename_theme).grid(row=0, column=1, padx=(7, 0))
+        ttk.Label(themes_tab, text="Значки главного меню", style="Section.TLabel").grid(
+            row=5, column=0, sticky="w", pady=(12, 6))
+        self.profile_icon_set_var = tk.StringVar(value=MENU_ICON_LABELS[0])
+        self.profile_icon_picker = IconPicker(themes_tab, self.profile_icon_set_var,
+                                               self._profile_change_menu_icons)
+        self.profile_icon_picker.frame.grid(row=6, column=0, sticky="ew")
         ttk.Label(themes_tab, text="Палитра", style="Section.TLabel").grid(
             row=7, column=0, sticky="w", pady=(12, 6))
         self.profile_swatches = {}
@@ -1363,14 +1376,6 @@ class App(tk.Tk):
             text="На ПДА вид шрифта зависит от прошивки.",
             style="Muted.TLabel", wraplength=420, justify="left")
         self.profile_font_hint.grid(row=13, column=0, sticky="w", pady=(6, 0))
-        ttk.Label(themes_tab, text="Значки главного меню",
-                  style="Section.TLabel").grid(row=14, column=0, sticky="w", pady=(12, 6))
-        self.profile_icon_set_var = tk.StringVar(value=MENU_ICON_LABELS[0])
-        icon_set_combo = ttk.Combobox(themes_tab, textvariable=self.profile_icon_set_var,
-                                      state="readonly", values=MENU_ICON_LABELS)
-        icon_set_combo.grid(row=15, column=0, sticky="ew")
-        icon_set_combo.bind("<<ComboboxSelected>>", self._profile_change_menu_icons)
-
 
         sections_tab = ttk.Frame(self.profile_editor_notebook, padding=16)
         sections_tab.columnconfigure(0, weight=1)
@@ -1473,10 +1478,10 @@ class App(tk.Tk):
             state="readonly", values=("Главное меню", "Общий чат"), width=12)
         self.profile_preview_screen_combo.grid(row=1, column=1, sticky="ew", padx=(4, 0))
         self.profile_preview_screen_combo.bind(
-            "<<ComboboxSelected>>", lambda _event: self._refresh_profile_preview())
+            "<<ComboboxSelected>>", self._profile_screen_chosen)
         self.profile_preview_canvas = tk.Canvas(
             preview, bg="#0b1116", highlightthickness=0, bd=0,
-            width=258, height=320)
+            width=230, height=320)
         self.profile_preview_canvas.grid(row=2, column=0, sticky="nsew")
         self.profile_preview_canvas.bind(
             "<Configure>", lambda _event: self._refresh_profile_preview())
@@ -1519,6 +1524,7 @@ class App(tk.Tk):
             return
         profile, is_builtin = self.profile_sources[source]
         self.profile_model = copy.deepcopy(profile)
+        self._preview_screen_explicit = False
         self._load_profile_point_types()
         boot = profile["boot"]
         self._profile_asset_source_id = profile["profileId"]
@@ -1894,6 +1900,11 @@ class App(tk.Tk):
             return
         self.profile_model["ui"]["menuIconSet"] = MENU_ICON_SETS[MENU_ICON_LABELS.index(selected)]
         self.profile_preview_screen_var.set("Главное меню")
+        self._profile_screen_chosen()
+
+    def _profile_screen_chosen(self, _event=None):
+        # Keep the chosen screen when comparing the same set on both panels.
+        self._preview_screen_explicit = True
         self._refresh_profile_preview()
 
     def _profile_change_font(self):
@@ -2055,7 +2066,7 @@ class App(tk.Tk):
         if getattr(self, "_profile_preview_last_form", None) != form:
             self._profile_preview_last_form = form
             screen_var = getattr(self, "profile_preview_screen_var", None)
-            if screen_var is not None:
+            if screen_var is not None and not getattr(self, "_preview_screen_explicit", False):
                 screen_var.set("Общий чат" if form in ("5″ · альбомная", "7″ · альбомная")
                                else "Главное меню")
         if form == "3.5″ · альбомная":
@@ -2135,6 +2146,10 @@ class App(tk.Tk):
         header_bg = palette.get("headerBg", panel2)
         ok = palette.get("ok", "#80D8A3")
         ui = self.profile_model.get("ui", {})
+        icon_set = ui.get("menuIconSet", "legacy")
+        picker = getattr(self, "profile_icon_picker", None)
+        if picker is not None and mode == "themes":
+            picker.refresh(icon_set, panel, accent)
         titles = {item["id"]: item["label"] for item in ui.get("homeSections", ())}
         defaults = self.profile_model.get("dossier", {}).get("defaults", {})
         callsign = self.profile_callsign_var.get() or defaults.get("callsign") or "ПДА"
@@ -2163,7 +2178,6 @@ class App(tk.Tk):
                 14 if compact else 20, True, "w", width=logical_w-2*pad-8, tag="identity")
             wallet = getattr(self, "profile_wallet_enabled_var", None)
             slots = menu_slots(ui, wallet.get() if wallet else False)
-            icon_set = ui.get("menuIconSet", "legacy")
             portrait = logical_h > logical_w
             cols, rows = (2, 4) if portrait else (4, 2)
             top = status_h + title_h + gap
@@ -2183,17 +2197,8 @@ class App(tk.Tk):
                 glyph_dy = -16 if compact and portrait else (-12 if compact else -26)
                 label_dy = 18 if compact and portrait else (14 if compact else 26)
                 cx, cy = x+cell_w/2, y+cell_h/2
-                if icon_set in MENU_ICON_SETS[1:]:
-                    from PIL import Image, ImageTk
-                    pixels = max(1, round(q(icon_size)))
-                    alpha = icon_mask(icon_set, kind).resize((pixels, pixels), Image.Resampling.LANCZOS)
-                    bitmap = Image.new("RGBA", (pixels, pixels), accent)
-                    bitmap.putalpha(alpha)
-                    preview = ImageTk.PhotoImage(bitmap, master=canvas)
-                    self._profile_preview_icon_images.append(preview)
-                    canvas.create_image(sx+q(cx), sy+q(cy+glyph_dy), image=preview)
-                else:
-                    icon(kind, cx, cy+glyph_dy, icon_size, accent)
+                draw_menu_icon(canvas, self._profile_preview_icon_images, icon_set, kind,
+                               sx+q(cx), sy+q(cy+glyph_dy), q(icon_size), accent)
                 txt(cx, cy+label_dy, label, text_color,
                     12 if compact else 16, False, "center", width=cell_w-8, tag="tile-label")
 
@@ -2214,15 +2219,19 @@ class App(tk.Tk):
         def nav_header(title, subtitle):
             box(0, status_h, logical_w, header_h, header_bg)
             box(0, status_h+header_h-2, logical_w, 2, accent)
-            for x, label in ((pad/2+4, "<"), (logical_w-68-pad/2, "Домой")):
+            back, home = pad/2+4, logical_w-68-pad/2
+            for x in (back, home):
                 box(x, status_h+gap, 64, header_h-2*gap, accent)
-                txt(x+32, status_h+header_h/2, label, accent_text,
-                    medium if label == "<" else small, anchor="center", width=60)
+            txt(back+32, status_h+header_h/2, "<", accent_text, medium, anchor="center")
+            icon("home", home+32, status_h+header_h/2, 24 if compact else 28, accent_text)
             x = 68 + pad
-            txt(x, status_h+header_h*.27, title, text_color, medium,
-                anchor="w", width=logical_w-2*x)
-            txt(x, status_h+header_h*.70, subtitle, dim, small,
-                anchor="w", width=logical_w-2*x)
+            # Use a shared edge so rounding at fractional scales cannot
+            # place one text line on top of the other.
+            split = status_h + header_h / 2
+            txt(x, split, title, text_color, medium, anchor="sw",
+                width=logical_w-2*x, tag="nav-title")
+            txt(x, split, subtitle, dim, small, anchor="nw",
+                width=logical_w-2*x, tag="nav-subtitle")
 
         def chat_screen(split=False):
             nav_header(titles.get("chat.general", "Общий чат"), "GENERAL · PSK")
@@ -2499,11 +2508,6 @@ class App(tk.Tk):
         return "50" if self.firmware_target_var.get().startswith("5") else "35"
 
     def _profile_device_changed(self):
-        if hasattr(self, "profile_preview_screen_var"):
-            self.profile_preview_screen_var.set(
-                "Общий чат" if self.profile_device_var.get() in (
-                    "5″ · альбомная", "7″ · альбомная")
-                else "Главное меню")
         # Preview geometry is presentation only. It must never choose a flash target.
         self._refresh_profile_preview()
 

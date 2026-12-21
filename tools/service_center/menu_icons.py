@@ -6,7 +6,7 @@ original to HorizonOS. Each mask uses bit x for the pixel at column x.
 from functools import lru_cache
 
 MENU_ICON_SETS = ("legacy", "tactical-outline", "tactical-geometry", "tactical-solid")
-MENU_ICON_LABELS = ("Текущие", "Tactical Outline", "Tactical Geometry", "Tactical Solid")
+MENU_ICON_LABELS = ("Классика", "Контур", "Геометрия", "Заливка")
 MENU_ICONS = ("general", "group", "announce", "contacts", "chats", "dossier",
               "settings", "maps", "wallet")
 MENU_ICON_ACTIONS = dict(zip(("chat.general", "chat.group", "chat.announcements", "contacts",

@@ -3,7 +3,8 @@
 """Обновление файлов LittleFS в проверенной копии образа, без форматирования ПДА.
 
 Старые однокарточные пакеты остаются совместимыми. Пакет с tabs.csv задаёт
-набор карт с постоянными ID; файлы, не перечисленные в пакете, не удаляются.
+набор карт с постоянными ID. Замена изображений прежней прошивки в /hzmap
+требует полного пакета, проверенной копии и отдельного подтверждения.
 """
 import hashlib
 import json
@@ -249,12 +250,16 @@ def _free_blocks(fs):
     return fs.block_count - fs.used_block_count
 
 
+class CapacityError(ValueError):
+    """Insufficient blocks, including the mandatory working reserve."""
+
+
 def require_free_space(fs):
     available = _free_blocks(fs) * BLOCK // 1024
     required = MIN_FREE_BLOCKS * BLOCK // 1024
     if available < required:
-        raise ValueError(f"недостаточно места в LittleFS: после замены свободно {available} КиБ, "
-                         f"требуется {required} КиБ резерва")
+        raise CapacityError(f"недостаточно места в LittleFS: после замены свободно {available} КиБ, "
+                            f"требуется {required} КиБ резерва, не хватает {required - available} КиБ")
 
 
 def check_package_fits(m, pkgdir):
@@ -311,7 +316,45 @@ def export_data_zip(manifest, pkgdir, destination):
     return out
 
 
-def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
+def _legacy_images(fs):
+    """Only known image paths belonging to a valid old project. Never infer IDs by glob."""
+    try:
+        with fs.open("/hzmap/tabs.csv", "rb") as table:
+            tabs = parse_tabs(table.read(1024))
+    except FileNotFoundError:
+        tabs = {0: "Карта"}  # Single-map builds had no table.
+    except (ValueError, IsADirectoryError):
+        return {}  # A damaged table cannot authorize removing anything.
+    images = {}
+    for tab in sorted(tabs):
+        for preview in (False, True):
+            path = "/hzmap/" + map_name(tab, preview)
+            try:
+                with fs.open(path, "rb") as image:
+                    length = fs.stat(path).size
+                    if not (length in PREVIEW_SIZES if preview else _valid_map_size(length)):
+                        break
+                    if len(image.read(length)) != length:
+                        raise ValueError("Неполное чтение прежнего изображения карты")
+            except (FileNotFoundError, IsADirectoryError):
+                break
+            images[path] = length
+    return images
+
+
+def patch_image(image, size, pkgdir, selected, manifest=None, progress=None, *, confirm_legacy=None):
+    """Unattended callers always preserve the older firmware's resources."""
+    result, legacy = plan_image(image, size, pkgdir, selected, manifest, progress,
+                                replace_legacy=confirm_legacy is not None)
+    if legacy:
+        previews = sum(name.endswith("_preview.rgb565") for name in legacy)
+        if confirm_legacy(len(legacy) - previews, previews, sum(legacy.values())) is not True:
+            raise ValueError("Замена прежних карт отменена")
+    return result
+
+
+def plan_image(image, size, pkgdir, selected, manifest=None, progress=None, *, replace_legacy=False):
+    """Build a checked in-memory candidate and return the exact old assets it would retire."""
     from littlefs.errors import LittleFSError
     selected = set(selected)
     if not selected or not selected <= set(FILES):
@@ -367,8 +410,16 @@ def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
             for removed in set(previous_tabs) - set(tabs):
                 obsolete.update((map_name(removed), map_name(removed, True)))
         replaced = {"/gmmap/" + name for name in target_names | obsolete}
+        legacy = {}
+        if selected == {"map", "points"}:
+            found = _legacy_images(fs)
+            if found and progress:
+                progress(f"Файлов изображений в /hzmap: {len(found)}, {sum(found.values())} байт. "
+                         + ("Пробная замена в копии." if replace_legacy else "Сохраняются."))
+            if replace_legacy:
+                legacy = found
+                replaced.update(legacy)
         preserved = snapshot_unselected(fs, replaced)
-        fs.makedirs("/gmmap", exist_ok=True)
         # Старый однокарточный редактор не знает про точки других этажей.
         # Не позволяем ему молча стереть их общим pois.csv.
         if "points" in selected and "tabs.csv" not in payload:
@@ -403,6 +454,12 @@ def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
                 if digest != manifest["files"][map_name(tab)]["sha256"]:
                     raise ValueError(f"карта вкладки {tab} отличается: выбери также карты")
         # Release all replaced resources in the backup copy before allocating new ones.
+        for path in legacy:
+            fs.remove(path)
+        if legacy and progress:
+            freed = _free_blocks(fs) - free_before // BLOCK
+            progress(f"Освобождено в копии из /hzmap: {freed * BLOCK // 1024} КиБ ({freed} блоков).")
+        fs.makedirs("/gmmap", exist_ok=True)
         for name in sorted(obsolete | target_names):
             try:
                 fs.remove("/gmmap/" + name)
@@ -428,13 +485,16 @@ def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
                     raise ValueError(f"проверка после замены не прошла: {name}")
     except LittleFSError as e:
         if e.code == LittleFSError.Error.LFS_ERR_NOSPC:
-            raise ValueError("недостаточно места в LittleFS; запись запрещена") from e
+            raise CapacityError("недостаточно места в LittleFS; запись запрещена") from e
         raise
     finally:
         fs.unmount()
     result = bytes(ctx.buffer)
     checkfs, _ = mount_existing(result, size)
     try:
+        require_free_space(checkfs)
+        if legacy and set(checkfs.listdir("/hzmap")) & {Path(path).name for path in legacy}:
+            raise ValueError("проверка замены прежних карт не прошла")
         if snapshot_unselected(checkfs, replaced) != preserved:
             raise ValueError("пользовательские файлы изменились; запись запрещена")
         for name, digest in expected.items():
@@ -447,7 +507,7 @@ def patch_image(image, size, pkgdir, selected, manifest=None, progress=None):
                 raise ValueError(f"устаревший файл карты не удалён: {name}")
     finally:
         checkfs.unmount()
-    return result
+    return result, legacy
 
 
 def _esptool(argv, stage, transport=None):
@@ -494,7 +554,7 @@ def _save_backup(destination, data):
 
 
 def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=None,
-                  initial_no_reset=False, vid_hint=None, transport=None):
+                  initial_no_reset=False, vid_hint=None, transport=None, *, confirm_legacy=None):
     """Читать → backup → изменить RAM-копию → записать ФС → прочитать/сравнить."""
     validate_manifest(m, pkgdir)
     selected = set(selected)
@@ -538,7 +598,11 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         try:
             if progress:
                 progress("Обновление файлов в копии ФС...")
-            image = patch_image(snapshot, size, pkgdir, selected, manifest=m, progress=progress)
+            def ask(maps, previews, total):
+                return confirm_legacy(maps, previews, total, backup)
+
+            image = patch_image(snapshot, size, pkgdir, selected, manifest=m, progress=progress,
+                                confirm_legacy=ask if confirm_legacy is not None else None)
             if len(image) != size or patched.write_bytes(image) != size:
                 raise ValueError("Неполный образ данных")
         except Exception as e:

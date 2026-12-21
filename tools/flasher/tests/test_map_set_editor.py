@@ -302,6 +302,142 @@ class MapSetTests(unittest.TestCase):
                                   ["map", "preview", "map_metadata", "map_metadata", "other", "other"])
             self.assertNotIn("private", str(result))
 
+    def test_full_project_reclaims_legacy_images_only_after_checked_backup(self):
+        # Two 720x480 layers and two 480x320 overviews in the previous namespace.
+        images = {"/hzmap/map.rgb565": b"A" * 691200, "/hzmap/map2.rgb565": b"B" * 691200,
+                  "/hzmap/map_preview.rgb565": b"C" * 307200, "/hzmap/map2_preview.rgb565": b"D" * 307200}
+        kept = {"/hzmap/tabs.csv": b"0|Base\n2|Floor\n", "/hzmap/pois.csv": b"P" * 1016,
+                "/hzmap/my.csv": b"mine", "/hzmap/net.csv": b"theirs", "/gmmap/my.csv": b"new",
+                "/wallet.a": b"wallet", "/prefs.dat": b"settings", "/horizon.msg": b"M" * 72000}
+        original = image_with({**images, **kept})
+        project = editor_data.MapSetProject(editor_data.MapProject(jpg(size=(720, 480))), "Base", panel="35")
+        project.add_tab(2, "Floor", editor_data.MapProject(jpg((0, 2, 4), (720, 480))))
+        for i in range(8):
+            project.add_point(0, {**point(str(i)), "comment": "x" * 120})
+        flash = bytearray(original)
+        writes = []
+        prompts = []
+
+        def transport(argv):
+            if "read-flash" in argv:
+                args = argv[argv.index("read-flash") + 1:]
+                Path(args[2]).write_bytes(PART if int(args[0], 0) == 0x8000 else flash)
+            else:
+                args = argv[argv.index("write-flash") + 1:]
+                writes.append(int(args[0], 0))
+                flash[:] = Path(args[1]).read_bytes()
+            return 0, None
+
+        def confirm(count, previews, size, backup):
+            self.assertEqual(backup.read_bytes(), original)
+            self.assertEqual(flash, original)
+            prompts.append((count, previews, size))
+            if action == "tamper":
+                backup.write_bytes(b"changed")
+            return action != "cancel"
+
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, patch.object(flasher, "run_esptool", transport):
+            def upload(callback):
+                return editor_data.upload_project(project, "COM8", 921600, backup_dir=tmp, confirm_legacy=callback)
+
+            with self.assertRaisesRegex(data_update.MapPatchRejected, "свободно 24 КиБ"):
+                upload(None)
+            action = "cancel"
+            with self.assertRaisesRegex(data_update.MapPatchRejected, "отменена"):
+                upload(confirm)
+            action = "tamper"
+            with self.assertRaisesRegex(RuntimeError, "целостность"):
+                upload(confirm)
+            self.assertEqual(writes, [])
+            self.assertEqual(flash, original)
+            action = "replace"
+            backup = upload(confirm)
+            self.assertEqual(Path(backup).read_bytes(), original)
+            self.assertEqual(prompts, [(2, 2, 1996800)] * 3)
+            self.assertEqual(writes, [OFFSET])
+            first = bytes(flash)
+            upload(confirm)
+            self.assertEqual(len(prompts), 3)
+            self.assertEqual(writes, [OFFSET, OFFSET])
+            for result in (first, bytes(flash)):
+                fs, _ = data_update.mount_existing(result, SIZE)
+                try:
+                    self.assertEqual((fs.block_count - fs.used_block_count) * 4, 1992)
+                    for path in images:
+                        with self.assertRaises(FileNotFoundError):
+                            fs.open(path, "rb")
+                    for path, expected in kept.items():
+                        with fs.open(path, "rb") as stream:
+                            self.assertEqual(stream.read(), expected)
+                    for name in ("map.rgb565", "map2.rgb565"):
+                        self.assertEqual(fs.stat("/gmmap/" + name).size, 691200)
+                finally:
+                    fs.unmount()
+
+    def test_partial_unattended_and_unrecognized_legacy_assets_are_preserved(self):
+        project = sample_set()
+        raw = b"x" * 307200
+        keep = {"/hzmap/map9.rgb565": raw, "/hzmap/map9_preview.rgb565": raw,
+                "/hzmap/map2.rgb565": b"invalid", "/hzmap/map2_preview.rgb565": raw,
+                "/hzmap/map_preview.rgb565": b"unknown", "/hzmap/nested/map.rgb565": raw,
+                "/hzmap/map.rgb565.old": raw, "/hzmap/del.csv": b"saved", "/hzmap/my.csv": b"saved"}
+        with tempfile.TemporaryDirectory() as folder:
+            m = editor_data.prepare_package(project, OFFSET, SIZE, "spiffs", folder)
+            original = image_with({**keep, "/hzmap/map.rgb565": raw, "/hzmap/tabs.csv": b"0|A\n2|B\n"})
+            for selected, replace in [({"map"}, True), ({"map", "points"}, False),
+                                      ({"map", "points"}, True)]:
+                result, old = data_update.plan_image(original, SIZE, folder, selected, m, replace_legacy=replace)
+                self.assertEqual(old, {"/hzmap/map.rgb565": len(raw)} if len(selected) == 2 and replace else {})
+                fs, _ = data_update.mount_existing(result, SIZE)
+                try:
+                    for path, body in keep.items():
+                        with fs.open(path, "rb") as stream:
+                            self.assertEqual(stream.read(), body)
+                    if not old:
+                        self.assertEqual(fs.stat("/hzmap/map.rgb565").size, len(raw))
+                finally:
+                    fs.unmount()
+            for table, expected in (({}, 1), ({"/hzmap/tabs.csv": b"invalid"}, 0)):
+                image = image_with({**table, "/hzmap/map.rgb565": raw})
+                _, old = data_update.plan_image(image, SIZE, folder, {"map", "points"}, m, replace_legacy=True)
+                self.assertEqual(len(old), expected)
+            full = image_with({"/hzmap/map.rgb565": raw, "/chats/test": bytes(2700000)})
+            with self.assertRaises(data_update.CapacityError):
+                data_update.patch_image(full, SIZE, folder, {"map", "points"}, m,
+                                        confirm_legacy=lambda *_: self.fail("cannot approve an oversized project"))
+
+    def test_legacy_maps_are_separate_and_offline_report_is_private(self):
+        import map_capacity
+        with tempfile.TemporaryDirectory() as tmp:
+            original = image_with({"/hzmap/map.rgb565": bytes(691200),
+                                   "/hzmap/map2.rgb565": b"a" * 691200,
+                                   "/hzmap/map_preview.rgb565": bytes(307200),
+                                   "/hzmap/map2_preview.rgb565": b"b" * 307200,
+                                   "/hzmap/tabs.csv": b"0|Secret\n2|Floor\n",
+                                   "/hzmap/my.csv": b"private", "/hzmap/net.csv": b"private",
+                                   "/gmmap/map.rgb565": bytes(307200),
+                                   "/private/map.rgb565": b"unknown", "/hzmap/sub/map.rgb565": b"other"})
+            backup = Path(tmp) / "private.bin"
+            backup.write_bytes(original)
+            totals = map_capacity.inventory(original)["category_bytes"]
+            self.assertEqual(totals["legacy_map"], 1382400)
+            self.assertEqual(totals["legacy_preview"], 614400)
+            self.assertEqual(totals["map"], 307200)
+            self.assertEqual(totals["other"], len(b"unknownother"))
+            report = map_capacity.backup_report(backup)
+            self.assertIn("1382400", report)
+            self.assertIn("614400", report)
+            self.assertIn("307200", report)
+            self.assertIn("64 КиБ", report)
+            project = sample_set()
+            report = map_capacity.backup_report(backup, project)
+            self.assertIn("LittleFS после замены", report)
+            self.assertIn("помещается", report)
+            for token in ("private", "Secret", "Floor", "my.csv", "net.csv", "Ground", str(tmp)):
+                self.assertNotIn(token, report)
+            self.assertEqual(backup.read_bytes(), original)
+
     def test_category_delta_and_reserve_are_independent(self):
         import map_capacity
         old = image_with({"/horizon.profile.a": b"a" * 200, "/wallet.a": b"old"})

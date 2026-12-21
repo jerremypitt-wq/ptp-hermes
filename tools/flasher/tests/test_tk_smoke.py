@@ -181,6 +181,56 @@ class TkSmoke(unittest.TestCase):
                 self.assertTrue(viewport.winfo_ismapped(), (size, name))
                 self.assertGreater(viewport.winfo_width(), 400, (size, name))
 
+    def test_map_confirmation_and_offline_view(self):
+        import queue
+        import time
+        from unittest.mock import Mock
+        import flasher_gui
+        import map_editor
+        import tkinter as tk
+
+        try:
+            with patch.object(flasher_gui.flasher, "list_serial_ports", return_value=([], None)):
+                app = flasher_gui.App()
+        except tk.TclError as exc:
+            if os.environ.get("HORIZON_REQUIRE_TK") == "1":
+                raise
+            self.skipTest(f"No display: {exc}")
+        self.addCleanup(app.destroy)
+        app.show_page("maps")
+        worker = Mock()
+        answer = queue.Queue()
+        with patch.object(flasher_gui.messagebox, "askyesno", return_value=True) as ask:
+            app._confirm_legacy_maps(worker, answer, 2, 2, 1996800, "copy.bin")
+            self.assertFalse(answer.get_nowait())
+            ask.assert_not_called()
+            app.worker = worker
+            app._confirm_legacy_maps(worker, answer, 2, 2, 1996800, "copy.bin")
+            self.assertTrue(answer.get_nowait())
+            self.assertIn("1996800", ask.call_args.args[1])
+            self.assertEqual(ask.call_args.kwargs["default"], "no")
+            ask.return_value = False
+            app._confirm_legacy_maps(worker, answer, 2, 2, 1996800, "copy.bin")
+            self.assertFalse(answer.get_nowait())
+            app.worker = None
+
+        with patch.object(map_editor.filedialog, "askopenfilename", return_value="copy.bin"), \
+             patch.object(map_editor.map_capacity, "backup_report", return_value="Отчёт LittleFS") as read, \
+             patch.object(app, "start_map_upload") as upload:
+            app.map_editor.check_backup()
+            dialog = app.grab_current()
+            self.assertIsInstance(dialog, tk.Toplevel)
+            buttons = [w for w in dialog.winfo_children()[0].winfo_children() if w.winfo_class() == "TButton"]
+            button = next(w for w in buttons if w.cget("text") == "Копировать отчёт")
+            limit = time.monotonic() + 3
+            while button.instate(["disabled"]) and time.monotonic() < limit:
+                app.update()
+                time.sleep(.01)
+            self.assertFalse(button.instate(["disabled"]))
+            read.assert_called_once_with("copy.bin", None)
+            upload.assert_not_called()
+            dialog.destroy()
+
     def test_service_center_and_embedded_map_studio_widgets(self):
         try:
             from tkinter import TclError

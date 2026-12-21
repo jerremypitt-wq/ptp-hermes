@@ -154,7 +154,7 @@ def map_write_session(transport, port, expected):
         raise data_update.MapPatchRejected(f"{error} {status}") from error
 
 
-def upload_map_data(events, manifest, directory, selected, port, baud, vid):
+def upload_map_data(events, manifest, directory, selected, port, baud, vid, *, confirm_legacy=None):
     data_update.validate_manifest(manifest, directory)
     try:
         data_update.check_package_fits(manifest, directory)
@@ -166,11 +166,17 @@ def upload_map_data(events, manifest, directory, selected, port, baud, vid):
         return data_update.update_device(
             manifest, directory, selected, port, baud,
             progress=lambda text: events.put(("stage", text)),
-            vid_hint=vid, transport=transport, initial_no_reset=True,
+            vid_hint=vid, transport=transport, initial_no_reset=True, confirm_legacy=confirm_legacy,
         )
 
 
 class MapWorker(DeviceWorker):
+    def confirm_legacy(self, maps, previews, size, backup):
+        # One answer channel per checked image. Only the Tk thread opens a dialog.
+        answer = queue.Queue(maxsize=1)
+        self.q.put(("legacy_maps", self, answer, maps, previews, size, backup))
+        return answer.get() is True
+
     def go(self):
         try:
             return self.upload()
@@ -191,7 +197,7 @@ class MapDataWorker(MapWorker):
             if package.manifest.get("kind") != "map-data":
                 raise ValueError("Этот ZIP содержит прошивку. Выбери ZIP карт и точек.")
             backup = upload_map_data(self.q, package.manifest, package.pkgdir, {"map", "points"},
-                                     self.port, 921600, self.vid)
+                                     self.port, 921600, self.vid, confirm_legacy=self.confirm_legacy)
         self.q.put(("progress", 100))
         return True, f"Данные карт записаны. Резервная копия: {backup}"
 
@@ -412,7 +418,7 @@ class MapUploadWorker(MapWorker):
             backup = editor_data.upload_project(
                 self.project, self.port, self.baud,
                 progress=lambda text: self.q.put(("stage", text)),
-                vid_hint=self.vid_hint, transport=transport,
+                vid_hint=self.vid_hint, transport=transport, confirm_legacy=self.confirm_legacy,
             )
         self.q.put(("progress", 100))
         return True, f"Карты и точки записаны. Резервная копия: {backup}"
@@ -2742,6 +2748,26 @@ class App(tk.Tk):
     def start_map_upload(self, project):
         self._start_map_worker(lambda port, vid: MapUploadWorker(self.q, project.snapshot(), port, 921600, vid))
 
+    def _confirm_legacy_maps(self, worker, answer, maps, previews, size, backup):
+        approved = False
+        try:
+            if worker is self.worker and worker.is_alive():
+                approved = messagebox.askyesno(
+                    "Замена прежних карт",
+                    f"Найдены изображения прежней прошивки в /hzmap. Карт — {maps}, "
+                    f"обзоров — {previews}. Всего {size} байт.\n\n"
+                    "Удалить эти изображения с ПДА и записать новый комплект? "
+                    "Прежней прошивке для показа старых карт понадобится восстановление. "
+                    "Личные и сетевые точки сохранятся в своих каталогах.\n\n"
+                    f"Проверенная резервная копия на ПК\n{backup}\n\n"
+                    "При отказе запись отменится.",
+                    default=messagebox.NO, icon="warning", parent=self)
+        except tk.TclError:
+            # If Windows cannot show the prompt, release the worker without authorizing a write.
+            approved = False
+        finally:
+            answer.put(approved is True)
+
     def _start_map_worker(self, create_worker):
         if self.worker is not None and self.worker.is_alive():
             return
@@ -2795,6 +2821,8 @@ class App(tk.Tk):
                         self.bar.stop()
                         self.bar.config(mode="determinate")
                         self.bar["value"] = v
+                elif kind == "legacy_maps":
+                    self._confirm_legacy_maps(*rest)
                 elif kind == "device_data":
                     self._show_device_configuration(*rest)
                 elif kind == "profile_restart":

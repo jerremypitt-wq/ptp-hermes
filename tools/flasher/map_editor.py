@@ -2,12 +2,16 @@
 # -*- coding: utf-8 -*-
 """Map Studio child window: multi-map projects, POIs and WGS84 anchors."""
 import io
+from pathlib import Path
+import queue
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image, ImageColor, ImageDraw, ImageTk
 
 import editor_data
+import map_capacity
 
 
 class MapEditor(tk.Frame):
@@ -69,7 +73,8 @@ class MapEditor(tk.Frame):
         extra.configure(menu=menu)
         for title, action in (("Переименовать карту", self.rename_tab), ("Удалить карту…", self.remove_tab),
                               ("Следующий ID…", self.set_next_id), ("Экспорт ZIP…", self.export_zip),
-                              ("Типы из профиля…", self._import_types)):
+                              ("Типы из профиля…", self._import_types),
+                              ("Проверить копию LittleFS…", self.check_backup)):
             menu.add_command(label=title, command=action)
         extra.pack(side=tk.RIGHT, padx=3)
         self.preview_var = tk.BooleanVar(value=False)
@@ -977,6 +982,65 @@ class MapEditor(tk.Frame):
         full_w, full_h = self.project.width * self.scale, self.project.height * self.scale
         self.canvas.xview_moveto(max(0, (cx * self.scale - self.canvas.winfo_width()/2) / full_w))
         self.canvas.yview_moveto(max(0, (cy * self.scale - self.canvas.winfo_height()/2) / full_h))
+
+    def check_backup(self):
+        from tkinter import scrolledtext
+
+        if self.busy or (self.map_set and not self._commit_form()):
+            return
+        filename = filedialog.askopenfilename(
+            parent=self, title="Проверка без записи на ПДА", initialdir=Path.home() / "Documents" / "HorizonBackups",
+            filetypes=[("Резервная копия LittleFS", "*.bin")])
+        if not filename:
+            return
+        project = self.map_set.snapshot() if self.map_set else None
+        if project:
+            project.panel = self.detect_panel() or project.panel
+        window = tk.Toplevel(self)
+        window.title("Вместимость карт · проверка копии")
+        window.transient(self.winfo_toplevel())
+        frame = ttk.Frame(window, padding=14)
+        frame.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(frame, text="Проверка сохранённой копии без подключения к ПДА").pack(anchor="w")
+        report = scrolledtext.ScrolledText(frame, wrap=tk.WORD, width=74, height=21, padx=12, pady=8,
+                                            bg="#10171d", fg="#e0eeee", relief="flat", font="TkDefaultFont")
+        report.pack(fill=tk.BOTH, expand=True, pady=12)
+        report.insert("1.0", "Проверяю копию LittleFS…")
+        report.configure(state=tk.DISABLED)
+        ttk.Button(frame, text="Закрыть", command=window.destroy).pack(side=tk.RIGHT)
+        copy_btn = ttk.Button(frame, text="Копировать отчёт", state=tk.DISABLED)
+        copy_btn.pack(side=tk.RIGHT, padx=8)
+        window.grab_set()
+        results = queue.Queue(maxsize=1)
+
+        def run():
+            try:
+                results.put(map_capacity.backup_report(filename, project))
+            except Exception as error:
+                # Do not copy paths, user data or backend exception text to the report.
+                results.put(f"Проверка не завершена ({type(error).__name__}). "
+                            "Выбери целую копию раздела LittleFS в формате BIN.")
+
+        def finish():
+            try:
+                text = results.get_nowait()
+            except queue.Empty:
+                window.after(60, finish)
+                return
+            report.configure(state=tk.NORMAL)
+            report.delete("1.0", tk.END)
+            report.insert("1.0", text)
+            report.configure(state=tk.DISABLED)
+
+            def copy_report():
+                self.clipboard_clear()
+                self.clipboard_append(text)
+                copy_btn.configure(text="Скопировано")
+
+            copy_btn.configure(state=tk.NORMAL, command=copy_report)
+
+        threading.Thread(target=run, daemon=True).start()
+        window.after(60, finish)
 
     def export_zip(self):
         if self.busy or not self.project or not self._commit_form():

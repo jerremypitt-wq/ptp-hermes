@@ -570,7 +570,8 @@ def export_project(project, partitions, destination):
         return data_update.export_data_zip(manifest, tmp, destination)
 
 
-def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint=None, transport=None):
+def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint=None, transport=None,
+                   *, confirm_legacy=None):
     """Без ZIP прошивки: узнать раздел с ПДА, затем использовать штатный безопасный путь."""
     project = project.snapshot()  # неизменяемая копия на время долгой записи
     transport = transport or EspToolTransport(
@@ -593,4 +594,4 @@ def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint
         return data_update.update_device(m, Path(tmp) / "data", {"map", "points"},
                                          port, baud, progress=progress, backup_dir=backup_dir,
                                          initial_no_reset=True, vid_hint=vid_hint,
-                                         transport=transport)
+                                         transport=transport, confirm_legacy=confirm_legacy)

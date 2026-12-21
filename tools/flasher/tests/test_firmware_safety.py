@@ -927,6 +927,34 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("115200", self.calls[0])
         self.assertFalse(transport.write_attempted)
 
+    def test_map_zip_routes_legacy_confirmation_to_its_own_worker(self):
+        from contextlib import nullcontext
+        events = queue.Queue()
+        worker = flasher_gui.MapDataWorker(events, "maps.zip", "COM6", 0x303A)
+        pkg = types.SimpleNamespace(ok=True, manifest={"kind": "map-data"}, pkgdir="data")
+        with patch.object(package, "ZipPackage", return_value=nullcontext(pkg)), \
+             patch.object(flasher_gui, "upload_map_data", return_value="backup.bin") as upload:
+            worker.upload()
+        self.assertEqual(upload.call_args.args[3], {"map", "points"})
+        self.assertEqual(upload.call_args.kwargs["confirm_legacy"], worker.confirm_legacy)
+
+    def test_map_confirmation_waits_for_the_current_request(self):
+        import threading
+        events = queue.Queue()
+        worker = flasher_gui.MapUploadWorker(events, Mock(), "COM3", 115200)
+        result = []
+        def ask():
+            result.append(worker.confirm_legacy(2, 2, 1996800, "copy.bin"))
+        thread = threading.Thread(target=ask, daemon=True)
+        thread.start()
+        kind, owner, answer, *details = events.get(timeout=3)
+        self.assertEqual((kind, owner), ("legacy_maps", worker))
+        self.assertEqual(details, [2, 2, 1996800, "copy.bin"])
+        self.assertEqual(result, [])
+        answer.put(False)
+        thread.join(3)
+        self.assertEqual(result, [False])
+
     def test_map_refusal_is_logged_without_traceback(self):
         events = queue.Queue()
         worker = flasher_gui.MapUploadWorker(events, Mock(), "COM3", 115200)

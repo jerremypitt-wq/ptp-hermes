@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -70,6 +71,12 @@ def _delta(old, new):
 
 
 def _category(path):
+    if path.startswith("/hzmap/"):
+        name = path[len("/hzmap/"):]
+        if re.fullmatch(r"map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565", name):
+            return "legacy_preview" if "_preview" in name else "legacy_map"
+        if name in ("tabs.csv", "pois.csv", "my.csv", "net.csv", "del.csv", "dm_del.csv"):
+            return "legacy_metadata"
     # Recognize packaged and legacy root resources, never arbitrary subfolders.
     resource = path.removeprefix("/gmmap/") if path.startswith("/gmmap/") else path.removeprefix("/")
     if re.fullmatch(r"map(?:[1-9][0-9]{0,2})?(?:_preview)?\.rgb565", resource):
@@ -180,13 +187,55 @@ def _simulate(image, report, package, include_paths):
         report["after"] = inventory(result, include_paths)
 
 
-def inspect_backup(filename, archive=None, include_paths=False, *, previous=None):
-    def load(path):
-        with Path(path).open("rb") as source:
-            return source.read(0x1000000 + 1)
+def _load(path):
+    with Path(path).open("rb") as source:
+        return source.read(0x1000000 + 1)
 
-    return inspect_images(load(filename), archive, include_paths,
-                          previous=load(previous) if previous is not None else None)
+
+def inspect_backup(filename, archive=None, include_paths=False, *, previous=None):
+    return inspect_images(_load(filename), archive, include_paths,
+                          previous=_load(previous) if previous is not None else None)
+
+
+def backup_report(filename, project=None):
+    """Shareable totals only. Never forward paths, hashes, CSV values or arbitrary exceptions."""
+    import editor_data
+
+    image = _load(filename)
+    before = inventory(image)
+    used = before["used_blocks"] * before["block_bytes"]
+    lines = [f'LittleFS · всего {len(image) // 1024} КиБ, занято {used // 1024} КиБ, '
+             f'свободно {before["free_bytes"] // 1024} КиБ. Резерв {before["reserve_bytes"] // 1024} КиБ.',
+             "", "Размеры файлов без округления до блоков"]
+    labels = {"legacy_map": "Прежние карты (/hzmap)", "legacy_preview": "Прежние обзоры",
+              "legacy_metadata": "Прежние точки и список вкладок", "map": "Карты (/gmmap и корень)",
+              "preview": "Обзоры", "map_metadata": "Стартовые точки и вкладки",
+              "wallet": "Кошелёк", "profile": "Профили", "settings": "Настройки",
+              "history": "Сообщения", "history_index": "Индекс", "transport_history": "Радиообмен",
+              "dossiers": "Досье", "possible_backup": "Временные файлы и копии"}
+    for key, size in sorted(before["category_bytes"].items(), key=lambda pair: -pair[1]):
+        count = sum(row["category"] == key for row in before["files"])
+        lines.append(f'{labels.get(key, "Остальные файлы")} · {size} байт ({count})')
+    lines.append(f'Метаданные и округление · {used - before["file_bytes"]} байт')
+    if project is None:
+        lines.extend(["", "Для пробной замены открой проект и повтори проверку."])
+    else:
+        panel = {"35": "3,5″", "50": "5″", "70": "7″"}.get(project.panel, "не определена")
+        lines.extend(["", f"Пробная замена · панель {panel} · без записи на ПДА"])
+        # A partition backup has no address. Supply a valid dummy offset only to the
+        # in-memory package builder. A real upload always reads the device table again.
+        with tempfile.TemporaryDirectory(prefix="hz-map-check-") as folder:
+            try:
+                manifest = editor_data.prepare_package(project, 0x10000, len(image), "littlefs", folder)
+                data_update.plan_image(image, len(image), folder, {"map", "points"}, manifest,
+                                       lines.append, replace_legacy=True)
+            except data_update.CapacityError as error:
+                lines.append(f"Проект не помещается. {error}")
+            except ValueError:
+                lines.append("Пробная замена не прошла проверку. Проверь проект и размер раздела.")
+            else:
+                lines.append("Проект помещается с сохранением резерва в этой копии.")
+    return "\n".join(lines)
 
 
 def inspect_images(image, archive=None, include_paths=False, *, previous=None):

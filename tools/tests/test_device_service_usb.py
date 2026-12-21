@@ -373,6 +373,54 @@ class UsbServiceHandshake(unittest.TestCase):
             self.assertNotIn("Проверка\n",summary)
             self.assertEqual(b"HZSC/1 LOG\n" in links[port].commands,port=="COM12")
 
+    def test_diagnostic_panel_overrides_missing_or_incorrect_vid(self):
+        from service_center.usb_diagnostics import UsbLogMonitor
+        for panel in ("50", "35"):
+            events = []
+            reader = UsbLogMonitor("COM12", lambda *e: events.append(e), uart_service=panel=="35")
+            class Link:
+                in_waiting = 0
+                commands = []
+                sent_snapshot = False
+                def write(self, command):
+                    self.commands.append(command)
+                def read(self, size):
+                    if not self.sent_snapshot:
+                        self.sent_snapshot = True
+                        return (f"HZSC/1 DIAG run=bc0119a7 t=280229 panel={panel} version=2.11.19 reset=1 "
+                                "screen=2 gap=316 radio=1 config=1 heap=112024 min=107196 psram=2356380 "
+                                "lost=471 cut=0\n").encode()
+                    reader.stopped.set()
+                    return b"HZSC/1 LOG HZUI open t=280420 from=2 to=10\n" if panel=="50" else b""
+                read_until = read
+            link = Link()
+            reader._read_port(link)
+            self.assertEqual(link.commands, [b"HZSC/1 DIAG\n"] + ([b"HZSC/1 LOG\n"] if panel=="50" else []))
+            if panel=="50":
+                self.assertIn("HZUI open", str(events))
+                reader._record("HZSC/1 LOG HZSC/1 DIAG run=00000001 t=12 panel=35 version=2.11.19 reset=1 "
+                               "screen=2 gap=1 radio=1 config=1 heap=10 min=9 psram=9 lost=0 cut=0")
+                self.assertTrue(reader.uart_service)
+                self.assertEqual(reader.run_id, "bc0119a7")
+
+    def test_uart_diagnostic_reports_silent_log_and_recovers_per_run(self):
+        from service_center.usb_diagnostics import UsbLogMonitor
+        events = []
+        reader = UsbLogMonitor("COM12", lambda *e: events.append(e), uart_service=True)
+        def snapshot(run, lost):
+            reader._record(f"HZSC/1 DIAG run={run} t=370950 panel=50 version=2.11.19 reset=1 "
+                           "screen=2 gap=404 radio=1 config=1 heap=111828 min=107196 psram=2356380 "
+                           f"lost={lost} cut=0")
+            return [line for kind,line in events if kind=="usb_status"][-1]
+        self.assertNotIn("нет строк", snapshot("bc0119a7",471))
+        status = snapshot("bc0119a7",576)
+        self.assertIn("нет строк", status)
+        self.assertIn("+105", status)
+        reader._record("HZSC/1 LOG HZUI open t=371120 from=2 to=10")
+        self.assertIn("получено 1", snapshot("bc0119a7",576))
+        self.assertIn("получено 0", snapshot("00000001",12))
+        self.assertNotIn("нет строк", snapshot("00000001",12))
+
     def test_busy_port_is_not_retried_or_replaced(self):
         from service_center.usb_diagnostics import UsbLogMonitor
         events = []

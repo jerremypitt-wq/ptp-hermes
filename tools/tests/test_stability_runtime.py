@@ -142,7 +142,7 @@ int main() {
 
     def test_diagnostic_snapshot_and_uart_overflow(self):
         source = (ROOT / 'src/horizon/HorizonUsbService.cpp').read_text(encoding='utf-8')
-        mirror = source[source.index('class UartLogMirror'):source.index('void sendNextLogLine()')]
+        mirror = source[source.index('class UartLogMirror'):source.index('\n#endif', source.index('void sendNextLogLine()'))]
         snapshot = source[source.index('void diagnosticSnapshot()'):source.index('\n#endif\n\nvoid handleCommand')]
         exercise(r'''
 #include <cassert>
@@ -157,6 +157,14 @@ using portMUX_TYPE=int;
 #define portEXIT_CRITICAL(p) ((void)(p))
 struct Print {virtual size_t write(uint8_t)=0;};
 struct {void write(uint8_t) {}} Serial;
+struct {
+ std::string sent;
+ int availableForWrite() const {return 128;}
+ size_t write(const uint8_t *data, size_t count) {
+     sent.append(reinterpret_cast<const char *>(data), count);
+     return count;
+ }
+} serviceUsb;
 struct {
  unsigned diagnosticScreen() const {return 10;}
  unsigned diagnosticMaxGap() const {return 501;}
@@ -181,9 +189,25 @@ int main(){
  diagnosticSnapshot();
  assert(out.find("HZSC/1 DIAG run=0000abcd t=2345 panel=50 version=2.11.13 reset=1 screen=10 gap=501 radio=1 config=0 heap=80 min=70 psram=99 lost=2 cut=1\n")==0);
  assert(out.find("HZSC/1 ELF run=0000abcd ELF file SHA256: ab")!=std::string::npos);
- char line[UartLogMirror::lineSize]{};
- for(int i=0;i<16;++i)assert(uartLog.take(line));
- assert(strlen(line)==UartLogMirror::lineSize-1 && !uartLog.take(line));
+ // A 128-byte FIFO may be smaller than the frame. The buffered UART still
+ // accepts each complete response, including the one truncated input line.
+ for(int i=0;i<15;++i)sendNextLogLine();
+ std::string expected;
+ for(int i=0;i<15;++i)expected += "HZSC/1 LOG a\n";
+ assert(serviceUsb.sent == expected);
+ sendNextLogLine();
+ expected += "HZSC/1 LOG " + std::string(UartLogMirror::lineSize-1,'b') + "\n";
+ assert(serviceUsb.sent == expected);
+ sendNextLogLine();
+ assert(serviceUsb.sent == expected);
+ for(int i=0;i<105;++i){
+   uartLog.write('z');uartLog.write('\n');
+   sendNextLogLine();
+   expected += "HZSC/1 LOG z\n";
+ }
+ uint32_t lost=0,cut=0;
+ uartLog.losses(lost,cut);
+ assert(lost==2 && cut==1 && serviceUsb.sent==expected);
 }
 ''')
 

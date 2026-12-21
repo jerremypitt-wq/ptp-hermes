@@ -35,7 +35,7 @@ _STAMP = re.compile(r"^\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\] ")
 _SNAPSHOT = re.compile(
     r"HZSC/1 DIAG run=([0-9a-f]{8}) t=(\d{1,10}) panel=(35|50) version=(\d{1,3}\.\d{1,3}\.\d{1,3}) "
     r"reset=(\d{1,3}) screen=(\d{1,3}) gap=(\d{1,10}) radio=([01]) config=([01]) "
-    r"heap=(\d{1,10}) min=(\d{1,10}) psram=(\d{1,10}) lost=(\d{1,10}) cut=(\d{1,10})", re.ASCII)
+    r"heap=(\d{1,10}) min=(\d{1,10}) psram=(\d{1,10}) lost=(?P<lost>\d{1,10}) cut=(\d{1,10})", re.ASCII)
 _ELF = re.compile(r"HZSC/1 ELF run=([0-9a-f]{8}) ELF file SHA256: ([0-9a-f]{64})")
 _SCREENS = (
     "Загрузка", "Перезапуск профиля", "Меню", "Чат", "Контакты", "Карточка контакта", "Открытые чаты",
@@ -409,21 +409,40 @@ class UsbLogMonitor(threading.Thread):
         super().__init__(daemon=True)
         self.port = port
         self.emit = emit
-        self.uart_service = uart_service
+        self.uart_hint = self.uart_service = uart_service
         self.stopped = threading.Event()
         self.run_id = None
+        self.uart_lines = 0
+        self.previous_lines = self.previous_lost = 0
+
+    def _snapshot(self, snap):
+        # The bridge ID is a hint. A complete DIAG identifies the panel on this port.
+        self.uart_service = snap[3] == "50"
+        lost = int(snap["lost"])
+        if self.run_id != snap[1]:
+            self.run_id = snap[1]
+            self.uart_lines = self.previous_lines = 0
+            self.previous_lost = lost
+            self._record("HZCAP run=" + self.run_id)
+        self.emit("usb_info", {"panel": snap[3], "version": snap[4]})
+        if self.uart_service:
+            delta = max(0, lost - self.previous_lost)
+            status = f"{self.port} · 5″ USB-C / UART0 · строк получено {self.uart_lines}"
+            if delta and self.uart_lines == self.previous_lines:
+                status += " · есть снимки, но нет строк журнала"
+            self.emit("usb_status", f"{status} · вытеснено за интервал +{delta}")
+            self.previous_lines, self.previous_lost = self.uart_lines, lost
 
     def _record(self, line):
         line = _SGR.sub("", line).rstrip("\r")
-        if line.startswith("HZSC/1 LOG "):
+        log_frame = line.startswith("HZSC/1 LOG ")
+        if log_frame:
+            self.uart_lines += 1
             line = line[len("HZSC/1 LOG "):]
-        snap = _SNAPSHOT.fullmatch(line)
-        elf = _ELF.fullmatch(line)
+        snap = None if log_frame else _SNAPSHOT.fullmatch(line)
+        elf = None if log_frame else _ELF.fullmatch(line)
         if snap:
-            if self.run_id != snap[1]:
-                self.run_id = snap[1]
-                self._record("HZCAP run=" + self.run_id)
-            self.emit("usb_info", {"panel": snap[3], "version": snap[4]})
+            self._snapshot(snap)
         elif elf:
             if self.run_id != elf[1]:
                 return
@@ -440,6 +459,7 @@ class UsbLogMonitor(threading.Thread):
         discard = False
         next_snapshot = 0
         self.run_id = None
+        self.uart_service = self.uart_hint
         self._record("HZCAP connected port=" + self.port)
         self.emit("usb_status", f"Чтение журнала · {self.port} · 115200 · время получения UTC")
         try:

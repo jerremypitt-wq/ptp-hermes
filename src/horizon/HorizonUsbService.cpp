@@ -130,9 +130,12 @@ void sendNextLogLine()
 {
     char line[UartLogMirror::lineSize];
     char frame[sizeof(line) + 16];
-    if (serviceUsb.availableForWrite() < static_cast<int>(sizeof(frame)) || !uartLog.take(line)) return;
+    // The free FIFO space can be smaller than the maximum frame even at
+    // idle. Queue one actual response per request, outside the mirror lock.
+    if (!uartLog.take(line)) return;
     const int size = snprintf(frame, sizeof(frame), "HZSC/1 LOG %s\n", line);
-    if (size > 0) serviceUsb.write(reinterpret_cast<const uint8_t *>(frame), static_cast<size_t>(size));
+    if (size > 0 && static_cast<size_t>(size) < sizeof(frame))
+        serviceUsb.write(reinterpret_cast<const uint8_t *>(frame), static_cast<size_t>(size));
 }
 #endif
 
@@ -799,13 +802,14 @@ void begin(const char *firmwareVersion, const char *panelId, HorizonView *view)
     serviceVersion = firmwareVersion && *firmwareVersion ? firmwareVersion : "unknown";
     servicePanel = panelId && *panelId ? panelId : "unknown";
     serviceUsb.setRxBufferSize(512);
-    serviceUsb.setTxBufferSize(256);
 #ifdef HORIZON_PANEL_50
+    serviceUsb.setTxBufferSize(512);
     serviceUsb.begin(115200, SERIAL_8N1, 44, 43);
 #ifdef HORIZON_PACKET_LINK
     if (console) console->setDestination(&uartLog);
 #endif
 #else
+    serviceUsb.setTxBufferSize(256);
     serviceUsb.begin(115200);
 #endif
 }

@@ -37,7 +37,7 @@ if _TOOLS not in sys.path:
 from service_center.device_service import (  # noqa: E402
     CHANNEL_KEYS, DeviceWorker, ServiceRejected, apply_device_configuration, apply_profile_settings,
     device_configuration_command, enter_uart_download, probe_device_info, read_device_configuration,
-    request_rom_download, resolve_serial_port, probe_restarted_device as probe_after_reset, verify_running_version,
+    request_rom_download, resolve_serial_port, probe_restarted_device as probe_after_reset,
 )
 from service_center.usb_diagnostics import SessionLog, UsbLogMonitor, decode_backtraces, anonymous_summary  # noqa: E402
 from service_center.profile_bundle import encode_dossier_bundle  # noqa: E402
@@ -323,23 +323,7 @@ class FlashWorker(DeviceWorker):
             self.fail(flasher.fail_text("Запись не удалась", code, err, buttonless=service_ack))
             return
         self.q.put(("progress", 100))
-        target = m.get("fw_version")
-        known_version = bool(target and target != "unknown")
-        if known_version or port_vid in flasher.VID_PREFERRED:
-            self.q.put(("stage", "Проверка запуска Horizon OS по USB…"))
-            try:
-                info = probe_restarted_device(port, m.get("panel"), expected_device)
-                if known_version:
-                    verify_running_version(info, target)
-            except ValueError as error:
-                return False, f"Запись завершена. {error}"
-            if info:
-                return True, f"Прошивка записана. ПДА ответил по USB · Horizon OS {info['version']}."
-            return True, (
-                "Прошивка записана. Запуск по USB пока не подтверждён. "
-                "Если ПДА остался в загрузчике, отпусти BOOT и нажми RESET, затем обнови «Обзор»."
-            )
-        return True, "Запись прошивки завершена."
+        return True, flasher.FLASH_COMPLETE
 
 
 class ProfileTransferWorker(DeviceWorker):
@@ -2842,8 +2826,13 @@ class App(tk.Tk):
                     self.worker = None
                     if ok and isinstance(finished_worker, DeviceSetupWorker):
                         self._pending_device_setup = None
-                    if ok and isinstance(finished_worker, FlashWorker):
-                        self.refresh_ports()
+                    if (ok and isinstance(finished_worker, FlashWorker)
+                            and finished_worker.manifest.get("kind") != "map-data"):
+                        # refresh_ports() opens the COM port. Wait for a manual refresh after reboot.
+                        self.device_info = None
+                        self.overview_port.set("Порт после записи ещё не проверялся")
+                        self.overview_device.set("После запуска ПДА нажми «Обновить список портов», чтобы узнать версию.")
+                        self._select_embedded_firmware()
                     self.status_var.set(msg)
                     self.overview_package.set(msg)
                     self.header_status.configure(

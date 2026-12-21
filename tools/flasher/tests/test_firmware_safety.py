@@ -15,7 +15,7 @@ import tempfile
 import types
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 import zipfile
 
 HERE = Path(__file__).resolve().parents[1]
@@ -117,34 +117,75 @@ class FirmwareSafety(unittest.TestCase):
                     boot.assert_not_called()
                     self.assertFalse(self.calls)
 
-    def test_cli_checks_running_version_without_retrying_writes(self):
-        self.spec["fw_version"] = "2.11.12"
-        self.save()
-        for running in (None, "2.11.10", "2.11.12"):
+    def test_cli_finishes_verified_write_without_reopening_usb(self):
+        for version in ("2.11.12", "unknown"):
+            self.spec["fw_version"] = version
+            self.save()
             self.calls.clear()
-            info = {"panel": "35", "version": running} if running else None
-            with patch("service_center.device_service.probe_restarted_device", return_value=info) as probe:
+            self.probe.reset_mock()
+            with patch("service_center.device_service.probe_restarted_device", side_effect=PermissionError) as probe:
                 code, output = self.cli()
-            probe.assert_called_once_with("COM8", "35", self.probe.return_value)
-            self.assertEqual(code, 0 if running == "2.11.12" else 1, output)
+            self.probe.assert_called_once_with("COM8")
+            probe.assert_not_called()
+            self.assertEqual(code, 0, output)
+            self.assertIn("Прошивка записана и проверена", output)
+            self.assertNotIn("подтвердил запуск", output)
             self.assertEqual(sum("write-flash" in call for call in self.calls), 1)
 
-    def test_gui_requires_expected_version_after_write(self):
+    def test_gui_finishes_verified_write_without_reopening_usb(self):
         manifest, error = flasher.load_manifest(self.root)
         self.assertIsNone(error)
-        manifest["fw_version"] = "2.11.12"
         for panel, label in (("35", "303A:1001"), ("50", "1A86:7522")):
             manifest["panel"] = panel
-            for running in (None, "2.11.10", "2.11.12"):
-                with self.subTest(panel=panel, running=running):
+            for version in ("2.11.12", "unknown"):
+                with self.subTest(panel=panel, version=version):
+                    manifest["fw_version"] = version
                     worker = flasher_gui.FlashWorker(queue.Queue(), manifest, f"COM8 [{label}]",
                                                       "921600", False, True, manual_boot=True)
-                    info = {"panel": panel, "version": running} if running else None
                     with patch.object(flasher, "program_firmware", return_value=(0, None)) as write, \
-                            patch.object(flasher_gui, "probe_restarted_device", return_value=info):
+                            patch.object(flasher_gui, "probe_restarted_device", side_effect=FileNotFoundError) as probe:
                         ok, message = worker.go()
                     write.assert_called_once()
-                    self.assertEqual(ok, running == manifest["fw_version"], message)
+                    probe.assert_not_called()
+                    self.assertTrue(ok, message)
+                    self.assertIn("Прошивка записана и проверена", message)
+                    self.assertNotIn("Проверка запуска", str(worker.q.queue))
+
+    def test_flash_completion_invalidates_old_version_until_manual_refresh(self):
+        app = MagicMock()
+        app.profile_restart_window = None
+        app.device_info = {"panel": "35", "version": "old"}
+        app.worker = flasher_gui.FlashWorker(queue.Queue(), {"panel": "35"}, "COM5", "", False, True)
+        app.q = app.worker.q
+        app.q.put(("done", True, "Прошивка записана и проверена."))
+        with patch.object(flasher_gui.messagebox, "showinfo"):
+            flasher_gui.App.poll(app)
+        app.refresh_ports.assert_not_called()
+        app._probe_selected_device.assert_not_called()
+        self.assertIsNone(app.device_info)
+        self.assertIn("Обновить список портов", app.overview_device.set.call_args.args[0])
+        app.port_combo.get.return_value = "COM5 [303A:1001]"
+        app._probe_selected_device.side_effect = lambda: flasher_gui.App._probe_selected_device(app)
+        ports = [types.SimpleNamespace(device="COM5", vid=0x303A, pid=0x1001, description="")]
+        with patch.object(flasher, "list_serial_ports", return_value=(ports, None)), \
+                patch.object(flasher_gui, "service_device", return_value={"panel": "35", "version": "2.11.19"}) as read:
+            flasher_gui.App.refresh_ports(app)
+        read.assert_called_once_with("COM5", 0x303A)
+        self.assertIn("Horizon OS 2.11.19", app.overview_device.set.call_args.args[0])
+
+    def test_windows_disconnect_only_succeeds_after_all_images_verify_and_reset(self):
+        for hashes, resetting, success in ((1, True, False), (2, False, False), (2, True, True)):
+            with self.subTest(hashes=hashes, resetting=resetting):
+                def write(_argv):
+                    for _ in range(hashes):
+                        print("Hash of data verified.")
+                    if resetting:
+                        print("Hard resetting with a watchdog...")
+                    raise OSError("Cannot configure port. OSError(22, 'device gone', None, 433)")
+
+                with patch.dict(sys.modules, {"esptool": types.SimpleNamespace(main=write)}):
+                    code, error = flasher.run_esptool(["write-flash", "0x0", "boot.bin", "0x10000", "firmware.bin"])
+                self.assertEqual((code, error) == (0, None), success)
 
     def test_usb_aware_reset_modes_for_native_usb_and_usb_uart(self):
         native = [types.SimpleNamespace(device="COM8", vid=0x303A)]

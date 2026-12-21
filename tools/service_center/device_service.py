@@ -184,7 +184,7 @@ def probe_restarted_device(port, panel, expected=None, *, probe=None):
         try:
             info = (probe or probe_device_info)(port, timeout=0.8)
         except OSError as error:
-            print(f"Проверка USB после записи, попытка {attempt + 1}: {error}")
+            print(f"Проверка USB после перезапуска, попытка {attempt + 1}: {error}")
             info = None
         if info:
             key = "fingerprint" if expected and expected.get("fingerprint") else "node"
@@ -195,14 +195,6 @@ def probe_restarted_device(port, panel, expected=None, *, probe=None):
         if attempt < 3:
             time.sleep(0.35)
     return None
-
-
-def verify_running_version(info, target):
-    if not info:
-        raise ServiceRejected("Запуск не подтверждён. Проверь USB и версию в «Обзоре» до повтора.")
-    if info.get("version") != target:
-        raise ServiceRejected(f"ПДА сообщил версию {info.get('version')}, ожидалась {target}. "
-                              "Обновление не подтверждено. Сохрани журнал и проверь устройство.")
 
 
 def request_rom_download(port, timeout=2.5, *, expected=None, keep_open=False):

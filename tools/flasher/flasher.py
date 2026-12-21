@@ -21,6 +21,7 @@ from partition_table import BLOCK, find_data_partition, read_partition_table
 
 APP = "HorizonFlasher"
 MANIFEST = "flash.json"
+FLASH_COMPLETE = "Прошивка записана и проверена. ПДА перезагружается."
 # Диагонали, под которые собираются разные образы (см. tools/build/build.py).
 # Образ 3.5" (SPI-панель) не работает на 5"/7" (RGB) и наоборот, поэтому
 # диагональ пишется в манифест и показывается до прошивки, а не выясняется
@@ -818,13 +819,11 @@ def main(argv=None):
         tools_folder = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         if tools_folder not in sys.path:
             sys.path.insert(0, tools_folder)
-        from service_center.device_service import (enter_uart_download, probe_device_info,
-                                                   probe_restarted_device, verify_running_version)
+        from service_center.device_service import enter_uart_download, probe_device_info
 
-        info = None
         if not entered:
             if panel == "50":
-                info = enter_uart_download(port, panel)
+                enter_uart_download(port, panel)
                 entered = True
             else:
                 # Both boards share a partition layout. Check the running device
@@ -849,17 +848,7 @@ def main(argv=None):
         print("Подсказки: другой кабель/порт USB, --baud 460800, зажать BOOT на время старта.")
         pause_if_needed(args)
         return 1
-    target = m.get("fw_version")
-    if target and target != "unknown":
-        try:
-            verify_running_version(probe_restarted_device(port, panel, info), target)
-        except (OSError, ValueError) as error:
-            print(f"Запись завершена. {error}")
-            pause_if_needed(args)
-            return 1
-        print(f"ПДА подтвердил запуск Horizon OS {target}.")
-    else:
-        print("Прошивка записана. Версия пакета неизвестна. Проверь запуск устройства.")
+    print(FLASH_COMPLETE)
     pause_if_needed(args)
     return 0
 

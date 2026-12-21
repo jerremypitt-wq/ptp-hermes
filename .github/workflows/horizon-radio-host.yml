@@ -49,6 +49,8 @@ on:
       - tools/tests/test_config_safe_write_runtime.py
       - tools/tests/test_ui_rtc_audit_runtime.py
       - tools/tests/test_settings_transactions_runtime.py
+      - tools/tests/test_battery_session.py
+      - tools/tests/test_sound_stc_runtime.py
       - tools/tests/test_firmware_build_envs.py
       - tools/tests/test_history_archive_runtime.py
       - tools/tests/test_history_safe_write_runtime.py
@@ -119,6 +121,8 @@ on:
       - tools/tests/test_config_safe_write_runtime.py
       - tools/tests/test_ui_rtc_audit_runtime.py
       - tools/tests/test_settings_transactions_runtime.py
+      - tools/tests/test_battery_session.py
+      - tools/tests/test_sound_stc_runtime.py
       - tools/tests/test_firmware_build_envs.py
       - tools/tests/test_history_archive_runtime.py
       - tools/tests/test_history_safe_write_runtime.py
@@ -179,6 +183,10 @@ jobs:
         run: |
           python -m pip install 'platformio==6.1.19' 'scons==4.8.1'
           python tools/tests/test_firmware_build_envs.py
+      - name: Test battery timing, MAX17048 and the shared I2C bus on simulated panels
+        run: |
+          python tools/tests/test_battery_session.py
+          python tools/tests/test_sound_stc_runtime.py
       - name: Test existing adapter and neutral interface
         run: |
           python tools/tests/test_radio_boundary_runtime.py

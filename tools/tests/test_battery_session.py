@@ -1,4 +1,4 @@
-"""Power-cycle the real battery tracker on the host filesystem double."""
+"""Exercise the battery tracker, gauge and view with simulated storage and inputs."""
 from pathlib import Path
 import subprocess
 import sys
@@ -132,21 +132,120 @@ int main() {
 '''
 
 
+POLL_HARNESS = r'''
+#include "LittleFS.h"
+#include "horizon/HorizonBattery.h"
+#include "horizon/HorizonBatteryStats.h"
+#include "horizon/HorizonFuel.h"
+#include "horizon/HorizonI2cBus.h"
+#include <cassert>
+
+fs::FS LittleFS;
+static uint16_t soc;
+static bool missing = false;
+static unsigned samples = 0;
+bool HorizonI2cBus::readRegister(uint8_t addr, uint8_t reg, uint8_t *data, size_t n) {
+    assert(addr == 0x36 && n == 2);
+    if (missing) return false;
+    uint16_t word;
+    switch (reg) {
+    case 0x08: word = 0x12; break;
+    case 0x02: word = 51200; ++samples; break;
+    case 0x04: word = soc; break;
+    case 0x16: word = 0xffed; break; // CRATE stuck at -3.952 %/h
+    default: assert(false); return false;
+    }
+    data[0] = word >> 8;
+    data[1] = word & 255;
+    return true;
+}
+struct HorizonConfig {
+    uint16_t vbatScale = 1000;
+    static HorizonConfig instance() { return {}; }
+};
+void gmBatteryPoll(GmBatteryState &st, uint16_t) { st.percent = 80; }
+#ifdef HORIZON_PANEL_35
+struct HWCDC {
+    inline static bool host = false;
+    static bool isPlugged() { return host; }
+};
+#endif
+struct HorizonView {
+    GmBatteryStats batStats;
+    GmBatteryState vbat;
+    bool batteryProbed = false;
+    uint32_t lastBatteryMs = 0, lastBatterySaveMs = 0;
+    int battery = -1;
+    void pollBattery(uint32_t nowMs);
+};
+// @POLL_BATTERY@
+
+int main() {
+    // 21 samples span ten minutes. Keep the display rounded to the same
+    // percent while the raw gauge moves by one LSB per poll.
+    auto replay = [](int start, int step, uint32_t expected) {
+        HorizonView view;
+        samples = 0;
+        for (int i = 0; i <= 20; ++i) {
+            soc = start + i * step;
+            view.pollBattery(30000 * i);
+            view.pollBattery(30000 * i + 29999);
+        }
+        assert(samples == 21 && view.battery == start / 256);
+        assert(view.batStats.sessionSeconds == expected);
+        assert(view.batStats.dischargeSeconds == expected);
+    };
+    replay(100 * 256, 0, 0);
+    replay(80 * 256, 1, 0);
+    replay(80 * 256, -1, 600);
+#ifdef HORIZON_PANEL_35
+    HWCDC::host = true;
+    replay(80 * 256, -1, 0);
+    HWCDC::host = false;
+#endif
+    HorizonView view;
+    soc = 80 * 256;
+    view.pollBattery(0);
+    missing = true;
+    view.pollBattery(30000); // divider fallback cannot confirm discharge
+    missing = false;
+    --soc;
+    view.pollBattery(60000);
+    assert(!view.batStats.sessionSeconds);
+    --soc;
+    view.pollBattery(90000);
+    assert(view.batStats.sessionSeconds == 30);
+}
+'''
+
+
 class BatterySession(unittest.TestCase):
-    def test_resume_and_checkpoint_faults(self):
+    def run_harness(self, source, flags, extra_sources=()):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             (base / 'PortduinoFS.h').write_text(FS_STUB, encoding='utf-8')
+            (base / 'LittleFS.h').write_text(FS_STUB.replace('PortduinoFS', 'LittleFS'), encoding='utf-8')
             (base / 'util').mkdir()
-            (base / 'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n')
-            (base / 'main.cpp').write_text(HARNESS, encoding='utf-8')
+            (base / 'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_WARN(...) ((void)0)\n')
+            (base / 'main.cpp').write_text(source, encoding='utf-8')
             for panel in ('35', '50'):
                 exe = base / ('battery' + panel)
                 subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
-                                '-DARCH_PORTDUINO', '-DHORIZON_PANEL_' + panel, '-I', str(ROOT / 'src'),
-                                '-I', tmp, str(ROOT / 'src/horizon/HorizonBatteryStats.cpp'),
+                                *flags, '-DHORIZON_PANEL_' + panel, '-I', str(ROOT / 'src'),
+                                '-I', tmp, str(ROOT / 'src/horizon/HorizonBatteryStats.cpp'), *extra_sources,
                                 str(base / 'main.cpp'), '-o', str(exe)], check=True)
                 subprocess.run([str(exe)], check=True)
+
+    def test_resume_and_checkpoint_faults(self):
+        self.run_harness(HARNESS, ['-DARCH_PORTDUINO'])
+
+    def test_view_polls_gauge_and_ignores_stale_rate(self):
+        view = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding='utf-8')
+        start = view.index('void HorizonView::pollBattery(')
+        method = view[start:view.index('\n}\n', start) + 3]
+        self.run_harness(POLL_HARNESS.replace('// @POLL_BATTERY@', method),
+                         ['-DHORIZON_PACKET_LINK', '-DARDUINO_USB_MODE=1', '-DHORIZON_EXTERNAL_MAX17048=1'],
+                         [str(ROOT / 'src/horizon/HorizonFuel.cpp')])
 
 
 if __name__ == '__main__':

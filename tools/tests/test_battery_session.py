@@ -21,12 +21,12 @@ int main() {
     GmBatteryStats a;
     a.load();
     assert(!a.persistenceBlocked && !a.sessionActive);
-    assert(a.observe(4110,92,true,-5,7000));
+    assert(a.observe(4110,92*256,true,-5,7000,false));
     assert(a.checkpointDue(7000,0,true) && a.save());
-    a.observe(4030,91,true,-5,37500);
+    a.observe(4030,91*256+4,true,-5,37500,false);
     assert(a.sessionSeconds==30 && a.checkpointDue(37500,7000,false));
     assert(a.save());
-    a.observe(4040,91,true,-4,68000);
+    a.observe(4040,91*256,true,-4,68000,false);
     assert(a.sessionSeconds==61 && !a.checkpointDue(68000,37500,false));
     assert(a.checkpointDue(157500,37500,false) && a.save());
 
@@ -34,13 +34,13 @@ int main() {
     b.load();
     assert(!b.persistenceBlocked && b.sessionActive && b.sessionSeconds==61 && !b.sessions);
     assert(b.sessionStartPct==92 && b.sessionMinMv==4030 && b.sessionMaxMv==4110);
-    b.observe(4045,91,false,0,100);
-    b.observe(4010,90,true,-6,31000);
+    b.observe(4045,91*256,false,0,100,false);
+    b.observe(4010,90*256,true,-6,31000,false);
     assert(b.sessionSeconds==61 && b.dischargeStarts==1);
-    b.observe(3990,89,true,-6,61000);
+    b.observe(3990,89*256,true,-6,61000,false);
     assert(b.sessionSeconds==91 && b.dischargeSeconds==91);
-    b.observe(-1,-1,false,0,91000);
-    b.observe(3980,88,true,-6,121000);
+    b.observe(-1,-1,false,0,91000,false);
+    b.observe(3980,88*256,true,-6,121000,false);
     assert(b.sessionSeconds==91 && b.dischargeStarts==1);
     const auto original=*fs.files.at(path);
     fs.writeLimits[tmp]=10;
@@ -55,33 +55,76 @@ int main() {
     assert(b.save() && !b.saveFailed);
     GmBatteryStats c;
     c.load();
-    c.observe(3940,88,true,-6,UINT32_MAX-14999);
-    c.observe(3930,87,true,-6,15000);
+    c.observe(3940,88*256,true,-6,UINT32_MAX-14999,false);
+    c.observe(3930,87*256,true,-6,15000,false);
     assert(c.sessionSeconds==121 && c.dischargeStarts==1);
-    c.observe(4190,93,true,7,45000);
+    c.observe(4190,93*256,true,7,45000,false);
     assert(!c.sessionActive && c.sessions==1 && c.lastSessionEndPct==87 &&
            c.lastSessionSeconds==121 && c.lastSessionMaxMv==4110 && !c.lastSessionIncomplete);
-    c.observe(3980,91,true,-3,75000);
+    c.observe(3980,91*256,true,-3,75000,false);
     assert(c.sessionActive && !c.sessionSeconds && c.dischargeStarts==2 && c.save());
+    // The gauge still indicates discharge when a charger is attached.
+    using State = GmBatteryStats::State;
+    c.observe(4000,91*256,true,-3,105000,false);
+    c.observe(4050,91*256+1,true,-3,135000,false);
+    assert(!c.sessionSeconds && c.state()==State::Paused);
+    assert(c.remainingMinutes(91,true,-3)==-1);
+    c.observe(4040,91*256,true,-3,165000,true);
+    assert(!c.sessionSeconds && c.state()==State::UsbHost);
+    c.observe(4020,90*256,true,-3,195000,false);
+    assert(!c.sessionSeconds); // no interval spans the USB disconnect
+    c.observe(4010,90*256-1,true,-3,225500,false);
+    assert(c.sessionSeconds==30 && c.dischargeSeconds==151 && c.state()==State::Discharging);
+    assert(c.remainingMinutes(90,true,-3)>0 && c.save());
+
+    const auto beforeReset=*fs.files.at(path);
+    fs.writeLimits[tmp]=10;
+    assert(!c.resetRuntime() && c.sessionSeconds==30 && *fs.files.at(path)==beforeReset);
+    fs.writeLimits.clear();
+    fs.failReads.insert(tmp);
+    assert(!c.resetRuntime() && c.sessionSeconds==30 && *fs.files.at(path)==beforeReset);
+    fs.failReads.clear();
+    fs.failRename.insert(tmp);
+    assert(!c.resetRuntime() && c.sessionSeconds==30 && *fs.files.at(path)==beforeReset);
+    fs.failRename.clear();
+    assert(c.resetRuntime() && c.state()==State::Paused && !c.sessionSeconds);
+    assert(c.sessionStartPct==90 && c.sessionStartMv==4010 && c.sessionMinMv==4010);
+    c.observe(3990,89*256,true,-3,256000,false);
+    assert(!c.sessionSeconds && c.dischargeStarts==2);
+    c.observe(3970,88*256,true,-3,286500,false);
+    assert(c.sessionSeconds==30 && c.checkpointDue(286500,256000,false));
+    GmBatteryStats restored;
+    restored.load(); // persisted reset, no intervening checkpoint
+    assert(restored.sessionActive && !restored.sessionSeconds && restored.dischargeSeconds==151);
+    assert(restored.dischargeStarts==2 && restored.sessions==1 && restored.lastSessionSeconds==121);
+    restored.observe(4060,92*256,true,4,1000,true);
+    restored.observe(4100,93*256,true,4,31000,true);
+    assert(restored.state()==State::Charging && !restored.sessionActive);
+    assert(restored.sessions==1 && restored.lastSessionSeconds==121);
+    assert(restored.chargeSeconds==30 && restored.charged256==256);
+    assert(restored.resetRuntime() && restored.chargeSeconds==30 && restored.charged256==256);
+    restored.load();
+    assert(!restored.sessionActive && restored.lastSessionSeconds==121 && restored.dischargeSeconds==151);
+    assert(restored.chargeSeconds==30 && restored.charged256==256);
     fs.failReads.insert(path);
     GmBatteryStats bad;
     bad.load();
-    assert(bad.persistenceBlocked && bad.observe(4000,90,true,-4,1) && !bad.save());
+    assert(bad.persistenceBlocked && bad.observe(4000,90*256,true,-4,1,false) && !bad.save());
     fs.failReads.clear();
     bad.load();
-    assert(!bad.persistenceBlocked && bad.sessionActive && bad.lastSessionSeconds==121);
+    assert(!bad.persistenceBlocked && !bad.sessionActive && bad.lastSessionSeconds==121);
     for (auto line : {"GMBAT2 1 2", "GMBAT1 1 2 3 4 5 3500 4100 junk",
                       "GMBAT1 0 0 0 4294967296 0 0 0", "GMBAT1 0 0 0 0 0 4500 3000"}) {
         fs.seed(path,line);
         bad.load();
         assert(bad.persistenceBlocked);
-        bad.observe(4000,90,true,-5,50);
-        assert(!bad.save() && *fs.files.at(path)==line);
+        bad.observe(4000,90*256,true,-5,50,false);
+        assert(!bad.save() && !bad.resetRuntime() && *fs.files.at(path)==line);
     }
     fs.seed(path,"GMBAT1 1 2 300 420 1500 3610 4240\r\n");
     bad.load();
     assert(!bad.persistenceBlocked && !bad.sessionActive && bad.dischargeSeconds==420);
-    bad.observe(4100,92,true,-4,1);
+    bad.observe(4100,92*256,true,-4,1,false);
     assert(bad.save());
     bad.load();
     assert(bad.sessionActive && bad.dischargeSeconds==420 && bad.dischargeStarts==3);
@@ -97,12 +140,13 @@ class BatterySession(unittest.TestCase):
             (base / 'util').mkdir()
             (base / 'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n')
             (base / 'main.cpp').write_text(HARNESS, encoding='utf-8')
-            exe = base / 'battery'
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
-                            '-DARCH_PORTDUINO', '-DHORIZON_PANEL_35', '-I', str(ROOT / 'src'),
-                            '-I', tmp, str(ROOT / 'src/horizon/HorizonBatteryStats.cpp'),
-                            str(base / 'main.cpp'), '-o', str(exe)], check=True)
-            subprocess.run([str(exe)], check=True)
+            for panel in ('35', '50'):
+                exe = base / ('battery' + panel)
+                subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                                '-DARCH_PORTDUINO', '-DHORIZON_PANEL_' + panel, '-I', str(ROOT / 'src'),
+                                '-I', tmp, str(ROOT / 'src/horizon/HorizonBatteryStats.cpp'),
+                                str(base / 'main.cpp'), '-o', str(exe)], check=True)
+                subprocess.run([str(exe)], check=True)
 
 
 if __name__ == '__main__':

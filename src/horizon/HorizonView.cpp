@@ -22,6 +22,9 @@
 #include "horizon/HorizonBatteryStats.h"
 #include "horizon/HorizonBoard.h"
 #include "horizon/HorizonFuel.h"
+#if defined(HORIZON_PACKET_LINK) && defined(HORIZON_PANEL_35) && ARDUINO_USB_MODE == 1
+#include <HWCDC.h>
+#endif
 #include "horizon/HorizonFileParsing.h"
 #include "horizon/HorizonRtc.h"
 #include "horizon/HorizonStc.h"
@@ -374,9 +377,14 @@ void HorizonView::pollBattery(uint32_t nowMs)
     // Наблюдения ведём только по показаниям самого топливомера: делитель и
     // телеметрия радио дают оценку, а не замер, и «циклы» по ним - вымысел.
     if (exactPct >= 0) {
-        bool phaseStarted = batStats.observe(HorizonFuel::instance().milliVolts(), exactPct,
-                                             HorizonFuel::instance().rateKnown(),
-                                             HorizonFuel::instance().percentPerHour(), nowMs);
+        bool usbHost = false;
+#if defined(HORIZON_PACKET_LINK) && defined(HORIZON_PANEL_35) && ARDUINO_USB_MODE == 1
+        // Native USB J2 only. Absence of host traffic says nothing about VBUS.
+        usbHost = HWCDC::isPlugged();
+#endif
+        const auto &fuel = HorizonFuel::instance();
+        bool phaseStarted = batStats.observe(fuel.milliVolts(), fuel.percent256(), fuel.rateKnown(),
+                                             fuel.percentPerHour(), nowMs, usbHost);
         if (batStats.checkpointDue(nowMs, lastBatterySaveMs, phaseStarted)) {
             lastBatterySaveMs = nowMs;
             batStats.save(); // keeps dirty on failure and reports HZBAT once
@@ -384,7 +392,7 @@ void HorizonView::pollBattery(uint32_t nowMs)
         return;
     }
     // Never span a missed MAX17048 reading with a divider/USB estimate.
-    batStats.observe(-1, -1, false, 0, nowMs);
+    batStats.observe(-1, -1, false, 0, nowMs, false);
     gmBatteryPoll(vbat, HorizonConfig::instance().vbatScale);
     if (vbat.percent >= 0)
         battery = vbat.percent; // делитель главнее телеметрии радио
@@ -403,6 +411,11 @@ float HorizonView::batteryRate(void) const
 bool HorizonView::batteryRateKnown(void) const
 {
     return HorizonFuel::instance().present() && HorizonFuel::instance().rateKnown();
+}
+
+int HorizonView::fuelPercent(void) const
+{
+    return HorizonFuel::instance().percent();
 }
 
 bool HorizonView::fuelPresent(void) const

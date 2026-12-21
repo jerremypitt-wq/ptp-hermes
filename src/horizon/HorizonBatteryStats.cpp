@@ -1,6 +1,7 @@
 #include "horizon_target.h"
 #ifdef HORIZON_UI
 #include "horizon/HorizonBatteryStats.h"
+#include "horizon/HorizonFuel.h"
 #include "util/ILog.h"
 #include "horizon/HorizonCheckedTextFile.h"
 #include "horizon/HorizonFileParsing.h"
@@ -23,13 +24,16 @@ uint32_t satAdd(uint32_t a, uint32_t b) { return b > UINT32_MAX - a ? UINT32_MAX
 void GmBatteryStats::finishSession(bool incomplete)
 {
     if (!sessionActive) return;
-    lastSessionSeconds = sessionSeconds;
-    lastSessionStartPct = sessionStartPct;
-    lastSessionEndPct = sessionEndPct;
-    lastSessionMinMv = sessionMinMv;
-    lastSessionMaxMv = sessionMaxMv;
-    lastSessionIncomplete = incomplete;
-    if (sessions != UINT32_MAX) ++sessions;
+    // A manual reset immediately followed by charging must not erase history.
+    if (sessionSeconds) {
+        lastSessionSeconds = sessionSeconds;
+        lastSessionStartPct = sessionStartPct;
+        lastSessionEndPct = sessionEndPct;
+        lastSessionMinMv = sessionMinMv;
+        lastSessionMaxMv = sessionMaxMv;
+        lastSessionIncomplete = incomplete;
+        if (sessions != UINT32_MAX) ++sessions;
+    }
     sessionActive = false;
     sessionSeconds = 0;
     sessionStartPct = sessionEndPct = -1;
@@ -120,18 +124,43 @@ bool GmBatteryStats::save(void)
     dirty=false; return true;
 }
 
-bool GmBatteryStats::observe(int mv,int pct,bool rateKnown,float ratePerHour,uint32_t nowMs)
+bool GmBatteryStats::resetRuntime()
 {
-    if(mv<2500 || mv>4500 || pct<0 || pct>100) {
+    if (persistenceBlocked) return false;
+    if (!sessionActive) return save();
+    GmBatteryStats reset = *this;
+    reset.sessionSeconds = reset.remainderMs = 0;
+    reset.lastValid = false; // the next sample starts a new interval
+    reset.firstInterval = true;
+    if (reset.observed == State::Discharging) reset.observed = State::Paused;
+    if (lastSoc256 >= 0) reset.sessionEndPct = HorizonFuel::roundedPercent(lastSoc256);
+    reset.sessionStartPct = reset.sessionEndPct;
+    if (lastMv) reset.sessionStartMv = lastMv;
+    reset.sessionMinMv = reset.sessionMaxMv = reset.sessionStartMv;
+    reset.dirty = true;
+    if (!reset.save()) return false;
+    *this = reset;
+    return true;
+}
+
+bool GmBatteryStats::observe(int mv, int soc256, bool rateKnown, float ratePerHour,
+                             uint32_t nowMs, bool usbHost)
+{
+    observed = usbHost ? State::UsbHost : State::Paused;
+    if(mv<2500 || mv>4500 || soc256<0 || soc256>100*256) {
         phase=0; lastValid=false; return false;
     }
+    const int pct = HorizonFuel::roundedPercent(soc256);
     bool changed=false;
     if(!minMv || mv<minMv){minMv=mv;changed=true;}
     if(mv>maxMv){maxMv=mv;changed=true;}
     if(!rateKnown) {
         phase=0; lastValid=false; dirty|=changed; return false;
     }
-    const int next=ratePerHour>=kPhaseRate?1:(ratePerHour<=-kPhaseRate?-1:0);
+    // CRATE may stay negative while the charger is already supplying power.
+    const int next = ratePerHour >= kPhaseRate ? 1 :
+                     (!usbHost && ratePerHour <= -kPhaseRate ? -1 : 0);
+    if (next == 1) observed = State::Charging;
     const bool transition=next!=0 && phase!=next;
     if(transition) {
         if(next==1) {
@@ -155,25 +184,29 @@ bool GmBatteryStats::observe(int mv,int pct,bool rateKnown,float ratePerHour,uin
     }
     if (phase!=next) remainderMs=0;
     const uint32_t elapsed = nowMs - lastMs;
-    if(lastValid && phase==next && next!=0 && elapsed && elapsed<=120000) {
+    const bool continuous = lastValid && phase == next && elapsed && elapsed <= 120000;
+    if (continuous && (next == 1 || (next == -1 && soc256 < lastSoc256))) {
+        if (next == -1) observed = State::Discharging;
         const uint32_t secs=(elapsed+remainderMs)/1000;
         remainderMs=(elapsed+remainderMs)%1000;
         uint32_t &total=next==1?chargeSeconds:dischargeSeconds;
         total=satAdd(total,secs);
         if(next==-1 && sessionActive) sessionSeconds=satAdd(sessionSeconds,secs);
+        const int lastPct = HorizonFuel::roundedPercent(lastSoc256);
         if(next==1 && pct>=lastPct && pct-lastPct<=5) {
             const uint32_t delta=(uint32_t)(pct-lastPct)*256u;
             charged256=satAdd(charged256,delta);
         }
         changed=true;
     }
-    lastMs=nowMs; lastPct=pct; lastValid=true; phase=next;
+    lastMs=nowMs; lastSoc256=soc256; lastMv=mv; lastValid=true; phase=next;
     dirty|=changed;
     return transition;
 }
 
 int GmBatteryStats::remainingMinutes(int pct,bool rateKnown,float ratePerHour) const
 {
+    if (observed != State::Discharging) return -1;
     if(pct<=10) return 0;
     float rate=0.0f;
     // После пяти минут наблюдения и заметного изменения SOC предпочтительнее

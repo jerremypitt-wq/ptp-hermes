@@ -516,6 +516,7 @@ class HorizonUI
     static void cbLockClearPin(lv_event_t *e);
     static void cbSetReset(lv_event_t *e);
     static void cbBrightness(lv_event_t *e);
+    static void cbResetBatteryRuntime(lv_event_t *e);
     static void cbVbatScale(lv_event_t *e);
     static void cbSetApplyBattery(lv_event_t *e);
     static void cbThemeChanged(lv_event_t *e);

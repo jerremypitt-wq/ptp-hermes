@@ -53,7 +53,7 @@ bool HorizonFuel::read(uint8_t reg, uint16_t &out) const
 bool HorizonFuel::begin(void)
 {
     found = false;
-    pct = -1;
+    soc = -1;
     mv = -1;
     rate = 0.0f;
     rateOk = false;
@@ -99,23 +99,19 @@ bool HorizonFuel::poll(void)
         if (value >= 2500 && value <= 4500)
             nextMv = value;
     }
-    int nextPct = -1;
-    if (okSoc && rawSoc != 0xFFFF && nextMv > 0) {
-        int value = ((int)rawSoc + 128) / 256;
-        nextPct = value < 0 ? 0 : (value > 100 ? 100 : value);
-    }
+    soc = -1;
+    if (okSoc && rawSoc != 0xFFFF && nextMv > 0)
+        soc = rawSoc > 100 * 256 ? 100 * 256 : rawSoc;
 
     if (nextMv < 0) {
         // Чип перестал отвечать валидно - на следующем опросе ищем заново.
         mv = -1;
-        pct = -1;
         rate = 0.0f;
         rateOk = false;
         found = false;
         return false;
     }
     mv = nextMv;
-    pct = nextPct;
     // CRATE: 0.208 %/час на единицу, знаковый 16-бит. Не ток и не ёмкость.
     if (read(kRegCrate, rawRate)) {
         rate = (float)(int16_t)rawRate * 0.208f;

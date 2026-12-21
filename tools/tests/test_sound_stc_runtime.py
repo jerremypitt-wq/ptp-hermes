@@ -35,6 +35,7 @@ namespace lgfx { namespace i2c {
 struct Result { bool ok=true; int number=0; bool has_value()const{return ok;} int value()const{return number;} int error()const{return 7;} };
 inline int pinSda=15,pinScl=16,initCalls=0,writes=0,reads=0;
 inline bool failWrites=false, fuelAbsent=true;
+inline uint16_t soc=80*256+64;
 inline uint32_t lastFrequency=0;
 inline Result init(int,int sda,int scl){++initCalls;pinSda=sda;pinScl=scl;return {!Wire.fail,0};}
 inline Result getPinSDA(int){return {true,pinSda};}
@@ -43,8 +44,12 @@ inline Result transactionWrite(int,int,const uint8_t *data,uint8_t len,uint32_t 
  ++writes;lastFrequency=freq;for(int i=0;i<len;++i)Wire.commands.push_back(data[i]);
  return {!Wire.fail && !failWrites,0};
 }
-inline Result transactionWriteRead(int,int address,const uint8_t *,uint8_t,uint8_t *out,size_t len,uint32_t freq){
+inline Result transactionWriteRead(int,int address,const uint8_t *reg,uint8_t,uint8_t *out,size_t len,uint32_t freq){
  ++reads;lastFrequency=freq;for(size_t i=0;i<len;++i)out[i]=0;
+ if(address==0x36 && len==2){
+  uint16_t value=*reg==0x02?51200:*reg==0x04?soc:*reg==0x16?0xfff6:0x0012;
+  out[0]=value>>8;out[1]=value&255;
+ }
  return {!Wire.fail && !(address==0x36 && fuelAbsent),0};
 }
 }}
@@ -95,6 +100,23 @@ int main(){
  assert(rtc.begin());
 #else
  assert(!stc.begin());
+#endif
+#if HORIZON_HAS_EXTERNAL_FUEL
+ assert(HorizonI2cBus::begin());
+ auto &fuel=HorizonFuel::instance();
+ lgfx::i2c::fuelAbsent=false;
+ assert(fuel.poll() && fuel.percent()==80 && fuel.percent256()==80*256+64);
+ assert(fuel.milliVolts()==4000 && fuel.rateKnown() && fuel.percentPerHour() < -2);
+ lgfx::i2c::soc=80*256+63;
+ assert(fuel.poll() && fuel.percent()==80 && fuel.percent256()==80*256+63);
+ lgfx::i2c::soc=101*256;
+ assert(fuel.poll() && fuel.percent()==100 && fuel.percent256()==100*256);
+ lgfx::i2c::soc=0xffff;
+ assert(fuel.poll() && fuel.percent()==-1 && fuel.percent256()==-1);
+ lgfx::i2c::soc=80*256;
+ assert(fuel.poll() && fuel.percent()==80);
+ lgfx::i2c::fuelAbsent=true;
+ assert(!fuel.poll() && !fuel.rateKnown() && fuel.percent256()==-1);
 #endif
  Wire.commands.clear();sound.init();
 #if HORIZON_PANEL_RGB
@@ -151,7 +173,7 @@ class SoundStc(unittest.TestCase):
    (p/'Arduino.h').write_text(ARDUINO);(p/'Wire.h').write_text(WIRE);(p/'LovyanGFX.hpp').write_text(LGFX)
    (p/'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n#define ILOG_WARN(...) ((void)0)\n')
    (p/'main.cpp').write_text(MAIN)
-   for panel,external in (('35',0),('50',0),('70',0),('50',1),('70',1)):
+   for panel,external in (('35',0),('50',0),('70',0),('35',1),('50',1),('70',1)):
     binary=p/('sound'+panel)
     subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DHORIZON_EXTERNAL_MAX17048='+str(external),'-DHORIZON_PANEL_'+panel,'-I',str(p),'-I',str(ROOT/'src'),str(ROOT/'src/horizon/HorizonSound.cpp'),str(ROOT/'src/horizon/HorizonStc.cpp'),str(ROOT/'src/horizon/HorizonI2cBus.cpp'),str(ROOT/'src/horizon/HorizonRtc.cpp'),str(ROOT/'src/horizon/HorizonFuel.cpp'),str(p/'main.cpp'),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)

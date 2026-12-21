@@ -2547,14 +2547,22 @@ void HorizonUI::refreshVbatInfo(int scale)
         return;
     if (view->fuelPresent()) {
         const GmBatteryStats &bs = view->batteryStats();
-        const int pct = view->myBattery();
+        const int pct = view->fuelPercent();
         const int mv = view->batteryMv();
         if (pct < 0 || mv < 0) {
             lv_label_set_text(setVbatInfo, "MAX17048 обнаружен, но SOC/напряжение сейчас недоступны. Проверьте соединение J13.");
             return;
         }
         const int remaining = bs.remainingMinutes(pct, view->batteryRateKnown(), view->batteryRate());
-        char session[24], last[24], estimate[32], lastInfo[96];
+        using State = GmBatteryStats::State;
+        const char *status = gmTr("Пауза · разряд не подтверждён");
+        switch (bs.state()) {
+        case State::UsbHost: status = gmTr("Пауза · USB подключён к ПК"); break;
+        case State::Charging: status = gmTr("Пауза · идёт зарядка по датчику"); break;
+        case State::Discharging: status = gmTr("Разряд по датчику"); break;
+        case State::Paused: break;
+        }
+        char session[32], last[32], estimate[64], lastInfo[128];
         auto duration = [](uint32_t sec, char *out, size_t cap) {
             gsnprintf(out, cap, "%lu ч %02lu мин", (unsigned long)(sec / 3600),
                       (unsigned long)((sec % 3600) / 60));
@@ -2572,25 +2580,27 @@ void HorizonUI::refreshVbatInfo(int scale)
             gsnprintf(estimate, sizeof(estimate), "%d ч %02d мин", remaining / 60, remaining % 60);
         else
             gsnprintf(estimate, sizeof(estimate), "пока недостаточно данных");
-        char text[320];
+        char text[512];
         if (bs.sessionActive) {
             gsnprintf(text, sizeof(text),
-                "MAX17048 · J13\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: %s\nОсталось до 10%%: %s\nСессия: %d%% → %d%% · %d–%d мВ\nВсего разрядов: %lu ч %02lu мин",
-                pct, mv / 1000, (mv % 1000) / 10, session, estimate,
+                "%s\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: %s\nОсталось до 10%%: %s\nСессия: %d%% → %d%% · %d–%d мВ\nВсего разрядов: %lu ч %02lu мин",
+                status, pct, mv / 1000, (mv % 1000) / 10, session, estimate,
                 bs.sessionStartPct, bs.sessionEndPct, bs.sessionMinMv, bs.sessionMaxMv,
                 (unsigned long)(bs.dischargeSeconds / 3600),
                 (unsigned long)((bs.dischargeSeconds % 3600) / 60));
         } else {
             gsnprintf(text, sizeof(text),
-                "MAX17048 · J13\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: ожидание подтверждения разряда\nПрогноз: %s\n%s\nСессий: %lu · всего разряд: %lu ч %02lu мин",
-                pct, mv / 1000, (mv % 1000) / 10, estimate, lastInfo,
+                "%s\nЗаряд: %d%% · %d.%02d В\nРабота от батареи: %s\nПрогноз: %s\n%s\nСессий: %lu · всего разряд: %lu ч %02lu мин",
+                status, pct, mv / 1000, (mv % 1000) / 10, session, estimate, lastInfo,
                 (unsigned long)bs.sessions, (unsigned long)(bs.dischargeSeconds / 3600),
                 (unsigned long)((bs.dischargeSeconds % 3600) / 60));
         }
-        if (bs.persistenceBlocked || bs.saveFailed)
-            lv_label_set_text_fmt(setVbatInfo, "%s\n%s", text, gmTr("Статистика батареи не сохранена"));
-        else
-            lv_label_set_text(setVbatInfo, text);
+        if (bs.persistenceBlocked || bs.saveFailed) {
+            const size_t used = strlen(text);
+            gsnprintf(text + used, sizeof(text) - used, "\n%s", gmTr("Статистика батареи не сохранена"));
+        }
+        // Already translated. Avoid a second pass through the 256-byte format buffer.
+        (lv_label_set_text)(setVbatInfo, text);
         return;
     }
     int raw = view->batteryRawMv();
@@ -2618,7 +2628,7 @@ void HorizonUI::buildSetBattery(void)
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
 
-    if (view->fuelPresent()) {
+    if (view->fuelPresent() || view->batteryRawMv() < 0) {
         sectionLabel(body, "Монитор аккумулятора");
         setVbatInfo = lv_label_create(body);
         lv_label_set_long_mode(setVbatInfo, LV_LABEL_LONG_WRAP);
@@ -2627,11 +2637,20 @@ void HorizonUI::buildSetBattery(void)
         refreshVbatInfo(cfg.vbatScale);
         sectionLabel(body, "Оценка автономности");
         lv_obj_t *hint = lv_label_create(body);
-        lv_label_set_text(hint, "Прогноз строится по CRATE и наблюдаемому расходу SOC. Он уточняется по мере работы; расчёт ведётся до 10% заряда. После перезапуска время выключения не прибавляется.");
+        lv_label_set_text(hint, "MAX17048 оценивает разряд по снижению заряда. Сетевая зарядка по USB может не определяться. Время выключения не учитывается.");
         lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(hint, lv_pct(100));
         lv_obj_set_style_text_font(hint, HorizonTheme::fontSmall(), LV_PART_MAIN);
         lv_obj_set_style_text_color(hint, gmColor(HorizonTheme::current().textDim), LV_PART_MAIN);
+
+        lv_obj_t *reset = lv_btn_create(setTwoPane() ? setContent : scr);
+        HorizonTheme::styleButton(reset, false);
+        lv_obj_set_size(reset, setTwoPane() ? LV_SIZE_CONTENT : lv_pct(85), setTwoPane() ? HorizonBoard::ui().rowH : 40);
+        lv_obj_align(reset, setTwoPane() ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_MID, 0, setTwoPane() ? 0 : -8);
+        lv_obj_t *label = lv_label_create(reset);
+        lv_label_set_text(label, "Сбросить время");
+        lv_obj_center(label);
+        lv_obj_add_event_cb(reset, cbResetBatteryRuntime, LV_EVENT_CLICKED, this);
         return;
     }
 
@@ -2675,6 +2694,19 @@ void HorizonUI::buildSetBattery(void)
     lv_label_set_text(al, "Применить");
     lv_obj_center(al);
     lv_obj_add_event_cb(apply, cbSetApplyBattery, LV_EVENT_CLICKED, this);
+}
+
+void HorizonUI::cbResetBatteryRuntime(lv_event_t *e)
+{
+    auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(e));
+    self->askConfirm("Обнулить время текущего разряда? Общая статистика сохранится.", "Сбросить", [self]() {
+        if (!self->view->batteryStats().resetRuntime()) {
+            self->toast("Не удалось сбросить время");
+            return;
+        }
+        self->refreshVbatInfo(HorizonConfig::instance().vbatScale);
+        self->toast("Время работы сброшено");
+    });
 }
 
 void HorizonUI::cbVbatScale(lv_event_t *e)

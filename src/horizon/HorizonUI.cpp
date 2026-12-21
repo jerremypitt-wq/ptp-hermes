@@ -1984,8 +1984,9 @@ void HorizonUI::tick(void)
         lastSlowMs = now;
         refreshStatus();
         refreshMenuBadges();
-        if (current == Screen::SET_BATTERY)
-            refreshVbatInfo(HorizonConfig::instance().vbatScale);
+        if (current == Screen::SET_BATTERY ||
+            (current == Screen::SETTINGS && setTwoPane() && setSel == SetSel::BATTERY))
+            refreshVbatInfo(setVbatScale ? lv_slider_get_value(setVbatScale) : HorizonConfig::instance().vbatScale);
         view->pollTools(now);
         refreshTools();
         if (now - lastTimeSaveMs >= 15000) {

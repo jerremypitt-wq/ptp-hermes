@@ -93,6 +93,11 @@ static void lv_label_set_text(Object *,const char *){}
 struct DisplayDriver {int changes=0;void setBrightness(uint8_t){++changes;}void setScreenTimeout(uint16_t){++changes;}};
 struct meshtastic_Channel {bool has_settings=false;struct {char name[12]="";} settings;};
 struct View {
+    struct Runtime {
+        int attempts=0;
+        bool resetRuntime(){++attempts;return saveOk;}
+    } runtime;
+    Runtime &batteryStats(){return runtime;}
     int owners=0,announces=0,refreshes=0,channels=0;DisplayDriver driver;
     void syncDossierOwner(){++owners;}void announceDossier(){++announces;}
     void rebootNode(){}void refreshGroupContacts(){++refreshes;}
@@ -112,7 +117,11 @@ struct HorizonUI {
     uint8_t setDetailKind=0;bool channelsDirty=false,displayDirty=true;
     uint32_t lastTouchMs=0;int screens=0,opens=0,toasts=0;
     std::function<void()> confirmed,cancelled;
-    void toast(const char *,...){++toasts;}
+    int redraws=0;
+    std::string notice;
+    void toast(const char *message,...){notice=message;++toasts;}
+    void refreshVbatInfo(int){++redraws;}
+    static void cbResetBatteryRuntime(lv_event_t *);
     void askConfirm(const char *,const char *,std::function<void()> yes,std::function<void()> no={}){confirmed=yes;cancelled=no;}
     static bool setTwoPane(){return true;}
     void settingsOpen(SetSel){++opens;}void buildSettings(){++screens;}
@@ -140,7 +149,7 @@ struct HorizonUI {
     static void cbSetApplyChannelDetail(lv_event_t *);static void cbLockToggle(lv_event_t *);static void cbLockTimeout(lv_event_t *);
 };
 '''
-        names = ('saveDossier', 'askLanguage', 'cbSetApplyBattery',
+        names = ('cbResetBatteryRuntime', 'saveDossier', 'askLanguage', 'cbSetApplyBattery',
                  'cbSetApplyDisplay', 'cbSetApplyChannelDetail', 'cbLockToggle', 'cbLockTimeout',
                  'setUserPin', 'cbLockClearPin')
         source += '\n'.join(function(setup, 'HorizonUI::' + n) for n in names)
@@ -188,6 +197,21 @@ int main(){
         }
         assert(cfg.checkPin("12345678") && !cfg.checkUnlockPin(""));
         saveOk=false;clockMs=100;
+    }
+    {
+        HorizonUI battery(&view);
+        lv_event_t press{&battery,nullptr};
+        HorizonUI::cbResetBatteryRuntime(&press);
+        assert(battery.confirmed && !view.runtime.attempts);
+        battery.confirmed={}; // dismiss without accepting
+        assert(!view.runtime.attempts && !battery.redraws && !battery.toasts);
+        HorizonUI::cbResetBatteryRuntime(&press);
+        saveOk=false; battery.confirmed();
+        assert(view.runtime.attempts==1 && !battery.redraws && battery.notice=="Не удалось сбросить время");
+        HorizonUI::cbResetBatteryRuntime(&press);
+        saveOk=true; battery.confirmed();
+        assert(view.runtime.attempts==2 && battery.redraws==1 && battery.notice=="Время работы сброшено");
+        saveOk=false;
     }
     Object name,call,rank,group;name.text="New";call.text="Call";rank.value=2;group.value=3;
     ui.editName=&name;ui.editCall=&call;ui.editRank=&rank;ui.editGroup=&group;

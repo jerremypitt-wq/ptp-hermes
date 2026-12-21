@@ -220,6 +220,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     float batteryRate(void) const;
     bool batteryRateKnown(void) const;
     bool fuelPresent(void) const;
+    int fuelPercent(void) const;
     // Наблюдения за батареей (см. HorizonBatteryStats.h) и причина загрузки -
     // для экрана «О приборе». Показываем код рядом с названием: по одному
     // слову не отличить «сторож задачи» от «сторож прерываний».

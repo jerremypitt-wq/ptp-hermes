@@ -21,7 +21,10 @@ class HorizonFuel
     // Один опрос: процент (0..100) и напряжение (мВ, целое).
     // Возвращает false, если чипа нет или чтение не удалось.
     bool poll(void);
-    int percent(void) const { return pct; }
+    // Keep the fractional SOC for comparing adjacent samples (1/256 %).
+    static int roundedPercent(int soc256) { return soc256 < 0 ? -1 : (soc256 + 128) / 256; }
+    int percent(void) const { return roundedPercent(soc); }
+    int percent256(void) const { return soc; }
     int milliVolts(void) const { return mv; }
     // Скорость изменения заряда, %/час (полезно в поле: «садится быстро»).
     float percentPerHour(void) const { return rate; }
@@ -33,7 +36,7 @@ class HorizonFuel
     bool read(uint8_t reg, uint16_t &out) const;
 
     bool found = false;
-    int pct = -1;
+    int soc = -1;
     int mv = -1;
     float rate = 0.0f;
     bool rateOk = false;

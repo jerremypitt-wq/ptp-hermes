@@ -2,9 +2,22 @@
 
 Дата обновления 21.12.2026.
 
-## Изменения после 2.11.19 · USB и карты · 21.12.2026
+## 2.11.20 · USB, карты и Сервисный Центр для Windows · 21.12.2026
 
-[PR №34](https://github.com/jerremypitt-wq/ptp-hermes/pull/34) · feat/horizon-wallet-foundation · [последнее изменение кода](https://github.com/jerremypitt-wq/ptp-hermes/commit/d56be95f576e8517d8d4e6ac0bfdb23fea51467c). Контрольная сборка остаётся 2.11.19. По решению владельца новую сборку отложили до следующих правок P0. Ниже приведены проверки исходников.
+[PR №34](https://github.com/jerremypitt-wq/ptp-hermes/pull/34) · feat/horizon-wallet-foundation · [исходники 8d4d792](https://github.com/jerremypitt-wq/ptp-hermes/commit/8d4d7920b17580bf0ae9e8687c6c4461fcdb7d11) · [SHA-256 пяти архивов](candidate-2.11.20-8d4d792.json).
+
+По запросу владельца собран комплект для проверки 21-02–21-06. Все три прогона для контрольного слияния 9e90b2d (8d4d792 и 1d7c27c) успешны. Прошли [сборка обеих панелей и Windows](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/50851908275), [проверки на хосте и LVGL](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/50851908255) и [компиляция Native](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/50851908339). PR остаётся открытым.
+
+[Сервисный Центр для Windows](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/50851908275/artifacts/17461631886) содержит пакеты обеих панелей. На Windows проверены виджеты Tk, копирование выделенного текста и запуск EXE с графическим и консольным интерфейсом. Отдельные пакеты [3,5″](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/50851908275/artifacts/17462535594) и [5″](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/50851908275/artifacts/17459998568) побайтно совпали со встроенными в GUI. Для каждого BIN проверено соответствие отладочному ELF по SHA-256. Все пять архивов сверены с контрольными суммами GitHub Actions. Подпись релиза не проверялась.
+
+| Панель | ELF для расшифровки | SHA-256 ELF из образа |
+|---|---|---|
+| 3,5″ | [Отладочные символы](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/50851908275/artifacts/17460803724) | `bb685b365dcb7c892ca88f058ba95debbe897b0c0330dfcf76072d63322ace03` |
+| 5″ | [Отладочные символы](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/50851908275/artifacts/17460143295) | `c0b234fe338d0d70e056bbb1a87b96f1de91a1a4f6dd7b4b99c26b4dc7232201` |
+
+Локально прошли все 104 тестовых сценария. В четырёх наборах были пропуски из-за отсутствия графического дисплея, Windows CMD, PlatformIO и заголовков mbedTLS 3. Первые три группы проверены на соответствующих серверах CI. Приёмка на реальных ПДА открыта.
+
+### Наблюдения на 2.11.19 и изменения в 2.11.20
 
 **5″, один USB-C через CH340K.** В журнале COM12 за 16:40:11–16:41:42 UTC все десять снимков относятся к запуску bc0119a7. Отпечаток ELF совпадает с контрольной прошивкой 5″ 2.11.19. За 90,7 с счётчик вытесненных строк вырос с 471 до 576, обрезанных строк нет. Этот счётчик относится к буферу журнала на 16 строк. По нему нельзя оценивать потери пакетов в радиосети. Снимки и ELF дошли, обычных строк в присланном фрагменте нет.
 

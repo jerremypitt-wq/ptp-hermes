@@ -891,6 +891,149 @@ class FirmwareSafety(unittest.TestCase):
         self.assertFalse(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
         self.assertEqual([call.kwargs["esp"] for call in run.call_args_list], [chip, chip])
 
+    @staticmethod
+    def rom_link(silent_attempts=0):
+        # Real esptool ROM SYNC takes eight SLIP responses from the same UART.
+        link = Mock(port="COM12", is_open=True, timeout=0.12, dtr=False, rts=False)
+        link.inWaiting.return_value = 0
+        link.write.side_effect = len
+        frame = bytes.fromhex("c0 01 08 04 00 07 07 12 20 00 00 00 00 c0")
+        link.read.side_effect = [b""] * silent_attempts + [frame * 8]
+        return link
+
+    def test_map_ch340_sync_before_reset_and_manual_recovery(self):
+        import esptool
+        info = {"panel": "50", "node": "same"}
+        for misses, action in ((0, "ready"), (2, "late"), (3, "auto"), (6, "manual"), (6, "cancel")):
+            with self.subTest(action=action):
+                _, transport = flasher_gui.map_transport({"chip": "esp32s3"}, "COM12", 921600,
+                                                         flasher.VID_CH340, info)
+                link = self.rom_link(misses)
+                chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True, _port=link)
+                manual = Mock(return_value=action != "cancel")
+                with patch.object(flasher_gui, "request_rom_download", return_value=link), \
+                        patch.object(esptool, "detect_chip", return_value=chip) as detect, \
+                        patch.object(esptool, "run_stub", return_value=chip) as stub, \
+                        patch.object(esptool, "reset_chip") as reset, patch("time.sleep"), \
+                        patch.object(flasher_gui, "probe_restarted_device", return_value=None), \
+                        patch.object(flasher, "run_esptool") as command:
+                    session = flasher_gui.map_write_session(transport, "COM12", info, manual_boot=manual)
+                    if action == "cancel":
+                        with self.assertRaisesRegex(flasher_gui.data_update.MapPatchRejected, "отменён"):
+                            with session:
+                                self.fail("cancelled operation reached the partition table")
+                        detect.assert_not_called()
+                        stub.assert_not_called()
+                        reset.assert_not_called()
+                    else:
+                        with session:
+                            detect.assert_called_once_with(link, baud=115200, connect_mode="no-reset")
+                            stub.assert_called_once_with(chip)
+                        reset.assert_called_once_with(chip, "watchdog-reset")
+                    command.assert_not_called()
+                self.assertEqual([c.args[0] for c in link.setRTS.call_args_list], [True, False] if misses >= 3 else [])
+                self.assertEqual(manual.call_count, int(misses == 6))
+                link.open.assert_not_called()
+                link.close.assert_called_once()
+                self.assertFalse(transport.write_attempted)
+
+    def test_map_ch340_lost_port_cannot_trigger_reset_or_flash(self):
+        import esptool
+        _, transport = flasher_gui.map_transport({"chip": "esp32s3"}, "COM12", 921600,
+                                                 flasher.VID_CH340, {"panel": "50"})
+        link = self.rom_link()
+        link.read.side_effect = OSError("COM12 disconnected")
+        with patch.object(esptool, "detect_chip") as detect, patch.object(flasher, "run_esptool") as command:
+            with self.assertRaisesRegex(RuntimeError, "COM12"):
+                transport.confirm_map_rom(link)
+            detect.assert_not_called()
+            command.assert_not_called()
+        link.open.assert_not_called()
+        link.setRTS.assert_not_called()
+        link.close.assert_called_once()
+
+    def test_manual_map_boot_confirmation_belongs_to_current_worker(self):
+        worker = Mock()
+        worker.is_alive.return_value = True
+        answer = queue.Queue()
+        app = types.SimpleNamespace(worker=worker)
+        with patch.object(flasher_gui.messagebox, "askretrycancel", return_value=True) as ask:
+            flasher_gui.App._confirm_map_boot(app, Mock(), answer, "COM12")
+            self.assertFalse(answer.get_nowait())
+            ask.assert_not_called()
+            flasher_gui.App._confirm_map_boot(app, worker, answer, "COM12")
+            self.assertTrue(answer.get_nowait())
+            self.assertIn("COM12", ask.call_args.args[1])
+            self.assertEqual(ask.call_args.kwargs["default"], "cancel")
+
+    def test_map_ch340_full_project_after_silent_rom(self):
+        import esptool
+        from PIL import Image
+        data = flasher_gui.editor_data
+        jpg = io.BytesIO()
+        Image.new("RGB", (480, 320), (20, 50, 90)).save(jpg, "JPEG")
+        project = data.MapSetProject(data.MapProject(jpg.getvalue()), preview=True, panel="50")
+        project.add_tab(1, "Upper", data.MapProject(jpg.getvalue()))
+        self.assertEqual(data.estimate_image_bytes(project), 1382400)
+        ctx = UserContext(FS_SIZE)
+        fs = LittleFS(context=ctx, mount=False, block_size=4096, block_count=FS_SIZE // 4096,
+                      read_size=16, prog_size=16, cache_size=512, lookahead_size=128)
+        fs.format()
+        fs.mount()
+        with fs.open("/chat.log", "wb") as f:
+            f.write(b"preserve")
+        fs.unmount()
+        original = bytes(ctx.buffer)
+        flash = bytearray(original)
+        link = self.rom_link(3)
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True, _port=link)
+        operations = []
+
+        def bus(argv, esp):
+            self.assertIs(esp, chip)
+            self.assertIn("no-reset-stub", argv)
+            if "read-flash" in argv:
+                offset = int(argv[-3], 0)
+                if offset == 0x8000:
+                    chip.change_baud.assert_not_called()
+                    operations.append("table")
+                    Path(argv[-1]).write_bytes(self.device_table)
+                else:
+                    self.assertEqual(offset, FS_OFFSET)
+                    chip.change_baud.assert_called_once_with(921600)
+                    operations.append("read")
+                    Path(argv[-1]).write_bytes(flash)
+            else:
+                self.assertIn("write-flash", argv)
+                self.assertEqual(int(argv[-2], 0), FS_OFFSET)
+                self.assertEqual(next(self.root.rglob("hz-littlefs-*.bin")).read_bytes(), original)
+                operations.append("write")
+                flash[:] = Path(argv[-1]).read_bytes()
+            return 0, None
+
+        worker = flasher_gui.MapUploadWorker(queue.Queue(), project, "COM12", 921600, flasher.VID_CH340)
+        with patch.object(flasher_gui, "service_device", return_value={"panel": "50", "version": "2.11.19"}), \
+                patch.object(flasher_gui, "request_rom_download", return_value=link), \
+                patch.object(esptool, "detect_chip", return_value=chip) as detect, \
+                patch.object(esptool, "run_stub", return_value=chip), patch.object(esptool, "reset_chip") as reset, \
+                patch.object(Path, "home", return_value=self.root), patch("time.sleep"), \
+                patch.object(worker, "manual_boot", side_effect=AssertionError("automatic recovery expected")), \
+                patch.object(flasher, "run_esptool", side_effect=bus):
+            self.assertTrue(worker.upload()[0])
+        detect.assert_called_once_with(link, baud=115200, connect_mode="no-reset")
+        reset.assert_called_once_with(chip, "watchdog-reset")
+        self.assertEqual(operations, ["table", "table", "read", "write", "read"])
+        link.open.assert_not_called()
+        link.close.assert_called_once()
+        checked, _ = flasher_gui.data_update.mount_existing(bytes(flash), FS_SIZE)
+        try:
+            with checked.open("/chat.log", "rb") as f:
+                self.assertEqual(f.read(), b"preserve")
+            for name in ("map.rgb565", "map1.rgb565", "map_preview.rgb565"):
+                self.assertGreater(checked.stat("/gmmap/" + name).size, 0)
+        finally:
+            checked.unmount()
+
     def test_map_uart_checks_table_before_speed_and_recovers_failed_switch(self):
         info = {"panel": "50", "node": "same"}
         chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
@@ -906,6 +1049,7 @@ class FirmwareSafety(unittest.TestCase):
             return self.mock_esptool(argv, esp)
 
         with patch.object(flasher_gui, "request_rom_download", return_value=chip._port) as boot, \
+                patch.object(transport, "_prepare_ch340_map_rom"), \
                 patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher_gui.data_update, "validate_manifest"), \
                 patch.object(flasher, "run_esptool", side_effect=read), \
                 patch.object(flasher_gui, "probe_restarted_device", return_value=info) as probe:
@@ -935,12 +1079,14 @@ class FirmwareSafety(unittest.TestCase):
                 if failure == "no_data":
                     esp.detect_chip.side_effect = RuntimeError("No serial data received")
                 with patch.object(flasher_gui, "request_rom_download", return_value=link if failure!="no_ready" else False), \
+                        patch.object(transport, "_prepare_ch340_map_rom") as sync, \
                         patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher, "run_esptool") as command, \
                         patch.object(flasher_gui, "probe_restarted_device", return_value=None) as probe:
                     with self.assertRaisesRegex(flasher_gui.data_update.MapPatchRejected, "Запись не начата"):
                         with flasher_gui.map_write_session(transport, "COM12", info):
                             self.fail("no partition access before ROM sync and model check")
                 if failure == "no_ready":
+                    sync.assert_not_called()
                     esp.detect_chip.assert_not_called()
                 else:
                     link.close.assert_called_once()
@@ -978,6 +1124,7 @@ class FirmwareSafety(unittest.TestCase):
             worker.upload()
         self.assertEqual(upload.call_args.args[3], {"map", "points"})
         self.assertEqual(upload.call_args.kwargs["confirm_legacy"], worker.confirm_legacy)
+        self.assertEqual(upload.call_args.kwargs["manual_boot"], worker.manual_boot)
 
     def test_map_confirmation_waits_for_the_current_request(self):
         import threading

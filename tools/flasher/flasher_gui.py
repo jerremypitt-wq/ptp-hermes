@@ -122,16 +122,17 @@ def map_transport(manifest, port, baud, vid, info=None):
 
 
 @contextmanager
-def map_write_session(transport, port, expected):
+def map_write_session(transport, port, expected, *, manual_boot=None):
     try:
         with transport.session():
             try:
                 if expected["panel"] == "50":
-                    print(f"USB-C {port} · проверка загрузчика ESP32-S3 на 115200")
+                    print(f"USB-C {port} · повторная проверка ПДА и запрос входа в загрузчик.")
                     link = request_rom_download(port, expected=expected, keep_open=True)
                     if not link:
                         raise ValueError("ПДА не подтвердил переход в загрузчик.")
-                    transport.confirm_map_rom(link)
+                    print(f"{port} · ПДА подтвердил READY. Проверка ROM ESP32-S3 на 115200 бод.")
+                    transport.confirm_map_rom(link, manual_boot=manual_boot)
                 yield
             except (data_update.MapPatchRejected, OSError, RuntimeError, ValueError) as failure:
                 if transport.write_attempted is not False:
@@ -154,7 +155,7 @@ def map_write_session(transport, port, expected):
         raise data_update.MapPatchRejected(f"{error} {status}") from error
 
 
-def upload_map_data(events, manifest, directory, selected, port, baud, vid, *, confirm_legacy=None):
+def upload_map_data(events, manifest, directory, selected, port, baud, vid, *, confirm_legacy=None, manual_boot=None):
     data_update.validate_manifest(manifest, directory)
     try:
         data_update.check_package_fits(manifest, directory)
@@ -162,7 +163,7 @@ def upload_map_data(events, manifest, directory, selected, port, baud, vid, *, c
         raise data_update.MapPatchRejected(f"{error}. Запись не начата.") from error
     info, transport = map_transport(manifest, port, baud, vid)
     events.put(("progress", "marquee"))
-    with map_write_session(transport, port, info):
+    with map_write_session(transport, port, info, manual_boot=manual_boot):
         return data_update.update_device(
             manifest, directory, selected, port, baud,
             progress=lambda text: events.put(("stage", text)),
@@ -171,6 +172,11 @@ def upload_map_data(events, manifest, directory, selected, port, baud, vid, *, c
 
 
 class MapWorker(DeviceWorker):
+    def manual_boot(self, port):
+        answer = queue.Queue(maxsize=1)
+        self.q.put(("map_boot", self, answer, port))
+        return answer.get() is True
+
     def confirm_legacy(self, maps, previews, size, backup):
         # One answer channel per checked image. Only the Tk thread opens a dialog.
         answer = queue.Queue(maxsize=1)
@@ -197,7 +203,8 @@ class MapDataWorker(MapWorker):
             if package.manifest.get("kind") != "map-data":
                 raise ValueError("Этот ZIP содержит прошивку. Выбери ZIP карт и точек.")
             backup = upload_map_data(self.q, package.manifest, package.pkgdir, {"map", "points"},
-                                     self.port, 921600, self.vid, confirm_legacy=self.confirm_legacy)
+                                     self.port, 921600, self.vid, confirm_legacy=self.confirm_legacy,
+                                     manual_boot=self.manual_boot)
         self.q.put(("progress", 100))
         return True, f"Данные карт записаны. Резервная копия: {backup}"
 
@@ -398,7 +405,7 @@ class MapUploadWorker(MapWorker):
         self.q.put(("stage", f"Оценка до ROM: изображения {estimate} байт без CSV и служебных блоков. "
                              f"Обязательный резерв {reserve} КиБ. Свободное место пока неизвестно."))
         _, transport = map_transport({"chip": "esp32s3"}, self.port, self.baud, self.vid_hint, info)
-        with map_write_session(transport, self.port, info):
+        with map_write_session(transport, self.port, info, manual_boot=self.manual_boot):
             backup = editor_data.upload_project(
                 self.project, self.port, self.baud,
                 progress=lambda text: self.q.put(("stage", text)),
@@ -2744,6 +2751,22 @@ class App(tk.Tk):
     def start_map_upload(self, project):
         self._start_map_worker(lambda port, vid: MapUploadWorker(self.q, project.snapshot(), port, 921600, vid))
 
+    def _confirm_map_boot(self, worker, answer, port):
+        retry = False
+        try:
+            if worker is self.worker and worker.is_alive():
+                retry = messagebox.askretrycancel(
+                    "Вход в загрузчик 5″",
+                    f"ПДА ответил на {port}, но загрузчик не отвечает. Запись ещё не началась.\n\n"
+                    "Оставь USB-C подключённым. Зажми BOOT, коротко нажми RESET и отпусти BOOT. "
+                    "Нажми «Повторить», чтобы проверить загрузчик и продолжить загрузку карт.\n\n"
+                    "Чтобы остановить операцию без записи, нажми «Отмена».",
+                    default=messagebox.CANCEL, parent=self)
+        except tk.TclError:
+            pass
+        finally:
+            answer.put(retry is True)
+
     def _confirm_legacy_maps(self, worker, answer, maps, previews, size, backup):
         approved = False
         try:
@@ -2817,6 +2840,8 @@ class App(tk.Tk):
                         self.bar.stop()
                         self.bar.config(mode="determinate")
                         self.bar["value"] = v
+                elif kind == "map_boot":
+                    self._confirm_map_boot(*rest)
                 elif kind == "legacy_maps":
                     self._confirm_legacy_maps(*rest)
                 elif kind == "device_data":

@@ -69,13 +69,55 @@ class EspToolTransport:
         if self.baud != 115200:
             self._loader.change_baud(self.baud)
 
-    def confirm_map_rom(self, link):
+    def _prepare_ch340_map_rom(self, link, manual_boot):
+        """Try SYNC before detect_chip, which closes the handle on a sync timeout."""
+        from esptool.reset import ClassicReset
+        from esptool.targets.esp32s3 import ESP32S3ROM
+        from esptool.util import FatalError
+
+        # Only the generic ROM SYNC command is sent here. detect_chip still has
+        # to identify the target before any stub, table or filesystem access.
+        probe = ESP32S3ROM(link, baud=115200)
+
+        def silent():
+            for _ in range(3):
+                probe.flush_input()
+                try:
+                    probe.sync()
+                except FatalError as error:
+                    if "no serial data received" not in str(error).casefold():
+                        # Boot chatter, a partial frame or any other reply should
+                        # go through normal non-resetting chip detection.
+                        return False
+                else:
+                    return False
+            return True
+
+        if not silent():
+            return
+        if not link.is_open or link.port != self.port:
+            raise ValueError("Соединение с подтверждённым ПДА потеряно.")
+        print(f"{self.port} · после READY нет ответа ROM. Однократный вход через DTR/RTS CH340K.")
+        # reset() uses the current handle directly. The strategy's __call__
+        # can reopen the port after a disconnect, which must never happen here.
+        ClassicReset(link, reset_delay=0.5).reset()
+        if silent() and manual_boot is not None:
+            if not manual_boot(self.port):
+                raise ValueError("Вход в загрузчик отменён. Для возврата в Horizon OS нажми RESET.")
+            if not link.is_open or link.port != self.port:
+                raise ValueError("Соединение с подтверждённым ПДА потеряно.")
+            print(f"{self.port} · проверка ROM после ручного входа BOOT/RESET.")
+
+    def confirm_map_rom(self, link, *, manual_boot=None):
         """Take ownership of the verified HZSC UART without reopening DTR/RTS."""
         try:
             if (self._loader is not None or self.write_attempted or not self.keep_uart_session
-                    or self.port != link.port or self.baud != 115200
+                    or self.port != link.port or not link.is_open or self.baud != 115200
+                    or self.manifest.get("panel") != "50"
                     or self._base[self._base.index("--before") + 1] != "no-reset"):
                 raise ValueError("Порт или режим загрузчика карты не совпадает с выбранным.")
+            if self.vid_hint == self.flasher.VID_CH340:
+                self._prepare_ch340_map_rom(link, manual_boot)
             self._start_uart(link)
             print("ROM ESP32-S3 и загрузчик esptool подтверждены.")
         except (RuntimeError, OSError) as error:

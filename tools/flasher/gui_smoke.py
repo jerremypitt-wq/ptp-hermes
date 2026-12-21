@@ -58,6 +58,14 @@ def run(app):
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",
                  "firmware navigation did not activate its page")
+        start = app.log.index("end-1c")
+        app.log_line("COM12 · тест копирования\n")
+        app.log.tag_add("sel", start, start + " lineend")
+        with patch.object(app, "clipboard_clear"), patch.object(app, "clipboard_append") as append:
+            app.copylog_btn.invoke()
+            append.assert_called_once_with("COM12 · тест копирования")
+        app.log.tag_remove("sel", "1.0", "end")
+        _require(app.log.cget("state") == "disabled", "operation log must stay read-only")
         _require(set(app.firmware_target_combo.cget("values")) ==
                  {"3.5″ · SPI", "5.0″ · RGB"},
                  "firmware target selector must be independent from profile preview")

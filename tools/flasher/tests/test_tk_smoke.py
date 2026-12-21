@@ -14,6 +14,34 @@ sys.path.insert(0, str(ROOT / "tools/flasher"))
 
 
 class TkSmoke(unittest.TestCase):
+    def test_operation_log_copies_only_selection_in_both_layouts(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import flasher_gui
+
+        app = Mock()
+        app.copy_log_selection.side_effect = lambda: flasher_gui.App.copy_log_selection(app)
+        app._select_log.side_effect = lambda: flasher_gui.App._select_log(app)
+        app.log.tag_ranges.return_value = ()
+        self.assertEqual(app.copy_log_selection(), "break")
+        app.clipboard_clear.assert_not_called()
+        app.clipboard_append.assert_not_called()
+        app.log.tag_ranges.return_value = ("2.0", "3.5")
+        app.log.get.return_value = "COM12\nОшибка"
+        for key, code in (("c", 67), ("Cyrillic_es", 67), ("unknown", 67)):
+            with patch.object(flasher_gui.sys, "platform", "win32"):
+                event = SimpleNamespace(keysym=key, keycode=code)
+                self.assertEqual(flasher_gui.App._log_shortcut(app, event), "break")
+            app.log.get.assert_called_with("sel.first", "sel.last")
+            app.clipboard_append.assert_called_with("COM12\nОшибка")
+        self.assertEqual(app.clipboard_append.call_count, 3)
+        flasher_gui.App._log_shortcut(app, SimpleNamespace(keysym="Cyrillic_ef", keycode=65))
+        app.log.tag_add.assert_called_once_with("sel", "1.0", "end-1c")
+        app.log.index.return_value = "4.0"
+        flasher_gui.App.log_line(app, "Следующая строка\n")
+        app.log.see.assert_not_called()
+        app.log.config.assert_called_with(state=flasher_gui.tk.DISABLED)
+
     def test_profile_preview_renderer_draws_menu_chat_and_dossier(self):
         from types import SimpleNamespace
         from unittest.mock import Mock

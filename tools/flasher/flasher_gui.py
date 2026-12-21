@@ -638,11 +638,23 @@ class App(tk.Tk):
         log_frame, self.log = log_view(
             activity_card, wrap=tk.WORD, state=tk.DISABLED, height=7,
             font=("Consolas", 9), bg="#10171d", fg="#d2dedf",
+            takefocus=True, exportselection=False, selectbackground="#285b66",
+            inactiveselectbackground="#285b66", selectforeground="#ffffff",
             insertbackground="#ffffff", relief="flat", padx=10, pady=8)
         log_frame.grid(row=3, column=0, sticky="nsew", pady=(10, 0))
-        self.savelog_btn = ttk.Button(activity_card, text="Сохранить журнал…",
-                                      command=self.save_log)
-        self.savelog_btn.grid(row=0, column=0, sticky="e", pady=(0, 8))
+        self.log.bind("<Button-1>", lambda _event: self.log.focus_set(), add="+")
+        self.log.bind("<Control-KeyPress>", self._log_shortcut)
+        self.log.bind("<<Copy>>", self.copy_log_selection)
+        menu = tk.Menu(self.log, tearoff=False)
+        menu.add_command(label="Копировать", accelerator="Ctrl+C", command=self.copy_log_selection)
+        menu.add_command(label="Выделить всё", accelerator="Ctrl+A", command=self._select_log)
+        self.log.bind("<Button-3>", lambda event: menu.tk_popup(event.x_root, event.y_root))
+        log_actions = ttk.Frame(activity_card, style="Card.TFrame")
+        log_actions.grid(row=0, column=0, sticky="e", pady=(0, 8))
+        self.copylog_btn = ttk.Button(log_actions, text="Копировать выделенное", command=self.copy_log_selection)
+        self.copylog_btn.pack(side=tk.LEFT, padx=(0, 8))
+        self.savelog_btn = ttk.Button(log_actions, text="Сохранить журнал…", command=self.save_log)
+        self.savelog_btn.pack(side=tk.LEFT)
 
         self._build_device_page()
         self._build_profile_page()
@@ -2893,12 +2905,38 @@ class App(tk.Tk):
 
     # --- лог и выход ---
 
+    def _log_shortcut(self, event):
+        # On Windows the virtual key stays the same with a Russian keyboard layout.
+        key = event.keysym.lower()
+        if key in ("c", "cyrillic_es") or (sys.platform == "win32" and event.keycode == 67):
+            return self.copy_log_selection()
+        if key in ("a", "cyrillic_ef") or (sys.platform == "win32" and event.keycode == 65):
+            return self._select_log()
+
+    def _select_log(self):
+        self.log.focus_set()
+        self.log.tag_add("sel", "1.0", "end-1c")
+        return "break"
+
+    def copy_log_selection(self, _event=None):
+        if not self.log.tag_ranges("sel"):
+            self.bell()
+            return "break"
+        text = self.log.get("sel.first", "sel.last")
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except tk.TclError as error:
+            messagebox.showerror("Копирование", f"Буфер обмена недоступен. {error}", parent=self)
+        return "break"
+
     def log_line(self, s):
         self.log.config(state=tk.NORMAL)
         self.log.insert(tk.END, s)
         if int(self.log.index("end-1c").split(".")[0]) > LOG_LINE_CAP:
             self.log.delete("1.0", f"{LOG_LINE_CAP // 2}.0")
-        self.log.see(tk.END)
+        if not self.log.tag_ranges("sel"):
+            self.log.see(tk.END)
         self.log.config(state=tk.DISABLED)
 
     def save_log(self):

@@ -98,7 +98,7 @@ def read_tabs(path):
 
 
 def validate_area(vertices, width, height, x, y):
-    """A simple polygon. Vertex 1 also anchors the single POI marker."""
+    """A simple polygon. Its first vertex supplies the record's x/y for compatibility."""
     if not isinstance(vertices, list) or not 3 <= len(vertices) <= 6:
         raise ValueError("Для площади нужно от 3 до 6 вершин")
     for v in vertices:

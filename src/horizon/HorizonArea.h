@@ -3,8 +3,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <utility>
 
-// Stored in thousandths of the original image. Vertex 1 is the POI anchor.
+// Stored in thousandths of the image. Vertex 1 supplies the x/y fields of the record.
 struct GmArea {
     struct Vertex { uint16_t x, y; };
     Vertex v[6]{};
@@ -85,10 +86,49 @@ struct GmArea {
         bool inside = false;
         for (unsigned i = 0; i < count; ++i) {
             Vertex a = v[i], b = v[(i+1)%count];
-            if ((a.y > y) != (b.y > y) &&
-                ((turn(a,b,{(uint16_t)x,(uint16_t)y}) > 0) == (b.y > a.y))) inside = !inside;
+            const int32_t side = turn(a,b,{(uint16_t)x,(uint16_t)y});
+            if (!side && !separate(a.x,b.x,x,x) && !separate(a.y,b.y,y,y)) return true;
+            if ((a.y > y) != (b.y > y) && ((side > 0) == (b.y > a.y))) inside = !inside;
         }
         return inside;
+    }
+
+    // Rasterize the actual edge, never an artificial line along the clipped viewport.
+    // A three-pixel stroke stays visible at each zoom level. Skip off-screen spans.
+    static void stroke(uint16_t *buf, int w, int h, int x0, int y0, int x1, int y1, uint16_t color)
+    {
+        if (separate(x0, x1, -1, w) || separate(y0, y1, -1, h)) return;
+        const int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
+        const int dy = y1 >= y0 ? y1 - y0 : y0 - y1;
+        const bool steep = dy > dx;
+        if (steep) {
+            std::swap(x0, y0);
+            std::swap(x1, y1);
+        }
+        if (x0 > x1) {
+            std::swap(x0, x1);
+            std::swap(y0, y1);
+        }
+        const int limit = steep ? h : w;
+        const int across = steep ? w : h;
+        const int first = x0 < 0 ? 0 : x0;
+        // Start the integer line at the first visible column, retaining its slope.
+        const int length = x1 == x0 ? 1 : x1 - x0;
+        const int rise = steep ? dx : dy;
+        const int step = y1 < y0 ? -1 : 1;
+        const int initial = (first - x0) * rise + length / 2;
+        int center = y0 + step * (initial / length);
+        int error = initial % length;
+        for (int pos = first; pos < limit && pos <= x1; ++pos) {
+            for (int k = center - 1; k <= center + 1; ++k)
+                if (k >= 0 && k < across)
+                    buf[steep ? pos * w + k : k * w + pos] = color;
+            error += rise;
+            if (error >= length) {
+                center += step;
+                error -= length;
+            }
+        }
     }
 
     // Clip each scanline to the existing viewport. No full-screen overlay
@@ -100,8 +140,10 @@ struct GmArea {
         const uint16_t color = ((rgb >> 8) & 0xf800) | ((rgb >> 5) & 0x07e0) | ((rgb >> 3) & 31);
         int x[6], y[6], top = h, bottom = 0;
         for (unsigned i = 0; i < count; ++i) {
-            x[i] = int((v[i].x*(mapW-1)/1000.0f-ox)*scale+0.5f);
-            y[i] = int((v[i].y*(mapH-1)/1000.0f-oy)*scale+0.5f);
+            const float sx = (v[i].x*(mapW-1)/1000.0f-ox)*scale;
+            const float sy = (v[i].y*(mapH-1)/1000.0f-oy)*scale;
+            x[i] = int(sx + (sx >= 0 ? 0.5f : -0.5f));
+            y[i] = int(sy + (sy >= 0 ? 0.5f : -0.5f));
             if (y[i] < top) top = y[i];
             if (y[i] > bottom) bottom = y[i];
         }
@@ -125,6 +167,10 @@ struct GmArea {
                 }
             }
         }
+        for (unsigned i = 1; i < count; ++i)
+            stroke(buf,w,h,x[i-1],y[i-1],x[i],y[i],color);
+        if (count >= 3)
+            stroke(buf,w,h,x[count-1],y[count-1],x[0],y[0],color);
         if (draft) {
             for (unsigned i = 0; i < count; ++i)
                 for (int dy = -5; dy <= 5; ++dy)

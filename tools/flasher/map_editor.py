@@ -407,7 +407,6 @@ class MapEditor(tk.Frame):
         if self.kind.get() == "Площадь":
             if not self.vertices and self.pending:
                 self.vertices = [list(self.pending)]
-            self._sync_vertices()
             self.set_status("Отметьте по контуру 3–6 вершин. Перетащите вершину для исправления.")
         else:
             self.vertices = []
@@ -425,8 +424,7 @@ class MapEditor(tk.Frame):
             self.area_box.grid_remove()
 
     def _sync_vertices(self):
-        self.vertex_text.set("   ".join(f"{i}. {x}, {y}" for i,(x,y) in enumerate(self.vertices, 1))
-                             or "Отметьте 3–6 вершин на карте")
+        self.vertex_text.set(f"Вершин {len(self.vertices)} из 6" if self.vertices else "Отметьте 3–6 вершин на карте")
         if self.vertices:
             self.x.set(str(self.vertices[0][0]))
             self.y.set(str(self.vertices[0][1]))
@@ -728,9 +726,12 @@ class MapEditor(tk.Frame):
             if index != self.selected or self.geo_mode:
                 self._draw_area(p.get("vertices"), p["type"], False)
         if area:
-            self._draw_area(self.vertices, self.map_set.types.index(self.type_name.get()), True)
+            editing = (self.selected is None or
+                       self.vertices != self.project.points[self.selected].get("vertices"))
+            self._draw_area(self.vertices, self.map_set.types.index(self.type_name.get()), editing)
         for index, p in enumerate(self.project.points):
-            if area and index == self.selected:
+            is_area = area if index == self.selected and not self.geo_mode else bool(p.get("vertices"))
+            if is_area:
                 continue
             sx, sy = p["x"] * self.scale, p["y"] * self.scale
             r = 9 if index == self.selected else 7
@@ -767,7 +768,8 @@ class MapEditor(tk.Frame):
         if self.project:
             ids = self.map_set.tab(self.tab_id).point_ids
             for number, p in zip(ids, self.project.points):
-                self.listbox.insert(tk.END, f"B{number:03d}  {p['name']}  ({p['x']}, {p['y']})")
+                detail = "· Площадь" if p.get("vertices") else f"({p['x']}, {p['y']})"
+                self.listbox.insert(tk.END, f"B{number:03d}  {p['name']}  {detail}")
             if self.selected is not None:
                 self.listbox.selection_set(self.selected)
                 self.listbox.see(self.selected)
@@ -877,13 +879,36 @@ class MapEditor(tk.Frame):
             return px, py
         return None
 
+    @staticmethod
+    def _inside_area(xy, vertices):
+        """Even-odd rule including boundary taps, as on the PDA."""
+        x, y = xy
+        inside = False
+        ax, ay = vertices[-1]
+        for bx, by in vertices:
+            side = (bx-ax)*(y-ay) - (by-ay)*(x-ax)
+            if not side and min(ax, bx) <= x <= max(ax, bx) and min(ay, by) <= y <= max(ay, by):
+                return True
+            if (ay > y) != (by > y) and (side > 0) == (by > ay):
+                inside = not inside
+            ax, ay = bx, by
+        return inside
+
     def _hit(self, xy):
         if not xy or not self.project:
             return None
         radius = max(12, round(14 / self.scale))
-        near = [(abs(p["x"] - xy[0]) ** 2 + abs(p["y"] - xy[1]) ** 2, i)
-                for i, p in enumerate(self.project.points)]
-        return min((pair for pair in near if pair[0] <= radius * radius), default=(0, None))[1]
+        nearest = radius * radius + 1
+        marker = inside = None
+        for i, p in enumerate(self.project.points):
+            if p.get("vertices"):
+                if self._inside_area(xy, p["vertices"]):
+                    inside = i
+                continue
+            distance = (p["x"] - xy[0])**2 + (p["y"] - xy[1])**2
+            if distance < nearest:
+                nearest, marker = distance, i
+        return marker if marker is not None else inside
 
     def press(self, event):
         if self.busy:

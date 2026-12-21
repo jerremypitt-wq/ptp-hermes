@@ -52,6 +52,19 @@ struct lv_obj_t { bool valid = true; };
 struct lv_image_dsc_t { int unused = 0; };
 bool lv_obj_is_valid(lv_obj_t *o) { return o && o->valid; }
 void lv_obj_invalidate(lv_obj_t *) {}
+constexpr int LV_PART_MAIN = 0, LV_OPA_COVER = 255, LV_OBJ_FLAG_SCROLLABLE = 1, LV_OBJ_FLAG_CLICKABLE = 2;
+constexpr int kMarkerHitPx = 26;
+constexpr uint32_t kPoiColors[5] = {0xff0000,0,0,0,0};
+uint32_t gmColor(uint32_t c) { return c; }
+int objects = 0;
+lv_obj_t *lv_obj_create(lv_obj_t *) { static lv_obj_t dot; ++objects; return &dot; }
+void lv_obj_set_size(lv_obj_t *, int, int) {}
+void lv_obj_set_style_bg_color(lv_obj_t *, uint32_t, int) {}
+void lv_obj_set_style_bg_opa(lv_obj_t *, int, int) {}
+void lv_obj_set_style_border_width(lv_obj_t *, int, int) {}
+void lv_obj_set_style_border_color(lv_obj_t *, uint32_t, int) {}
+void lv_obj_set_style_radius(lv_obj_t *, int, int) {}
+void lv_obj_remove_flag(lv_obj_t *, int) {}
 uint32_t millis() { return 1000; }
 '''
 
@@ -77,6 +90,52 @@ static std::string image(size_t pixels, uint16_t color) {
     return std::string(reinterpret_cast<char *>(data.data()), data.size() * 2);
 }
 int main() {
+    // The stored first vertex shares x/y with a POI but is not a separate marker.
+    PortduinoFS.seed("/gmmap/pois.csv", "B001|0|Zone|100|100|Maker||0|A1:900,100;900,900;100,900\n"
+        "B002|1|Door|500|500|Maker||0\n");
+    GmMapStore store;
+    store.loadAll();
+    GmMapUi selection;
+    selection.mapW = selection.mapH = 501;
+    addMarkersFor(&selection, store.baked(), store, true);
+    assert(objects == 1 && selection.dots.size() == 1 && selection.dots[0].x == 500);
+    assert(selection.fills.size() == 1);
+    assert(pickAt(&selection, store, 250, 250) == store.find("B002"));
+    assert(pickAt(&selection, store, 200, 200) == store.find("B001"));
+    assert(pickAt(&selection, store, 450, 200) == store.find("B001"));
+    assert(!pickAt(&selection, store, 48, 48));
+    selection.fType[0] = false;
+    assert(!pickAt(&selection, store, 200, 200));
+    selection.fType[0] = true;
+    selection.drawing = true;
+    strcpy(selection.formEditId, "B001");
+    selection.fills.clear();
+    addMarkersFor(&selection, store.baked(), store, true);
+    assert(selection.fills.empty() && objects == 2);
+
+    // Full-strength closed contour, translucent interior, clipped without a false viewport edge.
+    const auto &zone = store.find("B001")->area;
+    constexpr uint16_t red = 0xf800, tinted = 0x7800;
+    std::vector<uint16_t> pixels(101*101 + 2);
+    uint16_t *buf = pixels.data() + 1;
+    zone.paint(buf,101,101,101,101,0,0,1,0xff0000);
+    for (int i = 10; i <= 90; ++i) {
+        assert(buf[10*101+i] == red && buf[90*101+i] == red);
+        assert(buf[i*101+10] == red && buf[i*101+90] == red);
+    }
+    assert(buf[50*101+50] == tinted && buf[10*101+5] == 0);
+    pixels.assign(101*101+2, 0);
+    buf = pixels.data()+1;
+    zone.paint(buf,101,101,101,101,40,40,2,0xff0000);
+    assert(buf[0] == tinted && buf[100] == red && buf[100*101] == red);
+    assert(!pixels.front() && !pixels.back());
+    GmArea draft;
+    draft.v[0] = {0,1000};
+    draft.v[1] = {1000,0};
+    draft.count = 2;
+    draft.paint(buf,101,101,101,101,0,0,1,0xff0000,true);
+    for (int i = 6; i < 95; ++i) assert(buf[i*101+100-i] == red);
+    assert(!pixels.front() && !pixels.back());
     PortduinoFS.seed("/gmmap/tabs.csv", "0|Ground\n3|Upper\n");
     PortduinoFS.seed("/gmmap/map.rgb565", image(480 * 320, 0x1111));
     PortduinoFS.seed("/gmmap/map3.rgb565", image(480 * 320, 0x3456));
@@ -136,7 +195,8 @@ class MapUiRuntime(unittest.TestCase):
         compiler = shutil.which("g++")
         if not compiler:
             self.skipTest("g++ not installed")
-        sources = [function(MAP_UI, n) for n in ("readMapFile", "clampView", "renderView", "HorizonUI::mapSelectTab")]
+        sources = [function(MAP_UI, n) for n in ("readMapFile", "clampView", "renderView", "HorizonUI::mapSelectTab",
+                                                 "rndPx", "poiToScreen", "screenToPm", "mapShown", "addMarkersFor", "pickAt")]
         with tempfile.TemporaryDirectory(prefix="gm-map-ui-") as directory:
             tmp = Path(directory)
             (tmp / "PortduinoFS.h").write_text(FS_STUB, encoding="utf-8")

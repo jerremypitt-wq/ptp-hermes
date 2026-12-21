@@ -415,11 +415,15 @@ void addMarkersFor(GmMapUi *m, const std::vector<GmPoi> &v, GmMapStore &st, bool
     for (const GmPoi &p : v) {
         if ((baked && st.isTombstoned(p.id)) || !mapShown(m, p))
             continue;
+        if (m->drawing && !strcmp(p.id, m->formEditId))
+            continue;
+        const uint32_t col = kPoiColors[p.type];
+        if (p.area.count) {
+            m->fills.push_back({p.area,col});
+            continue;
+        }
         lv_obj_t *dot = lv_obj_create(m->markers);
         lv_obj_set_size(dot, 14, 14);
-        uint32_t col = kPoiColors[p.type < HZ_POI_COUNT ? p.type : 0];
-        if (p.area.count && !(m->drawing && !strcmp(p.id,m->formEditId)))
-            m->fills.push_back({p.area,col});
         lv_obj_set_style_bg_color(dot, gmColor(col), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_border_width(dot, 2, LV_PART_MAIN);
@@ -431,7 +435,7 @@ void addMarkersFor(GmMapUi *m, const std::vector<GmPoi> &v, GmMapStore &st, bool
     }
 }
 
-// Ближайшая точка к тапу (px вида) в радиусе kMarkerHitPx.
+// Сначала обычная точка в радиусе kMarkerHitPx, затем верхняя зона под пальцем.
 // Указатель - в пулы стора: жив, пока пулы не правили (здесь - сразу в дело).
 const GmPoi *pickAt(GmMapUi *m, GmMapStore &st, int lx, int ly)
 {
@@ -447,8 +451,11 @@ const GmPoi *pickAt(GmMapUi *m, GmMapStore &st, int lx, int ly)
                 continue;
             if (!mapShown(m, p))
                 continue;
+            if (p.area.count) {
+                if (p.area.contains(tapX, tapY)) inside = &p;
+                continue;
+            }
             int sx = 0, sy = 0;
-            if (p.area.contains(tapX,tapY)) inside = &p;
             poiToScreen(m, &p, &sx, &sy);
             int dx = sx - lx, dy = sy - ly;
             int d2 = dx * dx + dy * dy;
@@ -1147,7 +1154,7 @@ void HorizonUI::mapPulseTick(uint32_t now)
         return;
     const GmPoi *point = view->getMapStore().find(m->pulseId);
     uint32_t elapsed = now - m->pulseStartedMs;
-    if (!point || point->tab != m->tab || elapsed >= 2500) {
+    if (!point || point->area.count || point->tab != m->tab || elapsed >= 2500) {
         for (lv_obj_t *&ring : m->pulseRings) {
             if (ring && lv_obj_is_valid(ring))
                 lv_obj_delete(ring);
@@ -1304,14 +1311,6 @@ void HorizonUI::mapOpenPopup(const char *id)
     lv_obj_set_style_text_color(snd, gmColor(pal.textDim), LV_PART_MAIN);
     lv_obj_set_width(snd, lv_pct(100));
 
-    if (p->area.count) {
-        sectionLabel(card, "Площадь");
-        for (unsigned i = 0; i < p->area.count; ++i) {
-            auto *v = lv_label_create(card);
-            lv_label_set_text_fmt(v, "%u.  X %u    Y %u", i+1, unsigned(p->area.v[i].x), unsigned(p->area.v[i].y));
-            lv_obj_set_style_text_font(v, HorizonTheme::fontSmall(), LV_PART_MAIN);
-        }
-    }
     if (!p->comment.empty()) {
         lv_obj_t *cm = lv_label_create(card);
         lv_label_set_text(cm, p->comment.c_str());
@@ -1477,10 +1476,6 @@ void HorizonUI::buildMapForm(void)
         lv_label_set_text(title, "Изменить контур");
         lv_obj_center(title);
         lv_obj_add_event_cb(edit, cbAreaEdit, LV_EVENT_CLICKED, this);
-        for (unsigned i = 0; i < m->shape.count; ++i) {
-            auto *v = lv_label_create(body);
-            lv_label_set_text_fmt(v, "%u.  X %u    Y %u", i+1, unsigned(m->shape.v[i].x), unsigned(m->shape.v[i].y));
-        }
     }
     sectionLabel(body, "Тип");
     m->formType = lv_dropdown_create(body);

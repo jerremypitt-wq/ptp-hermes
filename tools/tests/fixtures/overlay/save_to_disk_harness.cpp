@@ -1,7 +1,7 @@
 // The patched saveToDisk body is copied verbatim into this host-only harness.
 // Power, retries, filesystem readability, time and format are doubles. This
 // does not compile the whole Meshtastic NodeDB or exercise a real filesystem.
-#include "germes/GermesStorageFault.h"
+#include "horizon/HorizonStorageFault.h"
 #include <cassert>
 #include <cstddef>
 #include <cstring>
@@ -45,7 +45,7 @@ static bool pb_get_encoded_size(size_t *size, const int *, const int *)
     *size = 4;
     return pretendSizeResult;
 }
-namespace GermesNodeDBSave {
+namespace HorizonNodeDBSave {
 static bool save(const char *, size_t, const int *, const int *)
 {
     sawAtomic = true;
@@ -84,34 +84,34 @@ static void configure(const char *powers, const char *saves, bool canRead)
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    assert(!GermesStorageFault::radioSaveFailed());
+    assert(!HorizonStorageFault::radioSaveFailed());
     const char *test = argv[1];
     NodeDB db;
     if (std::strcmp(test, "direct-failure") == 0) {
         assert(!directNodeSave(false) && sawAtomic && warmCalls == 0);
-        assert(GermesStorageFault::radioSaveFailed());
+        assert(HorizonStorageFault::radioSaveFailed());
         assert(directNodeSave(true) && warmCalls == 1); // a later success does not clear the warning
-        assert(GermesStorageFault::radioSaveFailed());
+        assert(HorizonStorageFault::radioSaveFailed());
         return 0;
     }
     if (std::strcmp(test, "direct-success") == 0) {
         assert(directNodeSave(true) && sawAtomic && warmCalls == 1);
-        assert(!GermesStorageFault::radioSaveFailed());
+        assert(!HorizonStorageFault::radioSaveFailed());
         return 0;
     }
     if (std::strcmp(test, "direct-size-failure") == 0) {
         assert(!directNodeSave(true, false) && !sawAtomic && warmCalls == 0);
-        assert(GermesStorageFault::radioSaveFailed());
+        assert(HorizonStorageFault::radioSaveFailed());
         return 0;
     }
     if (std::strcmp(test, "direct-warm-failure") == 0) {
         assert(!directNodeSave(true, true, false) && sawAtomic && warmCalls == 1);
-        assert(GermesStorageFault::radioSaveFailed());
+        assert(HorizonStorageFault::radioSaveFailed());
         return 0;
     }
     if (std::strcmp(test, "direct-power") == 0) {
         assert(!directNodePower(false));
-        assert(GermesStorageFault::radioSaveFailed());
+        assert(HorizonStorageFault::radioSaveFailed());
         assert(directNodePower(true));
         return 0;
     }
@@ -145,20 +145,20 @@ int main(int argc, char **argv)
         wantFlag = true; wantSaves = 3; wantPowers = 4; wantDelays = 2;
     } else if (std::strcmp(test, "atomic-flag") == 0) {
         // No clear/reset API: once reported, even later calls cannot clear it.
-        std::thread first([] { for (int i = 0; i < 10000; ++i) GermesStorageFault::noteRadioSaveFailure(); });
-        std::thread second([] { for (int i = 0; i < 10000; ++i) (void)GermesStorageFault::radioSaveFailed(); });
+        std::thread first([] { for (int i = 0; i < 10000; ++i) HorizonStorageFault::noteRadioSaveFailure(); });
+        std::thread second([] { for (int i = 0; i < 10000; ++i) (void)HorizonStorageFault::radioSaveFailed(); });
         first.join(); second.join();
-        assert(GermesStorageFault::radioSaveFailed());
+        assert(HorizonStorageFault::radioSaveFailed());
         configure("1", "1", false);
         assert(db.saveToDisk(5));
-        assert(GermesStorageFault::radioSaveFailed());
+        assert(HorizonStorageFault::radioSaveFailed());
         return 0;
     } else {
         assert(false && "unknown case");
     }
     result = db.saveToDisk(mask);
     assert(result == wantResult);
-    assert(GermesStorageFault::radioSaveFailed() == wantFlag);
+    assert(HorizonStorageFault::radioSaveFailed() == wantFlag);
     assert(saveIndex == wantSaves && powerIndex == wantPowers);
     assert(delays == wantDelays && probes == wantProbes && formats == 0);
 }

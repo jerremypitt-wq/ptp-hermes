@@ -1,5 +1,5 @@
-#include "germes/GermesMeshtasticRadio.h"
-#include "germes/GermesTimeSync.h"
+#include "horizon/HorizonMeshtasticRadio.h"
+#include "horizon/HorizonTimeSync.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -84,7 +84,7 @@ static void testAdapter()
     // Пустой NodeStore уже принадлежит контроллеру. Личка без подходящих
     // сведений в экранном кэше не передаётся нижнему уровню.
     assert(adapter.nodeCount() == 0);
-    std::string utf8 = "Привет, Гермес!";
+    std::string utf8 = "Привет, Горизонт!";
     assert(radio.sendChannelText(opt, utf8.c_str()) == HzTxResult::Unknown);
     assert(adapter.texts == 1 && adapter.to == 0xFFFFFFFFu && !adapter.usePkc);
     assert(adapter.channel == 3 && adapter.hopLimit == 4 && adapter.timestamp == 1704067200u &&
@@ -136,8 +136,11 @@ static void testAdapter()
     adapter.rawResult = false;
     assert(!radio.broadcastTime(1, 3, 99));
     assert(adapter.raw == 2);
-    radio.clearMessageHistory();
-    assert(adapter.clears == 1);
+    assert(radio.clearMessageHistory());
+    assert(adapter.log.clears == 1);
+    adapter.log.failure = true;
+    assert(!radio.clearMessageHistory() && adapter.log.clears == 2);
+    assert(adapter.clears == 0); // void API cannot report failed removal
 }
 
 static void testNodeSource()

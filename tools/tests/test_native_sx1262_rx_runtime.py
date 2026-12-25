@@ -1,6 +1,6 @@
 """Offline state-machine tests: synthetic RX backend, no radio or authentication.
 
-Set GERMES_SX1262_SANITIZE=1 for ASan/UBSan. The separate pinned RadioLib
+Set HORIZON_SX1262_SANITIZE=1 for ASan/UBSan. The separate pinned RadioLib
 simulation checks the actual adapter/API; neither test exercises hardware.
 """
 from pathlib import Path
@@ -12,13 +12,13 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = ROOT / "src/germes/HzSx1262Rx.cpp"
-RESOURCES = ROOT / "src/germes/HzSx1262ResourceGuard.cpp"
-ADAPTER = ROOT / "src/germes/HzSx1262RadioLibRx.cpp"
-PROBE = ROOT / "src/germes/HzNativeRxCompileProbe.cpp"
+CORE = ROOT / "src/horizon/HzSx1262Rx.cpp"
+RESOURCES = ROOT / "src/horizon/HzSx1262ResourceGuard.cpp"
+ADAPTER = ROOT / "src/horizon/HzSx1262RadioLibRx.cpp"
+PROBE = ROOT / "src/horizon/HzNativeRxCompileProbe.cpp"
 HARNESS = ROOT / "tools/tests/fixtures/native_sx1262_rx/rx_harness.cpp"
 RESOURCE_HARNESS = ROOT / "tools/tests/fixtures/native_sx1262_rx/resource_harness.cpp"
-SANITIZE = os.environ.get("GERMES_SX1262_SANITIZE") == "1"
+SANITIZE = os.environ.get("HORIZON_SX1262_SANITIZE") == "1"
 
 
 def poison(directory):
@@ -50,7 +50,7 @@ class NativeSx1262RxTests(unittest.TestCase):
 
     def test_boundaries_fail_closed_and_model(self):
         binary = self.directory / "rx"
-        flags = ["-DGERMES_SX1262_RX_EXPERIMENT", "-Wall", "-Wextra", "-Werror", "-O1"]
+        flags = ["-DHORIZON_SX1262_RX_EXPERIMENT", "-Wall", "-Wextra", "-Werror", "-O1"]
         if SANITIZE:
             flags += ["-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
         result = self.compile(*flags, CORE, HARNESS, "-o", binary)
@@ -66,7 +66,7 @@ class NativeSx1262RxTests(unittest.TestCase):
 
     def test_cooperative_resource_guard_and_reference_model(self):
         binary = self.directory / "resources"
-        flags = ["-DGERMES_SX1262_RX_EXPERIMENT", "-DGERMES_SX1262_RESOURCE_TEST_ONLY",
+        flags = ["-DHORIZON_SX1262_RX_EXPERIMENT", "-DHORIZON_SX1262_RESOURCE_TEST_ONLY",
                  "-Wall", "-Wextra", "-Werror", "-O1"]
         if SANITIZE:
             flags += ["-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
@@ -96,7 +96,7 @@ class NativeSx1262RxTests(unittest.TestCase):
             self.assertNotIn("setup()", result.stdout)
         for source in (CORE, RESOURCES):
             obj = self.directory / (source.stem + "_enabled.o")
-            result = self.compile("-DGERMES_SX1262_RX_EXPERIMENT", "-c", source, "-o", obj)
+            result = self.compile("-DHORIZON_SX1262_RX_EXPERIMENT", "-c", source, "-o", obj)
             self.assertEqual(result.returncode, 0, result.stderr)
             result = subprocess.run([nm, "-C", "-u", str(obj)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -106,20 +106,20 @@ class NativeSx1262RxTests(unittest.TestCase):
     def test_header_requires_opt_in_and_disallows_current_builds(self):
         src = self.directory / "include.cpp"
         for header in ("HzSx1262Rx.h", "HzSx1262ResourceGuard.h"):
-            src.write_text(f'#include "germes/{header}"\n', encoding="utf-8")
+            src.write_text(f'#include "horizon/{header}"\n', encoding="utf-8")
             result = self.compile("-fsyntax-only", src)
             self.assertNotEqual(result.returncode, 0, header)
             self.assertIn("must be enabled explicitly", result.stderr)
-            for macro in ("GERMES_UI", "GERMES_PACKET_LINK", "GERMES_NATIVE_PROBE"):
+            for macro in ("HORIZON_UI", "HORIZON_PACKET_LINK", "HORIZON_NATIVE_PROBE"):
                 with self.subTest(header=header, macro=macro):
-                    result = self.compile("-DGERMES_SX1262_RX_EXPERIMENT", f"-D{macro}", "-fsyntax-only", src)
+                    result = self.compile("-DHORIZON_SX1262_RX_EXPERIMENT", f"-D{macro}", "-fsyntax-only", src)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("cannot be combined with current firmware", result.stderr)
-            result = self.compile("-DGERMES_SX1262_RX_EXPERIMENT", "-fsyntax-only", src)
+            result = self.compile("-DHORIZON_SX1262_RX_EXPERIMENT", "-fsyntax-only", src)
             self.assertEqual(result.returncode, 0, result.stderr)
-        src.write_text('#include "germes/HzSx1262ResourceGuard.h"\n', encoding="utf-8")
+        src.write_text('#include "horizon/HzSx1262ResourceGuard.h"\n', encoding="utf-8")
         for macro in ("ARDUINO=10819", "ARDUINO_ARCH_ESP32", "ESP_PLATFORM"):
-            result = self.compile("-DGERMES_SX1262_RX_EXPERIMENT", "-DGERMES_SX1262_RESOURCE_TEST_ONLY",
+            result = self.compile("-DHORIZON_SX1262_RX_EXPERIMENT", "-DHORIZON_SX1262_RESOURCE_TEST_ONLY",
                                   f"-D{macro}", "-fsyntax-only", src)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Resource serial fault injection is host-only", result.stderr)
@@ -129,20 +129,20 @@ class NativeSx1262RxTests(unittest.TestCase):
         config.read(ROOT / "native/platformio.ini", encoding="utf-8")
         self.assertEqual(config["platformio"]["default_envs"], "native-relay-probe")
         base = config["env"]
-        self.assertIn("GERMES_NATIVE_PROBE", base["build_flags"])
+        self.assertIn("HORIZON_NATIVE_PROBE", base["build_flags"])
         self.assertNotIn("HzSx1262", base["build_src_filter"])
         rx = config["env:native-sx1262-rx-compile"]
         self.assertEqual(rx["lib_deps"],
                          "https://github.com/jgromes/RadioLib.git#510e00cfb05bbc3c2b7b524262785454944adb6e")
         flags = rx["build_flags"]
-        for flag in ("GERMES_SX1262_RX_EXPERIMENT", "GERMES_NATIVE_RX_COMPILE_ONLY",
+        for flag in ("HORIZON_SX1262_RX_EXPERIMENT", "HORIZON_NATIVE_RX_COMPILE_ONLY",
                      "RADIOLIB_STATIC_ONLY=1", "RADIOLIB_SPI_PARANOID=1"):
             self.assertIn(flag, flags)
-        self.assertNotIn("GERMES_NATIVE_PROBE", flags)
-        self.assertNotIn("GERMES_SX1262_RESOURCE_TEST_ONLY", flags)
-        self.assertEqual(rx["build_src_filter"].split(), ["-<*>", "+<germes/HzSx1262Rx.cpp>",
-                         "+<germes/HzSx1262ResourceGuard.cpp>", "+<germes/HzSx1262RadioLibRx.cpp>",
-                         "+<germes/HzNativeRxCompileProbe.cpp>"])
+        self.assertNotIn("HORIZON_NATIVE_PROBE", flags)
+        self.assertNotIn("HORIZON_SX1262_RESOURCE_TEST_ONLY", flags)
+        self.assertEqual(rx["build_src_filter"].split(), ["-<*>", "+<horizon/HzSx1262Rx.cpp>",
+                         "+<horizon/HzSx1262ResourceGuard.cpp>", "+<horizon/HzSx1262RadioLibRx.cpp>",
+                         "+<horizon/HzNativeRxCompileProbe.cpp>"])
         text = PROBE.read_text(encoding="utf-8")
         self.assertNotIn(".begin(", text.replace("Serial.begin(", ""))
         self.assertNotIn("HzSx1262RadioLibRx device", text)
@@ -154,16 +154,16 @@ class NativeSx1262RxTests(unittest.TestCase):
         self.assertRegex(panel, r"cfg\.spi_host\s*=\s*SPI2_HOST\s*;")
         self.assertRegex(panel, r"cfg\.pin_rst\s*=\s*2\s*;")
         envs = configparser.ConfigParser(interpolation=None)
-        envs.read(ROOT / "fw/germes_envs.ini", encoding="utf-8")
-        self.assertEqual(envs["env:elecrow-adv-35-germes"]["extends"], "env:elecrow-adv-35-tft")
+        envs.read(ROOT / "fw/horizon_envs.ini", encoding="utf-8")
+        self.assertEqual(envs["env:elecrow-adv-35-horizon"]["extends"], "env:elecrow-adv-35-tft")
         for size in ("50", "70"):
-            self.assertEqual(envs[f"env:elecrow-adv-{size}-germes"]["extends"], "env:elecrow-adv1-43-50-70-tft")
-        self.assertNotIn("GERMES_SX1262_RX_EXPERIMENT", (ROOT / "fw/germes_envs.ini").read_text())
+            self.assertEqual(envs[f"env:elecrow-adv-{size}-horizon"]["extends"], "env:elecrow-adv1-43-50-70-tft")
+        self.assertNotIn("HORIZON_SX1262_RX_EXPERIMENT", (ROOT / "fw/horizon_envs.ini").read_text())
 
     def test_not_integrated_with_current_application(self):
-        for name in ("src/main.cpp", "src/germes/GermesView.cpp", "src/germes/GermesView.h",
-                     "src/germes/GermesMeshtasticRadio.cpp", "src/germes/GermesMeshtasticRx.cpp",
-                     "src/germes/HzNativeProbe.cpp"):
+        for name in ("src/main.cpp", "src/horizon/HorizonView.cpp", "src/horizon/HorizonView.h",
+                     "src/horizon/HorizonMeshtasticRadio.cpp", "src/horizon/HorizonMeshtasticRx.cpp",
+                     "src/horizon/HzNativeProbe.cpp"):
             text = (ROOT / name).read_text(encoding="utf-8")
             self.assertNotIn("HzSx1262", text, name)
         # The adapter keeps the concrete chip and module private and contains

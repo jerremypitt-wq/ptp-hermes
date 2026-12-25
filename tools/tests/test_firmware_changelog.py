@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-strings = (ROOT / "src/germes/GermesStrings.h").read_text(encoding="utf-8")
+strings = (ROOT / "src/horizon/HorizonStrings.h").read_text(encoding="utf-8")
 # Исторические записи могли иметь суффикс, но новые версии не обязаны
 # использовать чужой брендинг. Проверяем согласованность, а не суффикс.
 version_pattern = r"\d+\.\d+\.\d+(?:\.[A-Za-z0-9]+)*"
@@ -24,7 +24,7 @@ assert len({version for version, _, _ in entries}) == len(entries), "Duplicate f
 for version, date, body in entries:
     datetime.strptime(date, "%d.%m.%Y")
     assert re.search(r"^- .+", body, re.M), f"Missing change list for {version}"
-doc = (ROOT / "docs/GERMES.md").read_text(encoding="utf-8")
+doc = (ROOT / "docs/HORIZON.md").read_text(encoding="utf-8")
 assert f"**Версия исходников: {current}.**" in doc
 assert "FIRMWARE_CHANGELOG.md" in doc
 assert "docs/FIRMWARE_CHANGELOG.md" in (ROOT / "README.md").read_text(encoding="utf-8")

@@ -89,6 +89,56 @@ class EditorHandlers(unittest.TestCase):
             e.pending = None
         e._activate_tab = Mock(side_effect=activate)
 
+    def test_draw_six_vertices_undo_and_move(self):
+        e = self.e
+        e.vertices, e.scale, e.vertex_text = [], 1, Var("")
+        e.kind, e.x, e.y = Var("Площадь"), Var("0"), Var("0")
+        e._draw_points = Mock()
+        e.sender, e.type_name, e.comment = Var("A"), Var(data.poi_pack.TYPES[0]), Var("")
+        for xy in ((10,10),(100,10),(200,100),(180,150),(80,200),(5,90),(15,40)):
+            e._place_vertex(xy)
+        self.assertEqual(len(e.vertices), 6)
+        self.assertEqual(e.vertex_text.get(), "Вершин 6 из 6")
+        obj = editor.MapEditor._form_point(e)
+        self.assertEqual(obj["vertices"][0], [10,10])
+        e._undo_vertex()
+        self.assertEqual(len(e.vertices), 5)
+        e._place_vertex((10,10))
+        e._map_pos = Mock(return_value=(12,15))
+        e.motion(None)
+        self.assertEqual(e.vertices[0], [12,15])
+        self.assertEqual((e.x.get(),e.y.get()), ("12","15"))
+        self.assertEqual(e.vertex_text.get(), "Вершин 5 из 6")
+        self.assertEqual(obj["vertices"][0], [10,10])
+
+    def test_saved_area_has_outline_no_anchor_marker_or_vertex_coordinates(self):
+        e = self.e
+        vertices = [[30, 30], [180, 30], [180, 160], [80, 90], [30, 160]]
+        e.map_set.add_point(0, dict(point("Zone"), x=30, y=30, vertices=vertices))
+        e.map_set.add_point(0, dict(point("Door"), x=80, y=60))
+        e.pending, e.photo, e.scale, e.geo_mode = None, None, 1.5, False
+        e.canvas, e.listbox, e.count_label = Mock(), Mock(), Mock()
+        e.kind = Var("Точка")
+        editor.MapEditor._refresh_list(e)
+        self.assertEqual(e.listbox.insert.call_args_list[0].args[1], "B001  Zone  · Площадь")
+        self.assertIn("(80, 60)", e.listbox.insert.call_args_list[1].args[1])
+        e.canvas.create_polygon.assert_called_once()
+        self.assertEqual(e.canvas.create_polygon.call_args.args, tuple(v*e.scale for xy in vertices for v in xy))
+        self.assertEqual(e.canvas.create_polygon.call_args.kwargs["outline"], data.COLORS[0])
+        e.canvas.create_oval.assert_called_once()
+        self.assertEqual(e.canvas.create_oval.call_args.args, (113,83,127,97))
+        self.assertEqual(e._hit((80,60)), 1)   # real marker over area
+        self.assertEqual(e._hit((140,70)), 0)
+        self.assertEqual(e._hit((180,80)), 0)  # right edge
+        self.assertIsNone(e._hit((80,140)))    # concave cutout
+        self.assertIsNone(e._hit((28,28)))     # no invisible marker outside vertex one
+        e.selected, e.kind, e.vertices = 0, Var("Площадь"), vertices
+        e.type_name, e.vertex_drag = Var(e.map_set.types[0]), None
+        e.canvas.reset_mock()
+        e._draw_points()
+        e.canvas.create_polygon.assert_called_once()
+        e.canvas.create_oval.assert_called_once()
+
     def test_switch_saves_form_to_original_tab(self):
         editor.MapEditor.select_tab(self.e)
         self.assertEqual(self.e.tab_id, 3)

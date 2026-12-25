@@ -18,7 +18,7 @@ def patch(old, new):
 
 VIEW_PATCHES = (
     patch('        ILOG_INFO("received text message \'%s\'", (const char *)p.decoded.payload.bytes);',
-          '''        // Germes: protobuf bytes are not a C string. Reject ambiguous
+          '''        // Horizon: protobuf bytes are not a C string. Reject ambiguous
         // embedded NUL instead of displaying/logging different messages.
         const size_t textSize = p.decoded.payload.size;
         if (textSize > sizeof(p.decoded.payload.bytes) || textSize > messagePayloadSize) {
@@ -72,6 +72,62 @@ VIEW_PATCHES = VIEW_PATCHES + (
 #endif'''),
 )
 
+PREVIOUS_REPLAY_PATCHES = VIEW_PATCHES
+VIEW_PATCHES += (
+    patch('''        if (configCompleted && !messagesRestored)
+            restoreTextMessages();
+        else {''', '''        if (configCompleted && !messagesRestored) {
+            // Horizon 13-02. Keep one log reader and original callback order.
+            // Yield between batches, also when a single FS operation is slow.
+            const uint32_t started = millis();
+            for (unsigned i = 0; i < 8 && !messagesRestored && configCompleted; ++i) {
+                restoreTextMessages();
+                if (uint32_t(millis() - started) >= 4u)
+                    break;
+            }
+        } else {'''),
+    patch('        view->notifyRestoreMessages(msgTotalSize * 100 / log.size());',
+          '''        const auto total = log.size();
+        if (total)
+            view->notifyRestoreMessages(uint64_t(msgTotalSize) * 100 / total);'''),
+)
+
+PREVIOUS_QUEUE_PATCHES = VIEW_PATCHES
+VIEW_PATCHES += (
+    patch('    view->packetReceived(p);',
+          '    view->packetReceived(p);\n'
+          '    extern bool horizonUiConsumedPrivate(const void *);\n'
+          '    const bool horizonHandled = horizonUiConsumedPrivate(view);'),
+    patch('        ILOG_ERROR("unhandled meshpacket portnum: %u", p.decoded.portnum);',
+          '        if (p.decoded.portnum == meshtastic_PortNum_PRIVATE_APP && horizonHandled) return true;\n'
+          '        ILOG_ERROR("unhandled meshpacket portnum: %u", p.decoded.portnum);'),
+    patch('                const meshtastic_QueueStatus &q = from.queueStatus;',
+          '                const meshtastic_QueueStatus &q = from.queueStatus;\n'
+          '                extern void horizonUiQueueStatus(unsigned, unsigned);\n'
+          '                horizonUiQueueStatus(q.free, q.maxlen);'),
+)
+
+# Identical in device-ui f77bb70 and the pinned standalone fork 9ec70c8.
+# LogRotate::clear returns an error flag (true on failure).
+ROTATE_HASH = '21ee85a4017a68a08e1b5a025d44dbbe8bf5dc8af2cad2f0fc088221809d14de'
+ROTATE_PATCHES = (
+    patch('    File root = _fs.open(rootDirName);\n\n    int count = 0;',
+          '    currentFile.close();\n'
+          '    rootDir.close();\n'
+          '    File root = _fs.open(rootDirName);\n'
+          '    if (!root || !root.isDirectory()) return true;\n\n    int count = 0;'),
+    patch('    ILOG_DEBUG("removed %d logs in %d ms", count, millis() - start);',
+          '    root.close();\n'
+          '    if (error) return true;\n'
+          '    File check = _fs.open(rootDirName);\n'
+          '    if (!check || !check.isDirectory()) return true;\n'
+          '    File remaining = check.openNextFile();\n'
+          '    if (remaining) return true;\n'
+          '    check.close();\n'
+          '    currentLogRead = maxLogNum = 0;\n'
+          '    ILOG_DEBUG("removed %d logs in %d ms", count, millis() - start);'),
+)
+
 LOG_PATCHES = (
     patch('uint8_t bytes[messagePayloadSize];', 'uint8_t bytes[messagePayloadSize + 1]; // RAM terminator, not serialized'),
     patch('assert(_len < messagePayloadSize);', 'assert(_len <= messagePayloadSize);'),
@@ -87,17 +143,17 @@ LOG_PATCHES = (
 # This is a task-context draw buffer, NOT an ISR allocation or the retired RGB patch.
 DRAW_HASH = '4a7086832dfd392fe6388f5374c0566291b1e9b8588ae7fe32847a7283adc0a0'
 DRAW_PATCHES = (patch('#elif defined(BOARD_HAS_PSRAM)\n    assert(ESP.getFreePsram());',
-'''#elif defined(GERMES_PANEL_50)
+'''#elif defined(HORIZON_PANEL_50)
     // RGB565: ten lines in SRAM, one synchronous flush into the PSRAM framebuffer.
     // Do not fall back to PSRAM: that silently restores the bandwidth contention.
-    static_assert(LV_COLOR_DEPTH == 16, "Germes RGB draw buffer requires RGB565");
+    static_assert(LV_COLOR_DEPTH == 16, "Horizon RGB draw buffer requires RGB565");
     bufsize = lgfx->screenWidth * 10u * sizeof(uint16_t);
     buf1 = (lv_color_t *)heap_caps_aligned_alloc(64, bufsize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (buf1 == nullptr) {
-        ILOG_CRIT("Germes: cannot allocate %u-byte internal RGB draw buffer", (unsigned)bufsize);
+        ILOG_CRIT("Horizon: cannot allocate %u-byte internal RGB draw buffer", (unsigned)bufsize);
         abort();
     }
-    ILOG_INFO("Germes: RGB draw buffer SRAM=%u bytes; scanout remains PSRAM", (unsigned)bufsize);
+    ILOG_INFO("Horizon: RGB draw buffer SRAM=%u bytes; scanout remains PSRAM", (unsigned)bufsize);
     lv_display_set_buffers(this->display, buf1, nullptr, bufsize, LV_DISPLAY_RENDER_MODE_PARTIAL);
 #elif defined(BOARD_HAS_PSRAM)
     assert(ESP.getFreePsram());'''),)
@@ -132,7 +188,7 @@ def prepare(root, manager, revert=False):
     for digest in VIEW_HASHES:
         try:
             item = manager.prepare_managed(view, digest, VIEW_PATCHES, revert=revert,
-                                           previous=(PREVIOUS_DIAGNOSTIC_PATCHES, PREVIOUS_VIEW_PATCHES))
+                                           previous=(PREVIOUS_QUEUE_PATCHES, PREVIOUS_REPLAY_PATCHES, PREVIOUS_DIAGNOSTIC_PATCHES, PREVIOUS_VIEW_PATCHES))
             break
         except ValueError as exc:
             errors.append(str(exc))
@@ -140,9 +196,12 @@ def prepare(root, manager, revert=False):
         raise ValueError('; '.join(errors))
     items = [item, manager.prepare_managed(str(root / 'include/util/LogMessage.h'),
                                           LOG_HASH, LOG_PATCHES, revert=revert)]
+    rotate = root / 'source/util/LogRotate.cpp'
+    if rotate.exists() or Path(str(rotate) + '.stock-horizon').exists():
+        items.append(manager.prepare_managed(str(rotate), ROTATE_HASH, ROTATE_PATCHES, revert=revert))
     draw = root / 'include/graphics/driver/LGFXDriver.h'
     # Minimal historical fixtures may omit the graphics driver entirely.
-    if draw.exists() or Path(str(draw) + '.stock-germes').exists():
+    if draw.exists() or Path(str(draw) + '.stock-horizon').exists():
         items.append(prepare_draw(draw, manager, revert=revert))
     return items
 
@@ -158,7 +217,7 @@ if __name__ == '__main__':
     parser.add_argument('root', help='installed device-ui root')
     parser.add_argument('--revert', action='store_true')
     args = parser.parse_args()
-    spec = importlib.util.spec_from_file_location('germes_text_manager', Path(__file__).with_name('overlay.py'))
+    spec = importlib.util.spec_from_file_location('horizon_text_manager', Path(__file__).with_name('overlay.py'))
     manager = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(manager)
     items = prepare(args.root, manager, revert=args.revert)

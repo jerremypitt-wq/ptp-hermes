@@ -132,7 +132,7 @@ def main():
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             output.write(details)
         if sys.argv[1:] != ["--self-test"]:
-            messagebox.showerror("GermesMapEditor", f"Ошибка запуска. Подробности: {path}")
+            messagebox.showerror("HorizonMapEditor", f"Ошибка запуска. Подробности: {path}")
         return 1
     finally:
         if app is not None:

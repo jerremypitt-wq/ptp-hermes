@@ -68,6 +68,7 @@ public:
     std::set<std::string> failReads, failWriteOpen, failRename;
     std::map<std::string, size_t> writeLimits;
     std::map<std::string, int> opens, failFromOpen;
+    bool exists(const char *path) { return files.count(path); }
     bool mkdir(const char *) { return true; }
     File open(const char *path, const char *mode) {
         if (mode[0] == 'w' && failWriteOpen.count(path)) return {};
@@ -91,9 +92,9 @@ extern fs::FS PortduinoFS;
 '''
 
 HARNESS = r'''#include "PortduinoFS.h"
-#include "germes/GermesConfig.h"
-#include "germes/GermesFileParsing.h"
-#include "germes/GermesMap.h"
+#include "horizon/HorizonConfig.h"
+#include "horizon/HorizonFileParsing.h"
+#include "horizon/HorizonMap.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -108,14 +109,14 @@ static void test_line_boundary() {
     PortduinoFS.seed("/lines", input);
     File f = PortduinoFS.open("/lines", "r");
     char row[8];
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "1234567");
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "ok");
-    assert(!GermesFileParsing::readLine(f, row));
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "next");
-    assert(!GermesFileParsing::readLine(f, row));
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "end");
-    assert(!GermesFileParsing::readLine(f, row));
-    assert(GermesFileParsing::readLine(f, row) && std::string(row) == "1234567");
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "1234567");
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "ok");
+    assert(!HorizonFileParsing::readLine(f, row));
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "next");
+    assert(!HorizonFileParsing::readLine(f, row));
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "end");
+    assert(!HorizonFileParsing::readLine(f, row));
+    assert(HorizonFileParsing::readLine(f, row) && std::string(row) == "1234567");
     assert(!f.available());
 }
 
@@ -186,8 +187,8 @@ static void test_config() {
     cfg += "meshNode=100000000\n"; // hex, too large for uint32
     cfg += "favorites=ffffffff,100000000,deadbeefG,0x1234,2\n";
     cfg += "poiSeq=42"; // final line without LF
-    PortduinoFS.seed("/germes.cfg", cfg);
-    GermesConfig c;
+    PortduinoFS.seed("/horizon.cfg", cfg);
+    HorizonConfig c;
     c.load();
     assert(c.generalCh == 3 && c.checkPin("123456") && c.checkUnlockPin("9876"));
     assert(c.lockEnabled && c.silent && c.brightness == 77);
@@ -197,12 +198,34 @@ static void test_config() {
     assert(c.favorites.size() == 3 && c.favorites[0] == UINT32_MAX &&
            c.favorites[1] == 0x1234 && c.favorites[2] == 2);
 
+    PortduinoFS.seed("/horizon.cfg", "masterPin=1234\nlockEnabled=1\nlockTimeoutSec=600\n");
+    c.load();
+    assert(c.loadFailed() && c.lockEnabled && !c.checkPin("1234") && !c.checkUnlockPin("0000"));
+    c.lockEnabled = true;
+    assert(!c.save() && c.saveFailed());
+
+    PortduinoFS.seed("/horizon.cfg", "walletCurrency=жетон\n");
+    c.load();
+    for (unsigned n : {1,21,101,121}) assert(std::string(c.currencyFor(n))=="жетон");
+    for (unsigned n : {2,3,4,22,24,104}) assert(std::string(c.currencyFor(n))=="жетона");
+    for (unsigned n : {0,5,11,12,13,14,20,25,111,114}) assert(std::string(c.currencyFor(n))=="жетонов");
+    assert(HorizonConfig::parseCurrency("HORIZON_FORMS_V1|талер|талера|талеров",c.walletCurrency,c.currencyForms));
+    assert(c.save());
+    HorizonConfig reload; reload.load();
+    assert(!reload.loadFailed() && std::string(reload.currencyFor(21))=="талер");
+    assert(std::string(reload.currencyFor(22))=="талера" && std::string(reload.currencyFor(12))=="талеров");
+    assert(HorizonConfig::parseCurrency("КР",c.walletCurrency,c.currencyForms));
+    assert(std::string(c.currencyFor(5))=="КР");
+    for (auto bad : {"HORIZON_FORMS_V1|x|y", "HORIZON_FORMS_V1|x|y|", "HORIZON_FORMS_V1|x|y|z|w",
+                     "HORIZON_FORMS_V1|1|12345678901234567|5", "HORIZON_FORMS_V1|x|y|z\n"}) {
+        assert(!HorizonConfig::parseCurrency(bad,c.walletCurrency,c.currencyForms));
+    }
     // Hex bounds and numeric garbage must be platform-independent (32/64 bit).
-    PortduinoFS.seed("/germes.cfg", "meshNode=ffffffff\ngeneralCh=3oops\n"
+    PortduinoFS.seed("/horizon.cfg", "meshNode=ffffffff\ngeneralCh=3oops\n"
         "brightness=-99999999999999999999999\n");
     c.load();
     assert(c.meshNode == UINT32_MAX && c.generalCh == 0 && c.brightness == 20);
-    PortduinoFS.seed("/germes.cfg", "meshNode=1234junk\n");
+    PortduinoFS.seed("/horizon.cfg", "meshNode=1234junk\n");
     c.load();
     assert(c.meshNode == 0);
 
@@ -210,17 +233,17 @@ static void test_config() {
     std::string with_nul = "silent=1";
     with_nul.push_back('\0');
     with_nul += "ignore\nbrightness=33\n";
-    PortduinoFS.seed("/germes.cfg", with_nul);
+    PortduinoFS.seed("/horizon.cfg", with_nul);
     c.load();
     assert(!c.silent && c.brightness == 33);
 
-    PortduinoFS.seed("/germes.time", "1700000000 4294967295\r\n");
+    PortduinoFS.seed("/horizon.time", "1700000000 4294967295\r\n");
     c.loadTime();
     assert(c.savedEpoch == 1700000000 && c.savedMs == UINT32_MAX);
-    PortduinoFS.seed("/germes.time", "4295967296 2\n");
+    PortduinoFS.seed("/horizon.time", "4295967296 2\n");
     c.loadTime();
     assert(c.savedEpoch == 0 && c.savedMs == 0);
-    PortduinoFS.seed("/germes.time", "1700000000 2 trailing\n");
+    PortduinoFS.seed("/horizon.time", "1700000000 2 trailing\n");
     c.loadTime();
     assert(c.savedEpoch == 0 && c.savedMs == 0);
 }
@@ -229,15 +252,23 @@ static void test_tabs() {
     PortduinoFS.files.clear();
     PortduinoFS.seed("/gmmap/tabs.csv", "0|Ground\n3|First\n3|Duplicate\n77|Roof\n255|Top\n1|Too many\n256|Overflow\n");
     PortduinoFS.seed("/gmmap/pois.csv", "B001|0|Old|1|2|Maker|comment\n"
-        "B002|1|Upper|100|200|Maker|comment|77\nB003|1|Bad|1|2|Maker||256\n");
+        "B002|1|Upper|100|200|Maker|comment|77|A1:800,200;800,800;100,800\nB004|1|Bad|1|2|Maker||0|A1:4,5\nB003|1|Bad|1|2|Maker||256\n");
     PortduinoFS.seed("/gmmap/my.csv", "10-1|0|Legacy|1|2|Me|a|0|0\n"
-        "10-2|1|Missing|3|4|Me|b|0|0|0||200\n");
+        "10-2|1|Missing|3|4|Me|b|0|0|0||200|A1:300,5;200,80\n");
     PortduinoFS.seed("/gmmap/net.csv", "20-1|0|Old net|1|2|Peer|a|1\n"
-        "20-2|0|New net|3|4|Peer|b|1|77\n");
+        "20-2|0|New net|3|4|Peer|b|1|77|A1:30,40;1,40\n");
     GmMapStore map; map.loadAll();
     assert(map.tabs().size() == 4 && map.tabs()[0].id == 0 && map.tabs()[0].name == "Ground");
     assert(map.hasTab(3) && map.hasTab(77) && map.hasTab(255) && !map.hasTab(1));
     assert(map.baked().size() == 2 && map.find("B001")->tab == 0 && map.find("B002")->tab == 77);
+    const auto &shape = map.find("B002")->area;
+    assert(shape.count==4 && shape.contains(250,250) && !shape.contains(50,50));
+    uint16_t pixels[102] = {};
+    shape.paint(pixels+1,10,10,101,101,0,0,0.1f,0xff0000);
+    assert(!pixels[0] && !pixels[101] && pixels[56]==0x7800 && pixels[1]==0);
+    memset(pixels,0,sizeof(pixels));
+    shape.paint(pixels+1,10,10,101,101,40,35,2,0xff0000);
+    assert(!pixels[0] && !pixels[101] && pixels[1]==0x7800 && pixels[100]==0x7800);
     assert(map.my().size() == 2 && map.find("10-1")->tab == 0 && map.find("10-2")->tab == 200);
     assert(map.net().size() == 2 && map.find("20-1")->tab == 0 && map.find("20-2")->tab == 77);
     char path[48]; gmMapFilePath(path, sizeof(path), 0, false);
@@ -246,8 +277,17 @@ static void test_tabs() {
     assert(std::string(path) == "/gmmap/map77_preview.rgb565");
     map.saveMy(); map.saveNet();
     GmMapStore again; again.loadAll();
+    assert(again.find("10-2")->area.count == 3 && again.find("20-2")->area.count == 3);
     assert(again.find("10-1")->tab == 0 && again.find("10-2")->tab == 200);
     assert(again.find("20-1")->tab == 0 && again.find("20-2")->tab == 77);
+    PortduinoFS.seed("/gmmap/tabs.csv", "0|Map\nT1:0|\nT1:1|Station\nT1:2|Park\nT1:3|\nT1:4|Cafe\n");
+    GmMapStore custom; custom.loadAll();
+    assert(!custom.typeActive(0) && custom.typeActive(1));
+    assert(std::string(custom.typeName(1,"Base")) == "Station");
+    assert(custom.find("10-1") && custom.find("10-1")->type == 0);
+    PortduinoFS.seed("/gmmap/tabs.csv", "0|Map\nT1:0|\n");
+    GmMapStore incomplete; incomplete.loadAll();
+    assert(incomplete.typeActive(0) && std::string(incomplete.typeName(1,"Base")) == "Base");
     PortduinoFS.files.erase("/gmmap/tabs.csv");
     GmMapStore legacy; legacy.loadAll();
     assert(legacy.tabs().size() == 1 && legacy.hasTab(0) && legacy.find("10-2")->tab == 200);
@@ -274,8 +314,8 @@ class PersistedFilesRuntime(unittest.TestCase):
                 "#pragma once\n#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n",
                 encoding="utf-8",
             )
-            sources = [ROOT / "src/germes" / name for name in
-                       ("GermesMap.cpp", "GermesConfig.cpp", "GermesStrings.cpp")]
+            sources = [ROOT / "src/horizon" / name for name in
+                       ("HorizonMap.cpp", "HorizonConfig.cpp", "HorizonStrings.cpp")]
             binary = tmp / "persistence-test"
             result = subprocess.run(
                 [cxx, "-std=c++17", "-DARCH_PORTDUINO", "-I", str(tmp), "-I", str(ROOT / "src"),

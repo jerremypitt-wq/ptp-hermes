@@ -1,5 +1,5 @@
 #pragma once
-// Хостовый двойник файловой системы для настоящего GermesStore.cpp.
+// Хостовый двойник файловой системы для настоящего HorizonStore.cpp.
 // Не моделирует атомарность флеша, драйвер LittleFS или ошибки питания.
 #include <algorithm>
 #include <cstddef>
@@ -19,14 +19,21 @@ class File {
     bool writable_ = false;
 
   public:
+    inline static size_t readCalls = 0, replacements = 0;
     File() = default;
     File(std::shared_ptr<std::string> data, size_t position, bool writable, size_t readLimit, size_t writeLimit)
         : data_(data), position_(position), readLimit_(readLimit), writeLimit_(writeLimit), writable_(writable) {}
     explicit operator bool() const { return !!data_; }
     size_t size() const { return data_ ? data_->size() : 0; }
     int available() const { return data_ && position_ < data_->size() ? 1 : 0; }
+    bool seek(size_t at) {
+        if (!data_ || at > data_->size()) return false;
+        position_ = at;
+        return true;
+    }
     size_t read(uint8_t *out, size_t count)
     {
+        ++readCalls;
         if (!data_ || position_ >= data_->size() || position_ >= readLimit_)
             return 0;
         count = std::min(count, std::min(data_->size() - position_, readLimit_ - position_));
@@ -63,7 +70,7 @@ namespace fs {
 class FS {
   public:
     std::map<std::string, std::shared_ptr<std::string>> files;
-    std::set<std::string> failRenames;
+    std::set<std::string> failRenames, failRemoves;
     std::set<std::string> corruptOnRead;
     std::set<std::string> failOpenReads;
     std::set<std::string> failOpenWrites;
@@ -73,7 +80,7 @@ class FS {
     void reset()
     {
         files.clear(); failOpenReads.clear(); failOpenWrites.clear();
-        failRenames.clear(); corruptOnRead.clear();
+        failRenames.clear(); failRemoves.clear(); corruptOnRead.clear();
         failReadAfter.clear(); failWriteAfter.clear();
     }
     File open(const char *name, const char *mode)
@@ -100,11 +107,12 @@ class FS {
     bool exists(const char *name) const { return files.count(name) != 0; }
     bool rename(const char *from, const char *to) {
         if (failRenames.count(from) || !files.count(from)) return false;
+        ++File::replacements;
         files[to] = files.at(from);
         files.erase(from);
         return true;
     }
-    bool remove(const char *name) { return files.erase(name) != 0; }
+    bool remove(const char *name) { return !failRemoves.count(name) && files.erase(name) != 0; }
 };
 } // namespace fs
 extern fs::FS PortduinoFS;

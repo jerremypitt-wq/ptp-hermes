@@ -9,9 +9,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-VIEW = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
-HEADER = (ROOT / "src/germes/GermesView.h").read_text(encoding="utf-8")
-CHAT = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
+VIEW = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
+HEADER = (ROOT / "src/horizon/HorizonView.h").read_text(encoding="utf-8")
+CHAT = (ROOT / "src/horizon/HorizonChatUI.cpp").read_text(encoding="utf-8")
 FIXTURE = ROOT / "tools/tests/fixtures/radio_boundary/node_ui_harness.cpp"
 
 
@@ -27,15 +27,15 @@ class NodeUIRuntime(unittest.TestCase):
         if not cxx:
             self.skipTest("g++ unavailable")
         first = HEADER.index("    bool findNode(uint32_t id, HzNodeInfo &out) const")
-        accessors = HEADER[first:HEADER.index("    GermesUI *getUI(", first)]
-        start = CHAT.index("void GermesUI::rebuildContactsList(")
+        accessors = HEADER[first:HEADER.index("    HorizonUI *getUI(", first)]
+        start = CHAT.index("void HorizonUI::rebuildContactsList(")
         loop_start = CHAT.index("    view->forEachNode(", start)
         loop = CHAT[loop_start:CHAT.index("\n    });", loop_start) + len("\n    });")]
         sort_start = CHAT.index("    std::sort(rows.begin()", loop_start)
         sort = CHAT[sort_start:CHAT.index("\n    });", sort_start) + len("\n    });")]
-        names = ("GermesView::nodeLongName", "GermesView::nodeShortName", "GermesView::displayName",
-                 "GermesView::isNodeHeardWithin", "GermesView::isNodeOnline", "GermesView::onlineCount",
-                 "GermesView::nodeCount", "GermesView::nodeChannel", "GermesView::nodeHopLimit")
+        names = ("HorizonView::nodeLongName", "HorizonView::nodeShortName", "HorizonView::displayName",
+                 "HorizonView::isNodeHeardWithin", "HorizonView::isNodeOnline", "HorizonView::onlineCount",
+                 "HorizonView::nodeCount", "HorizonView::nodeChannel", "HorizonView::nodeHopLimit")
         template = FIXTURE.read_text(encoding="utf-8")
         for marker in ("// @SOURCE_ACCESSORS@", "// @CONTACT_LOOP@", "// @CONTACT_SORT@", "// @ACTUAL_METHODS@"):
             self.assertEqual(template.count(marker), 1)

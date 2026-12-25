@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class FirmwareCiDiagnostics(unittest.TestCase):
     def test_first_compiler_error_is_not_replaced_by_cascade_tail(self):
-        workflow = (ROOT / ".github/workflows/germes-firmware-build.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/horizon-firmware-build.yml").read_text(encoding="utf-8")
         match = re.search(r"<<'PY'\n(.*?)\n\s*PY\s*\n", workflow, re.S)
         self.assertIsNotNone(match, "missing diagnostic Python heredoc")
         code = textwrap.dedent(match.group(1))

@@ -15,7 +15,7 @@ import tempfile
 import types
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 import zipfile
 
 HERE = Path(__file__).resolve().parents[1]
@@ -24,14 +24,18 @@ import flasher  # noqa: E402
 import package  # noqa: E402
 from littlefs import LittleFS, UserContext  # noqa: E402
 
-# FlashWorker itself does not need a display. Exercise it on headless hosts too.
-tk = types.ModuleType("tkinter")
-for sub in ("filedialog", "messagebox", "scrolledtext", "ttk"):
-    mod = types.ModuleType("tkinter." + sub)
-    sys.modules["tkinter." + sub] = mod
-    setattr(tk, sub, mod)
-tk.Tk = type("Tk", (), {})
-sys.modules["tkinter"] = tk
+# Importing Tk needs no display. Keep the real module for GUI tests in this process.
+try:
+    import tkinter as tk
+except ImportError:
+    tk = types.ModuleType("tkinter")
+    for sub in ("filedialog", "messagebox", "scrolledtext", "ttk"):
+        mod = types.ModuleType("tkinter." + sub)
+        sys.modules["tkinter." + sub] = mod
+        setattr(tk, sub, mod)
+    tk.Tk = type("Tk", (), {})
+    tk.ROUND = "round"
+    sys.modules["tkinter"] = tk
 import flasher_gui  # noqa: E402
 
 FS_OFFSET = 0xC90000
@@ -57,6 +61,9 @@ def table(fs_offset=FS_OFFSET, fs_size=FS_SIZE, nvs_size=0x5000,
 
 class FirmwareSafety(unittest.TestCase):
     def setUp(self):
+        probe = patch("service_center.device_service.probe_device_info", return_value={"panel": "35", "version": "2.9.8"})
+        self.probe = probe.start()
+        self.addCleanup(probe.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "firmware"
         self.root.mkdir()
@@ -66,7 +73,7 @@ class FirmwareSafety(unittest.TestCase):
                                ("firmware.bin", b"F" * 0x3000),
                                ("littlefs.bin", b"L" * FS_SIZE)):
             (self.root / name).write_bytes(contents)
-        self.spec = {"chip": "esp32s3", "flash_size": "16MB", "parts": [
+        self.spec = {"panel": "35", "chip": "esp32s3", "flash_size": "16MB", "parts": [
             {"offset": "0x0", "file": "bootloader.bin"},
             {"offset": "0x8000", "file": "partitions.bin"},
             {"offset": "0xe000", "file": "boot_app0.bin"},
@@ -84,7 +91,7 @@ class FirmwareSafety(unittest.TestCase):
     def save(self):
         (self.root / "flash.json").write_text(json.dumps(self.spec), encoding="utf-8")
 
-    def mock_esptool(self, argv):
+    def mock_esptool(self, argv, esp=None):
         self.calls.append(list(argv))
         if "read-flash" in argv:
             if self.read_error:
@@ -96,6 +103,89 @@ class FirmwareSafety(unittest.TestCase):
         with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool), redirect_stdout(io.StringIO()) as out:
             result = flasher.main(["--package", str(self.root), "--port", "COM8", "--no-pause", *extra])
         return result, out.getvalue()
+
+    def test_cli_refuses_unconfirmed_panel_before_esptool(self):
+        for target, actual in (("35", "50"), ("50", "35"), ("35", None), ("50", None),
+                               ("70", "35"), ("", "35"), (None, "35")):
+            with self.subTest(target=target, actual=actual):
+                self.spec["panel"] = target
+                self.save()
+                self.probe.return_value = {"panel": actual, "version": "2.9.8"} if actual else None
+                with patch("service_center.device_service.request_rom_download") as boot:
+                    result, output = self.cli()
+                    self.assertEqual(result, 1, output)
+                    boot.assert_not_called()
+                    self.assertFalse(self.calls)
+
+    def test_cli_finishes_verified_write_without_reopening_usb(self):
+        for version in ("2.11.12", "unknown"):
+            self.spec["fw_version"] = version
+            self.save()
+            self.calls.clear()
+            self.probe.reset_mock()
+            with patch("service_center.device_service.probe_restarted_device", side_effect=PermissionError) as probe:
+                code, output = self.cli()
+            self.probe.assert_called_once_with("COM8")
+            probe.assert_not_called()
+            self.assertEqual(code, 0, output)
+            self.assertIn("Прошивка записана и проверена", output)
+            self.assertNotIn("подтвердил запуск", output)
+            self.assertEqual(sum("write-flash" in call for call in self.calls), 1)
+
+    def test_gui_finishes_verified_write_without_reopening_usb(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        for panel, label in (("35", "303A:1001"), ("50", "1A86:7522")):
+            manifest["panel"] = panel
+            for version in ("2.11.12", "unknown"):
+                with self.subTest(panel=panel, version=version):
+                    manifest["fw_version"] = version
+                    worker = flasher_gui.FlashWorker(queue.Queue(), manifest, f"COM8 [{label}]",
+                                                      "921600", False, True, manual_boot=True)
+                    with patch.object(flasher, "program_firmware", return_value=(0, None)) as write, \
+                            patch.object(flasher_gui, "probe_restarted_device", side_effect=FileNotFoundError) as probe:
+                        ok, message = worker.go()
+                    write.assert_called_once()
+                    probe.assert_not_called()
+                    self.assertTrue(ok, message)
+                    self.assertIn("Прошивка записана и проверена", message)
+                    self.assertNotIn("Проверка запуска", str(worker.q.queue))
+
+    def test_flash_completion_invalidates_old_version_until_manual_refresh(self):
+        app = MagicMock()
+        app.profile_restart_window = None
+        app.device_info = {"panel": "35", "version": "old"}
+        app.worker = flasher_gui.FlashWorker(queue.Queue(), {"panel": "35"}, "COM5", "", False, True)
+        app.q = app.worker.q
+        app.q.put(("done", True, "Прошивка записана и проверена."))
+        with patch.object(flasher_gui.messagebox, "showinfo"):
+            flasher_gui.App.poll(app)
+        app.refresh_ports.assert_not_called()
+        app._probe_selected_device.assert_not_called()
+        self.assertIsNone(app.device_info)
+        self.assertIn("Обновить список портов", app.overview_device.set.call_args.args[0])
+        app.port_combo.get.return_value = "COM5 [303A:1001]"
+        app._probe_selected_device.side_effect = lambda: flasher_gui.App._probe_selected_device(app)
+        ports = [types.SimpleNamespace(device="COM5", vid=0x303A, pid=0x1001, description="")]
+        with patch.object(flasher, "list_serial_ports", return_value=(ports, None)), \
+                patch.object(flasher_gui, "service_device", return_value={"panel": "35", "version": "2.11.19"}) as read:
+            flasher_gui.App.refresh_ports(app)
+        read.assert_called_once_with("COM5", 0x303A)
+        self.assertIn("Horizon OS 2.11.19", app.overview_device.set.call_args.args[0])
+
+    def test_windows_disconnect_only_succeeds_after_all_images_verify_and_reset(self):
+        for hashes, resetting, success in ((1, True, False), (2, False, False), (2, True, True)):
+            with self.subTest(hashes=hashes, resetting=resetting):
+                def write(_argv):
+                    for _ in range(hashes):
+                        print("Hash of data verified.")
+                    if resetting:
+                        print("Hard resetting with a watchdog...")
+                    raise OSError("Cannot configure port. OSError(22, 'device gone', None, 433)")
+
+                with patch.dict(sys.modules, {"esptool": types.SimpleNamespace(main=write)}):
+                    code, error = flasher.run_esptool(["write-flash", "0x0", "boot.bin", "0x10000", "firmware.bin"])
+                self.assertEqual((code, error) == (0, None), success)
 
     def test_usb_aware_reset_modes_for_native_usb_and_usb_uart(self):
         native = [types.SimpleNamespace(device="COM8", vid=0x303A)]
@@ -135,6 +225,19 @@ class FirmwareSafety(unittest.TestCase):
         self.assertEqual(write[write.index("--before") + 1], "no-reset")
         self.assertEqual(write[write.index("--after") + 1], "watchdog-reset")
 
+    def test_post_reset_probe_retries_access_denied_and_checks_identity(self):
+        expected = {"panel": "35", "version": "2.9.8", "fingerprint": "same"}
+        upgraded = dict(expected, version="2.9.9")
+        with patch.object(flasher_gui.time, "sleep"), patch.object(
+            flasher_gui, "probe_device_info", side_effect=[PermissionError(13, "Windows 5"), None, upgraded]
+        ) as probe:
+            self.assertEqual(flasher_gui.probe_restarted_device("COM6", "35", expected), upgraded)
+            self.assertEqual(probe.call_count, 3)
+            self.assertTrue(all(call.args == ("COM6",) for call in probe.call_args_list))
+        with patch.object(flasher_gui, "probe_device_info", return_value=dict(upgraded, fingerprint="other")):
+            with self.assertRaisesRegex(ValueError, "другой ПДА"):
+                flasher_gui.probe_restarted_device("COM6", "35", expected)
+
     def test_gui_manual_port_label_preserves_native_usb_vid(self):
         manifest, error = flasher.load_manifest(self.root)
         self.assertIsNone(error)
@@ -149,7 +252,8 @@ class FirmwareSafety(unittest.TestCase):
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG",
             "921600", False, True,
         )
-        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+        with patch.object(flasher_gui, "request_rom_download", return_value=True), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "list_serial_ports", return_value=([], None)):
                 with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                     worker.start()
@@ -176,7 +280,8 @@ class FirmwareSafety(unittest.TestCase):
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG",
             "921600", False, True,
         )
-        with patch.object(flasher_gui, "request_rom_download", return_value=False):
+        with patch.object(flasher_gui, "request_rom_download", return_value=False), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                 worker.start()
                 worker.join(timeout=10)
@@ -187,7 +292,7 @@ class FirmwareSafety(unittest.TestCase):
             events.append(q.get_nowait())
         done = next(item for item in events if item[0] == "done")
         self.assertFalse(done[1])
-        self.assertIn("не подтвердило переход", done[2])
+        self.assertIn("не подтвердил переход", done[2])
 
     def test_running_device_update_rejects_non_native_usb_without_reset(self):
         manifest, error = flasher.load_manifest(self.root)
@@ -327,11 +432,11 @@ class FirmwareSafety(unittest.TestCase):
             "/horizon.dos": b"marker-horizon-dossier",
             "/horizon.battery": b"marker-horizon-battery",
             "/hzmap/my.csv": b"marker-horizon-map",
-            "/germes.cfg": b"marker-germes-config",
-            "/germes.msg": b"marker-germes-messages",
-            "/germes.dos": b"marker-germes-dossier",
-            "/germes.battery": b"marker-germes-battery",
-            "/gmmap/my.csv": b"marker-germes-map",
+            "/horizon.cfg": b"marker-horizon-config",
+            "/horizon.msg": b"marker-horizon-messages",
+            "/horizon.dos": b"marker-horizon-dossier",
+            "/horizon.battery": b"marker-horizon-battery",
+            "/gmmap/my.csv": b"marker-horizon-map",
         }
         for path, marker in markers.items():
             with fs.open(path, "wb") as f:
@@ -588,6 +693,54 @@ class FirmwareSafety(unittest.TestCase):
         self.assertIn("write-flash", write)
         self.assertEqual(write[write.index("--baud") + 1], "921600")
 
+    def test_native_rom_preflight_retries_only_the_read_after_write_timeout(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        calls = []
+
+        def run(argv):
+            calls.append(argv)
+            if len(calls) <= 2:
+                return None, "esptool: Write timeout"
+            return self.mock_esptool(argv)
+
+        with patch.object(flasher.time, "sleep"), patch.object(flasher, "run_esptool", side_effect=run):
+            self.assertEqual(flasher.program_firmware(manifest, "COM6", 921600, True,
+                                                    port_vid=flasher.VID_ESP_JTAG,
+                                                    preentered_download=True), (0, None))
+        self.assertEqual(len(calls), 4)
+        self.assertTrue(all("read-flash" in argv and "--erase-all" not in argv for argv in calls[:3]))
+        self.assertTrue(all(argv[argv.index("--before") + 1] == "no-reset" for argv in calls))
+        self.assertIn("write-flash", calls[-1])
+
+        with patch.object(flasher.time, "sleep"), patch.object(
+            flasher, "run_esptool", return_value=(None, "esptool: Write timeout")
+        ) as failed:
+            with self.assertRaisesRegex(RuntimeError, "запись запрещена"):
+                flasher.program_firmware(manifest, "COM6", 921600, True,
+                                         port_vid=flasher.VID_ESP_JTAG, preentered_download=True)
+        self.assertEqual(failed.call_count, 3)
+        self.assertTrue(all("read-flash" in call.args[0] for call in failed.call_args_list))
+
+    def test_map_patch_rejection_restarts_only_when_no_flash_write_was_attempted(self):
+        transport = Mock()
+        from contextlib import nullcontext
+        transport.session.return_value = nullcontext()
+        transport.write_attempted = False
+        info = {"panel": "35", "node": "same"}
+        with patch.object(flasher_gui, "probe_restarted_device", return_value=info) as probe:
+            with self.assertRaisesRegex(flasher_gui.data_update.MapPatchRejected, "Запуск прежней прошивки подтверждён"):
+                with flasher_gui.map_write_session(transport, "COM6", info):
+                    raise flasher_gui.data_update.MapPatchRejected("недостаточно места")
+        transport.restart_without_write.assert_called_once_with()
+        probe.assert_called_once_with("COM6", "35", info)
+        transport.reset_mock()
+        transport.write_attempted = True
+        with self.assertRaisesRegex(RuntimeError, "неопределённая запись"):
+            with flasher_gui.map_write_session(transport, "COM6", info):
+                raise RuntimeError("неопределённая запись")
+        transport.restart_without_write.assert_not_called()
+
     def test_serial_noise_still_refuses_write_and_erase(self):
         self.read_error = "Serial data stream stopped: Possible serial noise or corruption."
         result, output = self.cli("--baud", "921600")
@@ -608,12 +761,10 @@ class FirmwareSafety(unittest.TestCase):
         self.device_table = b"\xff" * 0x1000  # new, unformatted device
         result, output = self.cli("--erase-all", "--write-fs", "--write-layout")
         self.assertEqual(result, 0, output)
-        self.assertEqual(len(self.calls), 2)
-        self.assertIn("erase-flash", self.calls[0])
-        self.assertEqual(self.calls[0][self.calls[0].index("--after") + 1], "no-reset")
-        self.assertIn("write-flash", self.calls[1])
-        self.assertEqual(self.calls[1][self.calls[1].index("--before") + 1], "no-reset")
-        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("--erase-all", self.calls[0])
+        self.assertIn("write-flash", self.calls[0])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[0]))
 
     def test_gui_worker_preflights_then_writes_without_fs(self):
         manifest, error = flasher.load_manifest(self.root)
@@ -621,7 +772,8 @@ class FirmwareSafety(unittest.TestCase):
         q = queue.Queue()
         worker = flasher_gui.FlashWorker(
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG", "921600", False, True)
-        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+        with patch.object(flasher_gui, "request_rom_download", return_value=True), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                 worker.start()
                 worker.join(timeout=10)
@@ -672,10 +824,381 @@ class FirmwareSafety(unittest.TestCase):
         while not q.empty():
             events.append(q.get_nowait())
         self.assertTrue(any(item[0] == "done" and item[1] is True for item in events), events)
-        self.assertEqual(len(self.calls), 2)
-        self.assertIn("erase-flash", self.calls[0])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("--erase-all", self.calls[0])
+        self.assertIn("write-flash", self.calls[0])
+        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[0]))
+
+    def test_5_inch_ch340_factory_flash_uses_one_connection(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        manifest["panel"] = "50"
+        events = queue.Queue()
+        worker = flasher_gui.FlashWorker(
+            events, manifest, "COM3 [1A86:7522] USB-SERIAL CH340K", "921600",
+            True, False, write_layout=True, manual_boot=True,
+        )
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        esptool = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                        run_stub=Mock(return_value=chip), reset_chip=Mock())
+        with patch.dict(sys.modules, {"esptool": esptool}), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "50", "version": "2.9.8"}):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
+                worker.start()
+                worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("--erase-all", self.calls[0])
+        self.assertIn("write-flash", self.calls[0])
+        self.assertEqual(self.calls[0][self.calls[0].index("--before") + 1], "no-reset")
+        self.assertEqual(self.calls[0][self.calls[0].index("--after") + 1], "no-reset-stub")
+        esptool.detect_chip.assert_called_once_with("COM3", baud=115200, connect_mode="no-reset")
+        esptool.reset_chip.assert_called_once_with(chip, "watchdog-reset")
+
+    def test_5_inch_factory_write_failure_leaves_rom_session_for_recovery(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        manifest["panel"] = "50"
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        esptool = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                        run_stub=Mock(return_value=chip), reset_chip=Mock())
+        with patch.dict(sys.modules, {"esptool": esptool}):
+            with patch.object(flasher, "run_esptool", return_value=(2, "flash write failed")) as run:
+                with self.assertRaisesRegex(RuntimeError, "flash write failed"):
+                    flasher.program_firmware(manifest, "COM3", 921600, False, True, True,
+                                             port_vid=0x1A86, preentered_download=True)
+        run.assert_called_once()
+        self.assertIn("--erase-all", run.call_args.args[0])
+        esptool.reset_chip.assert_not_called()
+        chip._port.close.assert_called_once()
+
+    def test_5_inch_update_keeps_partition_read_and_write_in_one_stub(self):
+        manifest, error = flasher.load_manifest(self.root)
+        self.assertIsNone(error)
+        manifest["panel"] = "50"
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        esptool = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                        run_stub=Mock(return_value=chip), reset_chip=Mock())
+        with patch.dict(sys.modules, {"esptool": esptool}):
+            with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool) as run:
+                status = flasher.program_firmware(manifest, "COM3", 921600, True,
+                                                  port_vid=0x1A86, preentered_download=True)
+        self.assertEqual(status, (0, None))
+        esptool.detect_chip.assert_called_once_with("COM3", baud=115200, connect_mode="no-reset")
+        esptool.reset_chip.assert_called_once_with(chip, "watchdog-reset")
+        self.assertIn("read-flash", self.calls[0])
         self.assertIn("write-flash", self.calls[1])
-        self.assertTrue(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertFalse(any(arg.endswith("littlefs.bin") for arg in self.calls[1]))
+        self.assertEqual([call.kwargs["esp"] for call in run.call_args_list], [chip, chip])
+
+    @staticmethod
+    def rom_link(silent_attempts=0):
+        # Real esptool ROM SYNC takes eight SLIP responses from the same UART.
+        link = Mock(port="COM12", is_open=True, timeout=0.12, dtr=False, rts=False)
+        link.inWaiting.return_value = 0
+        link.write.side_effect = len
+        frame = bytes.fromhex("c0 01 08 04 00 07 07 12 20 00 00 00 00 c0")
+        link.read.side_effect = [b""] * silent_attempts + [frame * 8]
+        return link
+
+    def test_map_ch340_sync_before_reset_and_manual_recovery(self):
+        import esptool
+        info = {"panel": "50", "node": "same"}
+        for misses, action in ((0, "ready"), (2, "late"), (3, "auto"), (6, "manual"), (6, "cancel")):
+            with self.subTest(action=action):
+                _, transport = flasher_gui.map_transport({"chip": "esp32s3"}, "COM12", 921600,
+                                                         flasher.VID_CH340, info)
+                link = self.rom_link(misses)
+                chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True, _port=link)
+                manual = Mock(return_value=action != "cancel")
+                with patch.object(flasher_gui, "request_rom_download", return_value=link), \
+                        patch.object(esptool, "detect_chip", return_value=chip) as detect, \
+                        patch.object(esptool, "run_stub", return_value=chip) as stub, \
+                        patch.object(esptool, "reset_chip") as reset, patch("time.sleep"), \
+                        patch.object(flasher_gui, "probe_restarted_device", return_value=None), \
+                        patch.object(flasher, "run_esptool") as command:
+                    session = flasher_gui.map_write_session(transport, "COM12", info, manual_boot=manual)
+                    if action == "cancel":
+                        with self.assertRaisesRegex(flasher_gui.data_update.MapPatchRejected, "отменён"):
+                            with session:
+                                self.fail("cancelled operation reached the partition table")
+                        detect.assert_not_called()
+                        stub.assert_not_called()
+                        reset.assert_not_called()
+                    else:
+                        with session:
+                            detect.assert_called_once_with(link, baud=115200, connect_mode="no-reset")
+                            stub.assert_called_once_with(chip)
+                        reset.assert_called_once_with(chip, "watchdog-reset")
+                    command.assert_not_called()
+                self.assertEqual([c.args[0] for c in link.setRTS.call_args_list], [True, False] if misses >= 3 else [])
+                self.assertEqual(manual.call_count, int(misses == 6))
+                link.open.assert_not_called()
+                link.close.assert_called_once()
+                self.assertFalse(transport.write_attempted)
+
+    def test_map_ch340_lost_port_cannot_trigger_reset_or_flash(self):
+        import esptool
+        _, transport = flasher_gui.map_transport({"chip": "esp32s3"}, "COM12", 921600,
+                                                 flasher.VID_CH340, {"panel": "50"})
+        link = self.rom_link()
+        link.read.side_effect = OSError("COM12 disconnected")
+        with patch.object(esptool, "detect_chip") as detect, patch.object(flasher, "run_esptool") as command:
+            with self.assertRaisesRegex(RuntimeError, "COM12"):
+                transport.confirm_map_rom(link)
+            detect.assert_not_called()
+            command.assert_not_called()
+        link.open.assert_not_called()
+        link.setRTS.assert_not_called()
+        link.close.assert_called_once()
+
+    def test_manual_map_boot_confirmation_belongs_to_current_worker(self):
+        worker = Mock()
+        worker.is_alive.return_value = True
+        answer = queue.Queue()
+        app = types.SimpleNamespace(worker=worker)
+        with patch.object(flasher_gui.messagebox, "askretrycancel", return_value=True) as ask:
+            flasher_gui.App._confirm_map_boot(app, Mock(), answer, "COM12")
+            self.assertFalse(answer.get_nowait())
+            ask.assert_not_called()
+            flasher_gui.App._confirm_map_boot(app, worker, answer, "COM12")
+            self.assertTrue(answer.get_nowait())
+            self.assertIn("COM12", ask.call_args.args[1])
+            self.assertEqual(ask.call_args.kwargs["default"], "cancel")
+
+    def test_map_ch340_full_project_after_silent_rom(self):
+        import esptool
+        from PIL import Image
+        data = flasher_gui.editor_data
+        jpg = io.BytesIO()
+        Image.new("RGB", (480, 320), (20, 50, 90)).save(jpg, "JPEG")
+        project = data.MapSetProject(data.MapProject(jpg.getvalue()), preview=True, panel="50")
+        project.add_tab(1, "Upper", data.MapProject(jpg.getvalue()))
+        self.assertEqual(data.estimate_image_bytes(project), 1382400)
+        ctx = UserContext(FS_SIZE)
+        fs = LittleFS(context=ctx, mount=False, block_size=4096, block_count=FS_SIZE // 4096,
+                      read_size=16, prog_size=16, cache_size=512, lookahead_size=128)
+        fs.format()
+        fs.mount()
+        with fs.open("/chat.log", "wb") as f:
+            f.write(b"preserve")
+        fs.unmount()
+        original = bytes(ctx.buffer)
+        flash = bytearray(original)
+        link = self.rom_link(3)
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True, _port=link)
+        operations = []
+
+        def bus(argv, esp):
+            self.assertIs(esp, chip)
+            self.assertIn("no-reset-stub", argv)
+            if "read-flash" in argv:
+                offset = int(argv[-3], 0)
+                if offset == 0x8000:
+                    chip.change_baud.assert_not_called()
+                    operations.append("table")
+                    Path(argv[-1]).write_bytes(self.device_table)
+                else:
+                    self.assertEqual(offset, FS_OFFSET)
+                    chip.change_baud.assert_called_once_with(921600)
+                    operations.append("read")
+                    Path(argv[-1]).write_bytes(flash)
+            else:
+                self.assertIn("write-flash", argv)
+                self.assertEqual(int(argv[-2], 0), FS_OFFSET)
+                self.assertEqual(next(self.root.rglob("hz-littlefs-*.bin")).read_bytes(), original)
+                operations.append("write")
+                flash[:] = Path(argv[-1]).read_bytes()
+            return 0, None
+
+        worker = flasher_gui.MapUploadWorker(queue.Queue(), project, "COM12", 921600, flasher.VID_CH340)
+        with patch.object(flasher_gui, "service_device", return_value={"panel": "50", "version": "2.11.19"}), \
+                patch.object(flasher_gui, "request_rom_download", return_value=link), \
+                patch.object(esptool, "detect_chip", return_value=chip) as detect, \
+                patch.object(esptool, "run_stub", return_value=chip), patch.object(esptool, "reset_chip") as reset, \
+                patch.object(Path, "home", return_value=self.root), patch("time.sleep"), \
+                patch.object(worker, "manual_boot", side_effect=AssertionError("automatic recovery expected")), \
+                patch.object(flasher, "run_esptool", side_effect=bus):
+            self.assertTrue(worker.upload()[0])
+        detect.assert_called_once_with(link, baud=115200, connect_mode="no-reset")
+        reset.assert_called_once_with(chip, "watchdog-reset")
+        self.assertEqual(operations, ["table", "table", "read", "write", "read"])
+        link.open.assert_not_called()
+        link.close.assert_called_once()
+        checked, _ = flasher_gui.data_update.mount_existing(bytes(flash), FS_SIZE)
+        try:
+            with checked.open("/chat.log", "rb") as f:
+                self.assertEqual(f.read(), b"preserve")
+            for name in ("map.rgb565", "map1.rgb565", "map_preview.rgb565"):
+                self.assertGreater(checked.stat("/gmmap/" + name).size, 0)
+        finally:
+            checked.unmount()
+
+    def test_map_uart_checks_table_before_speed_and_recovers_failed_switch(self):
+        info = {"panel": "50", "node": "same"}
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        chip.change_baud.side_effect = RuntimeError("line speed")
+        esp = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                    run_stub=Mock(return_value=chip), reset_chip=Mock())
+        manifest = {"chip": "esp32s3", "fs_offset": FS_OFFSET, "fs_size": FS_SIZE}
+        chip._port.port = "COM3"
+        _, transport = flasher_gui.map_transport(manifest, "COM3", 921600, flasher.VID_CH340, info)
+
+        def read(argv, esp):
+            chip.change_baud.assert_not_called()
+            return self.mock_esptool(argv, esp)
+
+        with patch.object(flasher_gui, "request_rom_download", return_value=chip._port) as boot, \
+                patch.object(transport, "_prepare_ch340_map_rom"), \
+                patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher_gui.data_update, "validate_manifest"), \
+                patch.object(flasher, "run_esptool", side_effect=read), \
+                patch.object(flasher_gui, "probe_restarted_device", return_value=info) as probe:
+            with self.assertRaisesRegex(flasher_gui.data_update.MapPatchRejected, "line speed"):
+                with flasher_gui.map_write_session(transport, "COM3", info):
+                    flasher_gui.data_update.update_device(manifest, self.root, {"map"}, "COM3", 921600,
+                                                          backup_dir=self.root, transport=transport)
+        boot.assert_called_once_with("COM3", expected=info, keep_open=True)
+        esp.detect_chip.assert_called_once_with(chip._port, baud=115200, connect_mode="no-reset")
+        chip._port.close.assert_called_once()
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("read-flash", self.calls[0])
+        chip.change_baud.assert_called_once_with(921600)
+        esp.reset_chip.assert_called_once_with(chip, "watchdog-reset")
+        probe.assert_called_once_with("COM3", "50", info)
+        self.assertFalse(transport.write_attempted)
+
+    def test_map_uart_sync_failure_and_wrong_chip_never_reset_or_write(self):
+        info = {"panel": "50", "node": "same"}
+        for failure in ("no_data", "wrong_chip", "no_ready"):
+            with self.subTest(failure=failure):
+                _, transport = flasher_gui.map_transport({"chip": "esp32s3"}, "COM12", 921600,
+                                                         flasher.VID_CH340, info)
+                link = Mock(port="COM12")
+                chip = Mock(CHIP_NAME="ESP32-C3", _port=link)
+                esp = types.SimpleNamespace(detect_chip=Mock(return_value=chip), run_stub=Mock(), reset_chip=Mock())
+                if failure == "no_data":
+                    esp.detect_chip.side_effect = RuntimeError("No serial data received")
+                with patch.object(flasher_gui, "request_rom_download", return_value=link if failure!="no_ready" else False), \
+                        patch.object(transport, "_prepare_ch340_map_rom") as sync, \
+                        patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher, "run_esptool") as command, \
+                        patch.object(flasher_gui, "probe_restarted_device", return_value=None) as probe:
+                    with self.assertRaisesRegex(flasher_gui.data_update.MapPatchRejected, "Запись не начата"):
+                        with flasher_gui.map_write_session(transport, "COM12", info):
+                            self.fail("no partition access before ROM sync and model check")
+                if failure == "no_ready":
+                    sync.assert_not_called()
+                    esp.detect_chip.assert_not_called()
+                else:
+                    link.close.assert_called_once()
+                probe.assert_called_once_with("COM12", "50", info)
+                esp.run_stub.assert_not_called()
+                esp.reset_chip.assert_not_called()
+                command.assert_not_called()
+                self.assertFalse(transport.write_attempted)
+
+    def test_map_preflight_retries_on_confirmed_native_port_only(self):
+        info = {"panel": "35", "node": "same"}
+        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+            _, transport = flasher_gui.map_transport({"chip": "esp32s3"}, "COM6", 921600,
+                                                     flasher.VID_ESP_JTAG, info)
+        valid = self.device_table
+        def read(argv):
+            self.device_table = valid if self.calls else valid[:0xf57]
+            return self.mock_esptool(argv)
+        with patch.object(flasher.time, "sleep"), patch.object(flasher, "run_esptool", side_effect=read):
+            result = flasher_gui.data_update.read_map_partition(transport, transport.argv(after="no-reset"),
+                                                               self.root / "table.tmp")
+        self.assertEqual(result[:2], (FS_OFFSET, FS_SIZE))
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.calls[0], self.calls[1])
+        self.assertIn("115200", self.calls[0])
+        self.assertFalse(transport.write_attempted)
+
+    def test_map_zip_routes_legacy_confirmation_to_its_own_worker(self):
+        from contextlib import nullcontext
+        events = queue.Queue()
+        worker = flasher_gui.MapDataWorker(events, "maps.zip", "COM6", 0x303A)
+        pkg = types.SimpleNamespace(ok=True, manifest={"kind": "map-data"}, pkgdir="data")
+        with patch.object(package, "ZipPackage", return_value=nullcontext(pkg)), \
+             patch.object(flasher_gui, "upload_map_data", return_value="backup.bin") as upload:
+            worker.upload()
+        self.assertEqual(upload.call_args.args[3], {"map", "points"})
+        self.assertEqual(upload.call_args.kwargs["confirm_legacy"], worker.confirm_legacy)
+        self.assertEqual(upload.call_args.kwargs["manual_boot"], worker.manual_boot)
+
+    def test_map_confirmation_waits_for_the_current_request(self):
+        import threading
+        events = queue.Queue()
+        worker = flasher_gui.MapUploadWorker(events, Mock(), "COM3", 115200)
+        result = []
+        def ask():
+            result.append(worker.confirm_legacy(2, 2, 1996800, "copy.bin"))
+        thread = threading.Thread(target=ask, daemon=True)
+        thread.start()
+        kind, owner, answer, *details = events.get(timeout=3)
+        self.assertEqual((kind, owner), ("legacy_maps", worker))
+        self.assertEqual(details, [2, 2, 1996800, "copy.bin"])
+        self.assertEqual(result, [])
+        answer.put(False)
+        thread.join(3)
+        self.assertEqual(result, [False])
+
+    def test_map_refusal_is_logged_without_traceback(self):
+        events = queue.Queue()
+        worker = flasher_gui.MapUploadWorker(events, Mock(), "COM3", 115200)
+        with patch.object(worker, "upload", side_effect=flasher_gui.data_update.MapPatchRejected("недостаточно места")):
+            worker.run()
+        messages = list(events.queue)
+        self.assertEqual(messages[-1], ("done", False, "недостаточно места"))
+        self.assertIn("недостаточно места", str(messages[:-1]))
+        self.assertNotIn("Traceback", str(messages))
+
+    def test_uart_prewrite_failures_restart_without_writing(self):
+        manifest, _ = flasher.load_manifest(self.root)
+        manifest["panel"] = "50"
+        for failure, attempts in (("speed", 1), ("digest mismatch", 3),
+                                  ("Corrupt data, expected 0x1000 bytes but received 0xf57 bytes.", 3)):
+            with self.subTest(failure=failure):
+                self.calls.clear()
+                chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+                chip.change_baud.side_effect = RuntimeError("speed")
+                esp = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                            run_stub=Mock(return_value=chip), reset_chip=Mock())
+                self.read_error = None if failure == "speed" else failure
+                writing = Mock()
+                with patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher.time, "sleep"), patch.object(
+                        flasher, "run_esptool", side_effect=self.mock_esptool):
+                    with self.assertRaises(flasher.PreflightRejected):
+                        flasher.program_firmware(manifest, "COM3", 921600, True, port_vid=0x1A86,
+                                                 preentered_download=True, writing=writing)
+                self.assertEqual(len(self.calls), attempts)
+                self.assertTrue(all("read-flash" in cmd and "COM3" in cmd for cmd in self.calls))
+                writing.assert_not_called()
+                esp.detect_chip.assert_called_once()
+                esp.reset_chip.assert_called_once_with(chip, "watchdog-reset")
+                chip._port.close.assert_called_once()
+
+    def test_uart_retries_corrupt_table_before_increasing_speed(self):
+        manifest, _ = flasher.load_manifest(self.root)
+        manifest["panel"] = "50"
+        chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        esp = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
+                                    run_stub=Mock(return_value=chip), reset_chip=Mock())
+        valid = self.device_table
+        def run(argv, **kwargs):
+            if "read-flash" in argv:
+                chip.change_baud.assert_not_called()
+                self.device_table = [valid[:0xf57], bytes(4096), valid][len(self.calls)]
+            else:
+                chip.change_baud.assert_called_once_with(921600)
+            return self.mock_esptool(argv)
+        with patch.dict(sys.modules, {"esptool": esp}), patch.object(flasher.time, "sleep"), patch.object(
+                flasher, "run_esptool", side_effect=run):
+            flasher.program_firmware(manifest, "COM3", 921600, True,
+                                     port_vid=0x1A86, preentered_download=True)
+        self.assertEqual(len(self.calls), 4)
+        esp.detect_chip.assert_called_once()
+        esp.reset_chip.assert_called_once()
 
     def test_gui_worker_refuses_mismatch_with_fs_replacement(self):
         manifest, error = flasher.load_manifest(self.root)
@@ -684,7 +1207,8 @@ class FirmwareSafety(unittest.TestCase):
         q = queue.Queue()
         worker = flasher_gui.FlashWorker(
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG", "921600", False, False)
-        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+        with patch.object(flasher_gui, "request_rom_download", return_value=True), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                 worker.start()
                 worker.join(timeout=10)
@@ -693,7 +1217,10 @@ class FirmwareSafety(unittest.TestCase):
         while not q.empty():
             events.append(q.get_nowait())
         self.assertTrue(any(item[0] == "done" and item[1] is False for item in events), events)
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("flash-id", self.calls[1])
+        self.assertIn("watchdog-reset", self.calls[1])
+        self.assertIn("Запуск прежней прошивки подтверждён", str(events))
         self.assertIn("read-flash", self.calls[0])
 
     def test_gui_worker_refuses_mismatch_before_write(self):
@@ -703,7 +1230,8 @@ class FirmwareSafety(unittest.TestCase):
         q = queue.Queue()
         worker = flasher_gui.FlashWorker(
             q, manifest, "COM8 [303A:1001] USB Serial/JTAG", "921600", False, True)
-        with patch.object(flasher_gui, "request_rom_download", return_value=True):
+        with patch.object(flasher_gui, "request_rom_download", return_value=True), \
+                patch.object(flasher_gui, "probe_device_info", return_value={"panel": "35", "version": "2.9.8"}):
             with patch.object(flasher, "run_esptool", side_effect=self.mock_esptool):
                 worker.start()
                 worker.join(timeout=10)
@@ -712,7 +1240,10 @@ class FirmwareSafety(unittest.TestCase):
         while not q.empty():
             events.append(q.get_nowait())
         self.assertTrue(any(item[0] == "done" and item[1] is False for item in events), events)
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("flash-id", self.calls[1])
+        self.assertIn("watchdog-reset", self.calls[1])
+        self.assertIn("Запуск прежней прошивки подтверждён", str(events))
         self.assertIn("read-flash", self.calls[0])
 
 

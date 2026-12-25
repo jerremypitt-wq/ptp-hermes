@@ -9,7 +9,7 @@ SOURCE_HASH = 'e9148b9bab4887ac8260217fc36fc674add8346532202955d991456a99f5e846'
 RELATIVE = 'src/lgfx/v1/platforms/esp32s3/Bus_RGB.cpp'
 PATCHES = (
     (b'    auto dev = getDev(me->config().port);',
-     b'    auto dev = &LCD_CAM; // Germes: no flash-resident calls in cache-off ISR', 1),
+     b'    auto dev = &LCD_CAM; // Horizon: no flash-resident calls in cache-off ISR', 1),
     (b'    int isr_flags = ESP_INTR_FLAG_INTRDISABLED | ESP_INTR_FLAG_SHARED;',
      b'    int isr_flags = ESP_INTR_FLAG_INTRDISABLED | ESP_INTR_FLAG_SHARED | ESP_INTR_FLAG_IRAM;', 1),
 )

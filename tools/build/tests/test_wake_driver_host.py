@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 CONFIG = r'''#pragma once
 #include <cstdint>
 namespace lgfx { struct touch_point_t { int x = 40, y = 70, id = 0, size = 0; }; }
-bool germesIsPortrait();
+bool horizonIsPortrait();
 struct FakePanel {
     static constexpr int16_t kNativeW = 800, kNativeH = 480;
     uint8_t count = 0;
@@ -48,6 +48,23 @@ inline void* lv_layer_sys(){return nullptr;}
 inline void lv_obj_invalidate(void*){++invalidations;}
 struct lv_indev_t {};
 struct lv_timer_t {};
+struct lv_obj_t {};
+struct lv_event_t {};
+enum lv_event_code_t {
+    LV_EVENT_SHORT_CLICKED, LV_EVENT_CLICKED, LV_EVENT_RELEASED,
+    LV_EVENT_LONG_PRESSED, LV_EVENT_LONG_PRESSED_REPEAT, LV_EVENT_PRESS_LOST,
+};
+constexpr unsigned LV_OBJ_FLAG_CHECKABLE = 1;
+inline bool lv_obj_has_flag(lv_obj_t *, unsigned) { return false; }
+inline void lv_indev_set_scroll_limit(lv_indev_t *, uint8_t) {}
+inline void lv_indev_add_event_cb(lv_indev_t *, void (*)(lv_event_t *), lv_event_code_t, void *) {}
+inline lv_obj_t *lv_indev_get_scroll_obj(lv_indev_t *) { return nullptr; }
+inline void *lv_event_get_user_data(lv_event_t *) { return nullptr; }
+inline void *lv_event_get_target(lv_event_t *) { return nullptr; }
+inline void *lv_event_get_param(lv_event_t *) { return nullptr; }
+inline lv_event_code_t lv_event_get_code(lv_event_t *) { return LV_EVENT_CLICKED; }
+inline void lv_obj_send_event(lv_obj_t *, lv_event_code_t, void *) {}
+inline void lv_indev_stop_processing(lv_indev_t *) {}
 struct lv_indev_data_t { int state = 0; lv_point_t point = {0, 0}; };
 constexpr int LV_INDEV_STATE_RELEASED = 0, LV_INDEV_STATE_PRESSED = 1;
 constexpr int LV_INDEV_MODE_TIMER = 0, LV_INDEV_MODE_EVENT = 1;
@@ -115,10 +132,10 @@ extern FakeWire Wire;
 '''
 HARNESS = r'''#include "graphics/driver/LGFXDriver.h"
 #include "Wire.h"
-#include "germes/GermesConfig.h"
-#include "germes/GermesDisplay.h"
-#include "germes/GermesStc.h"
-#include "germes/GermesBacklight.h"
+#include "horizon/HorizonConfig.h"
+#include "horizon/HorizonDisplay.h"
+#include "horizon/HorizonStc.h"
+#include "horizon/HorizonBacklight.h"
 #include <cassert>
 int indev_mode = LV_INDEV_MODE_EVENT;
 read_cb_t read_callback = nullptr;
@@ -126,7 +143,7 @@ void *read_user_data = nullptr;
 uint32_t tick_now = 0, inactive_ms = 0;
 int activity_count = 0, physical_level = -1, timer_period = 0;
 FakeWire Wire;
-namespace GermesI2cBus {
+namespace HorizonI2cBus {
 bool begin(){return true;}
 bool probe(uint8_t){return true;}
 bool write(uint8_t,const uint8_t *data,size_t size){
@@ -134,12 +151,12 @@ bool write(uint8_t,const uint8_t *data,size_t size){
     return true;
 }
 }
-bool germesIsPortrait() { return false; }
-GermesConfig &GermesConfig::instance() { static GermesConfig cfg; return cfg; }
+bool horizonIsPortrait() { return false; }
+HorizonConfig &HorizonConfig::instance() { static HorizonConfig cfg; return cfg; }
 
 int main() {
     DeviceGUI gui;
-    auto *driver = static_cast<LGFXDriver<FakePanel> *>(germesCreateDisplayDriver(800, 480));
+    auto *driver = static_cast<LGFXDriver<FakePanel> *>(horizonCreateDisplayDriver(800, 480));
     driver->init(&gui);
     // Polling after release is necessary even when the base driver used IRQ mode.
     assert(read_callback && indev_mode == LV_INDEV_MODE_TIMER && timer_period == 20);
@@ -154,20 +171,20 @@ int main() {
     assert(data.state == LV_INDEV_STATE_PRESSED && data.point.x == 40 && data.point.y == 70);
     read(5, 0);
     assert(data.state == LV_INDEV_STATE_RELEASED);
-    germesPanelSetBrightness(133);
-#if defined(GERMES_PANEL_50)
+    horizonPanelSetBrightness(133);
+#if defined(HORIZON_PANEL_50)
     assert(flush_callback && driver->getBrightness()==133);
     uint8_t pixels[2]={255,255};lv_area_t area={0,0,0,0};
     flush_callback(driver->getDisplay(),&area,pixels);
-    assert(((pixels[0]<<8)|pixels[1])==germesDim565(65535,133));
+    assert(((pixels[0]<<8)|pixels[1])==horizonDim565(65535,133));
     assert(flushes==1 && invalidations>=3);
 #else
     assert(!flush_callback);
 #endif
-    germesPanelBacklight(false);
-    assert(germesPanelAsleep() && !germesPanelBacklightOn() && germesPanelBrightness() == 133);
-#if GERMES_PANEL_RGB
-    assert(Wire.commands.back() == 245 && GermesStc::instance().brightness() == 133);
+    horizonPanelBacklight(false);
+    assert(horizonPanelAsleep() && !horizonPanelBacklightOn() && horizonPanelBrightness() == 133);
+#if HORIZON_PANEL_RGB
+    assert(Wire.commands.back() == 245 && HorizonStc::instance().brightness() == 133);
 #else
     assert(physical_level == 0);
 #endif
@@ -175,16 +192,16 @@ int main() {
     read(100, 2); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(130, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(160, 0); assert(data.state == LV_INDEV_STATE_RELEASED);
-    read(500, 0); assert(activity_count == 0 && germesPanelAsleep());
+    read(500, 0); assert(activity_count == 0 && horizonPanelAsleep());
     // Brief solitary tap: wait for stable release and wake without a click.
     read(520, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(585, 0); assert(data.state == LV_INDEV_STATE_RELEASED && activity_count == 0);
     read(630, 0);
-    assert(!germesPanelAsleep() && germesPanelBacklightOn() && activity_count == 1);
-    assert(data.state == LV_INDEV_STATE_RELEASED && germesPanelBrightness() == 133);
-#if GERMES_PANEL_RGB
-    assert(Wire.commands.back() == (germesQuietBacklight() ? 0 : (255 - 133) * 244 / 255));
-    assert(GermesStc::instance().brightness() == 133);
+    assert(!horizonPanelAsleep() && horizonPanelBacklightOn() && activity_count == 1);
+    assert(data.state == LV_INDEV_STATE_RELEASED && horizonPanelBrightness() == 133);
+#if HORIZON_PANEL_RGB
+    assert(Wire.commands.back() == (horizonQuietBacklight() ? 0 : (255 - 133) * 244 / 255));
+    assert(HorizonStc::instance().brightness() == 133);
 #else
     assert(physical_level == 133);
 #endif
@@ -194,9 +211,9 @@ int main() {
     read(720, 0);
     // If something else turns on the backlight mid-touch, the hand is still
     // blocked until it has been fully released.
-    germesPanelBacklight(false);
+    horizonPanelBacklight(false);
     read(800, 1);
-    germesPanelBacklight(true);
+    horizonPanelBacklight(true);
     read(850, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(870, 0); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(900, 1); assert(data.state == LV_INDEV_STATE_PRESSED);
@@ -213,6 +230,7 @@ class WakeDriverHost(unittest.TestCase):
             tmp = Path(directory)
             (tmp / "graphics/driver").mkdir(parents=True)
             (tmp / "graphics/driver/LGFXDriver.h").write_text(DRIVER, encoding="utf-8")
+            (tmp / "lvgl.h").write_text('#pragma once\n#include "graphics/driver/LGFXDriver.h"\n', encoding="utf-8")
             (tmp / "config.h").write_text(CONFIG, encoding="utf-8")
             (tmp / "Arduino.h").write_text(ARDUINO, encoding="utf-8")
             (tmp / "Wire.h").write_text(WIRE, encoding="utf-8")
@@ -227,10 +245,10 @@ class WakeDriverHost(unittest.TestCase):
                 with self.subTest(panel=panel):
                     binary = tmp / ("wake-" + panel)
                     result = subprocess.run(
-                        [cxx, "-std=c++17", "-DARCH_ESP32", "-DGERMES_PANEL_" + panel,
+                        [cxx, "-std=c++17", "-DARCH_ESP32", "-DHORIZON_PANEL_" + panel,
                          "-I", str(tmp), "-I", str(ROOT / "src"),
-                         str(ROOT / "src/germes/GermesDisplay.cpp"),
-                         str(ROOT / "src/germes/GermesStc.cpp"), str(tmp / "main.cpp"),
+                         str(ROOT / "src/horizon/HorizonDisplay.cpp"),
+                         str(ROOT / "src/horizon/HorizonStc.cpp"), str(tmp / "main.cpp"),
                          "-o", str(binary)], capture_output=True, text=True,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -238,9 +256,9 @@ class WakeDriverHost(unittest.TestCase):
                     self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_screen_rebuild_does_not_wake_sleeping_panel(self):
-        src = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
-        clear = src.split("void GermesUI::clearScreen(Screen s)", 1)[1].split(
-            "lv_obj_t *GermesUI::addStatusBar", 1)[0]
+        src = (ROOT / "src/horizon/HorizonUI.cpp").read_text(encoding="utf-8")
+        clear = src.split("void HorizonUI::clearScreen(Screen s)", 1)[1].split(
+            "lv_obj_t *HorizonUI::addStatusBar", 1)[0]
         self.assertNotIn("hideSleepGuard()", clear)
 
 

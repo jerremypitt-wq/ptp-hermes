@@ -1,7 +1,7 @@
 // Deterministic host simulation of the independent relay scheduler. The test
 // explicitly supplies trusted-looking metadata and bytes; it does NOT implement
 // authentication, encryption, a wire format, radio timing, or physical RF.
-#include "germes/HzMeshRelay.h"
+#include "horizon/HzMeshRelay.h"
 #include <algorithm>
 #include <array>
 #include <cassert>

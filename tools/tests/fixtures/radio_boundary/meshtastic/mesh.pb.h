@@ -28,6 +28,7 @@ struct meshtastic_User {
 };
 #define meshtastic_User_init_default {}
 struct meshtastic_MeshPacket {
+    struct { size_t size = 0; uint8_t bytes[32]{}; } public_key;
     uint32_t from = 0, to = 0, channel = 0, rx_time = 0, id = 0;
     int which_payload_variant = 0;
     bool pki_encrypted = false;

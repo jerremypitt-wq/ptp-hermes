@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/build/tests"))
 from test_persisted_files_runtime import FS_STUB  # noqa: E402
 
-MAP_UI = (ROOT / "src/germes/GermesMapUI.cpp").read_text(encoding="utf-8")
-CORE_UI = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
+MAP_UI = (ROOT / "src/horizon/HorizonMapUI.cpp").read_text(encoding="utf-8")
+CORE_UI = (ROOT / "src/horizon/HorizonUI.cpp").read_text(encoding="utf-8")
 
 
 def function(src, name):
@@ -30,7 +30,7 @@ def structs():
 
 
 COMMON = r'''#include "PortduinoFS.h"
-#include "germes/GermesMap.h"
+#include "horizon/HorizonMap.h"
 #include <cassert>
 #include <cstdarg>
 #include <cstdint>
@@ -52,20 +52,33 @@ struct lv_obj_t { bool valid = true; };
 struct lv_image_dsc_t { int unused = 0; };
 bool lv_obj_is_valid(lv_obj_t *o) { return o && o->valid; }
 void lv_obj_invalidate(lv_obj_t *) {}
+constexpr int LV_PART_MAIN = 0, LV_OPA_COVER = 255, LV_OBJ_FLAG_SCROLLABLE = 1, LV_OBJ_FLAG_CLICKABLE = 2;
+constexpr int kMarkerHitPx = 26;
+constexpr uint32_t kPoiColors[5] = {0xff0000,0,0,0,0};
+uint32_t gmColor(uint32_t c) { return c; }
+int objects = 0;
+lv_obj_t *lv_obj_create(lv_obj_t *) { static lv_obj_t dot; ++objects; return &dot; }
+void lv_obj_set_size(lv_obj_t *, int, int) {}
+void lv_obj_set_style_bg_color(lv_obj_t *, uint32_t, int) {}
+void lv_obj_set_style_bg_opa(lv_obj_t *, int, int) {}
+void lv_obj_set_style_border_width(lv_obj_t *, int, int) {}
+void lv_obj_set_style_border_color(lv_obj_t *, uint32_t, int) {}
+void lv_obj_set_style_radius(lv_obj_t *, int, int) {}
+void lv_obj_remove_flag(lv_obj_t *, int) {}
 uint32_t millis() { return 1000; }
 '''
 
 DECLS = r'''
-struct GermesView {
+struct HorizonView {
     GmMapStore map;
     GmMapStore &getMapStore() { return map; }
 };
-class GermesUI {
+class HorizonUI {
 public:
-    GermesView *view;
+    HorizonView *view;
     GmMapUi *mapUi = nullptr;
     std::string message;
-    explicit GermesUI(GermesView *v) : view(v) {}
+    explicit HorizonUI(HorizonView *v) : view(v) {}
     void toast(const char *fmt, ...) { message = fmt; }
     bool mapSelectTab(uint8_t id);
 };
@@ -77,11 +90,57 @@ static std::string image(size_t pixels, uint16_t color) {
     return std::string(reinterpret_cast<char *>(data.data()), data.size() * 2);
 }
 int main() {
+    // The stored first vertex shares x/y with a POI but is not a separate marker.
+    PortduinoFS.seed("/gmmap/pois.csv", "B001|0|Zone|100|100|Maker||0|A1:900,100;900,900;100,900\n"
+        "B002|1|Door|500|500|Maker||0\n");
+    GmMapStore store;
+    store.loadAll();
+    GmMapUi selection;
+    selection.mapW = selection.mapH = 501;
+    addMarkersFor(&selection, store.baked(), store, true);
+    assert(objects == 1 && selection.dots.size() == 1 && selection.dots[0].x == 500);
+    assert(selection.fills.size() == 1);
+    assert(pickAt(&selection, store, 250, 250) == store.find("B002"));
+    assert(pickAt(&selection, store, 200, 200) == store.find("B001"));
+    assert(pickAt(&selection, store, 450, 200) == store.find("B001"));
+    assert(!pickAt(&selection, store, 48, 48));
+    selection.fType[0] = false;
+    assert(!pickAt(&selection, store, 200, 200));
+    selection.fType[0] = true;
+    selection.drawing = true;
+    strcpy(selection.formEditId, "B001");
+    selection.fills.clear();
+    addMarkersFor(&selection, store.baked(), store, true);
+    assert(selection.fills.empty() && objects == 2);
+
+    // Full-strength closed contour, translucent interior, clipped without a false viewport edge.
+    const auto &zone = store.find("B001")->area;
+    constexpr uint16_t red = 0xf800, tinted = 0x7800;
+    std::vector<uint16_t> pixels(101*101 + 2);
+    uint16_t *buf = pixels.data() + 1;
+    zone.paint(buf,101,101,101,101,0,0,1,0xff0000);
+    for (int i = 10; i <= 90; ++i) {
+        assert(buf[10*101+i] == red && buf[90*101+i] == red);
+        assert(buf[i*101+10] == red && buf[i*101+90] == red);
+    }
+    assert(buf[50*101+50] == tinted && buf[10*101+5] == 0);
+    pixels.assign(101*101+2, 0);
+    buf = pixels.data()+1;
+    zone.paint(buf,101,101,101,101,40,40,2,0xff0000);
+    assert(buf[0] == tinted && buf[100] == red && buf[100*101] == red);
+    assert(!pixels.front() && !pixels.back());
+    GmArea draft;
+    draft.v[0] = {0,1000};
+    draft.v[1] = {1000,0};
+    draft.count = 2;
+    draft.paint(buf,101,101,101,101,0,0,1,0xff0000,true);
+    for (int i = 6; i < 95; ++i) assert(buf[i*101+100-i] == red);
+    assert(!pixels.front() && !pixels.back());
     PortduinoFS.seed("/gmmap/tabs.csv", "0|Ground\n3|Upper\n");
     PortduinoFS.seed("/gmmap/map.rgb565", image(480 * 320, 0x1111));
     PortduinoFS.seed("/gmmap/map3.rgb565", image(480 * 320, 0x3456));
-    GermesView view; view.map.loadAll();
-    GermesUI ui(&view);
+    HorizonView view; view.map.loadAll();
+    HorizonUI ui(&view);
     GmMapUi m; ui.mapUi = &m; m.tab = 0; m.mapReady = true; m.frameReady = true;
     m.mapW = 480; m.mapH = 320; m.viewW = 480; m.viewH = 320; m.scale = 1;
     m.viewBuf = static_cast<uint8_t *>(malloc(480 * 320 * 2));
@@ -136,7 +195,8 @@ class MapUiRuntime(unittest.TestCase):
         compiler = shutil.which("g++")
         if not compiler:
             self.skipTest("g++ not installed")
-        sources = [function(MAP_UI, n) for n in ("readMapFile", "clampView", "renderView", "GermesUI::mapSelectTab")]
+        sources = [function(MAP_UI, n) for n in ("readMapFile", "clampView", "renderView", "HorizonUI::mapSelectTab",
+                                                 "rndPx", "poiToScreen", "screenToPm", "mapShown", "addMarkersFor", "pickAt")]
         with tempfile.TemporaryDirectory(prefix="gm-map-ui-") as directory:
             tmp = Path(directory)
             (tmp / "PortduinoFS.h").write_text(FS_STUB, encoding="utf-8")
@@ -145,20 +205,20 @@ class MapUiRuntime(unittest.TestCase):
             (tmp / "main.cpp").write_text(COMMON + structs() + DECLS + "\n".join(sources) + MAIN, encoding="utf-8")
             binary = tmp / "test"
             cmd = [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DARCH_PORTDUINO", "-I", str(tmp),
-                   "-I", str(ROOT / "src"), str(ROOT / "src/germes/GermesMap.cpp"), str(tmp / "main.cpp"), "-o", str(binary)]
+                   "-I", str(ROOT / "src"), str(ROOT / "src/horizon/HorizonMap.cpp"), str(tmp / "main.cpp"), "-o", str(binary)]
             built = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             run = subprocess.run([str(binary)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_cleanup_and_lock_are_wired(self):
-        clear = function(CORE_UI, "GermesUI::clearScreen")
+        clear = function(CORE_UI, "HorizonUI::clearScreen")
         self.assertLess(clear.index("lv_obj_delete(old)"), clear.index("mapCleanup()"))
-        toast = function(CORE_UI, "GermesUI::toast")
+        toast = function(CORE_UI, "HorizonUI::toast")
         self.assertIn("current == Screen::LOCK", toast)
         self.assertIn("gvsnprintf(buf, sizeof(buf), fmt, ap)", toast)
         self.assertIn("(lv_label_set_text)(toastLabel, buf)", toast)
-        self.assertIn("current == Screen::LOCK", function(CORE_UI, "GermesUI::onMessage"))
+        self.assertIn("current == Screen::LOCK", function(CORE_UI, "HorizonUI::onMessage"))
 
 
 if __name__ == "__main__":

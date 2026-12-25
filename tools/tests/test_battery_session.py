@@ -1,0 +1,252 @@
+"""Exercise the battery tracker, gauge and view with simulated storage and inputs."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/build/tests"))
+from test_persisted_files_runtime import FS_STUB
+
+HARNESS = r'''
+#include "PortduinoFS.h"
+#include "horizon/HorizonBatteryStats.h"
+#include <cassert>
+fs::FS PortduinoFS;
+const char *path="/horizon.battery", *tmp="/horizon.battery.tmp";
+
+int main() {
+    auto &fs=PortduinoFS;
+    GmBatteryStats a;
+    a.load();
+    assert(!a.persistenceBlocked && !a.sessionActive);
+    assert(a.observe(4110,92*256,true,-5,7000,false));
+    assert(a.checkpointDue(7000,0,true) && a.save());
+    a.observe(4030,91*256+4,true,-5,37500,false);
+    assert(a.sessionSeconds==30 && a.checkpointDue(37500,7000,false));
+    assert(a.save());
+    a.observe(4040,91*256,true,-4,68000,false);
+    assert(a.sessionSeconds==61 && !a.checkpointDue(68000,37500,false));
+    assert(a.checkpointDue(157500,37500,false) && a.save());
+
+    GmBatteryStats b;
+    b.load();
+    assert(!b.persistenceBlocked && b.sessionActive && b.sessionSeconds==61 && !b.sessions);
+    assert(b.sessionStartPct==92 && b.sessionMinMv==4030 && b.sessionMaxMv==4110);
+    b.observe(4045,91*256,false,0,100,false);
+    b.observe(4010,90*256,true,-6,31000,false);
+    assert(b.sessionSeconds==61 && b.dischargeStarts==1);
+    b.observe(3990,89*256,true,-6,61000,false);
+    assert(b.sessionSeconds==91 && b.dischargeSeconds==91);
+    b.observe(-1,-1,false,0,91000,false);
+    b.observe(3980,88*256,true,-6,121000,false);
+    assert(b.sessionSeconds==91 && b.dischargeStarts==1);
+    const auto original=*fs.files.at(path);
+    fs.writeLimits[tmp]=10;
+    assert(!b.save() && b.dirty && b.saveFailed && *fs.files.at(path)==original);
+    fs.writeLimits.clear();
+    fs.failReads.insert(tmp);
+    assert(!b.save() && *fs.files.at(path)==original);
+    fs.failReads.clear();
+    fs.failRename.insert(tmp);
+    assert(!b.save() && *fs.files.at(path)==original);
+    fs.failRename.clear();
+    assert(b.save() && !b.saveFailed);
+    GmBatteryStats c;
+    c.load();
+    c.observe(3940,88*256,true,-6,UINT32_MAX-14999,false);
+    c.observe(3930,87*256,true,-6,15000,false);
+    assert(c.sessionSeconds==121 && c.dischargeStarts==1);
+    c.observe(4190,93*256,true,7,45000,false);
+    assert(!c.sessionActive && c.sessions==1 && c.lastSessionEndPct==87 &&
+           c.lastSessionSeconds==121 && c.lastSessionMaxMv==4110 && !c.lastSessionIncomplete);
+    c.observe(3980,91*256,true,-3,75000,false);
+    assert(c.sessionActive && !c.sessionSeconds && c.dischargeStarts==2 && c.save());
+    // The gauge still indicates discharge when a charger is attached.
+    using State = GmBatteryStats::State;
+    c.observe(4000,91*256,true,-3,105000,false);
+    c.observe(4050,91*256+1,true,-3,135000,false);
+    assert(!c.sessionSeconds && c.state()==State::Paused);
+    assert(c.remainingMinutes(91,true,-3)==-1);
+    c.observe(4040,91*256,true,-3,165000,true);
+    assert(!c.sessionSeconds && c.state()==State::UsbHost);
+    c.observe(4020,90*256,true,-3,195000,false);
+    assert(!c.sessionSeconds); // no interval spans the USB disconnect
+    c.observe(4010,90*256-1,true,-3,225500,false);
+    assert(c.sessionSeconds==30 && c.dischargeSeconds==151 && c.state()==State::Discharging);
+    assert(c.remainingMinutes(90,true,-3)>0 && c.save());
+
+    const auto beforeReset=*fs.files.at(path);
+    fs.writeLimits[tmp]=10;
+    assert(!c.resetRuntime() && c.sessionSeconds==30 && *fs.files.at(path)==beforeReset);
+    fs.writeLimits.clear();
+    fs.failReads.insert(tmp);
+    assert(!c.resetRuntime() && c.sessionSeconds==30 && *fs.files.at(path)==beforeReset);
+    fs.failReads.clear();
+    fs.failRename.insert(tmp);
+    assert(!c.resetRuntime() && c.sessionSeconds==30 && *fs.files.at(path)==beforeReset);
+    fs.failRename.clear();
+    assert(c.resetRuntime() && c.state()==State::Paused && !c.sessionSeconds);
+    assert(c.sessionStartPct==90 && c.sessionStartMv==4010 && c.sessionMinMv==4010);
+    c.observe(3990,89*256,true,-3,256000,false);
+    assert(!c.sessionSeconds && c.dischargeStarts==2);
+    c.observe(3970,88*256,true,-3,286500,false);
+    assert(c.sessionSeconds==30 && c.checkpointDue(286500,256000,false));
+    GmBatteryStats restored;
+    restored.load(); // persisted reset, no intervening checkpoint
+    assert(restored.sessionActive && !restored.sessionSeconds && restored.dischargeSeconds==151);
+    assert(restored.dischargeStarts==2 && restored.sessions==1 && restored.lastSessionSeconds==121);
+    restored.observe(4060,92*256,true,4,1000,true);
+    restored.observe(4100,93*256,true,4,31000,true);
+    assert(restored.state()==State::Charging && !restored.sessionActive);
+    assert(restored.sessions==1 && restored.lastSessionSeconds==121);
+    assert(restored.chargeSeconds==30 && restored.charged256==256);
+    assert(restored.resetRuntime() && restored.chargeSeconds==30 && restored.charged256==256);
+    restored.load();
+    assert(!restored.sessionActive && restored.lastSessionSeconds==121 && restored.dischargeSeconds==151);
+    assert(restored.chargeSeconds==30 && restored.charged256==256);
+    fs.failReads.insert(path);
+    GmBatteryStats bad;
+    bad.load();
+    assert(bad.persistenceBlocked && bad.observe(4000,90*256,true,-4,1,false) && !bad.save());
+    fs.failReads.clear();
+    bad.load();
+    assert(!bad.persistenceBlocked && !bad.sessionActive && bad.lastSessionSeconds==121);
+    for (auto line : {"GMBAT2 1 2", "GMBAT1 1 2 3 4 5 3500 4100 junk",
+                      "GMBAT1 0 0 0 4294967296 0 0 0", "GMBAT1 0 0 0 0 0 4500 3000"}) {
+        fs.seed(path,line);
+        bad.load();
+        assert(bad.persistenceBlocked);
+        bad.observe(4000,90*256,true,-5,50,false);
+        assert(!bad.save() && !bad.resetRuntime() && *fs.files.at(path)==line);
+    }
+    fs.seed(path,"GMBAT1 1 2 300 420 1500 3610 4240\r\n");
+    bad.load();
+    assert(!bad.persistenceBlocked && !bad.sessionActive && bad.dischargeSeconds==420);
+    bad.observe(4100,92*256,true,-4,1,false);
+    assert(bad.save());
+    bad.load();
+    assert(bad.sessionActive && bad.dischargeSeconds==420 && bad.dischargeStarts==3);
+}
+'''
+
+
+POLL_HARNESS = r'''
+#include "LittleFS.h"
+#include "horizon/HorizonBattery.h"
+#include "horizon/HorizonBatteryStats.h"
+#include "horizon/HorizonFuel.h"
+#include "horizon/HorizonI2cBus.h"
+#include <cassert>
+
+fs::FS LittleFS;
+static uint16_t soc;
+static bool missing = false;
+static unsigned samples = 0;
+bool HorizonI2cBus::readRegister(uint8_t addr, uint8_t reg, uint8_t *data, size_t n) {
+    assert(addr == 0x36 && n == 2);
+    if (missing) return false;
+    uint16_t word;
+    switch (reg) {
+    case 0x08: word = 0x12; break;
+    case 0x02: word = 51200; ++samples; break;
+    case 0x04: word = soc; break;
+    case 0x16: word = 0xffed; break; // CRATE stuck at -3.952 %/h
+    default: assert(false); return false;
+    }
+    data[0] = word >> 8;
+    data[1] = word & 255;
+    return true;
+}
+struct HorizonConfig {
+    uint16_t vbatScale = 1000;
+    static HorizonConfig instance() { return {}; }
+};
+void gmBatteryPoll(GmBatteryState &st, uint16_t) { st.percent = 80; }
+#ifdef HORIZON_PANEL_35
+struct HWCDC {
+    inline static bool host = false;
+    static bool isPlugged() { return host; }
+};
+#endif
+struct HorizonView {
+    GmBatteryStats batStats;
+    GmBatteryState vbat;
+    bool batteryProbed = false;
+    uint32_t lastBatteryMs = 0, lastBatterySaveMs = 0;
+    int battery = -1;
+    void pollBattery(uint32_t nowMs);
+};
+// @POLL_BATTERY@
+
+int main() {
+    // 21 samples span ten minutes. Keep the display rounded to the same
+    // percent while the raw gauge moves by one LSB per poll.
+    auto replay = [](int start, int step, uint32_t expected) {
+        HorizonView view;
+        samples = 0;
+        for (int i = 0; i <= 20; ++i) {
+            soc = start + i * step;
+            view.pollBattery(30000 * i);
+            view.pollBattery(30000 * i + 29999);
+        }
+        assert(samples == 21 && view.battery == start / 256);
+        assert(view.batStats.sessionSeconds == expected);
+        assert(view.batStats.dischargeSeconds == expected);
+    };
+    replay(100 * 256, 0, 0);
+    replay(80 * 256, 1, 0);
+    replay(80 * 256, -1, 600);
+#ifdef HORIZON_PANEL_35
+    HWCDC::host = true;
+    replay(80 * 256, -1, 0);
+    HWCDC::host = false;
+#endif
+    HorizonView view;
+    soc = 80 * 256;
+    view.pollBattery(0);
+    missing = true;
+    view.pollBattery(30000); // divider fallback cannot confirm discharge
+    missing = false;
+    --soc;
+    view.pollBattery(60000);
+    assert(!view.batStats.sessionSeconds);
+    --soc;
+    view.pollBattery(90000);
+    assert(view.batStats.sessionSeconds == 30);
+}
+'''
+
+
+class BatterySession(unittest.TestCase):
+    def run_harness(self, source, flags, extra_sources=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / 'PortduinoFS.h').write_text(FS_STUB, encoding='utf-8')
+            (base / 'LittleFS.h').write_text(FS_STUB.replace('PortduinoFS', 'LittleFS'), encoding='utf-8')
+            (base / 'util').mkdir()
+            (base / 'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_WARN(...) ((void)0)\n')
+            (base / 'main.cpp').write_text(source, encoding='utf-8')
+            for panel in ('35', '50'):
+                exe = base / ('battery' + panel)
+                subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                                *flags, '-DHORIZON_PANEL_' + panel, '-I', str(ROOT / 'src'),
+                                '-I', tmp, str(ROOT / 'src/horizon/HorizonBatteryStats.cpp'), *extra_sources,
+                                str(base / 'main.cpp'), '-o', str(exe)], check=True)
+                subprocess.run([str(exe)], check=True)
+
+    def test_resume_and_checkpoint_faults(self):
+        self.run_harness(HARNESS, ['-DARCH_PORTDUINO'])
+
+    def test_view_polls_gauge_and_ignores_stale_rate(self):
+        view = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding='utf-8')
+        start = view.index('void HorizonView::pollBattery(')
+        method = view[start:view.index('\n}\n', start) + 3]
+        self.run_harness(POLL_HARNESS.replace('// @POLL_BATTERY@', method),
+                         ['-DHORIZON_PACKET_LINK', '-DARDUINO_USB_MODE=1', '-DHORIZON_EXTERNAL_MAX17048=1'],
+                         [str(ROOT / 'src/horizon/HorizonFuel.cpp')])
+
+
+if __name__ == '__main__':
+    unittest.main()

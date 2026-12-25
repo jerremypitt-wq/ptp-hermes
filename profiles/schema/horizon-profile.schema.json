@@ -17,6 +17,11 @@
     "network"
   ],
   "properties": {
+    "pointTypes": {
+      "type": "array", "minItems": 5, "maxItems": 5,
+      "description": "Stable map type slots 0–4. A null slot is disabled.",
+      "items": {"type": ["string", "null"], "minLength": 1, "maxLength": 48}
+    },
     "$schema": {
       "type": "string"
     },
@@ -342,6 +347,36 @@
             "type": "string",
             "pattern": "^[a-fA-F0-9]{64}$"
           }
+        }
+      }
+    },
+    "wallet": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional wallet feature switch. Wallet ledger and funds are device-persistent; ordinary profile application must not reset or grant balance.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "currencyLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "default": "КР"
+        },
+        "currencyForms": {
+          "description": "Optional names for 2 and 5 units. currencyLabel is the form for 1.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {"type": "string", "minLength": 1, "maxLength": 16, "pattern": "^[^|]+$"}
+        },
+        "decimalPlaces": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "default": 0
         }
       }
     }

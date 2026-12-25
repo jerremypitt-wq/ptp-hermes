@@ -1,5 +1,5 @@
 // Persistent store DOUBLE; not a filesystem/power-loss hardware test.
-#include "germes/HzSequenceLease.h"
+#include "horizon/HzSequenceLease.h"
 #include <cassert>
 #include <set>
 #include <type_traits>

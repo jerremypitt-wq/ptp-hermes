@@ -1,8 +1,8 @@
-# Horizon OS — прошивка ПДА «Горизонт» и профиль «Гермес»
+# Horizon OS — прошивка ПДА «Горизонт» и профиль «Горизонт»
 
 Horizon OS — проект прошивки полевого ПДА для автономной LoRa-сети. Репозиторий
 сохраняет историческое имя ptp-hermes; код и документация постепенно
-переводятся от отдельной прошивки Гермес к общей платформе с профилями
+переводятся от отдельной прошивки Горизонт к общей платформе с профилями
 Horizon и Hermes.
 
 > **Текущий статус:** активная разработка, не готовый универсальный релиз.
@@ -23,9 +23,9 @@ Horizon и Hermes.
 
 | Плата | Экран | PlatformIO environment | Статус |
 |---|---|---|---|
-| Elecrow CrowPanel Advance 3.5″ | 480×320, SPI | elecrow-adv-35-germes | Активная сборка и CI |
-| Elecrow CrowPanel Advance 5.0″ | 800×480, RGB | elecrow-adv-50-germes | Активная сборка и CI |
-| Elecrow CrowPanel Advance 7.0″ | 800×480, RGB | elecrow-adv-70-germes | Конфигурация сохранена; сборка отложена |
+| Elecrow CrowPanel Advance 3.5″ | 480×320, SPI | elecrow-adv-35-horizon | Активная сборка и CI |
+| Elecrow CrowPanel Advance 5.0″ | 800×480, RGB | elecrow-adv-50-horizon | Активная сборка и CI |
+| Elecrow CrowPanel Advance 7.0″ | 800×480, RGB | elecrow-adv-70-horizon | Конфигурация сохранена; сборка отложена |
 
 Наличие конфигурации в репозитории не означает, что панель входит в текущую
 матрицу CI или проверена на устройстве. 7″ сейчас не собирается штатным
@@ -98,7 +98,7 @@ HzMesh остаётся проектом/экспериментом, а не з�
 - Архитектура и сборка: fw/README.md
 - План развития: docs/DEVELOPMENT_ROADMAP.md
 - Текущий статус аудита: docs/FIRMWARE_REVIEW_STATUS.md
-- Описание реализации Hermes: docs/GERMES.md
+- Описание реализации Hermes: docs/HORIZON.md
 - Первое включение — историческая инструкция: docs/FIRST_BOOT.md
 - Переключение Horizon ↔ Hermes: docs/FIRMWARE_SWITCHING.md
 - Сервисный Центр: tools/flasher/README.md

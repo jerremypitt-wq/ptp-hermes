@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/build/tests"))
 from test_persisted_files_runtime import FS_STUB  # noqa: E402
 
-SOURCE = (ROOT / "src/germes/GermesMapUI.cpp").read_text(encoding="utf-8")
+SOURCE = (ROOT / "src/horizon/HorizonMapUI.cpp").read_text(encoding="utf-8")
 
 
 def function(name):
@@ -20,7 +20,7 @@ def function(name):
 
 
 PRELUDE = r'''#include "PortduinoFS.h"
-#include "germes/GermesMap.h"
+#include "horizon/HorizonMap.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -35,28 +35,37 @@ constexpr int LV_OBJ_FLAG_CLICKABLE = 1;
 void lv_obj_add_flag(lv_obj_t *o, int) { o->clickable = true; }
 const char *lv_textarea_get_text(lv_obj_t *o) { return o->text.c_str(); }
 unsigned lv_dropdown_get_selected(lv_obj_t *o) { return o->choice; }
-constexpr uint8_t kRankOfficer = 2;
-struct GermesConfig {
+struct HorizonConfig {
     uint8_t rank = 3, generalCh = 0, groupCh = 1;
+    enum { kPermPoiCreateGlobal = 1, kPermPoiEditAny = 2 };
+    unsigned permissions = kPermPoiCreateGlobal | kPermPoiEditAny;
+    bool hasRankPermission(uint8_t, unsigned flag) const { return (permissions & flag) != 0; }
     char callsign[40] = "Author";
-    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
+    static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
 };
+namespace HorizonProfileRuntime {
+uint8_t characterPermissionRank() { return HorizonConfig::instance().rank; }
+}
 struct GmMapUi {
-    uint8_t tab = 0;
+    uint8_t tab = 0, formDestFirst = 0;
     bool fType[5] = {true, true, true, true, true}, fShared = true, fPriv = true;
     int mapW = 480, mapH = 320, viewW = 480, viewH = 320;
     float ox = 0, oy = 0, scale = 1;
     char selId[28] = "", pulseId[28] = "", formEditId[28] = "";
     uint32_t pulseStartedMs = 0;
+    GmArea shape;
+    bool drawing = false;
+    lv_obj_t *kind = nullptr;
     int formX = 0, formY = 0;
     bool formDraft = false;
     lv_obj_t *formName = nullptr, *formComment = nullptr, *formType = nullptr;
+    uint8_t formTypeIds[HZ_POI_COUNT] = {0, 1, 2, 3, 4};
     lv_obj_t *formVis = nullptr, *formDest = nullptr;
 };
 void clampView(GmMapUi *) {}
 bool renderView(GmMapUi *) { return true; }
 uint32_t nowMs() { return 1234; }
-struct GermesView {
+struct HorizonView {
     GmMapStore map;
     uint32_t node = 99, seq = 0;
     int broadcasts = 0, direct = 0, deletes = 0;
@@ -70,11 +79,11 @@ struct GermesView {
     bool mapSendDelete(const char *, uint8_t) { ++deletes; return true; }
     bool mapSendDeleteDm(const char *, uint32_t) { ++deletes; return true; }
 };
-class GermesUI {
+class HorizonUI {
 public:
     enum class Screen { CHAT, MAP, LOCK };
     Screen current = Screen::CHAT;
-    GermesView *view;
+    HorizonView *view;
     GmMapUi storage, *mapUi = &storage;
     char pendingMapId[28] = "", toastMapId[28] = "";
     bool pendingMapDirect = false, toastMapDirect = false, toastHasTarget = false;
@@ -82,7 +91,7 @@ public:
     uint32_t mapPickPeer = 0;
     int shows = 0;
     std::string message;
-    explicit GermesUI(GermesView *v) : view(v) {}
+    explicit HorizonUI(HorizonView *v) : view(v) {}
     void toast(const char *fmt, ...) { message = fmt; toastHasTarget = false; toastMapId[0] = 0; }
     bool mapSelectTab(uint8_t id) {
         if (!view->map.hasTab(id)) { toast("Вкладка карты недоступна"); return false; }
@@ -101,14 +110,14 @@ public:
 MAIN = r'''
 int main() {
     PortduinoFS.seed("/gmmap/tabs.csv", "0|Ground\n3|Floor\n");
-    GermesView view; view.map.loadAll();
-    GermesUI ui(&view);
+    HorizonView view; view.map.loadAll();
+    HorizonUI ui(&view);
     GmPoi net; strcpy(net.id, "42-7"); net.name = "Roof"; net.sender = "Other";
     net.tab = 3; net.x = 500; net.y = 600; net.shared = true;
     view.map.upsertNet(net);
     // Incoming DM link must wait for the personal copy even if broadcast exists.
     ui.mapOpenPoint("42-7", true);
-    assert(ui.current == GermesUI::Screen::MAP && ui.pendingMapDirect);
+    assert(ui.current == HorizonUI::Screen::MAP && ui.pendingMapDirect);
     assert(!strcmp(ui.pendingMapId, "42-7") && ui.message == "Точка ещё принимается");
     ui.onMapPoint("42-7", "Public");
     assert(!strcmp(ui.pendingMapId, "42-7") && ui.toastHasTarget);
@@ -127,13 +136,13 @@ int main() {
     view.map.removeEverywhere("99-1");
     ui.mapOpenPoint("42-7", true);
     assert(ui.message == "Точка удалена");
-    ui.current = GermesUI::Screen::LOCK;
+    ui.current = HorizonUI::Screen::LOCK;
     before = ui.shows;
     ui.mapOpenPoint("42-8"); ui.onMapPoint("42-8", "Hidden");
-    assert(ui.shows == before && ui.current == GermesUI::Screen::LOCK);
+    assert(ui.shows == before && ui.current == HorizonUI::Screen::LOCK);
 
     // Save a private point on tab 3, and share a separate point in a DM.
-    ui.current = GermesUI::Screen::MAP;
+    ui.current = HorizonUI::Screen::MAP;
     lv_obj_t name, comment, typ, vis, dest;
     name.text = "Local"; comment.text = "note";
     vis.choice = 1; typ.choice = 2;
@@ -142,14 +151,22 @@ int main() {
     ui.storage.tab = 3; ui.storage.formX = 120; ui.storage.formY = 220;
     // 99-1 was deleted, so advance the fake allocator to avoid reusing it.
     view.seq = 1;
+    lv_obj_t kind; kind.choice = 1;
+    ui.storage.kind = &kind;
     ui.mapSaveForm();
+    assert(view.seq == 1 && !view.map.find("99-2"));
+    const char *vertices = "200,220;200,350";
+    assert(ui.storage.shape.parse(vertices, vertices+strlen(vertices),120,220));
+    ui.mapSaveForm();
+    kind.choice = 0;
     const GmPoi *local = view.map.find("99-2");
-    assert(local && local->tab == 3 && !local->shared && local->type == 2);
+    assert(local && local->area.count == 3 && local->tab == 3 && !local->shared && local->type == 2);
     assert(view.broadcasts == 0 && view.direct == 0);
     name.text = "Shared"; vis.choice = 2; ui.mapPickPeer = 55;
+    ui.storage.formTypeIds[2] = 4; // Two inactive codes before the selected option.
     ui.mapSaveForm();
     const GmPoi *shared = view.map.find("99-3");
-    assert(shared && shared->tab == 3 && shared->shared && shared->dmPeer == 55 && shared->ch == 2);
+    assert(shared && shared->type == 4 && shared->tab == 3 && shared->shared && shared->dmPeer == 55 && shared->ch == 2);
     assert(view.direct == 1 && view.broadcasts == 0 && view.last.tab == 3);
     // Imported copies cannot be made public, even if the widget is manipulated.
     GmPoi imported = net; strcpy(imported.id, "99-4"); strcpy(imported.sourceId, "42-9");
@@ -161,10 +178,10 @@ int main() {
     assert(!imported.shared && imported.tab == 3 && imported.sender == "Original");
     assert(view.broadcasts == 0 && view.direct == 1);
     // Low ranks cannot broadcast on a group channel equal to the general one.
-    ui.storage.formEditId[0] = 0; GermesConfig::instance().rank = 0;
-    GermesConfig::instance().groupCh = GermesConfig::instance().generalCh;
+    ui.storage.formEditId[0] = 0; HorizonConfig::instance().permissions = 0; ui.storage.formDestFirst = 1;
+    HorizonConfig::instance().groupCh = HorizonConfig::instance().generalCh;
     before = ui.shows; ui.mapSaveForm();
-    assert(ui.shows == before && view.broadcasts == 0 && ui.message == "Для твоего ранга общий канал недоступен");
+    assert(ui.shows == before && view.broadcasts == 0 && ui.message == "Нет права создавать общие точки");
 }
 '''
 
@@ -174,8 +191,8 @@ class NavigationRuntime(unittest.TestCase):
         cxx = shutil.which("g++")
         if not cxx:
             self.skipTest("g++ not installed")
-        methods = [function(n) for n in ("mapFormDestination", "GermesUI::onMapPoint",
-                                          "GermesUI::mapOpenPoint", "GermesUI::mapSaveForm")]
+        methods = [function(n) for n in ("mapFormDestination", "HorizonUI::onMapPoint",
+                                          "HorizonUI::mapOpenPoint", "HorizonUI::mapSaveForm")]
         with tempfile.TemporaryDirectory(prefix="gm-map-nav-") as directory:
             tmp = Path(directory)
             (tmp / "PortduinoFS.h").write_text(FS_STUB, encoding="utf-8")
@@ -184,7 +201,7 @@ class NavigationRuntime(unittest.TestCase):
             (tmp / "main.cpp").write_text(PRELUDE + "\n".join(methods) + MAIN, encoding="utf-8")
             binary = tmp / "test"
             cmd = [cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DARCH_PORTDUINO", "-I", str(tmp),
-                   "-I", str(ROOT / "src"), str(ROOT / "src/germes/GermesMap.cpp"), str(tmp / "main.cpp"), "-o", str(binary)]
+                   "-I", str(ROOT / "src"), str(ROOT / "src/horizon/HorizonMap.cpp"), str(tmp / "main.cpp"), "-o", str(binary)]
             built = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             result = subprocess.run([str(binary)], capture_output=True, text=True)

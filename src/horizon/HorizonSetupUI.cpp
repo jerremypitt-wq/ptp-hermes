@@ -2759,41 +2759,24 @@ void HorizonUI::buildSetPin(void)
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
 
-    sectionLabel(body, "Старый PIN");
-    pinOld = lv_textarea_create(body);
-    HorizonTheme::styleField(pinOld);
-    lv_textarea_set_one_line(pinOld, true);
-    lv_textarea_set_password_mode(pinOld, true);
-    lv_textarea_set_max_length(pinOld, 8);
-    lv_textarea_set_accepted_chars(pinOld, "0123456789");
-    lv_obj_set_width(pinOld, lv_pct(100));
-    lv_obj_set_height(pinOld, 40);
-    lv_obj_add_event_cb(pinOld, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
-    lv_obj_add_event_cb(pinOld, cbInputFocus, LV_EVENT_DEFOCUSED, this);
-
-    sectionLabel(body, "Новый PIN (4 цифры)");
-    pinNew1 = lv_textarea_create(body);
-    HorizonTheme::styleField(pinNew1);
-    lv_textarea_set_one_line(pinNew1, true);
-    lv_textarea_set_password_mode(pinNew1, true);
-    lv_textarea_set_max_length(pinNew1, 4);
-    lv_textarea_set_accepted_chars(pinNew1, "0123456789");
-    lv_obj_set_width(pinNew1, lv_pct(100));
-    lv_obj_set_height(pinNew1, 40);
-    lv_obj_add_event_cb(pinNew1, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
-    lv_obj_add_event_cb(pinNew1, cbInputFocus, LV_EVENT_DEFOCUSED, this);
-
-    sectionLabel(body, "Новый PIN ещё раз");
-    pinNew2 = lv_textarea_create(body);
-    HorizonTheme::styleField(pinNew2);
-    lv_textarea_set_one_line(pinNew2, true);
-    lv_textarea_set_password_mode(pinNew2, true);
-    lv_textarea_set_max_length(pinNew2, 4);
-    lv_textarea_set_accepted_chars(pinNew2, "0123456789");
-    lv_obj_set_width(pinNew2, lv_pct(100));
-    lv_obj_set_height(pinNew2, 40);
-    lv_obj_add_event_cb(pinNew2, cbInputFocus, LV_EVENT_SHORT_CLICKED, this);
-    lv_obj_add_event_cb(pinNew2, cbInputFocus, LV_EVENT_DEFOCUSED, this);
+    auto pinField = [&](const char *label, uint8_t limit) {
+        sectionLabel(body, label);
+        auto *field = lv_textarea_create(body);
+        HorizonTheme::styleField(field);
+        lv_textarea_set_one_line(field, true);
+        lv_textarea_set_password_mode(field, true);
+        lv_textarea_set_password_show_time(field, 0);
+        lv_textarea_set_max_length(field, limit);
+        lv_textarea_set_accepted_chars(field, "0123456789");
+        lv_textarea_set_cursor_click_pos(field, false);
+        lv_obj_remove_flag(field, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+        lv_obj_set_size(field, lv_pct(100), 40);
+        lv_obj_add_event_cb(field, cbMasterPinField, LV_EVENT_SHORT_CLICKED, this);
+        return field;
+    };
+    pinOld = pinField("Старый PIN", 8);
+    pinNew1 = pinField("Новый PIN (4 цифры)", 4);
+    pinNew2 = pinField("Новый PIN ещё раз", 4);
 
     // Мастер-PIN не запирает ничего сам по себе: он открывает Мастер,
     // досье и сбросы. Отдельный запор экрана - в разделе «Запор экрана».
@@ -2819,6 +2802,25 @@ void HorizonUI::buildSetPin(void)
     lv_label_set_text(al, "Сменить PIN");
     lv_obj_center(al);
     lv_obj_add_event_cb(apply, cbSetApplyPin, LV_EVENT_CLICKED, this);
+}
+
+void HorizonUI::cbMasterPinField(lv_event_t *e)
+{
+    auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(e));
+    auto *field = static_cast<lv_obj_t *>(lv_event_get_current_target(e));
+    if (!field || (field != self->pinOld && field != self->pinNew1 && field != self->pinNew2))
+        return;
+    // Only an accepted entry replaces the masked field. Cancel keeps the previous value.
+    auto fill = [field](const std::string &value) {
+        if (lv_obj_is_valid(field))
+            lv_textarea_set_text(field, value.c_str());
+    };
+    if (field == self->pinOld) {
+        // Master only, including existing 5–8 digit codes and the failed-attempt cooldown.
+        self->askPin("Старый PIN", nullptr, false, fill);
+    } else {
+        self->askPinEntry(field == self->pinNew1 ? "Новый PIN (4 цифры)" : "Повторите PIN", fill);
+    }
 }
 
 void HorizonUI::cbSetApplyPin(lv_event_t *e)

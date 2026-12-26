@@ -510,6 +510,7 @@ class HorizonUI
     static void cbSetApplyChannelDetail(lv_event_t *e);
     static void cbSetApplyDevice(lv_event_t *e);
     static void cbSetApplyDisplay(lv_event_t *e);
+    static void cbMasterPinField(lv_event_t *e);
     static void cbSetApplyPin(lv_event_t *e);
     static void cbLockToggle(lv_event_t *e);
     static void cbLockTimeout(lv_event_t *e);

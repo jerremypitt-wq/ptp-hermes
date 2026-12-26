@@ -21,6 +21,10 @@ def function(source, name):
 class SettingsTransactions(unittest.TestCase):
     def test_actual_callbacks_failure_then_retry(self):
         setup = (ROOT / 'src/horizon/HorizonSetupUI.cpp').read_text()
+        pin_screen = function(setup, "HorizonUI::buildSetPin")
+        self.assertNotIn("cbInputFocus", pin_screen)
+        self.assertIn("cbMasterPinField, LV_EVENT_SHORT_CLICKED", pin_screen)
+        self.assertEqual(pin_screen.count("= pinField("), 3)
         source = r'''
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonSecurity.h"
@@ -78,6 +82,7 @@ static Object *lv_event_get_current_target(lv_event_t *e){return e->target;}
 static void lv_dropdown_set_selected(Object *o,int value){o->value=value;}
 static int lv_dropdown_get_selected(Object *o){return o->value;}
 static int lv_slider_get_value(Object *o){return o->value;}
+static void lv_textarea_set_text(Object *o,const char *text){o->text=text;}
 static const char *lv_textarea_get_text(Object *o){return o->text.c_str();}
 constexpr int LV_STATE_CHECKED=1, LV_OBJ_FLAG_HIDDEN=2;
 static bool lv_obj_is_valid(Object *o){return o!=nullptr;}
@@ -136,8 +141,13 @@ struct HorizonUI {
     uint32_t pinBlockedUntil=0,pinFailures=0;
     size_t pinMaxLength=8;
     void closeModal();void pinPress(const char *);void pinMaskRefresh(){}
-    void askPin(const char *label,std::function<void()> cb,bool allow=false){
-        closeModal();prompt=label;pinOk=cb;pinAllowUser=allow;
+    Object *pinOld=nullptr,*pinNew1=nullptr,*pinNew2=nullptr;
+    static void cbMasterPinField(lv_event_t *);
+    static void cbSetApplyPin(lv_event_t *);
+    void askPin(const char *label,std::function<void()> cb,bool allow=false,
+                std::function<void(const std::string &)> verified=nullptr){
+        pinMaxLength=8;
+        closeModal();prompt=label;pinOk=cb;pinAllowUser=allow;pinVerified=verified;
     }
     void askPinEntry(const char *,std::function<void(std::string)>);
     void setUserPin(std::function<void()>);
@@ -151,11 +161,11 @@ struct HorizonUI {
 '''
         names = ('cbResetBatteryRuntime', 'saveDossier', 'askLanguage', 'cbSetApplyBattery',
                  'cbSetApplyDisplay', 'cbSetApplyChannelDetail', 'cbLockToggle', 'cbLockTimeout',
-                 'setUserPin', 'cbLockClearPin')
+                 'setUserPin', 'cbLockClearPin', 'cbMasterPinField', 'cbSetApplyPin')
         source += '\n'.join(function(setup, 'HorizonUI::' + n) for n in names)
         config = (ROOT / 'src/horizon/HorizonConfig.cpp').read_text()
         ui = (ROOT / 'src/horizon/HorizonUI.cpp').read_text()
-        for name in ('checkPin', 'checkUnlockPin', 'setUserPin'):
+        for name in ('checkPin', 'checkUnlockPin', 'setUserPin', 'setPin'):
             source += function(config, 'HorizonConfig::' + name)
         for name in ('pinPress', 'askPinEntry', 'closeModal', 'cbConfirmCancel'):
             source += function(ui, 'HorizonUI::' + name)
@@ -163,6 +173,34 @@ struct HorizonUI {
 int main(){
     View view;HorizonUI ui(&view);auto &cfg=HorizonConfig::instance();
     Object target;lv_event_t event{&ui,&target};
+    {
+        HorizonUI pin(&view);Object old,first,second;
+        pin.pinOld=&old;pin.pinNew1=&first;pin.pinNew2=&second;
+        lv_event_t tap{&pin,&old};
+        strcpy(cfg.masterPin,"12345678");strcpy(cfg.userPin,"6789");
+        HorizonUI::cbMasterPinField(&tap);
+        assert(!pin.pinAllowUser && !pin.pinSubmitMode && pin.pinVerified);
+        pin.enter("6789");assert(old.text.empty() && pin.pinFailures==1);
+        pin.enter("12345678");assert(old.text=="12345678" && !pin.pinFailures);
+        tap.target=&first;HorizonUI::cbMasterPinField(&tap);
+        assert(pin.pinSubmitMode && pin.pinMaxLength==4);
+        pin.pinPress("a");pin.pinPress("0");pin.pinPress("0");pin.pinPress("4");pin.pinPress("OK");
+        assert(first.text.empty() && pin.pinSubmitMode);
+        pin.pinPress("2");pin.pinPress("9");pin.pinPress("OK");
+        assert(first.text=="0042");
+        tap.target=&second;HorizonUI::cbMasterPinField(&tap);
+        pin.enter("9999");HorizonUI::cbSetApplyPin(&tap);
+        assert(cfg.checkPin("12345678") && !pin.screens);
+        HorizonUI::cbMasterPinField(&tap);
+        pin.pinPress("7");HorizonUI::cbConfirmCancel(&tap);
+        assert(second.text=="9999" && !pin.pinSubmit);
+        HorizonUI::cbMasterPinField(&tap);pin.enter("0042");
+        saveOk=false;HorizonUI::cbSetApplyPin(&tap);
+        assert(cfg.checkPin("12345678") && !pin.screens);
+        saveOk=true;HorizonUI::cbSetApplyPin(&tap);
+        assert(cfg.checkPin("0042") && cfg.checkUnlockPin("6789") && pin.screens==1);
+        saveOk=false;cfg.userPin[0]=0;
+    }
     {
         HorizonUI dialog(&view);lv_event_t e{&dialog,&target};
         strcpy(cfg.masterPin,"12345678");

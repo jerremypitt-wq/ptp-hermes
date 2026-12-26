@@ -163,7 +163,8 @@ struct HorizonConfig {
     uint16_t vbatScale = 1000;
     static HorizonConfig instance() { return {}; }
 };
-void gmBatteryPoll(GmBatteryState &st, uint16_t) { st.percent = 80; }
+static unsigned dividerPolls = 0;
+void gmBatteryPoll(GmBatteryState &st, uint16_t) { ++dividerPolls; st.percent = 80; }
 #ifdef HORIZON_PANEL_35
 struct HWCDC {
     inline static bool host = false;
@@ -208,6 +209,11 @@ int main() {
     view.pollBattery(0);
     missing = true;
     view.pollBattery(30000); // divider fallback cannot confirm discharge
+#if HORIZON_PANEL_RGB
+    assert(dividerPolls == 0); // no ADC reads on active RGB data pins
+#else
+    assert(dividerPolls == 1);
+#endif
     missing = false;
     --soc;
     view.pollBattery(60000);

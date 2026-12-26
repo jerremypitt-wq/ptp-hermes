@@ -155,8 +155,14 @@ using portMUX_TYPE=int;
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(p) ((void)(p))
 #define portEXIT_CRITICAL(p) ((void)(p))
-struct Print {virtual size_t write(uint8_t)=0;};
-struct {void write(uint8_t) {}} Serial;
+struct Print {virtual size_t write(uint8_t)=0;virtual size_t write(const uint8_t*,size_t)=0;};
+struct {
+ unsigned calls=0; std::string sent;
+ void write(const uint8_t *data,size_t n) {
+    assert(n && n<=32); ++calls;
+    sent.append(reinterpret_cast<const char *>(data),n);
+ }
+} Serial;
 struct {
  std::string sent;
  int availableForWrite() const {return 128;}
@@ -208,6 +214,12 @@ int main(){
  uint32_t lost=0,cut=0;
  uartLog.losses(lost,cut);
  assert(lost==2 && cut==1 && serviceUsb.sent==expected);
+ std::string batch=std::string(31,'x')+"\r\nsecond\n";
+ Serial.calls=0; Serial.sent.clear();
+ assert(uartLog.write(reinterpret_cast<const uint8_t*>(batch.data()),batch.size())==batch.size());
+ assert(Serial.sent==batch && Serial.calls==2);
+ sendNextLogLine();sendNextLogLine();
+ assert(serviceUsb.sent==expected+"HZSC/1 LOG "+std::string(31,'x')+"\nHZSC/1 LOG second\n");
 }
 ''')
 

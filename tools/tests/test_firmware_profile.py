@@ -29,6 +29,9 @@ class FirmwareProfile(unittest.TestCase):
             effective = cfg['env:elecrow-adv-'+panel+'-horizon']['build_flags']
             self.assertIn('${horizon_functional_profile.build_flags}', effective)
             self.assertEqual('MESHTASTIC_EXCLUDE_I2C=1' in effective, panel != '35')
+            if panel == '35':
+                for sensor in ('ACCELEROMETER', 'MAGNETOMETER'):
+                    self.assertIn('MESHTASTIC_EXCLUDE_'+sensor+'=1', effective)
         view = (ROOT/'src/horizon/HorizonView.cpp').read_text()
         self.assertIn('store.loadMessages()', view)
         self.assertIn('HorizonSound::instance().init()', view)

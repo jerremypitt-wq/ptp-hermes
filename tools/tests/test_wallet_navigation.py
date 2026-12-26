@@ -98,10 +98,13 @@ int main() {
     sleeping=false; ui.current=Screen::LOCK; ui.pollWalletDiscovery(201000);
     ui.returnHome(); assert(ui.current==Screen::LOCK && v.queries==3);
     ui.current=Screen::MENU; ui.pollWalletDiscovery(201100); ui.pollWalletDiscovery(201200);
-    assert(v.queries==4);
+    assert(v.queries==3); // waking to the menu must not query the entire mesh
+    ui.current=Screen::WALLET_SEND;
+    sleeping=true; ui.pollWalletDiscovery(202000); sleeping=false; ui.pollWalletDiscovery(202500);
+    assert(v.queries==3 && !ui.walletPeers.empty());
     HorizonConfig::instance().walletEnabled=false;
     sleeping=true; ui.pollWalletDiscovery(203000); sleeping=false; ui.pollWalletDiscovery(204000);
-    assert(v.queries==4);
+    assert(v.queries==3);
     ui.current=Screen::TOOL_ROUTE; ui.modal=true;
     ui.returnHome(); assert(!v.traces && ui.current==Screen::TOOL_ROUTE);
     ui.modal=false; ui.displayDirty=true; HorizonConfig::instance().writable=false;

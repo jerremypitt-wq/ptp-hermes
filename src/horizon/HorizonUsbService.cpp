@@ -53,6 +53,7 @@ HWCDC serviceUsb;
 char commandLine[512];
 bool discardCommand = false;
 size_t commandLength = 0;
+uint8_t fastPolls = 0; // owned by the TFT task
 constexpr unsigned profileRestartDelayMs = 3000;
 bool profileRestartPending = false;
 uint32_t profileRestartAt = 0;
@@ -74,25 +75,24 @@ public:
 
     size_t write(uint8_t byte) override
     {
-        Serial.write(byte);
-        portENTER_CRITICAL(&mutex_);
-        if (byte == '\n') {
-            if (used_) {
-                partial_[used_] = '\0';
-                memcpy(lines_[next_], partial_, used_ + 1);
-                next_ = (next_ + 1) % lineCount;
-                if (count_ < lineCount) ++count_;
-                else ++lost_;
-                if (truncated_) ++cut_;
-                truncated_ = false;
-                used_ = 0;
-            }
-        } else if (byte >= 32 || byte == 27) {
-            if (used_ + 1 < lineSize) partial_[used_++] = static_cast<char>(byte);
-            else truncated_ = true;
+        return write(&byte, 1);
+    }
+
+    size_t write(const uint8_t *data, size_t size) override
+    {
+        // Native USB can block. Never write it while holding the UART log lock.
+        // Bound each critical section even for long diagnostic dumps.
+        size_t offset = 0;
+        while (offset < size) {
+            const size_t count = size - offset < 32 ? size - offset : 32;
+            Serial.write(data + offset, count);
+            portENTER_CRITICAL(&mutex_);
+            for (size_t i = 0; i < count; ++i)
+                append(data[offset + i]);
+            portEXIT_CRITICAL(&mutex_);
+            offset += count;
         }
-        portEXIT_CRITICAL(&mutex_);
-        return 1;
+        return size;
     }
 
     void losses(uint32_t &lost, uint32_t &cut) {
@@ -115,6 +115,25 @@ public:
     }
 
 private:
+    void append(uint8_t byte)
+    {
+        if (byte == '\n') {
+            if (used_) {
+                partial_[used_] = '\0';
+                memcpy(lines_[next_], partial_, used_ + 1);
+                next_ = (next_ + 1) % lineCount;
+                if (count_ < lineCount) ++count_;
+                else ++lost_;
+                if (truncated_) ++cut_;
+                truncated_ = false;
+                used_ = 0;
+            }
+        } else if (byte >= 32 || byte == 27) {
+            if (used_ + 1 < lineSize) partial_[used_++] = static_cast<char>(byte);
+            else truncated_ = true;
+        }
+    }
+
     static constexpr size_t lineCount = 16;
     portMUX_TYPE mutex_ = portMUX_INITIALIZER_UNLOCKED;
     char partial_[lineSize]{};
@@ -574,8 +593,9 @@ void applyDeviceSettings(const char *arguments)
 #ifdef HORIZON_PACKET_LINK
 void pollDeviceChannels()
 {
+    if (pendingDeviceSettings.empty()) return;
     const auto now = millis();
-    if (pendingDeviceSettings.empty() || static_cast<int32_t>(now - radioCheckAt) < 0) return;
+    if (static_cast<int32_t>(now - radioCheckAt) < 0) return;
     radioCheckAt = now + 150;
     meshtastic_ChannelFile saved{};
     bool confirmed = nodeDB && nodeDB->loadProto(channelFileName, meshtastic_ChannelFile_size, sizeof(saved),
@@ -821,8 +841,14 @@ uint32_t profileRestartSeconds()
     return remaining > 0 ? (remaining + 999) / 1000 : 1;
 }
 
+bool recentInput()
+{
+    return fastPolls != 0;
+}
+
 void poll(void)
 {
+    if (fastPolls) --fastPolls;
 #ifdef HORIZON_PACKET_LINK
     pollDeviceChannels();
 #endif
@@ -839,6 +865,8 @@ void poll(void)
         const int value = serviceUsb.read();
         if (value < 0)
             break;
+        // Keep the 5 ms cadence between requests during a USB transfer.
+        fastPolls = 50;
         const char ch = static_cast<char>(value);
         if (ch == '\r')
             continue;
@@ -864,6 +892,7 @@ void poll(void)
 namespace HorizonUsbService {
 void begin(const char *, const char *, HorizonView *) {}
 void poll(void) {}
+bool recentInput() { return false; }
 uint32_t profileRestartSeconds() { return 0; }
 }
 #endif

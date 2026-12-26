@@ -196,7 +196,8 @@ public:
     const char *displayName(uint32_t) const { return "peer"; }
     void syncGroupContacts() { ++configsSynced; }
     void notePacketTools(const meshtastic_MeshPacket &) { ++packetsNoted; }
-    void announceDossier() { ++announcements; }
+    int walletAnnouncements = 0;
+    void announceDossier(bool includeWallet) { ++announcements; if (includeWallet) ++walletAnnouncements; }
     void handleDossierBeacon(uint32_t from, const char *, bool canReply);
     void handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *, bool canNotify)
     { ++poi; eventFrom = from; eventTo = to; eventCh = ch; notify = canNotify; }
@@ -341,6 +342,7 @@ int main()
     assert(view.store.findDossier(43)->rankId == "rank.future" &&
            view.store.findDossier(43)->groupId == "group.horizon.2");
     view.newMessage(42, view.ownNode, 1, "GM:DOSSIER2:rank.1:group.hermes.2:0:A", timestamp);
+    assert(view.announcements == 3 && view.walletAnnouncements == 2);
     assert(view.store.dossiers.size() == 2 && view.store.messages.size() == 3 &&
            sound.played.size() == 2 && sound.played.back() == HorizonSound::DIRECT);
     view.newMessage(42, all, 4, "GM:POI:x", timestamp);

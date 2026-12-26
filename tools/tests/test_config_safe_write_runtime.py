@@ -309,7 +309,7 @@ int main() {
         self.assertIn('void flushDossierBeacon(uint32_t nowMs);', view_h)
         self.assertIn('if (dossierBeaconGate.pending())', view_cpp)
         self.assertIn('dossierBeaconGate.noteAttempt(nowMs, accepted);', view_cpp)
-        announce_start = view_cpp.index('void HorizonView::announceDossier(void)')
+        announce_start = view_cpp.index('void HorizonView::announceDossier(bool includeWallet)')
         announce = view_cpp[announce_start:view_cpp.index('\n}', announce_start) + 2]
         self.assertIn('dossierBeaconGate.request();', announce)
         self.assertIn('flushDossierBeacon(millis());', announce)

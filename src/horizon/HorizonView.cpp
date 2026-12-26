@@ -261,9 +261,10 @@ void HorizonView::init(IClientBase *client)
     // RTC точнее файла настроек: у него своя батарейка и счёт идёт всё время,
     // пока плата выключена. Если часы валидны - берём их и НЕ помечаем время
     // неточным (сеть всё равно уточнит, но «~» в статусбаре уже не врёт).
-    if (HorizonRtc::instance().present() && !HorizonRtc::instance().voltageLow() &&
-        HorizonRtc::instance().getEpoch() > 1000000) {
-        setActTime(HorizonRtc::instance().getEpoch());
+    const auto &rtc = HorizonRtc::instance();
+    const uint32_t rtcEpoch = rtc.present() && !rtc.voltageLow() ? rtc.getEpoch() : 0;
+    if (rtcEpoch > 1000000) {
+        setActTime(rtcEpoch);
         timeStale = false;
         ILOG_INFO("Horizon: time from RTC %u", (unsigned)getActTime());
     } else {
@@ -393,9 +394,12 @@ void HorizonView::pollBattery(uint32_t nowMs)
     }
     // Never span a missed MAX17048 reading with a divider/USB estimate.
     batStats.observe(-1, -1, false, 0, nowMs, false);
+#if !HORIZON_PANEL_RGB
+    // GPIO17/18 are LCD D12/D13 on RGB panels, never ADC inputs.
     gmBatteryPoll(vbat, HorizonConfig::instance().vbatScale);
     if (vbat.percent >= 0)
         battery = vbat.percent; // делитель главнее телеметрии радио
+#endif
 }
 
 int HorizonView::batteryMv(void) const
@@ -838,17 +842,27 @@ void HorizonView::updateLoRaConfig(const meshtastic_Config_LoRaConfig &cfg)
     gotLoRa = true;
 }
 
-void HorizonView::persistTime(void)
+void HorizonView::persistTime(bool periodic)
 {
-    uint32_t now = getActTime();
+    const uint32_t now = getActTime();
     if (now <= 1000000)
         return;
-    if (!HorizonConfig::instance().saveTime(now, millis()))
+    const uint32_t ms = millis();
+    auto &rtc = HorizonRtc::instance();
+    // The running RTC is the primary clock across resets. Only stretch the
+    // fallback file interval while a fresh, valid read agrees with the UI.
+    const uint32_t chip = periodic && !timeStale ? rtc.getEpoch() : 0;
+    const bool inSync = chip && (chip > now ? chip - now : now - chip) <= 1;
+    if (inSync && clockBackupValid && ms - lastClockBackupMs < 300000u)
+        return;
+
+    clockBackupValid = HorizonConfig::instance().saveTime(now, ms);
+    if (clockBackupValid)
+        lastClockBackupMs = ms;
+    else
         ILOG_ERROR("Horizon: time not persisted");
-    // RTC пишем реже (внутри своего класса - раз в 15 с): у BM8563 ресурс
-    // записей ограничен, а точность до минут полевому планшету достаточна.
-    if (!timeStale)
-        HorizonRtc::instance().setEpoch(now);
+    if (!timeStale && !inSync && rtc.present())
+        rtc.setEpoch(now);
 }
 
 void HorizonView::setManualTime(uint32_t epoch)
@@ -1123,7 +1137,7 @@ void HorizonView::sendChannelMessage(uint8_t ch, const char *text)
 
 void HorizonView::flushDossierBeacon(uint32_t nowMs)
 {
-    if (HzWallet::queuePressure().defer(nowMs) || !dossierBeaconGate.due(nowMs, kBeaconMinIntervalMs))
+    if (!dossierBeaconGate.due(nowMs, kBeaconMinIntervalMs) || HzWallet::queuePressure().defer(nowMs))
         return;
     if (!radioConnected() || !radioTx)
         return; // сохранить pending до появления рабочего PacketAPI/радио
@@ -1147,7 +1161,7 @@ void HorizonView::flushDossierBeacon(uint32_t nowMs)
         ILOG_WARN("Horizon: dossier beacon rejected; retry after rate limit");
 }
 
-void HorizonView::announceDossier(void)
+void HorizonView::announceDossier(bool includeWallet)
 {
     if (ownNode == 0)
         return; // my_info ещё не приходил - радио молчит, слать некуда
@@ -1155,7 +1169,8 @@ void HorizonView::announceDossier(void)
     // Первая попытка в этой загрузке не блокируется тем же ограничителем,
     // который предназначен только для повторных/частых объявлений.
     flushDossierBeacon(millis());
-    announceWalletPresence();
+    if (includeWallet)
+        announceWalletPresence();
 }
 
 void HorizonView::broadcastTimeSync(void)
@@ -1359,8 +1374,8 @@ void HorizonView::announceWalletPresence(bool discover)
 
 void HorizonView::flushWalletPresence(uint32_t nowMs)
 {
-    if (HzWallet::queuePressure().defer(nowMs) || !ownNode || !radioTx || !radioConnected() ||
-        !walletPresenceGate.due(nowMs, kBeaconMinIntervalMs))
+    if (!walletPresenceGate.due(nowMs, kBeaconMinIntervalMs) ||
+        !ownNode || !radioTx || !radioConnected() || HzWallet::queuePressure().defer(nowMs))
         return;
     const auto &cfg = HorizonConfig::instance();
     auto &wallet = HzWallet::runtime();
@@ -1376,6 +1391,9 @@ void HorizonView::flushWalletPresence(uint32_t nowMs)
     const bool accepted = radioTx->broadcastPrivatePayload(cfg.generalCh, hopLimit, bytes, sizeof(bytes));
     walletPresenceGate.noteAttempt(nowMs, accepted);
     if (accepted) {
+        // A presence broadcast already answers any discovery received
+        // before it. A rejected packet must leave the delayed reply intact.
+        walletDiscoveryReplyAt = 0;
         advertisedWallet = ready;
         if (walletDiscoveryRequested) lastWalletDiscoveryMs = nowMs ? nowMs : 1;
         walletDiscoveryRequested = false;
@@ -1538,8 +1556,8 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
             }
         }
     }
-    if (!HorizonConfig::instance().walletEnabled || !radioTx || !ownNode || !radioConnected() ||
-        (lastWalletRetryMs && nowMs - lastWalletRetryMs < 5000)) return;
+    if ((lastWalletRetryMs && nowMs - lastWalletRetryMs < 5000) ||
+        !radioTx || !ownNode || !radioConnected() || !HorizonConfig::instance().walletEnabled) return;
     lastWalletRetryMs = nowMs;
     if (HzWallet::runtime().openRadio(ownNode) != HzWallet::BootResult::Ready) return;
     HzWallet::WirePacket packet{};
@@ -1606,8 +1624,10 @@ void HorizonView::handleDossierBeacon(uint32_t from, const char *msg, bool canRe
     const bool iHaveTime = mine > 1000000 && !timeStale;
     const bool peerNeedsTime = beacon.epoch <= 1000000 ||
                                (iHaveTime && beacon.epoch < mine && (mine - beacon.epoch) > 300);
+    // A known peer correcting its clock only needs the timestamp in the
+    // dossier. The independent 15-minute wallet beacon stays on schedule.
     if (!known || (iHaveTime && peerNeedsTime))
-        announceDossier();
+        announceDossier(!known);
 }
 
 // ---------------- карта: точки ----------------

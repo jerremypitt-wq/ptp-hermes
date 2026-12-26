@@ -1840,23 +1840,21 @@ void HorizonUI::pollWalletDiscovery(uint32_t now)
     if (!view || current == Screen::LOCK || current == Screen::BOOT) return;
     const bool woke = walletWasAsleep;
     walletWasAsleep = false;
-    if (!HorizonConfig::instance().walletEnabled) return;
+    if (current != Screen::WALLET_SEND || !HorizonConfig::instance().walletEnabled) return;
     if (woke) {
         walletSearchTries = 0;
         walletSearchAt = now;
         if (walletRecipient && lv_dropdown_is_open(walletRecipient))
             lv_dropdown_close(walletRecipient);
     }
-    const bool form = current == Screen::WALLET_SEND;
-    if (form) updateWalletRecipients();
-    if (!form && !woke) return;
-    if (form && !walletPeers.empty() && !woke) {
+    updateWalletRecipients();
+    if (!walletPeers.empty()) {
         walletSearchTries = 0;
         walletSearchAt = now;
         return;
     }
-    // One wake hint and at most two further attempts while the form is
-    // empty. The view also enforces channel pressure and a shared cooldown.
+    // Only an empty transfer form needs discovery after a wake.
+    // Opening the form still requests fresh peers even with cached entries.
     if (walletSearchTries < 3 && static_cast<int32_t>(now - walletSearchAt) >= 0) {
         view->announceWalletPresence(true);
         ++walletSearchTries;
@@ -1924,37 +1922,29 @@ void HorizonUI::tick(void)
     // Запор по простою. Считаем не «время с открытия экрана», а реальную
     // неактивность ввода, и не запираем, пока палец на стекле: иначе запор
     // срабатывает ровно в момент отпускания и съедает нажатие.
-    {
-        bool pressed = fingerDown();
-        if (pressed)
-            lastTouchMs = now;
-        uint32_t displayInact = lv_display_get_inactive_time(lv_display_get_default());
-        uint32_t inact = displayInact;
-        uint32_t sinceHeld = now - lastTouchMs;
-        if (sinceHeld < inact)
-            inact = sinceHeld;
-        const HorizonConfig &lcfg = HorizonConfig::instance();
-        if (current != Screen::LOCK && HorizonSecurity::shouldLock(lcfg.lockEnabled, lcfg.lockTimeoutSec, inact, pressed)) {
-            showLock();
-            return;
+    const auto &idleConfig = HorizonConfig::instance();
+    const bool checkLock = current != Screen::LOCK && idleConfig.lockEnabled && idleConfig.lockTimeoutSec;
+    const bool asleep = horizonPanelAsleep();
+    const bool checkSleep = !asleep && idleConfig.timeoutSec;
+    if (checkLock || checkSleep) {
+        const uint32_t inactive = lv_display_get_inactive_time(lv_display_get_default());
+        if (checkLock) {
+            const bool pressed = fingerDown();
+            if (pressed)
+                lastTouchMs = now;
+            const uint32_t sinceHeld = now - lastTouchMs;
+            if (HorizonSecurity::shouldLock(idleConfig.lockEnabled, idleConfig.lockTimeoutSec,
+                                            sinceHeld < inactive ? sinceHeld : inactive, pressed)) {
+                showLock();
+                return;
+            }
         }
+        if (checkSleep && inactive >= uint32_t(idleConfig.timeoutSec) * 1000u)
+            showSleepGuard();
     }
-
-    // Охранник сна: гасим подсветку по простою. Касания во сне отсекает
-    // драйвер панели (до LVGL), а не прозрачный слой: слой появлялся на
-    // кадр позже нажатия и пропускал его в меню.
-    {
-        uint16_t t = HorizonConfig::instance().timeoutSec;
-        if (t > 0) {
-            uint32_t inact = lv_display_get_inactive_time(lv_display_get_default());
-            if (inact >= (uint32_t)t * 1000)
-                showSleepGuard();
-            // Если панель уже погашена, случайная активность LVGL не будит
-            // её: включение делает только драйвер после корректного тапа.
-        } else if (horizonPanelAsleep()) {
-            hideSleepGuard();
-        }
-    }
+    // Only a validated touch or disabling the timeout may wake the panel.
+    if (asleep && !idleConfig.timeoutSec)
+        hideSleepGuard();
 
     // Keep ACK persistence, tool deadlines and clock saves independent of
     // drawing. Leave dirty flags pending until the first visible tick.
@@ -1964,7 +1954,7 @@ void HorizonUI::tick(void)
         view->pollTools(now);
         if (now - lastTimeSaveMs >= 15000) {
             lastTimeSaveMs = now;
-            view->persistTime(); // часы переживут перезагрузку (давность не хуже 15 с)
+            view->persistTime(true); // проверка RTC и резервное сохранение при необходимости
         }
     }
     if (horizonPanelAsleep()) {

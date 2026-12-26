@@ -17,9 +17,9 @@ constexpr uint8_t kPinAlt = 18;
 
 int gmBatteryReadPinMv(int pin)
 {
-#if defined(ARCH_PORTDUINO)
+#if defined(ARCH_PORTDUINO) || HORIZON_PANEL_RGB
     (void)pin;
-    return -1; // на Linux замера нет
+    return -1; // no divider on RGB, even for direct callers
 #else
     int v[kSamples];
     int n = 0;

@@ -207,7 +207,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     // известной метки (RTC на плате нет - это стандартный подход для ESP32).
     uint32_t getActTime(void) const;
     bool timeUncertain(void) const { return timeStale; } // время стоит со выключения, сеть ещё не уточнила
-    void persistTime(void);             // сохранить actTime в /horizon.time (если валидно)
+    void persistTime(bool periodic = false);             // сохранить actTime в /horizon.time (если валидно)
     void setManualTime(uint32_t epoch); // ручная установка времени из настроек
     // Жив ли радиомодуль: открытого UART мало (Serial-клиент считает себя
     // подключённым сразу после init), доказательство - пришедший my_info.
@@ -290,7 +290,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     // --- Действия (интерфейс -> радиомодуль) ---
     void sendChannelMessage(uint8_t ch, const char *text);
     HzTxResult sendChannelRaw(uint8_t ch, const char *text); // без локальной истории (маяки)
-    void announceDossier(void);                        // стабильный профильный маяк в общий канал
+    void announceDossier(bool includeWallet = true);                        // стабильный профильный маяк в общий канал
     // --- Карта: точки (см. docs/MAP.md) ---
     GmMapStore &getMapStore(void) { return mapStore; }
     bool mapAllocId(char *out, size_t cap); // новый ID <node>-<seq> (false = нет своего номера)
@@ -350,6 +350,8 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     bool gotLoRa = false;
     bool gotDevice = false;
 
+    uint32_t lastClockBackupMs = 0;
+    bool clockBackupValid = false;
     uint32_t actTime = 0;   // последняя известная метка (epoch, UTC)
     uint32_t actTimeMs = 0; // millis() в момент установки метки
     bool timeStale = false; // восстановлено из файла: простой при выключении неизвестен

@@ -141,12 +141,12 @@ void HorizonSound::play(Pattern p)
 
 void HorizonSound::tick(void)
 {
-    if (HorizonConfig::instance().silent) {
-        if (steps) stop();
-        return;
-    }
     if (!steps)
         return;
+    if (HorizonConfig::instance().silent) {
+        stop();
+        return;
+    }
     uint32_t now = millis();
     if ((int32_t)(now - stepUntil) < 0)
         return;

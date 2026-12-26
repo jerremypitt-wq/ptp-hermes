@@ -7,6 +7,7 @@ class HorizonView;
 namespace HorizonUsbService {
 void begin(const char *firmwareVersion, const char *panelId, HorizonView *view = nullptr);
 void poll(void);
+bool recentInput();
 uint32_t profileRestartSeconds();
 }
 #endif

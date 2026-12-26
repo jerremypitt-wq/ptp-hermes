@@ -34,6 +34,7 @@
 #ifdef HORIZON_UI
 
 #include "horizon/HorizonDisplay.h"
+#include "horizon/HorizonDisplayRefresh.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonStc.h"
 #include "horizon/HorizonBacklight.h"
@@ -322,8 +323,10 @@ uint8_t horizonPanelBrightness(void)
 // вместо настроенного значения.
 void horizonPanelBacklight(bool on)
 {
-#if defined(HORIZON_LOG_RGB_WAKE)
     const bool transition = gBacklightOn != on;
+    if (transition && gPanelReady)
+        horizonDisplayRefresh(lv_display_get_default(), on);
+#if defined(HORIZON_LOG_RGB_WAKE)
     const uint32_t started = millis();
     if (transition)
         ILOG_INFO("Horizon RGB backlight %s begin: brightness=%u heap=%lu psram=%lu",

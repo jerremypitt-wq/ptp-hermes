@@ -1,6 +1,47 @@
 #include "horizon/HorizonTouchTap.h"
 #include <cassert>
 
+#include "horizon/HorizonDisplayRefresh.h"
+
+namespace {
+unsigned flushes = 0;
+unsigned polls = 0;
+
+void testSleepingDisplay()
+{
+    auto *display = lv_display_create(64, 64);
+    alignas(64) static uint8_t pixels[64 * 64 * 4];
+    lv_display_set_buffers(display, pixels, nullptr, sizeof(pixels), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(display, [](lv_display_t *d, const lv_area_t *, uint8_t *) {
+        ++flushes;
+        lv_display_flush_ready(d);
+    });
+    auto *poll = lv_timer_create([](lv_timer_t *) { ++polls; }, 20, nullptr);
+    auto step = [] { lv_tick_inc(50); lv_timer_handler(); };
+    step();
+    assert(flushes > 0);
+    auto *label = lv_label_create(lv_display_get_screen_active(display));
+    for (unsigned cycle = 0; cycle < 3; ++cycle) {
+        lv_obj_invalidate(label); // pending frame at the sleep boundary
+        const unsigned before = flushes, ticks = polls;
+        horizonDisplayRefresh(display, false);
+        for (unsigned i = 0; i < 40; ++i) {
+            lv_label_set_text(label, i % 2 ? "A" : "B");
+            step();
+        }
+        assert(flushes == before && polls > ticks);
+        horizonDisplayRefresh(display, true);
+        assert(flushes > before && lv_display_is_invalidation_enabled(display));
+        const unsigned awake = flushes;
+        lv_obj_invalidate(label);
+        step();
+        assert(flushes > awake);
+    }
+    lv_timer_delete(poll);
+    lv_display_delete(display);
+}
+}
+
 namespace {
 HorizonTouchTap tap;
 lv_indev_data_t sample{};
@@ -45,6 +86,7 @@ void drift(lv_indev_t *indev, lv_obj_t *obj)
 int main()
 {
     lv_init();
+    testSleepingDisplay();
     lv_display_create(320, 480);
     auto *indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);

@@ -257,7 +257,7 @@ void setStatusIconColor(lv_obj_t *object, lv_color_t color)
 
 void HorizonUI::refreshStatus(void)
 {
-    if (!stTime)
+    if (!stTime || horizonPanelAsleep())
         return;
     char buf[48];
     const HorizonPalette &p = HorizonTheme::current();
@@ -1217,6 +1217,7 @@ void HorizonUI::showSleepGuard(void)
     // светить позицию.
     HorizonPanelCtrl::backlight(false);
     walletWasAsleep = horizonPanelAsleep();
+    refreshAfterSleep = walletWasAsleep;
 }
 
 void HorizonUI::hideSleepGuard(void)
@@ -1550,7 +1551,7 @@ void HorizonUI::buildMenu(void)
 
 void HorizonUI::refreshMenuBadges(void)
 {
-    if (current != Screen::MENU)
+    if (current != Screen::MENU || horizonPanelAsleep())
         return;
     HorizonConfig &cfg = HorizonConfig::instance();
     HorizonStore &st = view->getStore();
@@ -1874,33 +1875,17 @@ void HorizonUI::tick(void)
         (void)first;
     }
     if (current == Screen::PROFILE_RESTART) return;
-    if (current == Screen::DM_ARCHIVE && archiveList) pollArchive();
+    const bool waking = refreshAfterSleep && !horizonPanelAsleep();
+    if (current == Screen::DM_ARCHIVE && archiveList && !horizonPanelAsleep()) pollArchive();
     uint32_t now = nowMs();
     const uint32_t gap = now - lastTickMs;
-    if (gap < 200) return;
+    if (gap < 200 && !waking) return;
     if (gap > maxTickGap) maxTickGap = gap;
     if (gap >= 1000)
         ILOG_WARN("HZUI gap t=%u screen=%u ms=%u", (unsigned)now, (unsigned)current, (unsigned)gap);
     lastTickMs = now;
 
-    // скрыть тост
-    if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN)) {
-        if ((int32_t)(now - toastUntil) >= 0)
-            lv_obj_add_flag(toastBtn, LV_OBJ_FLAG_HIDDEN);
-    }
-
-    // Форма точки: строки назначения/контакта следуют за списками (без событий LVGL).
-    if (current == Screen::MAP_FORM)
-        mapSyncFormRows();
-    if (current == Screen::MAP)
-        mapPulseTick(now);
     pollWalletDiscovery(now);
-    if (current == Screen::WALLET && walletAvailableLabel && walletReservedLabel &&
-        HzWallet::runtime().ledger().ready() &&
-        walletDisplaySequence != HzWallet::runtime().ledger().state().sequence) {
-        updateWalletBalance();
-        updateWalletHistory();
-    }
 
     if (current == Screen::BOOT) {
         if (HorizonConfig::instance().loadFailed()) {
@@ -1971,6 +1956,40 @@ void HorizonUI::tick(void)
         }
     }
 
+    // Keep ACK persistence, tool deadlines and clock saves independent of
+    // drawing. Leave dirty flags pending until the first visible tick.
+    const bool slow = now - lastSlowMs >= 1000;
+    if (slow) {
+        lastSlowMs = now;
+        view->pollTools(now);
+        if (now - lastTimeSaveMs >= 15000) {
+            lastTimeSaveMs = now;
+            view->persistTime(); // часы переживут перезагрузку (давность не хуже 15 с)
+        }
+    }
+    if (horizonPanelAsleep()) {
+        refreshAfterSleep = true;
+        return;
+    }
+
+    // скрыть тост
+    if (toastBtn && lv_obj_is_valid(toastBtn) && !lv_obj_has_flag(toastBtn, LV_OBJ_FLAG_HIDDEN)) {
+        if ((int32_t)(now - toastUntil) >= 0)
+            lv_obj_add_flag(toastBtn, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    // Форма точки: строки назначения/контакта следуют за списками (без событий LVGL).
+    if (current == Screen::MAP_FORM)
+        mapSyncFormRows();
+    if (current == Screen::MAP)
+        mapPulseTick(now);
+    if (current == Screen::WALLET && walletAvailableLabel && walletReservedLabel &&
+        HzWallet::runtime().ledger().ready() &&
+        walletDisplaySequence != HzWallet::runtime().ledger().state().sequence) {
+        updateWalletBalance();
+        updateWalletHistory();
+    }
+
     // Ошибка сохранения важнее заполнения экранного списка. Второй тост
     // появится после первого, а не затрёт его в том же тике.
     maybeShowConfigSaveNotice();
@@ -1980,19 +1999,14 @@ void HorizonUI::tick(void)
     maybeShowDmCacheNotice();
 
     // медленные обновления раз в секунду
-    if (now - lastSlowMs >= 1000) {
-        lastSlowMs = now;
+    if (slow || refreshAfterSleep) {
+        refreshAfterSleep = false;
         refreshStatus();
         refreshMenuBadges();
         if (current == Screen::SET_BATTERY ||
             (current == Screen::SETTINGS && setTwoPane() && setSel == SetSel::BATTERY))
             refreshVbatInfo(setVbatScale ? lv_slider_get_value(setVbatScale) : HorizonConfig::instance().vbatScale);
-        view->pollTools(now);
         refreshTools();
-        if (now - lastTimeSaveMs >= 15000) {
-            lastTimeSaveMs = now;
-            view->persistTime(); // часы переживут перезагрузку (давность не хуже 15 с)
-        }
         if (current == Screen::SET_TIME && timeCur && lv_obj_is_valid(timeCur)) {
             char tb[16];
             fmtTime(view->getActTime(), tb, sizeof(tb));

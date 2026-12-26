@@ -471,6 +471,7 @@ class HorizonUI
     uint32_t maxTickGap = 0;
     uint32_t transitionStart = 0;
     bool transitionPending = false;
+    bool refreshAfterSleep = false;
     uint32_t lastSlowMs = 0;
     bool nodeCapacityNoticeShown = false;  // переполнение кэша экрана
     bool radioCapacityNoticeShown = false; // отдельный отказ приёма новых узлов радио

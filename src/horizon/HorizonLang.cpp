@@ -811,7 +811,6 @@ const Pair kTable[] = {
     {"Ответ", "Reply"},
     {"Карта: точка", "Map: point"},
     {"Эфир: диагностика", "Air: diagnostics"},
-    {"На связи (10 мин) · ★ всегда", "Heard (10 min) · ★ always"},
     {"Слышен", "Heard"},
     {"Короткое", "Short"},
     {"Запуск...", "Starting..."},

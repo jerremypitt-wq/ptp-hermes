@@ -473,8 +473,10 @@ lv_obj_t *HorizonUI::addNavHeader(lv_obj_t *parent, const char *title, const cha
     lv_obj_center(bl);
     lv_obj_add_event_cb(back, cbBack, LV_EVENT_CLICKED, this);
 
-    auto *home = addHomeButton(hdr, m.backW, m.headerH - 2 * m.gap);
-    lv_obj_align(home, LV_ALIGN_RIGHT_MID, -m.pad / 2, 0);
+    if (current != Screen::MAP) { // empty map uses the shared header
+        auto *home = addHomeButton(hdr, m.backW, m.headerH - 2 * m.gap);
+        lv_obj_align(home, LV_ALIGN_RIGHT_MID, -m.pad / 2, 0);
+    }
     const int16_t textX = m.backW + m.pad;
     const int16_t textWidth = W() - 2 * textX - 8; // styleHeader pads both sides by 4 px
     lv_obj_t *t = lv_label_create(hdr);

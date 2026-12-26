@@ -3,6 +3,7 @@
 #ifdef HORIZON_UI
 
 #include "horizon/HorizonBoard.h"
+#include "horizon/HorizonChatNav.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonStrings.h"
 #include "horizon/HorizonProfileRuntime.h"
@@ -36,8 +37,7 @@ struct GmChatMapLink {
     bool incoming;
 };
 
-// Последняя строка диалога для двухпанельной навигации. Обрезается по
-// переводу строки: в панели нужна одна строка-превью, а не весь текст.
+// Сокращаем только подпись в панели навигации. История остаётся целой.
 const char *convoLastText(const HorizonConvo &c)
 {
     if (c.messages.empty())
@@ -180,6 +180,8 @@ void HorizonUI::buildChatNav(int16_t top)
     lv_obj_set_style_radius(nav, 0, LV_PART_MAIN);
     lv_obj_set_style_border_side(nav, LV_BORDER_SIDE_RIGHT, LV_PART_MAIN); // шов панелей
 
+    const int32_t lines = lv_font_get_line_height(HorizonTheme::chatChannelFont()) +
+                          lv_font_get_line_height(HorizonTheme::fontSmall());
     // Строка навигации. user_data: канал кодируется как ch, личка - как
     // полный 32-битный peer; тип события задаётся callback, не битом node ID.
     auto entry = [&](const char *title, const char *sub, bool sel, HorizonIcon::Id ic, uint32_t key,
@@ -187,41 +189,14 @@ void HorizonUI::buildChatNav(int16_t top)
         lv_obj_t *b = lv_btn_create(nav);
         HorizonTheme::styleButton(b, sel);
         lv_obj_set_width(b, lv_pct(100));
-        lv_obj_set_height(b, m.rowH);
-        lv_obj_set_style_pad_all(b, m.gap / 2, LV_PART_MAIN);
+        lv_obj_set_height(b, std::max<int32_t>(m.rowH, lines + 4));
+        lv_obj_set_style_pad_hor(b, m.gap / 2, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(b, 0, LV_PART_MAIN);
         lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
 
         lv_obj_t *icon = HorizonTheme::icon(b, ic, m.rowH - 2 * m.gap, sel ? p.accentText : p.accent);
         lv_obj_align(icon, LV_ALIGN_LEFT_MID, 2, 0);
-
-        const int16_t tx = m.rowH + m.gap / 2;
-        lv_obj_t *t = lv_label_create(b);
-        lv_label_set_text(t, title);
-        lv_obj_set_style_text_font(t, direct ? HorizonTheme::fontSmall() : HorizonTheme::chatChannelFont(), LV_PART_MAIN);
-        lv_obj_set_width(t, m.paneSplit - tx - 3 * m.gap);
-        lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-        lv_obj_align(t, LV_ALIGN_LEFT_MID, tx, sub && *sub ? -m.rowH / 6 : 0);
-
-        if (sub && *sub) {
-            lv_obj_t *s2 = lv_label_create(b);
-            lv_label_set_text(s2, sub);
-            lv_obj_set_style_text_font(s2, HorizonTheme::fontSmall(), LV_PART_MAIN);
-            lv_obj_set_style_text_color(s2, gmColor(sel ? p.accentText : p.textDim), LV_PART_MAIN);
-            lv_obj_set_width(s2, m.paneSplit - tx - 3 * m.gap);
-            lv_label_set_long_mode(s2, LV_LABEL_LONG_DOT);
-            lv_obj_align(s2, LV_ALIGN_LEFT_MID, tx, m.rowH / 4);
-        }
-        if (unread > 0) {
-            lv_obj_t *bd = lv_label_create(b);
-            lv_label_set_text_fmt(bd, "%u", (unsigned)unread);
-            lv_obj_set_style_bg_color(bd, gmColor(p.danger), LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(bd, LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_set_style_text_color(bd, gmColor(p.dangerText), LV_PART_MAIN);
-            lv_obj_set_style_text_font(bd, HorizonTheme::fontSmall(), LV_PART_MAIN);
-            lv_obj_set_style_radius(bd, 9, LV_PART_MAIN);
-            lv_obj_set_style_pad_hor(bd, 5, LV_PART_MAIN);
-            lv_obj_align(bd, LV_ALIGN_RIGHT_MID, -2, 0);
-        }
+        horizonChatNavText(b, m.rowH + m.gap / 2, m.gap, gmTr(title), sub, direct, sel, unread);
         lv_obj_set_user_data(b, (void *)(intptr_t)key);
         lv_obj_add_event_cb(b, direct ? cbChatNavDm : cbChatNav, LV_EVENT_CLICKED, this);
     };
@@ -252,10 +227,10 @@ void HorizonUI::buildChatNav(int16_t top)
     auto dms = st.dmList();
     for (size_t i = 0; i < dms.size() && i < 5; i++) {
         const HorizonConvo *c = dms[i];
-        char nm[40];
-        formatSender(c->peer, nm, sizeof(nm));
         if (!c)
             continue;
+        char nm[40];
+        formatSender(c->peer, nm, sizeof(nm));
         entry(nm, convoLastText(*c), !chatIsChannel && chatPeer == c->peer, HorizonIcon::Chats,
               c->peer, c->unread, true);
     }
@@ -510,7 +485,7 @@ void HorizonUI::buildContacts(void)
 {
     clearScreen(Screen::CONTACTS);
     addStatusBar(scr);
-    addNavHeader(scr, profileSectionTitle("contacts", "Контакты"), mapPickMode ? "Кому отправить точку" : "На связи (10 мин) · ★ всегда");
+    addNavHeader(scr, profileSectionTitle("contacts", "Контакты"), mapPickMode ? "Кому отправить точку" : nullptr);
 
     // Четыре фильтра: в узком портрете они переносятся на вторую строку,
     // на планшете кнопки и подписи крупнее, а список остаётся двухпанельным.

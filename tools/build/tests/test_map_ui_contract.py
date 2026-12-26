@@ -28,6 +28,13 @@ VIEW_SRC = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
 
 
 class MapUiContracts(unittest.TestCase):
+    def test_map_navigation_and_contact_picker(self):
+        self.assertNotIn("addHomeButton(", UI)
+        self.assertIn("if (current != Screen::MAP)", CORE)
+        self.assertIn("m->drawing ? cbAreaTool : cbBack", UI)
+        self.assertIn("lv_obj_add_event_cb(flt, cbMapFilter,", UI)
+        self.assertIn('mapPickMode ? "Кому отправить точку" : nullptr', CHAT)
+
     def test_cover_cannot_expose_background(self):
         for map_w, map_h in ((480, 320), (624, 416), (720, 480), (800, 480), (960, 640)):
             for w, h in ((480, 298), (480, 320), (320, 458), (320, 480), (800, 450), (800, 480)):

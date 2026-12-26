@@ -1,5 +1,6 @@
 // Real production palettes, button styles, font selection and icon rasterizer.
 #include "horizon/HorizonTheme.h"
+#include "horizon/HorizonChatNav.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonProfileRuntime.h"
 #include <cassert>
@@ -14,6 +15,49 @@ bool profileInstalled = false;
 const HzDossierProfileBundle::Bundle *HorizonProfileRuntime::active()
 {
     return profileInstalled ? &profile : nullptr;
+}
+
+static void checkChatNav(lv_obj_t *screen)
+{
+    for (bool direct : {false, true}) {
+        for (unsigned unread : {0u, 5u, 123u}) {
+            const std::string longText = direct ? "ШШШШШШШШШШШШШШШШШШШШШШШШШШШШШШШШ"
+                                                : "Широкая строка без переноса и длинный остаток сообщения";
+            auto *row = lv_button_create(screen);
+            HorizonTheme::styleButton(row, direct);
+            lv_obj_set_size(row, 228, 51);
+            lv_obj_set_style_pad_hor(row, 3, LV_PART_MAIN);
+            lv_obj_set_style_pad_ver(row, 0, LV_PART_MAIN);
+            horizonChatNavText(row, 51, 6, "Длинное название канала", longText.c_str(), direct, direct, unread);
+            lv_obj_update_layout(row);
+            auto *title = lv_obj_get_child(row, -2);
+            auto *preview = lv_obj_get_child(row, -1);
+            const std::string shown = lv_label_get_text(preview);
+            const auto *font = HorizonTheme::fontSmall();
+            assert(shown.size() < longText.size() && shown.size() > 3 && shown.substr(shown.size() - 3) == "...");
+            assert(longText.compare(0, shown.size() - 3, shown, 0, shown.size() - 3) == 0);
+            assert(lv_obj_get_height(preview) == lv_font_get_line_height(font));
+            assert(lv_text_get_width(shown.c_str(), shown.size(), font, 0) <= lv_obj_get_content_width(preview));
+            lv_area_t a{}, b{}, bounds{};
+            lv_obj_get_coords(title, &a);
+            lv_obj_get_coords(preview, &b);
+            lv_obj_get_coords(row, &bounds);
+            assert(a.y1 >= bounds.y1 && a.y2 < b.y1 && b.y2 <= bounds.y2);
+            if (unread) {
+                lv_area_t badge{}, content{};
+                lv_obj_get_coords(lv_obj_get_child(row, 0), &badge);
+                lv_obj_get_content_coords(preview, &content);
+                assert(content.x2 < badge.x1);
+            }
+            lv_obj_delete(row);
+        }
+    }
+    auto *row = lv_button_create(screen);
+    lv_obj_set_size(row, 228, 51);
+    horizonChatNavText(row, 51, 6, "Тест", "Ёж\nна\tсвязи", false, false, 0);
+    lv_obj_update_layout(row);
+    assert(std::string(lv_label_get_text(lv_obj_get_child(row, -1))) == "Ёж на связи");
+    lv_obj_delete(row);
 }
 
 static void checkChatInput(lv_obj_t *screen, int width)
@@ -68,6 +112,7 @@ int main(int argc,char **argv){
             lv_font_glyph_dsc_t glyph{};
             assert(lv_font_get_glyph_dsc(title, &glyph, character, 0) && !glyph.is_placeholder);
         }
+        checkChatNav(screen);
         for (int width : {192, 336, 462})
             checkChatInput(screen, width);
         assert(lv_obj_get_style_bg_color(screen,0).red==(theme<5 ? 13 : 16));

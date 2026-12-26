@@ -49,6 +49,7 @@ struct GmBatteryStats {
 
   private:
     uint32_t lastMs = 0;
+    uint32_t plateauMs = 0; // RAM only, awaiting a confirmed fall in raw SOC
     uint16_t remainderMs = 0;
     bool firstInterval = true;
     State observed = State::Paused;

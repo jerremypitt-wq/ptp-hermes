@@ -17,6 +17,7 @@ static fs::FS &statsFs = LittleFS;
 namespace {
 constexpr const char *kStatsPath = "/horizon.battery";
 constexpr const char *kTmpPath = "/horizon.battery.tmp";
+constexpr uint32_t kMaxIntervalMs = 120000;
 constexpr float kPhaseRate = 0.83f; // CRATE: порог против шума, %/ч
 uint32_t satAdd(uint32_t a, uint32_t b) { return b > UINT32_MAX - a ? UINT32_MAX : a + b; }
 }
@@ -130,6 +131,7 @@ bool GmBatteryStats::resetRuntime()
     if (!sessionActive) return save();
     GmBatteryStats reset = *this;
     reset.sessionSeconds = reset.remainderMs = 0;
+    reset.plateauMs = 0;
     reset.lastValid = false; // the next sample starts a new interval
     reset.firstInterval = true;
     if (reset.observed == State::Discharging) reset.observed = State::Paused;
@@ -148,14 +150,14 @@ bool GmBatteryStats::observe(int mv, int soc256, bool rateKnown, float ratePerHo
 {
     observed = usbHost ? State::UsbHost : State::Paused;
     if(mv<2500 || mv>4500 || soc256<0 || soc256>100*256) {
-        phase=0; lastValid=false; return false;
+        phase=0; lastValid=false; plateauMs=0; return false;
     }
     const int pct = HorizonFuel::roundedPercent(soc256);
     bool changed=false;
     if(!minMv || mv<minMv){minMv=mv;changed=true;}
     if(mv>maxMv){maxMv=mv;changed=true;}
     if(!rateKnown) {
-        phase=0; lastValid=false; dirty|=changed; return false;
+        phase=0; lastValid=false; plateauMs=0; dirty|=changed; return false;
     }
     // CRATE may stay negative while the charger is already supplying power.
     const int next = ratePerHour >= kPhaseRate ? 1 :
@@ -184,11 +186,24 @@ bool GmBatteryStats::observe(int mv, int soc256, bool rateKnown, float ratePerHo
     }
     if (phase!=next) remainderMs=0;
     const uint32_t elapsed = nowMs - lastMs;
-    const bool continuous = lastValid && phase == next && elapsed && elapsed <= 120000;
-    if (continuous && (next == 1 || (next == -1 && soc256 < lastSoc256))) {
+    const bool continuous = lastValid && phase == next && elapsed && elapsed <= kMaxIntervalMs;
+    const bool falling = continuous && next == -1 && soc256 < lastSoc256;
+    // Keep an unchanged SOC provisional. Credit it only if the whole span
+    // through the next drop is short and every sample points to discharge.
+    // Saturation disqualifies a long plateau, including its trailing samples.
+    uint32_t confirmedMs = elapsed;
+    if (continuous && next == -1 && soc256 == lastSoc256) {
+        plateauMs += elapsed;
+        if (plateauMs > kMaxIntervalMs) plateauMs = kMaxIntervalMs;
+    } else {
+        if (falling && plateauMs <= kMaxIntervalMs - elapsed)
+            confirmedMs += plateauMs;
+        plateauMs = 0;
+    }
+    if (falling || (continuous && next == 1)) {
         if (next == -1) observed = State::Discharging;
-        const uint32_t secs=(elapsed+remainderMs)/1000;
-        remainderMs=(elapsed+remainderMs)%1000;
+        const uint32_t secs=(confirmedMs+remainderMs)/1000;
+        remainderMs=(confirmedMs+remainderMs)%1000;
         uint32_t &total=next==1?chargeSeconds:dischargeSeconds;
         total=satAdd(total,secs);
         if(next==-1 && sessionActive) sessionSeconds=satAdd(sessionSeconds,secs);

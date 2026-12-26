@@ -132,6 +132,73 @@ int main() {
 '''
 
 
+PLATEAU_HARNESS = r'''
+#include "PortduinoFS.h"
+#include "horizon/HorizonBatteryStats.h"
+#include <cassert>
+fs::FS PortduinoFS;
+
+int main() {
+    // Reproduce 22-06, with the same 91% -> 7% input at each cadence.
+    for (int step : {1, 2, 3, 4}) {
+        GmBatteryStats b;
+        for (int i=0; i<=1056; ++i) {
+            const int soc=91*256 - (84*256*(i/step))/(1056/step);
+            b.observe(3750,soc,true,-9.5f,i*30000u,false);
+            assert(b.sessionSeconds==unsigned(i/step*step*30));
+            assert(b.dischargeSeconds==b.sessionSeconds);
+            if (i==528) assert(b.remainingMinutes(49,true,-9.5f)==245);
+        }
+        assert(b.sessionSeconds==8*3600+48*60);
+    }
+
+    auto start = [] {
+        GmBatteryStats b;
+        b.observe(3800,20480,true,-4,0,false);
+        b.observe(3800,20480,true,-4,30000,false);
+        assert(!b.sessionSeconds && b.state()==GmBatteryStats::State::Paused);
+        return b;
+    };
+    for (int cause=0; cause<8; ++cause) {
+        auto b=start();
+        switch (cause) {
+        case 0: b.observe(3800,20480,true,-4,60000,true); break;
+        case 1: b.observe(3800,20480,true,4,60000,false); break;
+        case 2: b.observe(-1,-1,false,0,60000,false); break;
+        case 3: b.observe(3800,20480,false,0,60000,false); break;
+        case 4: b.observe(3800,20480,true,0,60000,false); break;
+        case 5: assert(b.resetRuntime()); break;
+        case 6: assert(b.save()); b.load(); break;
+        case 7: b.observe(3800,20481,true,-4,60000,false); break;
+        }
+        assert(!b.sessionSeconds);
+        b.observe(3790,20479,true,-4,90000,false);
+        assert(b.sessionSeconds==(cause==7 ? 30u : 0u));
+        b.observe(3780,20478,true,-4,120000,false);
+        assert(b.sessionSeconds==(cause==7 ? 60u : 30u));
+    }
+    auto gap=start();
+    gap.observe(3750,20479,true,-4,150001,false);
+    assert(!gap.sessionSeconds);
+    gap.observe(3750,20478,true,-4,180001,false);
+    assert(gap.sessionSeconds==30);
+    auto beyond=start();
+    beyond.observe(3750,20479,true,-4,120001,false);
+    assert(beyond.sessionSeconds==90); // drop alone, full span exceeded 120 s
+    auto stale=start();
+    for (unsigned i=2; i<=100; ++i) stale.observe(3800,20480,true,-4,i*30000,false);
+    assert(!stale.sessionSeconds);
+    stale.observe(3790,20479,true,-4,3030000,false);
+    assert(stale.sessionSeconds==30); // long plateau never credited
+    auto wrap=GmBatteryStats{};
+    wrap.observe(3800,20480,true,-4,UINT32_MAX-44999,false);
+    wrap.observe(3800,20480,true,-4,UINT32_MAX-14999,false);
+    wrap.observe(3780,20478,true,-4,15000,false);
+    assert(wrap.sessionSeconds==60);
+}
+'''
+
+
 POLL_HARNESS = r'''
 #include "LittleFS.h"
 #include "horizon/HorizonBattery.h"
@@ -244,6 +311,9 @@ class BatterySession(unittest.TestCase):
 
     def test_resume_and_checkpoint_faults(self):
         self.run_harness(HARNESS, ['-DARCH_PORTDUINO'])
+
+    def test_short_plateaus_need_confirmation_and_continuity(self):
+        self.run_harness(PLATEAU_HARNESS, ['-DARCH_PORTDUINO'])
 
     def test_view_polls_gauge_and_ignores_stale_rate(self):
         view = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding='utf-8')

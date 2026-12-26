@@ -17,6 +17,7 @@ class EspToolTransport:
         self.vid_hint = vid_hint
         self.keep_uart_session = keep_uart_session
         self.write_attempted = False
+        self._map_link = None
         self._loader = None
         self._base = flasher_api.global_argv(
             manifest, self.port, self.baud, vid_hint=vid_hint)
@@ -39,7 +40,9 @@ class EspToolTransport:
                 self._loader = None
 
     def can_restart(self):
-        return self._loader is not None and self._loader.CHIP_NAME == "ESP32-S3"
+        link = self._map_link
+        return (self._loader is not None and self._loader.CHIP_NAME == "ESP32-S3"
+                and (link is None or (link.is_open and link.port == self.port and self._loader._port is link)))
 
     def restart_without_write(self):
         if self._loader is not None:
@@ -56,13 +59,55 @@ class EspToolTransport:
             self._loader.change_baud(baud)
             self.baud = baud
 
-    def _start_uart(self, port):
+    def map_identity(self):
+        """Only the verified HZSC handle is eligible. Never log the base MAC."""
+        link = self._map_link
+        if (self.write_attempted or self._loader is None or link is None or not link.is_open
+                or link.port != self.port or self._loader._port is not link
+                or self._loader.CHIP_NAME != "ESP32-S3" or not self._loader.IS_STUB):
+            raise ValueError("Потеряно соединение с подтверждённым ПДА. Запись запрещена.")
+        identity = self._loader.read_mac()
+        if not identity or len(identity) != 6 or bytes(identity) in (bytes(6), b"\xff" * 6):
+            raise ValueError("Не удалось проверить идентификатор ПДА. Запись запрещена.")
+        return bytes(identity)
+
+    def recover_map_read(self, identity):
+        """A failed streaming read can leave the stub waiting for a block ACK."""
+        from esptool.reset import ClassicReset
+
+        link = self._map_link
+        if (self.write_attempted or self.vid_hint != self.flasher.VID_CH340 or
+                self.manifest.get("panel") != "50" or link is None or not link.is_open
+                or link.port != self.port or self._loader is None or self._loader._port is not link):
+            raise ValueError("Невозможно повторить чтение на том же порту. Запись запрещена.")
+        # Keep this exact handle. Neither port discovery nor a reset strategy
+        # which reopens a disconnected COM is safe here.
+        self._loader = None
+        try:
+            link.baudrate = self.baud = 115200
+            ClassicReset(link, reset_delay=0.5).reset()
+            if not link.is_open or link.port != self.port:
+                raise ValueError("Соединение с ПДА потеряно.")
+            link.reset_input_buffer()
+            self._start_uart(link, expected_identity=identity)
+            if self.map_identity() != identity:
+                raise ValueError("Идентификатор ПДА изменился. Запись запрещена.")
+        except Exception:
+            self._loader = None
+            if link.is_open:
+                link.close()
+            raise
+
+    def _start_uart(self, port, expected_identity=None):
         from esptool import detect_chip, run_stub
 
         before = self._base[self._base.index("--before") + 1]
         self._loader = detect_chip(port, baud=115200, connect_mode=before)
         if self._loader.CHIP_NAME != "ESP32-S3":
             raise ValueError(f"Вместо ESP32-S3 обнаружен {self._loader.CHIP_NAME}.")
+        if expected_identity is not None and (self._loader._port is not port or
+                                               bytes(self._loader.read_mac() or ()) != expected_identity):
+            raise ValueError("После сброса обнаружен другой ПДА. Запись запрещена.")
         self._loader = run_stub(self._loader)
         if not self._loader.IS_STUB:
             raise ValueError("ESP32-S3 не запустил загрузчик esptool.")
@@ -119,6 +164,7 @@ class EspToolTransport:
             if self.vid_hint == self.flasher.VID_CH340:
                 self._prepare_ch340_map_rom(link, manual_boot)
             self._start_uart(link)
+            self._map_link = link
             print("ROM ESP32-S3 и загрузчик esptool подтверждены.")
         except (RuntimeError, OSError) as error:
             print(f"Синхронизация ROM · {type(error).__name__} · {error}")

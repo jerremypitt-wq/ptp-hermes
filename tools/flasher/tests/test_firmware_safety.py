@@ -987,6 +987,7 @@ class FirmwareSafety(unittest.TestCase):
         flash = bytearray(original)
         link = self.rom_link(3)
         chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True, _port=link)
+        chip.read_mac.return_value = (2, 1, 2, 3, 4, 5)
         operations = []
 
         def bus(argv, esp):
@@ -1000,13 +1001,14 @@ class FirmwareSafety(unittest.TestCase):
                     Path(argv[-1]).write_bytes(self.device_table)
                 else:
                     self.assertEqual(offset, FS_OFFSET)
-                    chip.change_baud.assert_called_once_with(921600)
+                    self.assertEqual(chip.change_baud.call_args.args, (460800,))
                     operations.append("read")
                     Path(argv[-1]).write_bytes(flash)
             else:
                 self.assertIn("write-flash", argv)
                 self.assertEqual(int(argv[-2], 0), FS_OFFSET)
                 self.assertEqual(next(self.root.rglob("hz-littlefs-*.bin")).read_bytes(), original)
+                self.assertEqual(chip.change_baud.call_args.args, (921600,))
                 operations.append("write")
                 flash[:] = Path(argv[-1]).read_bytes()
             return 0, None
@@ -1022,7 +1024,7 @@ class FirmwareSafety(unittest.TestCase):
             self.assertTrue(worker.upload()[0])
         detect.assert_called_once_with(link, baud=115200, connect_mode="no-reset")
         reset.assert_called_once_with(chip, "watchdog-reset")
-        self.assertEqual(operations, ["table", "table", "read", "write", "read"])
+        self.assertEqual(operations, ["table", "table", "read", "read", "write", "read"])
         link.open.assert_not_called()
         link.close.assert_called_once()
         checked, _ = flasher_gui.data_update.mount_existing(bytes(flash), FS_SIZE)
@@ -1037,6 +1039,7 @@ class FirmwareSafety(unittest.TestCase):
     def test_map_uart_checks_table_before_speed_and_recovers_failed_switch(self):
         info = {"panel": "50", "node": "same"}
         chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True)
+        chip.read_mac.return_value = (2, 1, 2, 3, 4, 5)
         chip.change_baud.side_effect = RuntimeError("line speed")
         esp = types.SimpleNamespace(detect_chip=Mock(return_value=chip),
                                     run_stub=Mock(return_value=chip), reset_chip=Mock())
@@ -1062,10 +1065,106 @@ class FirmwareSafety(unittest.TestCase):
         chip._port.close.assert_called_once()
         self.assertEqual(len(self.calls), 1)
         self.assertIn("read-flash", self.calls[0])
-        chip.change_baud.assert_called_once_with(921600)
+        chip.change_baud.assert_called_once_with(460800)
         esp.reset_chip.assert_called_once_with(chip, "watchdog-reset")
         probe.assert_called_once_with("COM3", "50", info)
         self.assertFalse(transport.write_attempted)
+
+    def test_map_uart_read_recovery_and_write_barriers(self):
+        import esptool
+        data = flasher_gui.data_update
+        for case in ("recover", "short_file", "second_read", "repeat", "other_chip", "other_table",
+                     "disconnect", "different_copies", "before_write", "cancel", "write_failure", "readback"):
+            with self.subTest(case=case):
+                root = self.root / case
+                info = {"panel": "50"}
+                manifest = {"chip": "esp32s3", "fs_offset": FS_OFFSET, "fs_size": FS_SIZE}
+                _, transport = flasher_gui.map_transport(manifest, "COM12", 921600, flasher.VID_CH340, info)
+                link = self.rom_link()
+                chip = Mock(CHIP_NAME="ESP32-S3", IS_STUB=True, _port=link)
+                chip.read_mac.return_value = (2, 1, 2, 3, 4, 5)
+                original, image = b"A" * FS_SIZE, b"B" * FS_SIZE
+                reads, writes, tables = [], [], []
+                recover = case in ("recover","short_file","second_read","repeat","other_chip","other_table","disconnect")
+
+                def bus(argv, esp):
+                    self.assertIs(esp, chip)
+                    self.assertFalse("erase-flash" in argv or "erase-region" in argv)
+                    path = Path(argv[-1])
+                    if "write-flash" in argv:
+                        self.assertEqual(next(root.glob("*.bin")).read_bytes(), original)
+                        self.assertEqual(path.read_bytes(), image)
+                        writes.append(transport.baud)
+                        return (1, "write timeout") if case == "write_failure" else (0, None)
+                    self.assertIn("read-flash", argv)
+                    if argv[-3] == "0x8000":
+                        tables.append(transport.baud)
+                        changed = case == "other_table" and len(tables) > 1
+                        path.write_bytes(table(coredump_label="other") if changed else self.device_table)
+                        return 0, None
+                    self.assertEqual((int(argv[-3], 0), int(argv[-2], 0)), (FS_OFFSET, FS_SIZE))
+                    reads.append(transport.baud)
+                    if writes:
+                        if case == "readback":
+                            return 1, "Digest mismatch"
+                        path.write_bytes(image)
+                    elif recover and (case == "repeat" or len(reads) == (2 if case == "second_read" else 1)):
+                        path.write_bytes(original[:3998])
+                        if case == "other_chip":
+                            chip.read_mac.return_value = (2, 9, 9, 9, 9, 9)
+                        if case == "disconnect":
+                            link.is_open = False
+                        if case != "short_file":
+                            return 1, "Corrupt data, expected 0x1000 bytes but received 0xf9e bytes."
+                    else:
+                        path.write_bytes(image if case == "different_copies" and len(reads)==2 else original)
+                    return 0, None
+
+                def patch_image(snapshot, *args, **kwargs):
+                    self.assertEqual(snapshot, original)
+                    if case == "cancel":
+                        raise ValueError("отменено")
+                    if case == "before_write":
+                        chip.read_mac.return_value = (2, 9, 9, 9, 9, 9)
+                    return image
+
+                def upload():
+                    with flasher_gui.map_write_session(transport, "COM12", info):
+                        data.update_device(manifest, self.root, {"map"}, "COM12", 921600,
+                                           backup_dir=root, transport=transport)
+
+                success = case in ("recover", "short_file", "second_read")
+                with patch.object(flasher_gui, "request_rom_download", return_value=link), \
+                        patch.object(flasher_gui, "probe_restarted_device", return_value=info), \
+                        patch.object(transport, "_prepare_ch340_map_rom"), \
+                        patch.object(esptool, "detect_chip", return_value=chip) as detect, \
+                        patch.object(esptool, "run_stub", return_value=chip) as stub, \
+                        patch.object(esptool, "reset_chip") as reset, patch("time.sleep"), \
+                        patch.object(data, "validate_manifest"), patch.object(data, "patch_image", side_effect=patch_image), \
+                        patch.object(flasher, "run_esptool", side_effect=bus):
+                    if success:
+                        upload()
+                        self.assertEqual(reads, [460800]*(2 if case=="second_read" else 1)+[115200]*3)
+                        self.assertEqual(tables, [115200,115200])
+                        reset.assert_called_once_with(chip, "watchdog-reset")
+                    elif case in ("write_failure","readback"):
+                        with self.assertRaisesRegex(RuntimeError, "Резервная копия"):
+                            upload()
+                        reset.assert_not_called()
+                    else:
+                        with self.assertRaisesRegex(data.MapPatchRejected, "Запись не начата"):
+                            upload()
+                        if case in ("other_chip", "disconnect"):
+                            reset.assert_not_called()
+                            self.assertEqual(stub.call_count, 1)
+                        if case == "repeat":
+                            self.assertEqual(reads, [460800,115200])
+                    self.assertEqual(writes, [921600] if success or case in ("write_failure","readback") else [])
+                    self.assertEqual(detect.call_count, 2 if recover and case!="disconnect" else 1)
+                    self.assertTrue(all(c.args[0] is link for c in detect.call_args_list))
+                    if not success and case not in ("cancel","before_write","write_failure","readback"):
+                        self.assertFalse(list(root.glob("*.bin")))
+                    link.open.assert_not_called()
 
     def test_map_uart_sync_failure_and_wrong_chip_never_reset_or_write(self):
         info = {"panel": "50", "node": "same"}

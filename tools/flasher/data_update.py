@@ -553,6 +553,51 @@ def _save_backup(destination, data):
         pending.unlink(missing_ok=True)
 
 
+def _read_uart_snapshot(transport, stay, part, original, offset, size, baud, progress):
+    # 22-01. The read and readback rates are independent of the selected write rate.
+    table = part.read_bytes()
+    identity = transport.map_identity()
+    rate = min(baud, 460800)
+    transport.select_write_baud(rate)
+    for attempt in range(2):
+        snapshot = None
+        for index in (1, 2):
+            original.unlink(missing_ok=True)
+            if progress:
+                progress(f"Чтение ФС {index}/2 · {rate} бод · запись {baud} бод…")
+            try:
+                _esptool(stay + ["read-flash", hex(offset), hex(size), str(original)], "Чтение ФС", transport)
+            except RuntimeError as error:
+                if not any(token in str(error).casefold() for token in
+                           ("corrupt data", "digest mismatch", "expected digest", "read more than expected",
+                            "short read", "incomplete", "read timeout", "packet content transfer stopped")):
+                    raise
+                failure = error
+            else:
+                data = original.read_bytes()
+                if len(data) == size:
+                    if snapshot is None:
+                        snapshot = data
+                        continue
+                    if data != snapshot:
+                        raise ValueError("Два чтения ФС различаются. Запись запрещена.")
+                    return snapshot, rate, identity
+                failure = RuntimeError("ФС прочитана не полностью. Запись запрещена.")
+            original.unlink(missing_ok=True)
+            if attempt or transport.vid_hint != flasher.VID_CH340:
+                raise failure
+            if progress:
+                progress("Неполное чтение ФС. Повторная проверка ПДА на 115200 бод…")
+            transport.recover_map_read(identity)
+            rate = 115200
+            part.unlink(missing_ok=True)
+            read_map_partition(transport, stay, part)
+            if part.read_bytes() != table:
+                raise ValueError("Таблица разделов ПДА изменилась. Запись запрещена.")
+            break
+    raise RuntimeError("Не удалось подтвердить чтение ФС. Запись запрещена.")
+
+
 def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=None,
                   initial_no_reset=False, vid_hint=None, transport=None, *, confirm_legacy=None):
     """Читать → backup → изменить RAM-копию → записать ФС → прочитать/сравнить."""
@@ -580,16 +625,21 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
         offset, size, label = read_map_partition(transport, keep, part)
         if (offset, size) != (m["fs_offset"], m["fs_size"]) or label.lower() != m.get("fs_label", "spiffs"):
             raise ValueError("Раздел на ПДА не совпадает с пакетом (смещение/размер/тип). Запись запрещена.")
-        if transport.keep_uart_session:
-            transport.select_write_baud(baud)
+        guarded = transport.keep_uart_session and transport.manifest.get("panel") == "50"
         for args in (stay, finish):
             args[args.index("--baud") + 1] = str(baud)
-        if progress:
-            progress("Чтение пользовательских данных...")
-        _esptool(stay + ["read-flash", hex(offset), hex(size), str(original)], "Чтение ФС", transport)
-        snapshot = original.read_bytes()
-        if len(snapshot) != size:
-            raise ValueError("ФС прочитана не полностью; запись запрещена")
+        if guarded:
+            snapshot, read_baud, identity = _read_uart_snapshot(
+                transport, stay, part, original, offset, size, baud, progress)
+        else:
+            if transport.keep_uart_session:
+                transport.select_write_baud(baud)
+            if progress:
+                progress("Чтение пользовательских данных...")
+            _esptool(stay + ["read-flash", hex(offset), hex(size), str(original)], "Чтение ФС", transport)
+            snapshot = original.read_bytes()
+            if len(snapshot) != size:
+                raise ValueError("ФС прочитана не полностью; запись запрещена")
         try:
             _save_backup(backup, snapshot)
         except OSError as exc:
@@ -616,8 +666,14 @@ def update_device(m, pkgdir, selected, port, baud, progress=None, backup_dir=Non
                 raise ValueError("Подготовленный образ изменился")
         except (OSError, ValueError) as exc:
             raise RuntimeError("Не удалось подтвердить целостность файлов. Запись на ПДА не начата.") from exc
+        if guarded:
+            transport.select_write_baud(baud)
+            if transport.map_identity() != identity:
+                raise ValueError("Перед записью обнаружен другой ПДА. Запись запрещена.")
         try:
             _esptool(stay + ["write-flash", hex(offset), str(patched)], "Запись ФС", transport)
+            if guarded:
+                transport.select_write_baud(read_baud)
             if progress:
                 progress("Повторное чтение и сравнение...")
             _esptool(finish + ["read-flash", hex(offset), hex(size), str(verify)], "Проверка ФС", transport)

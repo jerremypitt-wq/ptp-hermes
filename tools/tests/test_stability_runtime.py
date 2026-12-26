@@ -220,6 +220,44 @@ int main(){
  assert(Serial.sent==batch && Serial.calls==2);
  sendNextLogLine();sendNextLogLine();
  assert(serviceUsb.sent==expected+"HZSC/1 LOG "+std::string(31,'x')+"\nHZSC/1 LOG second\n");
+ auto push=[](std::string s){
+   s+='\n';
+   uartLog.write(reinterpret_cast<const uint8_t*>(s.data()),s.size());
+ };
+ // A full queue of ordinary rows must not evict ledger or error events.
+ serviceUsb.sent.clear();
+ for(const char *event: {"HZLEDGER change=credit","HZLEDGER change=debit","HZWP rx t=1 type=5","ERROR | fault"}){
+   push(event);
+   for(int i=0;i<500;++i)push("DEBUG | noise");
+ }
+ uartLog.losses(lost,cut);
+ assert(lost==2+2004-16 && cut==1);
+ sendLogBatch();
+ assert(serviceUsb.sent=="HZSC/1 LOG HZLEDGER change=credit\nHZSC/1 LOG HZLEDGER change=debit\n"
+                         "HZSC/1 LOG HZWP rx t=1 type=5\nHZSC/1 LOG ERROR | fault\nHZSC/1 LOGEND\n");
+ for(int i=0;i<3;++i)sendLogBatch();
+ serviceUsb.sent.clear();
+ sendLogBatch();
+ assert(serviceUsb.sent.empty());
+ push("short");
+ push(std::string(220,'y'));
+ sendLogBatch();
+ assert(serviceUsb.sent=="HZSC/1 LOG short\nHZSC/1 LOGEND\n");
+ sendNextLogLine();
+ assert(serviceUsb.sent=="HZSC/1 LOG short\nHZSC/1 LOGEND\nHZSC/1 LOG "+std::string(220,'y')+"\n");
+ // Saturating all protected slots drops new noise and rotates on a new error.
+ for(int i=0;i<16;++i)push("ERROR "+std::to_string(i));
+ push("DEBUG");
+ push("ERROR 16");
+ serviceUsb.sent.clear();
+ for(int i=1;i<=16;++i){
+   sendNextLogLine();
+   assert(serviceUsb.sent=="HZSC/1 LOG ERROR "+std::to_string(i)+"\n");
+   serviceUsb.sent.clear();
+ }
+ uartLog.losses(lost,cut);
+ assert(lost==2+2004-16+2 && cut==1);
+
 }
 ''')
 

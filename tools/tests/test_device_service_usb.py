@@ -403,6 +403,59 @@ class UsbServiceHandshake(unittest.TestCase):
                 self.assertTrue(reader.uart_service)
                 self.assertEqual(reader.run_id, "bc0119a7")
 
+    def test_log_batches_and_truncated_frame_recovery(self):
+        from service_center.usb_diagnostics import UsbLogMonitor
+        events = []
+        reader = UsbLogMonitor("COM12", lambda *e: events.append(e), uart_service=True)
+        diag = (b"HZSC/1 DIAG run=bc0119a7 t=280229 panel=50 version=2.11.23 reset=1 "
+                b"screen=2 gap=316 radio=1 config=1 heap=112024 min=107196 psram=2356380 lost=471 cut=1\n")
+        chunks = iter([diag, b"HZSC/1 LOG first\n", b"HZSC/1 LOG PIN=hidden\n", b"HZSC/1 LOG last\n",
+                       b"HZSC/1 LOGEND\n", b"HZSC/1 LOG truncated", b"", b"HZSC/1 LOG suffix\n",
+                       b"HZSC/1 LOG recovered\nHZSC/1 LOGEND\n"])
+        class Link:
+            in_waiting = 0
+            commands = []
+            def write(self, command):
+                self.commands.append(command)
+            def read_until(self, size):
+                value = next(chunks, None)
+                if value is None:
+                    reader.stopped.set()
+                return value
+        link = Link()
+        reader._read_port(link)
+        self.assertEqual(link.commands, [b"HZSC/1 DIAG\n"] + [b"HZSC/1 LOG 4\n"] * 4)
+        logs = "".join(v for k,v in events if k=="usb_log")
+        for text in ("first", "last", "gap partial_line", "recovered"):
+            self.assertIn(text, logs)
+        for text in ("hidden", "truncated", "suffix", "LOGEND"):
+            self.assertNotIn(text, logs)
+        reader._record(diag.decode().strip().replace("cut=1","cut=4"))
+        self.assertIn("обрезано +3", str(events))
+
+    def test_console_without_diag_reports_selected_port_until_valid_response(self):
+        from service_center.usb_diagnostics import UsbLogMonitor
+        events = []
+        reader = UsbLogMonitor("COM5", lambda *e: events.append(e))
+        class Link:
+            commands = []
+            def write(self, command):
+                self.commands.append(command)
+            def read(self, size):
+                if len(self.commands) == 1:
+                    return b"DEBUG | console\n"
+                reader.stopped.set()
+                return (b"HZSC/1 DIAG run=bc0119a7 t=21 panel=35 version=2.11.23 reset=1 "
+                        b"screen=2 gap=1 radio=1 config=1 heap=20 min=15 psram=10 lost=0 cut=0\n")
+        link = Link()
+        with patch("service_center.usb_diagnostics.time.monotonic", side_effect=[1, 4, 12]):
+            reader._read_port(link)
+        self.assertEqual(link.commands, [b"HZSC/1 DIAG\n"] * 2)
+        status = [v for k,v in events if k=="usb_status"]
+        self.assertIn("COM5 · нет ответа DIAG", status[-2])
+        self.assertIn("J2", status[-2])
+        self.assertIn("DIAG получен", status[-1])
+
     def test_uart_diagnostic_reports_silent_log_and_recovers_per_run(self):
         from service_center.usb_diagnostics import UsbLogMonitor
         events = []

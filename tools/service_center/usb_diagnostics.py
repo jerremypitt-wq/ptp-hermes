@@ -413,16 +413,18 @@ class UsbLogMonitor(threading.Thread):
         self.stopped = threading.Event()
         self.run_id = None
         self.uart_lines = 0
-        self.previous_lines = self.previous_lost = 0
+        self.previous_lines = self.previous_lost = self.previous_cut = 0
+        self.batch_logs = False
 
     def _snapshot(self, snap):
         # The bridge ID is a hint. A complete DIAG identifies the panel on this port.
         self.uart_service = snap[3] == "50"
-        lost = int(snap["lost"])
+        self.batch_logs = self.uart_service and tuple(map(int, snap[4].split("."))) >= (2, 11, 23)
+        lost, cut = int(snap["lost"]), int(snap[14])
         if self.run_id != snap[1]:
             self.run_id = snap[1]
             self.uart_lines = self.previous_lines = 0
-            self.previous_lost = lost
+            self.previous_lost, self.previous_cut = lost, cut
             self._record("HZCAP run=" + self.run_id)
         self.emit("usb_info", {"panel": snap[3], "version": snap[4]})
         if self.uart_service:
@@ -430,8 +432,11 @@ class UsbLogMonitor(threading.Thread):
             status = f"{self.port} · 5″ USB-C / UART0 · строк получено {self.uart_lines}"
             if delta and self.uart_lines == self.previous_lines:
                 status += " · есть снимки, но нет строк журнала"
-            self.emit("usb_status", f"{status} · вытеснено за интервал +{delta}")
+            self.emit("usb_status", f"{status} · вытеснено за интервал +{delta} · обрезано +{max(0, cut - self.previous_cut)}")
+            self.previous_cut = cut
             self.previous_lines, self.previous_lost = self.uart_lines, lost
+        else:
+            self.emit("usb_status", f"{self.port} · 3,5″ · сервисный порт J2 · DIAG получен")
 
     def _record(self, line):
         line = _SGR.sub("", line).rstrip("\r")
@@ -460,23 +465,49 @@ class UsbLogMonitor(threading.Thread):
         next_snapshot = 0
         self.run_id = None
         self.uart_service = self.uart_hint
+        self.batch_logs = False
+        batch_until = 0
+        diag_until = 0
+        warned = False
         self._record("HZCAP connected port=" + self.port)
         self.emit("usb_status", f"Чтение журнала · {self.port} · 115200 · время получения UTC")
         try:
             while not self.stopped.is_set():
                 now = time.monotonic()
-                if now >= next_snapshot:
+                if diag_until and now >= diag_until and not warned:
+                    self.emit("usb_status", f"{self.port} · нет ответа DIAG. Консоль может выдавать журнал "
+                              "без сервисных данных. Для 3,5″ проверь USB J2, для 5″ — USB-C и версию прошивки.")
+                    warned = True
+                if now >= next_snapshot and now >= batch_until and (not self.uart_service or not partial):
                     link.write(b"HZSC/1 DIAG\n")
                     next_snapshot = now + 10
-                elif self.uart_service and not link.in_waiting:
-                    link.write(b"HZSC/1 LOG\n")
+                    diag_until = now + 2
+                elif self.uart_service and now >= batch_until and not partial and not link.in_waiting:
+                    if self.batch_logs:
+                        link.write(b"HZSC/1 LOG 4\n")
+                        batch_until = now + 0.25
+                    else:
+                        link.write(b"HZSC/1 LOG\n")
                 chunk = link.read_until(size=4096) if self.uart_service else link.read(4096)
                 if not chunk:
+                    # A dropped newline must not permanently stall the poller.
+                    # Keep discarding until the next boundary, never splice frames.
+                    if self.uart_service and partial:
+                        self._record("HZCAP gap partial_line")
+                        discard, partial = True, ""
+                        decoder.reset()
+                    batch_until = 0
                     continue
                 lines = (partial + decoder.decode(chunk)).split("\n")
                 partial = lines.pop()
                 for line in lines:
                     if not discard:
+                        if line.rstrip("\r") == "HZSC/1 LOGEND":
+                            batch_until = 0
+                            continue
+                        if _SNAPSHOT.fullmatch(line.rstrip("\r")):
+                            diag_until = 0
+                            warned = False
                         self._record(line)
                     discard = False
                 if len(partial) > 8192:
@@ -487,7 +518,6 @@ class UsbLogMonitor(threading.Thread):
         finally:
             partial += decoder.decode(b"", final=True)
             if partial and not discard:
-                self._record(partial)
                 self._record("HZCAP gap partial_line")
 
     def run(self):

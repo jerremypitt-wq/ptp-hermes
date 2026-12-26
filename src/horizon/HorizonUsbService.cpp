@@ -73,6 +73,11 @@ class UartLogMirror final : public Print {
 public:
     static constexpr size_t lineSize = 224;
 
+    UartLogMirror()
+    {
+        for (size_t i = 0; i < lineCount; ++i) order_[i] = static_cast<uint8_t>(i);
+    }
+
     size_t write(uint8_t byte) override
     {
         return write(&byte, 1);
@@ -102,28 +107,54 @@ public:
         portEXIT_CRITICAL(&mutex_);
     }
 
-    bool take(char (&line)[lineSize])
+    bool take(char (&line)[lineSize], size_t capacity = lineSize)
     {
         portENTER_CRITICAL(&mutex_);
-        const bool available = count_ != 0;
+        const bool available = count_ && length_[order_[0]] <= capacity;
         if (available) {
-            memcpy(line, lines_[(next_ + lineCount - count_) % lineCount], lineSize);
-            --count_;
+            const unsigned slot = remove(0);
+            memcpy(line, lines_[slot], length_[slot] + 1);
         }
         portEXIT_CRITICAL(&mutex_);
         return available;
     }
 
 private:
+    // Move at most 15 slot numbers, never a row of 224-byte strings.
+    uint8_t remove(size_t position)
+    {
+        const uint8_t slot = order_[position];
+        --count_;
+        memmove(order_ + position, order_ + position + 1, count_ - position);
+        order_[count_] = slot;
+        return slot;
+    }
+
+    void enqueue()
+    {
+        const bool critical = strstr(partial_, "ERROR") || strstr(partial_, "CRITICAL") ||
+            (strstr(partial_, "HZLEDGER ") &&
+             (strstr(partial_, "change=credit") || strstr(partial_, "change=debit"))) ||
+            (strstr(partial_, "HZWP ") && strstr(partial_, " type=5"));
+        if (count_ == lineCount) {
+            size_t victim = 0;
+            while (victim < count_ && protected_[order_[victim]]) ++victim;
+            ++lost_;
+            if (victim == count_ && !critical) return;
+            remove(victim == count_ ? 0 : victim);
+        }
+        const unsigned slot = order_[count_++];
+        protected_[slot] = critical;
+        length_[slot] = static_cast<uint8_t>(used_);
+        memcpy(lines_[slot], partial_, used_ + 1);
+    }
+
     void append(uint8_t byte)
     {
         if (byte == '\n') {
             if (used_) {
                 partial_[used_] = '\0';
-                memcpy(lines_[next_], partial_, used_ + 1);
-                next_ = (next_ + 1) % lineCount;
-                if (count_ < lineCount) ++count_;
-                else ++lost_;
+                enqueue();
                 if (truncated_) ++cut_;
                 truncated_ = false;
                 used_ = 0;
@@ -138,24 +169,48 @@ private:
     portMUX_TYPE mutex_ = portMUX_INITIALIZER_UNLOCKED;
     char partial_[lineSize]{};
     char lines_[lineCount][lineSize]{};
-    size_t used_ = 0, next_ = 0, count_ = 0;
+    static_assert(lineSize <= 256, "log length must fit in one byte");
+    uint8_t order_[lineCount]{};
+    uint8_t length_[lineCount]{};
+    bool protected_[lineCount]{};
+    size_t used_ = 0, count_ = 0;
     uint32_t lost_ = 0, cut_ = 0;
     bool truncated_ = false;
 };
 
 UartLogMirror uartLog;
 
-void sendNextLogLine()
+bool sendLogFrame(size_t capacity)
 {
     char line[UartLogMirror::lineSize];
     char frame[sizeof(line) + 16];
-    // The free FIFO space can be smaller than the maximum frame even at
-    // idle. Queue one actual response per request, outside the mirror lock.
-    if (!uartLog.take(line)) return;
+    constexpr size_t overhead = sizeof("HZSC/1 LOG \n") - 1;
+    if (capacity <= overhead || !uartLog.take(line, capacity - overhead)) return false;
     const int size = snprintf(frame, sizeof(frame), "HZSC/1 LOG %s\n", line);
     if (size > 0 && static_cast<size_t>(size) < sizeof(frame))
         serviceUsb.write(reinterpret_cast<const uint8_t *>(frame), static_cast<size_t>(size));
+    return true;
 }
+
+void sendNextLogLine()
+{
+    sendLogFrame(UartLogMirror::lineSize + 16);
+}
+
+void sendLogBatch()
+{
+    // One normal response, then only complete frames that fit without waiting.
+    // An empty queue stays silent, so an idle reader sleeps on its read timeout.
+    static constexpr char end[] = "HZSC/1 LOGEND\n";
+    // Do not add a new batch on top of a congested TX queue.
+    if (serviceUsb.availableForWrite() < 128 || !sendLogFrame(UartLogMirror::lineSize + 16)) return;
+    for (unsigned i = 1; i < 4; ++i) {
+        const int space = serviceUsb.availableForWrite() - static_cast<int>(sizeof(end) - 1);
+        if (space <= 0 || !sendLogFrame(static_cast<size_t>(space))) break;
+    }
+    serviceUsb.write(reinterpret_cast<const uint8_t *>(end), sizeof(end) - 1);
+}
+
 #endif
 
 std::vector<uint8_t> profileUpload;
@@ -694,6 +749,10 @@ void handleCommand(void)
     }
 #endif
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_PACKET_LINK)
+    if (!strcmp(commandLine, "HZSC/1 LOG 4")) {
+        sendLogBatch();
+        return;
+    }
     if (!strcmp(commandLine, "HZSC/1 LOG")) {
         sendNextLogLine();
         return;

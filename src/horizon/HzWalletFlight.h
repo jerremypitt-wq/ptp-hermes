@@ -27,8 +27,13 @@ class Flights {
     static bool probing(Message phase) {
         return phase == Message::Probe || phase == Message::ProbeWithComment;
     }
+    static bool probeReply(Message phase) {
+        return phase == Message::ProbeReply || phase == Message::ProbeWithCommentReply;
+    }
+    // A reply completes the peer's timed probe. Use the same FIFO class as
+    // chat and transaction completions, below transport ACKs. Requests stay reliable.
     static bool finishing(Message phase) {
-        return phase == Message::Commit || phase == Message::Receipt || phase == Message::FinalAck ||
+        return probeReply(phase) || phase == Message::Commit || phase == Message::Receipt || phase == Message::FinalAck ||
                phase == Message::StatusQuery || phase == Message::Ready || phase == Message::Reject;
     }
     void open(const TxId &id, uint32_t peer, uint32_t now) {
@@ -58,7 +63,7 @@ class Flights {
             if (!s.packet && !empty) empty = &s;
         }
         if (!empty || !packet) return Admission::Full;
-        *empty = {p.id, p.receiver, packet, p.type, now};
+        *empty = {p.id, p.receiver, packet, p.type, now, now};
         return Admission::Accepted;
     }
     bool expired(uint32_t packet, uint32_t now) {
@@ -108,7 +113,7 @@ class Flights {
         TxId id{};
         uint32_t peer = 0, packet = 0;
         Message phase{};
-        uint32_t last = 0;
+        uint32_t admitted = 0, last = 0;
         uint8_t starts = 0, accounted = 0, misses = 0;
         bool matches(const WirePacket &p) const {
             if (!packet || peer != p.receiver || !sameId(id, p.id)) return false;
@@ -116,6 +121,9 @@ class Flights {
         }
     };
     bool obsolete(const Slot &s, uint32_t now) const {
+        // The peer started its timer before local admission. Never extend
+        // this upper bound on a retry or tie it to our own outgoing probe.
+        if (probeReply(s.phase)) return uint32_t(now - s.admitted) >= probeBudget;
         return probing(s.phase) && (!probe_.matches(s.id, s.peer) || probe_.expired(now));
     }
     Slot *find(uint32_t packet) {

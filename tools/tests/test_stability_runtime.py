@@ -261,6 +261,66 @@ int main(){
 }
 ''')
 
+    def test_probe_reply_priority_and_deadline(self):
+        # Compile the pinned ReliableRouter admission patch, including its local/PKI checks.
+        admission = overlay.RELIABLE_PATCHES[1][1].decode()
+        exercise(r"""
+#include "horizon/HzWalletFlight.h"
+#include "horizon/HzDossierIdentity.h"
+#include <cassert>
+using namespace HzWallet;
+constexpr int meshtastic_MeshPacket_decoded_tag=2, meshtastic_PortNum_PRIVATE_APP=256,
+    meshtastic_PortNum_TEXT_MESSAGE_APP=1, meshtastic_MeshPacket_Priority_BACKGROUND=10,
+    meshtastic_MeshPacket_Priority_RELIABLE=70, meshtastic_MeshPacket_Priority_HIGH=100;
+struct Packet {
+    uint32_t id=42, from=11, to=22;
+    int priority=0, which_payload_variant=2;
+    bool pki_encrypted=true, want_ack=true;
+    struct {
+        unsigned portnum=256;
+        struct { uint8_t bytes[128]{}; size_t size=0; } payload;
+    } decoded;
+};
+struct GlobalPacketId { explicit GlobalPacketId(Packet*){} };
+bool isBroadcast(uint32_t n) {return n==UINT32_MAX;}
+bool isFromUs(Packet *p) {return p->from==11;}
+uint32_t getFrom(Packet *p) {return p->from;}
+constexpr uint32_t now=UINT32_MAX-10000;
+namespace Time {uint32_t getMillis() {return now;}}
+struct {void release(Packet*){}} packetPool;
+constexpr int ERRNO_UNKNOWN=-1;
+#define LOG_WARN(...) ((void)0)
+int admit(Packet *p) {
+""" + admission + r"""
+    (void)key; (void)retransmitting;
+    return p->priority;
+}
+int main() {
+    for(auto kind : {Message::ProbeReply, Message::ProbeWithCommentReply}) {
+        Packet p;
+        WirePacket reply{kind,{},11,22,0};
+        reply.id.bytes[0]=10;
+        auto &data=p.decoded.payload;
+        assert(encodeWire(reply,data.bytes,sizeof(data.bytes),data.size));
+        p.from=33; assert(admit(&p)==0); // forwarded traffic keeps its class
+        p.from=11; p.pki_encrypted=false; assert(admit(&p)==0);
+        p.pki_encrypted=true; assert(admit(&p)==meshtastic_MeshPacket_Priority_HIGH);
+        p.id=43; assert(admit(&p)==ERRNO_UNKNOWN);
+        auto &f=flights();
+        assert(f.pending(reply) && !f.expired(42,now+29999));
+        f.started(42,now+20000);
+        uint8_t left=4;
+        assert(f.due(42,now+29999,true,8000,4,left).action==Flights::Action::Wait);
+        assert(f.expired(42,now+30000)); // even a real retry cannot extend the deadline
+        assert(f.due(42,now+30000,true,8000,4,left).action==Flights::Action::Retire);
+        assert(left==4 && f.forget(42) && !f.pending(reply));
+        p.id=44;
+        assert(admit(&p)==meshtastic_MeshPacket_Priority_HIGH);
+        assert(f.expired(44,now+79943) && f.forget(44));
+    }
+}
+""")
+
     def test_tx_flights(self):
         exercise(r'''
 #include "horizon/HzWalletFlight.h"

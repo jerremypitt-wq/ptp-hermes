@@ -4,6 +4,16 @@
 
 ## 2.11.21 · ожидание и расход энергии · 26.12.2026
 
+[Исходники 601b128](https://github.com/jerremypitt-wq/ptp-hermes/commit/601b128057410ed7683d3dbbc5b90a36de860565) · [прошивки и Windows](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/51963549463) · [радио и LVGL](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/51963549470) · [диагностическая сборка](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/51963549473). Все три запуска успешны. Проверены SHA-256 пяти скачанных архивов, соответствие ELF обеим прошивкам и встроенный каталог Windows. После обновления имитации LVGL в тесте пробуждения локально прошли 105 из 105 наборов, с отдельными пропусками Tk, Windows CMD и mbedTLS 3. Проверки Tk и CMD прошли в Windows CI. Состав рабочих прошивок после сборки не менялся.
+
+| Артефакт | SHA-256 архива GitHub |
+|---|---|
+| [HorizonOS-debug-ELF-35](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/51963549463/artifacts/17919111125) | `b4e28cac2f79a81c1ec0050da3717cb67b1c1c6ec9cc68bf19cc26933ac6e4f7` |
+| [HorizonOS-firmware-35-CI-UNTESTED](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/51963549463/artifacts/17919061303) | `d23b01e4ff53c7726f37582247535f8673165885c47a22640e03bbf9e2a6f997` |
+| [HorizonOS-firmware-50-CI-UNTESTED](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/51963549463/artifacts/17919010803) | `c9bc6819d8675c1dca4f9872ec0dd8386dfe5311b0a3f205c1f66d719e07a395` |
+| [Horizon-Service-Center-Windows](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/51963549463/artifacts/17918852828) | `54ac67def85427a264cab6624ca92e4fbbe3fedb81055c7f1b16d2af981c53ef` |
+| [HorizonOS-debug-ELF-50](https://github.com/jerremypitt-wq/ptp-hermes/actions/runs/51963549463/artifacts/17918761764) | `e7818e82568a7069e05436472635954e3e35d9d23a1e46a2d8a894cd908f2931` |
+
 Изменения 25-03–25-05 относятся к исходникам. [Журнал](FIRMWARE_CHANGELOG.md) и [исходные наблюдения 2.11.20](HorizonOS-2.11.20-power-2026-12-22.md). На хосте прошли 118 проверок, включая модель отказов LittleFS, повторные попытки кошелька, задержанное объявление, таймеры блокировки, звука и обслуживания TFT. После добавления быстрого опроса при USB-обмене повторно прошли 54 проверки из этой группы. Реальная LVGL 9.3 прошла проверку гашения, касаний и 5 000 переходов ASan/UBSan. LeakSanitizer недоступен под ptrace.
 
 | Что сравнить с 2.11.20 | Что проверено программно | Что проверить на 3,5″ и 5″ |

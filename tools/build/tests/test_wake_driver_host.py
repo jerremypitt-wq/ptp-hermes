@@ -48,6 +48,21 @@ inline void* lv_layer_sys(){return nullptr;}
 inline void lv_obj_invalidate(void*){++invalidations;}
 struct lv_indev_t {};
 struct lv_timer_t {};
+inline lv_display_t *lv_display_get_default() { static lv_display_t d; return &d; }
+inline lv_timer_t refreshTimer;
+inline bool paused=false;
+inline int enabled=1, redraws=0;
+inline lv_timer_t *lv_display_get_refr_timer(lv_display_t*) { return &refreshTimer; }
+inline void lv_display_enable_invalidation(lv_display_t*,bool on) { enabled+=on ? 1 : -1; }
+inline void lv_timer_pause(lv_timer_t*) { paused=true; }
+inline void lv_timer_resume(lv_timer_t*) { paused=false; }
+inline void lv_display_refr_timer(lv_timer_t*) { ++redraws; }
+inline void (*refreshCallback)(lv_timer_t*)=lv_display_refr_timer;
+inline void lv_timer_set_cb(lv_timer_t*,decltype(refreshCallback) callback) { refreshCallback=callback; }
+inline void *lv_display_get_screen_active(lv_display_t*) { return lv_screen_active(); }
+inline void *lv_display_get_layer_top(lv_display_t*) { return lv_layer_top(); }
+inline void *lv_display_get_layer_sys(lv_display_t*) { return lv_layer_sys(); }
+void lv_refr_now(lv_display_t*);
 struct lv_obj_t {};
 struct lv_event_t {};
 enum lv_event_code_t {
@@ -95,7 +110,7 @@ public:
     virtual uint8_t getBrightness() {return 255;}
     virtual void setBrightness(uint8_t) {}
     virtual void setScreenTimeout(uint16_t) {}
-    lv_display_t *getDisplay() { static lv_display_t d; return &d; }
+    lv_display_t *getDisplay() { return lv_display_get_default(); }
 };
 template<class T> class LGFXDriver : public DisplayDriver {
 protected:
@@ -143,6 +158,16 @@ void *read_user_data = nullptr;
 uint32_t tick_now = 0, inactive_ms = 0;
 int activity_count = 0, physical_level = -1, timer_period = 0;
 FakeWire Wire;
+void lv_refr_now(lv_display_t *display) {
+    assert(display == lv_display_get_default() && !paused && enabled==1);
+    assert(refreshCallback==lv_display_refr_timer && horizonPanelAsleep());
+#if HORIZON_PANEL_RGB
+    assert(Wire.commands.back()==245);
+#else
+    assert(physical_level==0);
+#endif
+    refreshCallback(&refreshTimer);
+}
 namespace HorizonI2cBus {
 bool begin(){return true;}
 bool probe(uint8_t){return true;}
@@ -188,6 +213,11 @@ int main() {
 #else
     assert(physical_level == 0);
 #endif
+    horizonPanelBacklight(false); // idempotent, do not double-disable invalidation
+    assert(paused && !enabled && !redraws);
+    lv_timer_resume(&refreshTimer); // a layout event may resume it
+    refreshCallback(&refreshTimer);
+    assert(paused && !redraws);
     // A grip never reaches LVGL and cannot reset inactivity.
     read(100, 2); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(130, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
@@ -205,6 +235,7 @@ int main() {
 #else
     assert(physical_level == 133);
 #endif
+    assert(redraws==1 && enabled==1 && !paused);
     read(650, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(680, 0); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(710, 1); assert(data.state == LV_INDEV_STATE_PRESSED);
@@ -214,6 +245,7 @@ int main() {
     horizonPanelBacklight(false);
     read(800, 1);
     horizonPanelBacklight(true);
+    assert(redraws==2 && enabled==1 && !paused);
     read(850, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(870, 0); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(900, 1); assert(data.state == LV_INDEV_STATE_PRESSED);

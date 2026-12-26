@@ -1,10 +1,12 @@
 """Public counters for issue 13-11, synthetic packet IDs only."""
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "audit"))
 from radio_traffic import analyze
+from uart_log_replay import replay
 
 
 def line(source, body, t=1):
@@ -34,6 +36,51 @@ class RadioTraffic(unittest.TestCase):
                      [USER.replace(" 1 [", " 2 ["), RETRY],
                      [USER.replace("WantAck=1", "WantAck=0"), RETRY]):
             self.assertEqual(analyze(rows)["matched_broadcast_retries"], {})
+
+    def test_service_center_utc_and_untagged_tx(self):
+        prefix = "[2026-12-21T17:44:46.772Z] "
+        tx = line("RadioIf", "Started Tx " + PACKET).replace("[RadioIf] ", "")
+        result = analyze([prefix + USER, prefix + RETRY, prefix + tx])
+        self.assertEqual(result["events"]["tx"], 1)
+        self.assertEqual(result["matched_broadcast_retries"], {"private": 1})
+        for gap in ("HZCAP gap partial_line", "HZCAP run=1234abcd", "HZCAP connected port=COM5", "ESP-ROM:boot"):
+            self.assertFalse(analyze([prefix + USER, prefix + gap, prefix + RETRY])["matched_broadcast_retries"])
+        self.assertEqual(analyze(["[not a stamp] " + tx, prefix + "chat " + tx])["events"], {})
+
+    def test_probe_reply_delays_match_once_and_only_after_admission(self):
+        start = "[2026-12-21T17:49:39.592Z] "
+        end = "[2026-12-21T17:50:09.252Z] "
+        tx = start + line("PacketAPI", "HZTX packet=1234abcd tag=deadbeef type=9")
+        queue = start + line("PacketAPI", "HZQ packet=1234abcd result=0 free=10 max=16")
+        air = end + line("RadioIf", "Started Tx " + PACKET.replace("ffffffff", "98765432"), 31)
+        key = "probe_reply_queue_host_ms"
+        for kind in (9, 11):
+            out = analyze([tx.replace("type=9", f"type={kind}"), queue, air, air])
+            self.assertEqual(out[key], dict(samples=1, median_low=29660, p95=29660, maximum=29660))
+            for token in ("1234abcd", "deadbeef", "98765432", "2026-"):
+                self.assertNotIn(token, str(out))
+        for invalid in ([tx, air], [queue, air], [tx, queue, "HZCAP gap disconnected", air],
+                        [tx, tx, queue, air], [tx, queue, queue, air], [tx, queue, tx.replace("type=9","type=4"), air],
+                        [tx, queue.replace("result=0", "result=32"), air], [tx, queue, air.replace("1234abcd", "22222222")],
+                        [tx, queue, air.replace("98765432","ffffffff")], [tx, queue, air.replace("17:50","17:48")],
+                        [tx, queue, air.replace(" 31 ["," 0 [")], [tx, queue, air.replace(end, "")]):
+            self.assertNotIn(key, analyze(invalid))
+
+    def test_uart_replay_exports_only_aggregate_counts(self):
+        prefix = "[2026-12-21T17:44:46.772Z] "
+        rows = ["INFO | HZLEDGER change=credit", "INFO | HZWP rx t=10 tag=deadbeef type=5",
+                "ERROR | fault", "INFO | HZLEDGER change=debit"] + ["DEBUG | noise"] * 500
+        rows.extend(["DEBUG | " + "a"*300, "HZSC/1 INFO SECRET", "DEBUG | PIN=HIDDEN"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "capture.txt"
+            path.write_text("".join(prefix + row + "\n" for row in rows), encoding="utf-8")
+            report = replay(path, 16)
+        self.assertEqual(report["source"]["rows"], 506)
+        for field in ("credit", "debit", "final_ack", "errors", "cut"):
+            self.assertEqual(report["current"][field], 1)
+        self.assertLess(report["current"]["lost"], report["original_fifo"]["lost"])
+        for token in ("HIDDEN", "deadbeef", "SECRET"):
+            self.assertNotIn(token, str(report))
 
     def test_port_observations_do_not_imply_transmission(self):
         rows = [line("PacketAPI", "PACKET FROM QUEUE " + PACKET.replace("256", str(n))) for n in (3, 4, 67)]

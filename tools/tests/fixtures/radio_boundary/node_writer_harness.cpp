@@ -70,6 +70,7 @@ public:
     HorizonUI *ui = nullptr;
     uint32_t ownNode = 7, curtime = 1234, now = 2000000;
     int battery = -1;
+    bool radioBatteryValid = false;
     bool nodesDirty = false, connected = true, ownerPushed = false;
     bool nodeAdmissionBlocked_ = false;
 
@@ -618,16 +619,19 @@ static void testUserAndObservations()
     assert(v.battery == 0 && !v.nodeStore.find(v.ownNode));
     partial.battery_level = 101;
     v.updateMetrics(v.ownNode, partial);
-    assert(v.battery == 0);
+    assert(v.battery == 0 && !v.radioBatteryValid);
 #ifdef HORIZON_PACKET_LINK
     // Плоский API не передаёт признаки: 0 и >100 здесь не считаются процентом.
     v.addOrUpdateNode(v.ownNode, 0, 10, HorizonView::unknown, false, false);
     v.updateMetrics(v.ownNode, 0, 3.7f, 8.0f, 1.0f);
     assert(v.battery == 0 && v.nodeStore.find(v.ownNode)->deviceMetrics.voltage == 3.7f);
     v.updateMetrics(v.ownNode, 101, 3.9f, 9.0f, 2.0f);
-    assert(v.battery == 0);
+    assert(v.battery == 0 && !v.radioBatteryValid);
     v.updateMetrics(v.ownNode, 100, 4.0f, 10.0f, 3.0f);
-    assert(v.battery == 100 && v.nodeStore.find(v.ownNode)->deviceMetrics.battery_level == 100);
+    assert(v.battery == 100 && v.radioBatteryValid && v.nodeStore.find(v.ownNode)->deviceMetrics.battery_level == 100);
+    v.updateMetrics(v.ownNode, 101, 0.0f, 11.0f, 3.0f);
+    assert(v.battery == 100 && !v.radioBatteryValid);
+    assert(v.nodeStore.find(v.ownNode)->deviceMetrics.voltage == 4.0f);
 #endif
     v.nodesDirty = false;
     v.updateSignalStrength(42, -100, -8.5f);

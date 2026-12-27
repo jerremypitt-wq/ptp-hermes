@@ -214,7 +214,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     // Без этого индикатор MESH врёт при мёртвой линии панель-радио.
     bool radioConnected(void) const { return connected && ownNode != 0; }
     const char *requestWalletTransfer(uint32_t peer, uint64_t amount, const char *pin, const HzWallet::Comment &comment, bool &accepted);
-    int myBattery(void) const { return battery; } // -1 - неизвестно
+    int myBattery(void) const { return measuredBattery >= 0 ? measuredBattery : (radioBatteryValid ? battery : -1); } // -1 - неизвестно
     void pollBattery(uint32_t nowMs);             // опрос делителя (из task_handler)
     int batteryMv(void) const;
     float batteryRate(void) const;
@@ -359,7 +359,9 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     bool connected = false;
     bool buzzerSilenced = false; // прошивочный зуммер уже гасили в этой загрузке
     bool ownerPushed = false;    // владельца уже толкали в радио в этой загрузке
-    int battery = -1;
+    int battery = -1; // last known own-node radio estimate
+    bool radioBatteryValid = false;
+    int measuredBattery = -1; // current local sample, MAX17048 before divider
     GmBatteryState vbat;
     GmBatteryStats batStats;
     int lastResetReason = 0;
@@ -423,7 +425,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     HzDossierBeaconGate ownerSyncGate;
     uint8_t ownerSyncAttempts = 0;
     void flushDossierOwner(uint32_t nowMs);
-    uint32_t lastPeriodicBeaconMs = 0; // переозвучка досье раз в 15 минут
+    HzPeriodicAnnouncements periodicAnnouncements;
     uint32_t lastWalletRetryMs = 0;
     HzWallet::RetryWindow walletRetryWindow;
     uint32_t lastWalletKeyQueryMs = 0;

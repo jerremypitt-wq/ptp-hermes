@@ -39,14 +39,16 @@ HorizonFuel &HorizonFuel::instance(void)
     return fuel;
 }
 
-bool HorizonFuel::read(uint8_t reg, uint16_t &out) const
+bool HorizonFuel::read(uint8_t reg, uint16_t &out)
 {
 #if !HORIZON_HAS_EXTERNAL_FUEL || defined(ARCH_PORTDUINO)
     (void)reg;
     (void)out;
     return false;
 #else
-    return readReg(reg, out);
+    if (readReg(reg, out)) return true;
+    if (failures != UINT32_MAX) ++failures;
+    return false;
 #endif
 }
 
@@ -89,7 +91,6 @@ bool HorizonFuel::poll(void)
 
     uint16_t rawV = 0, rawSoc = 0, rawRate = 0;
     bool okV = read(kRegVcell, rawV);
-    bool okSoc = read(kRegSoc, rawSoc);
 
     // Проверяем рабочий диапазон MAX17048: пустую/залипшую шину не показываем
     // как «100%». При недостоверном замере оставляем -1, а не прошлое значение.
@@ -100,7 +101,7 @@ bool HorizonFuel::poll(void)
             nextMv = value;
     }
     soc = -1;
-    if (okSoc && rawSoc != 0xFFFF && nextMv > 0)
+    if (nextMv > 0 && read(kRegSoc, rawSoc) && rawSoc != 0xFFFF)
         soc = rawSoc > 100 * 256 ? 100 * 256 : rawSoc;
 
     if (nextMv < 0) {
@@ -113,10 +114,11 @@ bool HorizonFuel::poll(void)
     }
     mv = nextMv;
     // CRATE: 0.208 %/час на единицу, знаковый 16-бит. Не ток и не ёмкость.
-    if (read(kRegCrate, rawRate)) {
+    if (soc >= 0 && read(kRegCrate, rawRate)) {
         rate = (float)(int16_t)rawRate * 0.208f;
         rateOk = true;
     } else {
+        rate = 0.0f;
         rateOk = false;
     }
     return true;

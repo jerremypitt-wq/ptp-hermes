@@ -30,10 +30,12 @@ class HorizonFuel
     float percentPerHour(void) const { return rate; }
     // CRATE ответил в последнем опросе (иначе rate недостоверен).
     bool rateKnown(void) const { return rateOk; }
+    uint32_t readErrors() const { return failures; }
 
   private:
     HorizonFuel() = default;
-    bool read(uint8_t reg, uint16_t &out) const;
+    bool read(uint8_t reg, uint16_t &out);
+    uint32_t failures = 0;
 
     bool found = false;
     int soc = -1;

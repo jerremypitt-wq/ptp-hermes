@@ -151,6 +151,11 @@ int main() {
 #include <cstring>
 #include <string>
 #define HORIZON_PANEL_50
+#include "horizon/HorizonBatteryStats.h"
+struct HorizonFuel {
+ static HorizonFuel instance(){return {};}
+ unsigned readErrors() const {return 3;}
+};
 using portMUX_TYPE=int;
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(p) ((void)(p))
@@ -172,6 +177,8 @@ struct {
  }
 } serviceUsb;
 struct {
+ GmBatteryStats battery;
+ const auto &batteryStats() const {return battery;}
  unsigned diagnosticScreen() const {return 10;}
  unsigned diagnosticMaxGap() const {return 501;}
  bool radioConnected() const {return true;}
@@ -192,9 +199,17 @@ int main(){
  for(int i=0;i<17;++i){uartLog.write('a');uartLog.write('\n');}
  for(unsigned i=0;i<300;++i)uartLog.write('b');
  uartLog.write('\n');
+ view.battery.sessionSeconds=1800;
  diagnosticSnapshot();
  assert(out.find("HZSC/1 DIAG run=0000abcd t=2345 panel=50 version=2.11.13 reset=1 screen=10 gap=501 radio=1 config=0 heap=80 min=70 psram=99 lost=2 cut=1\n")==0);
  assert(out.find("HZSC/1 ELF run=0000abcd ELF file SHA256: ab")!=std::string::npos);
+ assert(out.find("HZSC/1 BAT run=0000abcd state=0 session=1800 last=0 discharge=0 pause=0 unknown=0 recovered=0 "
+                 "polls=0 bad=0 rate=0 i2c=3 gaps=0 flips=0 reject=0 soc=0,0,0,0 save=0 fail=0 blocked=0\n")!=std::string::npos);
+ out.clear();
+ serviceView=nullptr;
+ diagnosticSnapshot();
+ assert(out.find("HZSC/1 BAT")==std::string::npos);
+ serviceView=&view;
  // A 128-byte FIFO may be smaller than the frame. The buffered UART still
  // accepts each complete response, including the one truncated input line.
  for(int i=0;i<15;++i)sendNextLogLine();

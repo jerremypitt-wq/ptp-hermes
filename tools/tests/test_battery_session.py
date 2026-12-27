@@ -53,6 +53,8 @@ int main() {
     assert(!b.save() && *fs.files.at(path)==original);
     fs.failRename.clear();
     assert(b.save() && !b.saveFailed);
+    assert(b.diagnostics().failures==3 && b.diagnostics().saves==1);
+    assert(b.diagnostics().invalid==1 && b.diagnostics().noRate==1);
     GmBatteryStats c;
     c.load();
     c.observe(3940,88*256,true,-6,UINT32_MAX-14999,false);
@@ -87,6 +89,7 @@ int main() {
     fs.failRename.insert(tmp);
     assert(!c.resetRuntime() && c.sessionSeconds==30 && *fs.files.at(path)==beforeReset);
     fs.failRename.clear();
+    assert(c.diagnostics().failures==3);
     assert(c.resetRuntime() && c.state()==State::Paused && !c.sessionSeconds);
     assert(c.sessionStartPct==90 && c.sessionStartMv==4010 && c.sessionMinMv==4010);
     c.observe(3990,89*256,true,-3,256000,false);
@@ -139,6 +142,68 @@ PLATEAU_HARNESS = r'''
 fs::FS PortduinoFS;
 
 int main() {
+    // A single CRATE spike on a falling SOC must not close the session.
+    using State=GmBatteryStats::State;
+    GmBatteryStats night;
+    uint32_t saved=0;
+    for (unsigned i=0;i<=960;++i) {
+        const uint32_t now=i*30000;
+        const bool changed=night.observe(3810,91*256-20*i,true,i==600?1.04f:-9.5f,now,false);
+        if (i==600) {
+            assert(night.sessionActive && !changed && night.state()==State::Paused);
+            assert(night.remainingMinutes(44,true,1.04f)==-1);
+        }
+        if (night.checkpointDue(now,saved,changed)) {
+            assert(night.save());
+            saved=now;
+        }
+    }
+    assert(night.sessionSeconds==28740 && !night.sessions && !night.chargeStarts);
+    const auto &d = night.diagnostics();
+    assert(d.spanMs==28800000 && d.dischargeMs==28740000 && d.unknownMs()==60000);
+    assert(d.polls==961 && d.reversals==2 && d.rejected==1 && !d.pauseMs);
+    assert(d.cadence[0]==960 && !d.gaps && !d.failures && d.saves==241);
+    assert(night.dischargeStarts==1 && night.dischargeSeconds==28740 && !night.chargeSeconds);
+    // An interruption invalidates a pending positive. Strong independent evidence
+    // (a real SOC jump or native USB + positive rate) is covered by HARNESS.
+    auto debounced=[] {
+        GmBatteryStats b;
+        b.observe(3800,20480,true,-4,0,false);
+        b.observe(3800,20470,true,-4,30000,false);
+        assert(b.save());
+        assert(!b.observe(3800,20471,true,1,60000,false));
+        assert(b.sessionSeconds==30 && !b.dirty);
+        return b;
+    };
+    auto charging=debounced();
+    assert(charging.observe(3810,20471,true,1,90000,false));
+    assert(charging.state()==State::Charging && charging.sessions==1);
+    assert(charging.diagnostics().pauseMs==30000 && charging.diagnostics().unknownMs()==30000);
+    assert(charging.lastSessionSeconds==30 && charging.chargeSeconds==30 && charging.chargeStarts==1);
+    for (int cause=0; cause<7; ++cause) {
+        auto b=debounced();
+        switch (cause) {
+        case 0: b.observe(-1,-1,false,0,90000,false); break;
+        case 1: b.observe(3800,20471,false,0,90000,false); break;
+        case 2: b.observe(3800,20471,true,0,90000,false); break;
+        case 3: assert(b.resetRuntime()); break;
+        case 4: b.load(); break;
+        case 5: assert(!b.observe(3800,20471,true,1,60000,false)); break;
+        case 6: break;
+        }
+        if (cause!=5) {
+            assert(!b.observe(3800,20471,true,1,cause==6?180001:120000,false));
+        }
+        assert(!b.sessions && !b.chargeStarts && b.sessionActive);
+    }
+    // No forced saves on unstable phases with unchanged on-disk data.
+    auto noise=debounced();
+    for (unsigned i=3;i<=120;++i) {
+        const bool changed=noise.observe(3800,20470,true,i%2?-4:1,i*30000,false);
+        assert(!changed && !noise.dirty && !noise.checkpointDue(i*30000,30000,changed));
+    }
+    assert(noise.sessionSeconds==30 && !noise.chargeStarts && noise.dischargeStarts==1);
+
     // Reproduce 22-06, with the same 91% -> 7% input at each cadence.
     for (int step : {1, 2, 3, 4}) {
         GmBatteryStats b;
@@ -150,6 +215,10 @@ int main() {
             if (i==528) assert(b.remainingMinutes(49,true,-9.5f)==245);
         }
         assert(b.sessionSeconds==8*3600+48*60);
+        const auto &diag=b.diagnostics();
+        assert(diag.cadence[step-1]==1056u/step);
+        assert(diag.recoveredMs==31680000u*(step-1)/step);
+        assert(!diag.unknownMs() && !diag.pauseMs);
     }
 
     auto start = [] {
@@ -182,6 +251,7 @@ int main() {
     assert(!gap.sessionSeconds);
     gap.observe(3750,20478,true,-4,180001,false);
     assert(gap.sessionSeconds==30);
+    assert(gap.diagnostics().gaps==1 && gap.diagnostics().unknownMs()==150001);
     auto beyond=start();
     beyond.observe(3750,20479,true,-4,120001,false);
     assert(beyond.sessionSeconds==90); // drop alone, full span exceeded 120 s
@@ -243,7 +313,9 @@ struct HorizonView {
     GmBatteryState vbat;
     bool batteryProbed = false;
     uint32_t lastBatteryMs = 0, lastBatterySaveMs = 0;
-    int battery = -1;
+    int battery = -1, measuredBattery = -1;
+    bool radioBatteryValid = false;
+    // @MY_BATTERY@
     void pollBattery(uint32_t nowMs);
 };
 // @POLL_BATTERY@
@@ -259,7 +331,7 @@ int main() {
             view.pollBattery(30000 * i);
             view.pollBattery(30000 * i + 29999);
         }
-        assert(samples == 21 && view.battery == start / 256);
+        assert(samples == 21 && view.myBattery() == start / 256);
         assert(view.batStats.sessionSeconds == expected);
         assert(view.batStats.dischargeSeconds == expected);
     };
@@ -274,13 +346,23 @@ int main() {
     HorizonView view;
     soc = 80 * 256;
     view.pollBattery(0);
+    view.radioBatteryValid = true;
+    view.battery = 42; // a different estimate arrived over radio
+    assert(view.myBattery()==80);
+    view.radioBatteryValid = false;
+    const auto errors = HorizonFuel::instance().readErrors();
     missing = true;
     view.pollBattery(30000); // divider fallback cannot confirm discharge
 #if HORIZON_PANEL_RGB
-    assert(dividerPolls == 0); // no ADC reads on active RGB data pins
+    assert(view.myBattery()==-1 && dividerPolls == 0);
+    view.radioBatteryValid = true;
+    assert(view.myBattery()==42);
+    view.radioBatteryValid = false; // no ADC reads on active RGB data pins
 #else
-    assert(dividerPolls == 1);
+    assert(view.myBattery()==80 && dividerPolls == 1);
 #endif
+    assert(HorizonFuel::instance().readErrors()==errors+1);
+    assert(view.batStats.diagnostics().invalid==1);
     missing = false;
     --soc;
     view.pollBattery(60000);
@@ -288,6 +370,17 @@ int main() {
     --soc;
     view.pollBattery(90000);
     assert(view.batStats.sessionSeconds == 30);
+    --soc;
+    view.pollBattery(120000);
+    assert(view.batStats.dirty);
+    missing = true;
+    view.pollBattery(210000);
+    assert(!view.batStats.dirty && view.batStats.sessionSeconds==60);
+    assert(view.batStats.diagnostics().saves==3);
+    missing = false;
+    soc=0xffff;
+    view.pollBattery(240000);
+    assert(!HorizonFuel::instance().rateKnown() && view.batStats.diagnostics().invalid==3);
 }
 '''
 
@@ -319,7 +412,9 @@ class BatterySession(unittest.TestCase):
         view = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding='utf-8')
         start = view.index('void HorizonView::pollBattery(')
         method = view[start:view.index('\n}\n', start) + 3]
-        self.run_harness(POLL_HARNESS.replace('// @POLL_BATTERY@', method),
+        header = (ROOT / 'src/horizon/HorizonView.h').read_text(encoding='utf-8')
+        getter = next(line for line in header.splitlines() if 'int myBattery(' in line)
+        self.run_harness(POLL_HARNESS.replace('// @POLL_BATTERY@', method).replace('// @MY_BATTERY@', getter),
                          ['-DHORIZON_PACKET_LINK', '-DARDUINO_USB_MODE=1', '-DHORIZON_EXTERNAL_MAX17048=1'],
                          [str(ROOT / 'src/horizon/HorizonFuel.cpp')])
 

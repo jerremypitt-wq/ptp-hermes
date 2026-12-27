@@ -180,6 +180,7 @@ public:
     HzPendingTextAuth pendingTextAuth;
     uint32_t ownNode = 7, now = kTimeSyncMinEpoch, curtime = 321;
     int battery = -1;
+    bool radioBatteryValid = false;
     bool nodesDirty = false, msgsDirty = false, timeStale = false;
     int packetsNoted = 0, configsSynced = 0, persisted = 0, timeSets = 0;
     IHzRadioTx *radioTx = nullptr;
@@ -439,7 +440,15 @@ int main()
     assert(view.battery == 0 && view.nodeStore.entries.at(view.ownNode).battery == 0);
     metrics.battery_level = 101;
     GmMeshtasticRx::deviceMetrics(rx, view.ownNode, metrics);
-    assert(view.battery == 0); // >100 означает питание, не процент
+    assert(view.battery == 0 && !view.radioBatteryValid); // retain the last value but hide a stale estimate
+    metrics.battery_level = 47;
+    GmMeshtasticRx::deviceMetrics(rx, view.ownNode, metrics);
+    assert(view.battery == 47 && view.radioBatteryValid);
+    metrics.has_battery_level = false;
+    metrics.battery_level = 101; // scalar packet-link adapter marks this as no SOC
+    metrics.has_voltage = false; metrics.voltage = 0;
+    GmMeshtasticRx::deviceMetrics(rx, view.ownNode, metrics);
+    assert(view.battery == 47 && !view.radioBatteryValid);
     view.nodesDirty = false;
     view.updateSignalStrength(42, -91, -8.5f);
     assert(view.nodesDirty && n.rssi == -91 && n.snr == -8.5f && n.hops == 0);

@@ -90,6 +90,7 @@ void GmBatteryStats::load(void)
     }
     // Preserve the discharge session. The time base remains invalid until
     // a new sample, so off-time cannot be added, even after millis() wraps.
+    if (sessionActive && sessionSeconds) firstInterval=false;
     persistenceBlocked=false;
 }
 
@@ -117,9 +118,11 @@ bool GmBatteryStats::save(void)
         lastSessionIncomplete?1:0);
     if (!file.ok() || !HorizonCheckedTextFile::replace(statsFs, kStatsPath, kTmpPath, file.text())) {
         if (!saveFailed) ILOG_INFO("HZBAT checkpoint failed");
+        stats.failures=satAdd(stats.failures,1);
         saveFailed=true;
         return false;
     }
+    stats.saves=satAdd(stats.saves,1);
     saveFailed=false;
     if (sessionActive && sessionSeconds) firstInterval=false;
     dirty=false; return true;
@@ -132,6 +135,7 @@ bool GmBatteryStats::resetRuntime()
     GmBatteryStats reset = *this;
     reset.sessionSeconds = reset.remainderMs = 0;
     reset.plateauMs = 0;
+    reset.pendingCharge = false;
     reset.lastValid = false; // the next sample starts a new interval
     reset.firstInterval = true;
     if (reset.observed == State::Discharging) reset.observed = State::Paused;
@@ -140,7 +144,10 @@ bool GmBatteryStats::resetRuntime()
     if (lastMv) reset.sessionStartMv = lastMv;
     reset.sessionMinMv = reset.sessionMaxMv = reset.sessionStartMv;
     reset.dirty = true;
-    if (!reset.save()) return false;
+    if (!reset.save()) {
+        stats.failures = reset.stats.failures;
+        return false;
+    }
     *this = reset;
     return true;
 }
@@ -148,33 +155,64 @@ bool GmBatteryStats::resetRuntime()
 bool GmBatteryStats::observe(int mv, int soc256, bool rateKnown, float ratePerHour,
                              uint32_t nowMs, bool usbHost)
 {
+    const uint32_t elapsed = nowMs - lastMs;
+    if (stats.polls) {
+        stats.spanMs += elapsed;
+        if (elapsed > kMaxIntervalMs) stats.gaps = satAdd(stats.gaps,1);
+    }
+    stats.polls = satAdd(stats.polls,1);
+    lastMs = nowMs;
+    const bool adjacent = lastValid && elapsed && elapsed <= kMaxIntervalMs;
+    const bool candidate = pendingCharge;
+    pendingCharge = false;
     observed = usbHost ? State::UsbHost : State::Paused;
-    if(mv<2500 || mv>4500 || soc256<0 || soc256>100*256) {
-        phase=0; lastValid=false; plateauMs=0; return false;
+    const bool valid = mv >= 2500 && mv <= 4500 && soc256 >= 0 && soc256 <= 100*256;
+    bool changed=false;
+    if (valid) {
+        if (!minMv || mv<minMv) { minMv=mv; changed=true; }
+        if (mv>maxMv) { maxMv=mv; changed=true; }
+    }
+    if (!valid || !rateKnown) {
+        uint32_t &count = valid ? stats.noRate : stats.invalid;
+        count = satAdd(count,1);
+        if (candidate) stats.rejected = satAdd(stats.rejected,1);
+        phase=0; lastValid=false; plateauMs=0; remainderMs=0;
+        dirty |= changed;
+        return false;
     }
     const int pct = HorizonFuel::roundedPercent(soc256);
-    bool changed=false;
-    if(!minMv || mv<minMv){minMv=mv;changed=true;}
-    if(mv>maxMv){maxMv=mv;changed=true;}
-    if(!rateKnown) {
-        phase=0; lastValid=false; plateauMs=0; dirty|=changed; return false;
+    const int sign = ratePerHour >= kPhaseRate ? 1 : (ratePerHour <= -kPhaseRate ? -1 : 0);
+    if (!adjacent) {
+        unchanged = 0;
+    } else {
+        if (sign * lastSign < 0) stats.reversals = satAdd(stats.reversals,1);
+        if (soc256 != lastSoc256) {
+            stats.cadence[unchanged] = satAdd(stats.cadence[unchanged],1);
+            unchanged = 0;
+        } else if (unchanged < 3) ++unchanged;
     }
-    // CRATE may stay negative while the charger is already supplying power.
-    const int next = ratePerHour >= kPhaseRate ? 1 :
-                     (!usbHost && ratePerHour <= -kPhaseRate ? -1 : 0);
+    lastSign = sign;
+
+    // CRATE may still indicate discharge when a host is supplying power.
+    // During a session, corroborate a positive reading with a second
+    // positive, a connected host or a rise of at least one percentage point.
+    const bool pair = candidate && adjacent && sign == 1;
+    if (candidate && !pair) stats.rejected = satAdd(stats.rejected,1);
+    const bool rising = adjacent && soc256 - lastSoc256 >= 256;
+    pendingCharge = sign == 1 && sessionActive && !usbHost && !pair && !rising;
+    const int next = pendingCharge || (usbHost && sign < 0) ? 0 : sign;
     if (next == 1) observed = State::Charging;
-    const bool transition=next!=0 && phase!=next;
-    if(transition) {
-        if(next==1) {
-            if(chargeStarts!=UINT32_MAX) ++chargeStarts;
-            if(sessionActive) finishSession(false);
+    // Returning to an open session after a pause is not a new discharge.
+    const bool transition = (next == 1 && phase != 1) || (next == -1 && !sessionActive);
+    if (transition) {
+        if (next == 1) {
+            chargeStarts=satAdd(chargeStarts,1);
+            finishSession(false);
         } else {
-            if(!sessionActive) {
-                firstInterval=true;
-                if(dischargeStarts!=UINT32_MAX) ++dischargeStarts;
-                sessionActive=true; sessionSeconds=0; sessionStartPct=pct; sessionEndPct=pct;
-                sessionStartMv=sessionMinMv=sessionMaxMv=mv;
-            }
+            firstInterval=true;
+            dischargeStarts=satAdd(dischargeStarts,1);
+            sessionActive=true; sessionSeconds=0; sessionStartPct=pct; sessionEndPct=pct;
+            sessionStartMv=sessionMinMv=sessionMaxMv=mv;
         }
         changed=true;
     }
@@ -185,8 +223,9 @@ bool GmBatteryStats::observe(int mv, int soc256, bool rateKnown, float ratePerHo
         if(mv>sessionMaxMv) sessionMaxMv=mv;
     }
     if (phase!=next) remainderMs=0;
-    const uint32_t elapsed = nowMs - lastMs;
-    const bool continuous = lastValid && phase == next && elapsed && elapsed <= kMaxIntervalMs;
+    const bool continuous = adjacent && (phase == next || pair);
+    if (continuous && (next == 1 || (next == 0 && !candidate && !pendingCharge)))
+        stats.pauseMs += elapsed;
     const bool falling = continuous && next == -1 && soc256 < lastSoc256;
     // Keep an unchanged SOC provisional. Credit it only if the whole span
     // through the next drop is short and every sample points to discharge.
@@ -196,12 +235,17 @@ bool GmBatteryStats::observe(int mv, int soc256, bool rateKnown, float ratePerHo
         plateauMs += elapsed;
         if (plateauMs > kMaxIntervalMs) plateauMs = kMaxIntervalMs;
     } else {
-        if (falling && plateauMs <= kMaxIntervalMs - elapsed)
+        if (falling && plateauMs <= kMaxIntervalMs - elapsed) {
             confirmedMs += plateauMs;
+            stats.recoveredMs += plateauMs;
+        }
         plateauMs = 0;
     }
     if (falling || (continuous && next == 1)) {
-        if (next == -1) observed = State::Discharging;
+        if (next == -1) {
+            observed = State::Discharging;
+            stats.dischargeMs += confirmedMs;
+        }
         const uint32_t secs=(confirmedMs+remainderMs)/1000;
         remainderMs=(confirmedMs+remainderMs)%1000;
         uint32_t &total=next==1?chargeSeconds:dischargeSeconds;
@@ -214,7 +258,7 @@ bool GmBatteryStats::observe(int mv, int soc256, bool rateKnown, float ratePerHo
         }
         changed=true;
     }
-    lastMs=nowMs; lastSoc256=soc256; lastMv=mv; lastValid=true; phase=next;
+    lastSoc256=soc256; lastMv=mv; lastValid=true; phase=next;
     dirty|=changed;
     return transition;
 }

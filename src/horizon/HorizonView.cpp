@@ -87,8 +87,8 @@ constexpr const char *kLegacyDossierPrefix = "GM:DOSSIER:";
 constexpr size_t kLegacyDossierPrefixLen = sizeof("GM:DOSSIER:") - 1;
 constexpr const char *kDossierBeaconPrefix = HzDossierIdentity::kPrefix;
 constexpr size_t kDossierBeaconPrefixLen = HzDossierIdentity::kPrefixSize;
-constexpr uint32_t kBeaconMinIntervalMs = 5000; // rate-limit маяков
-constexpr uint32_t kBeaconPeriodicMs = 15 * 60 * 1000; // переозвучка досье
+constexpr uint32_t kBeaconMinIntervalMs = HzPeriodicAnnouncements::minIntervalMs;
+static_assert(HzPeriodicAnnouncements::intervalMs < HzWallet::kPresenceLifetimeMs, "wallet refresh before expiry");
 // Синхронизация времени от мастера: PRIVATE_APP с GMT1 (см. HorizonTimeSync.h).
 // Штатные клиенты PRIVATE_APP молча игнорируют - эфир не засоряем.
 constexpr uint32_t kTimeSyncMinEpoch = 1704067200; // 2024-01-01 UTC
@@ -334,17 +334,15 @@ void HorizonView::task_handler(void)
         walletDiscoveryReplyAt = 0;
         walletPresenceGate.request();
     }
+    // Request before draining. A delayed reply and a regular refresh then
+    // occupy one pending slot, including when radio pressure just cleared.
+    periodicAnnouncements.tick(nowMs, ownNode, dossierBeaconGate, walletPresenceGate);
     if (walletPresenceGate.pending())
         flushWalletPresence(nowMs);
     if (ownerSyncGate.pending())
         flushDossierOwner(nowMs);
     if (dossierBeaconGate.pending())
         flushDossierBeacon(nowMs);
-    // Периодическая переозвучка чинит потерянные маяки/рассинхрон позывных.
-    if (nowMs - lastPeriodicBeaconMs >= kBeaconPeriodicMs) {
-        lastPeriodicBeaconMs = nowMs;
-        announceDossier();
-    }
     const auto &walletConfig = HorizonConfig::instance();
     if (walletConfig.walletProfilePending && ownNode &&
         (!lastWalletRetryMs || nowMs - lastWalletRetryMs >= 5000)) {
@@ -367,39 +365,33 @@ void HorizonView::pollBattery(uint32_t nowMs)
     // MAX17048 (J13 на 3.5", опционально на RGB) имеет приоритет над делителем.
     // Если датчик не отвечает, используем резервный замер делителя, когда он
     // предусмотрен конкретной сборкой. Неизвестный заряд не превращаем в 0%.
-    int exactPct = -1;
-    // poll() повторяет обнаружение после NACK/отключения модуля; отдельный Wire.begin() не нужен.
-    if (HorizonFuel::instance().poll()) {
-        if (HorizonFuel::instance().percent() >= 0) {
-            battery = HorizonFuel::instance().percent();
-            exactPct = battery;
-        }
-    }
+    auto &fuel = HorizonFuel::instance();
+    measuredBattery = fuel.poll() ? fuel.percent() : -1;
+    bool phaseStarted = false;
     // Наблюдения ведём только по показаниям самого топливомера: делитель и
     // телеметрия радио дают оценку, а не замер, и «циклы» по ним - вымысел.
-    if (exactPct >= 0) {
+    if (measuredBattery >= 0) {
         bool usbHost = false;
 #if defined(HORIZON_PACKET_LINK) && defined(HORIZON_PANEL_35) && ARDUINO_USB_MODE == 1
         // Native USB J2 only. Absence of host traffic says nothing about VBUS.
         usbHost = HWCDC::isPlugged();
 #endif
-        const auto &fuel = HorizonFuel::instance();
-        bool phaseStarted = batStats.observe(fuel.milliVolts(), fuel.percent256(), fuel.rateKnown(),
-                                             fuel.percentPerHour(), nowMs, usbHost);
-        if (batStats.checkpointDue(nowMs, lastBatterySaveMs, phaseStarted)) {
-            lastBatterySaveMs = nowMs;
-            batStats.save(); // keeps dirty on failure and reports HZBAT once
-        }
-        return;
-    }
-    // Never span a missed MAX17048 reading with a divider/USB estimate.
-    batStats.observe(-1, -1, false, 0, nowMs, false);
+        phaseStarted = batStats.observe(fuel.milliVolts(), fuel.percent256(), fuel.rateKnown(),
+                                        fuel.percentPerHour(), nowMs, usbHost);
+    } else {
+        // Never span a missed MAX17048 reading with a divider/USB estimate.
+        batStats.observe(-1, -1, false, 0, nowMs, false);
 #if !HORIZON_PANEL_RGB
-    // GPIO17/18 are LCD D12/D13 on RGB panels, never ADC inputs.
-    gmBatteryPoll(vbat, HorizonConfig::instance().vbatScale);
-    if (vbat.percent >= 0)
-        battery = vbat.percent; // делитель главнее телеметрии радио
+        // GPIO17/18 are LCD D12/D13 on RGB panels, never ADC inputs.
+        gmBatteryPoll(vbat, HorizonConfig::instance().vbatScale);
+        if (!vbat.badReads) measuredBattery = vbat.percent;
 #endif
+    }
+    // A pending checkpoint still matters if the gauge was disconnected.
+    if (batStats.checkpointDue(nowMs, lastBatterySaveMs, phaseStarted)) {
+        lastBatterySaveMs = nowMs;
+        batStats.save();
+    }
 }
 
 int HorizonView::batteryMv(void) const
@@ -551,7 +543,7 @@ void HorizonView::updateMetrics(uint32_t nodeNum, uint32_t bat_level, float volt
     meshtastic_DeviceMetrics metrics{};
     metrics.has_battery_level = (bat_level > 0 && bat_level <= 100);
     metrics.battery_level = bat_level;
-    metrics.has_voltage = true;
+    metrics.has_voltage = voltage > 0;
     metrics.voltage = voltage;
     metrics.has_channel_utilization = true;
     metrics.channel_utilization = chUtil;
@@ -570,8 +562,11 @@ void HorizonView::onRadioMetrics(const HzRxDeviceMetrics &metrics)
 {
     if (nodeWriter)
         nodeWriter->updateMetrics(metrics);
-    if (metrics.node == ownNode && metrics.hasBatteryLevel && metrics.batteryLevel <= 100)
-        battery = metrics.batteryLevel;
+    if (metrics.node == ownNode && (metrics.hasBatteryLevel || metrics.batteryLevel == 101)) {
+        // 101 is a power flag, never a percentage or proof of a USB host.
+        radioBatteryValid = metrics.hasBatteryLevel && metrics.batteryLevel <= 100;
+        if (radioBatteryValid) battery = static_cast<int>(metrics.batteryLevel);
+    }
 }
 
 void HorizonView::updateSignalStrength(uint32_t nodeNum, int32_t rssi, float snr)

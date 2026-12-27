@@ -27,6 +27,7 @@
 #ifdef HORIZON_PACKET_LINK
 #include "horizon/HzWalletRuntime.h"
 #include "horizon/HorizonView.h"
+#include "horizon/HorizonFuel.h"
 #include "horizon/HorizonUI.h"
 #include <esp_app_desc.h>
 #include <esp_random.h>
@@ -716,7 +717,7 @@ void diagnosticSnapshot()
     uartLog.losses(lost, cut);
 #endif
     const auto *ui = serviceView ? serviceView->getUI() : nullptr;
-    char response[288];
+    char response[352];
     const int size = snprintf(response, sizeof(response),
         "HZSC/1 DIAG run=%08x t=%u panel=%s version=%s reset=%u screen=%u gap=%u radio=%u config=%u "
         "heap=%u min=%u psram=%u lost=%u cut=%u\n",
@@ -736,6 +737,24 @@ void diagnosticSnapshot()
         }
         snprintf(response, sizeof(response), "HZSC/1 ELF run=%08x ELF file SHA256: %s\n", (unsigned)run, digest);
         writeLine(response);
+    }
+    if (serviceView) {
+        const auto &battery = serviceView->batteryStats();
+        const auto &d = battery.diagnostics();
+        const auto seconds = [](uint64_t ms) -> unsigned {
+            return ms / 1000 > UINT32_MAX ? UINT32_MAX : static_cast<unsigned>(ms / 1000);
+        };
+        const int length = snprintf(response, sizeof(response),
+            "HZSC/1 BAT run=%08x state=%u session=%u last=%u discharge=%u pause=%u unknown=%u recovered=%u "
+            "polls=%u bad=%u rate=%u i2c=%u gaps=%u flips=%u reject=%u soc=%u,%u,%u,%u save=%u fail=%u blocked=%u\n",
+            (unsigned)run, (unsigned)battery.state(), (unsigned)battery.sessionSeconds,
+            (unsigned)battery.lastSessionSeconds, seconds(d.dischargeMs), seconds(d.pauseMs),
+            seconds(d.unknownMs()), seconds(d.recoveredMs), (unsigned)d.polls, (unsigned)d.invalid,
+            (unsigned)d.noRate, (unsigned)HorizonFuel::instance().readErrors(), (unsigned)d.gaps,
+            (unsigned)d.reversals, (unsigned)d.rejected, (unsigned)d.cadence[0], (unsigned)d.cadence[1],
+            (unsigned)d.cadence[2], (unsigned)d.cadence[3], (unsigned)d.saves, (unsigned)d.failures,
+            (unsigned)battery.persistenceBlocked);
+        if (length > 0 && static_cast<size_t>(length) < sizeof(response)) writeLine(response);
     }
 }
 #endif

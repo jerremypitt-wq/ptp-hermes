@@ -474,6 +474,47 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertIn("получено 0", snapshot("00000001",12))
         self.assertNotIn("нет строк", snapshot("00000001",12))
 
+    def test_diagnostic_battery_only_accepts_valid_frames_for_current_run(self):
+        from service_center.usb_diagnostics import UsbLogMonitor, diagnostic_overview
+        events = []
+        reader = UsbLogMonitor("COM12", lambda *e: events.append(e), uart_service=True)
+        diag = ("HZSC/1 DIAG run=0000abcd t=2345 panel=50 version=2.11.25 reset=1 screen=10 gap=501 "
+                "radio=1 config=0 heap=80 min=70 psram=99 lost=2 cut=1")
+        bat = ("HZSC/1 BAT run=0000abcd state=0 session=1800 last=0 discharge=0 pause=0 unknown=0 recovered=0 "
+               "polls=0 bad=0 rate=0 i2c=3 gaps=0 flips=0 reject=0 soc=0,0,0,0 save=0 fail=0 blocked=0")
+        reader._record(bat)
+        self.assertEqual(events, [])
+        reader._record(diag)
+        reader._record(bat)
+        sample = ("HZSC/1 BAT run=0000abcd state=3 session=28740 last=0 discharge=28740 pause=0 unknown=60 "
+                  "recovered=90 polls=961 bad=0 rate=0 i2c=3 gaps=0 flips=2 reject=1 soc=955,1,1,0 "
+                  "save=241 fail=1 blocked=0")
+        reader._record(sample)
+        for invalid in (bat.replace("abcd", "0001"), bat + " pin=1234", bat.replace("i2c=3", "i2c=4294967296"),
+                        bat.replace("state=0", "state=4"), bat[:-1], "HZSC/1 LOG " + bat):
+            reader._record(invalid)
+        log = "".join(v for k, v in events if k == "usb_log")
+        self.assertEqual(log.count("HZSC/1 BAT "), 2)
+        self.assertNotIn("1234", log)
+        self.assertNotIn("Батарея ·", diagnostic_overview(diag))
+        info = diagnostic_overview(log)
+        self.assertIn("текущая сессия 28740 с", info)
+        self.assertIn("без подтверждения 60 с", info)
+        self.assertIn("ошибок чтения I²C 3", info)
+        self.assertIn("отклонено сигналов зарядки 1", info)
+        self.assertIn("955 / 1 / 1 / 0", info)
+        self.assertIn("статистики 241 · ошибок записи 1", info)
+        self.assertNotIn("1800 с", info)
+        other = diag.replace("abcd", "0001")
+        self.assertNotIn("Батарея ·", diagnostic_overview(other + "\n" + bat))
+        self.assertNotIn("Батарея ·", diagnostic_overview(diag + "\nESP-ROM: reset\n" + bat))
+        reader._record(other)
+        reader._record(bat)
+        reader._record(bat.replace("abcd", "0001").replace("blocked=0", "blocked=1"))
+        combined = diagnostic_overview("".join(v for k, v in events if k == "usb_log"))
+        self.assertEqual(combined.count("Батарея ·"), 2)
+        self.assertEqual(combined.count("запись заблокирована"), 1)
+
     def test_busy_port_is_not_retried_or_replaced(self):
         from service_center.usb_diagnostics import UsbLogMonitor
         events = []

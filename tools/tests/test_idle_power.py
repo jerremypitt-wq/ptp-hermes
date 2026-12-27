@@ -68,6 +68,76 @@ int main(){
 }
 """)
 
+    def test_periodic_beacons_spread_without_delaying_presence_or_retries(self):
+        check(r"""
+#include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzWalletPresence.h"
+#include <cassert>
+#include <cstdio>
+int main(){
+    constexpr uint32_t period = 900000;
+    static_assert(HzPeriodicAnnouncements::intervalMs == period);
+    static_assert(period < HzWallet::kPresenceLifetimeMs);
+    // Simultaneous boots, including millis() wrap. Each regular packet
+    // follows the immediate startup announcements within 15 minutes.
+    unsigned buckets[901]{},peak=0,occupied=0;
+    const uint32_t boot=UINT32_MAX-35000;
+    for(uint32_t node=1;node<=64;++node) {
+        HzPeriodicAnnouncements schedule;
+        HzDossierBeaconGate dossier,wallet;
+        schedule.tick(boot-1000000,0,dossier,wallet);
+        schedule.tick(boot, node, dossier, wallet);
+        assert(!dossier.pending() && !wallet.pending());
+        dossier.request(); wallet.request();
+        assert(dossier.due(boot,5000) && wallet.due(boot,5000));
+        dossier.noteAttempt(boot,true); wallet.noteAttempt(boot,true);
+        unsigned first=0,second=0;
+        for(unsigned t=830000;t<=period;t+=10) {
+            schedule.tick(boot+t,node,dossier,wallet);
+            if(dossier.pending()){
+                assert(!first && dossier.due(boot+t,5000));
+                first=t;
+                dossier.noteAttempt(boot+t,true);
+                if(!buckets[t/1000]++) ++occupied;
+                if(buckets[t/1000]>peak) peak=buckets[t/1000];
+            }
+            if(wallet.pending()){
+                assert(!second && wallet.due(boot+t,5000));
+                second=t;
+                wallet.noteAttempt(boot+t,true);
+            }
+        }
+        assert(first>=830000 && second==first+10000 && second<=period);
+        schedule.tick(boot+first+period-1,node,dossier,wallet);
+        assert(!dossier.pending() && !wallet.pending());
+        schedule.tick(boot+first+period,node,dossier,wallet);
+        assert(dossier.pending() && !wallet.pending());
+        dossier.noteAttempt(boot+first+period,false);
+        schedule.tick(boot+second+period,node,dossier,wallet);
+        assert(dossier.due(boot+second+period,5000) && wallet.due(boot+second+period,5000));
+        dossier.noteAttempt(boot+second+period,true);
+        wallet.noteAttempt(boot+second+period,true);
+        // A manual announcement just before the next timer covers that
+        // slot only. A genuine new change must still get through.
+        dossier.request();
+        dossier.noteAttempt(boot+first+2*period-1000,true);
+        schedule.tick(boot+first+2*period,node,dossier,wallet);
+        assert(!dossier.pending() && !wallet.pending());
+        dossier.request();
+        assert(!dossier.due(boot+first+2*period,5000));
+        assert(dossier.due(boot+first+2*period+4000,5000));
+        // A late tick merges a pending announcement without erasing a retry.
+        wallet.request();
+        wallet.noteAttempt(boot+second+2*period-1,false);
+        schedule.tick(boot+second+2*period,node,dossier,wallet);
+        assert(wallet.pending() && !wallet.due(boot+second+2*period,5000));
+        assert(wallet.due(boot+second+2*period+4999,5000));
+    }
+    std::printf("64 nodes: %u different seconds, peak %u dossier requests/s\n",occupied,peak);
+    assert(occupied>=30 && peak<=5);
+}
+""")
+
     def test_delayed_reply_coalesces_only_after_acceptance(self):
         check(r"""
 #include "horizon/HzDossierBeaconGate.h"

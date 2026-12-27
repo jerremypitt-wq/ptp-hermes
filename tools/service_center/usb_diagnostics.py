@@ -37,6 +37,12 @@ _SNAPSHOT = re.compile(
     r"reset=(\d{1,3}) screen=(\d{1,3}) gap=(\d{1,10}) radio=([01]) config=([01]) "
     r"heap=(\d{1,10}) min=(\d{1,10}) psram=(\d{1,10}) lost=(?P<lost>\d{1,10}) cut=(\d{1,10})", re.ASCII)
 _ELF = re.compile(r"HZSC/1 ELF run=([0-9a-f]{8}) ELF file SHA256: ([0-9a-f]{64})")
+_BATTERY = re.compile(
+    r"HZSC/1 BAT run=([0-9a-f]{8}) state=([0-3]) session=(\d{1,10}) last=(\d{1,10}) "
+    r"discharge=(\d{1,10}) pause=(\d{1,10}) unknown=(\d{1,10}) recovered=(\d{1,10}) "
+    r"polls=(\d{1,10}) bad=(\d{1,10}) rate=(\d{1,10}) i2c=(\d{1,10}) gaps=(\d{1,10}) "
+    r"flips=(\d{1,10}) reject=(\d{1,10}) soc=(\d{1,10}),(\d{1,10}),(\d{1,10}),(\d{1,10}) "
+    r"save=(\d{1,10}) fail=(\d{1,10}) blocked=([01])", re.ASCII)
 _SCREENS = (
     "Загрузка", "Перезапуск профиля", "Меню", "Чат", "Контакты", "Карточка контакта", "Открытые чаты",
     "Архив", "Досье", "Редактор досье", "Кошелёк", "Перевод", "Настройки кошелька", "Операция",
@@ -64,21 +70,55 @@ def screen_label(value):
     return _SCREENS[index] if 0 <= index < len(_SCREENS) else "неизвестен"
 
 
+def _battery_snapshot(line, run):
+    match = _BATTERY.fullmatch(line)
+    if not match or match[1] != run:
+        return None
+    values = tuple(map(int, match.groups()[1:]))
+    return values if max(values) <= 0xffffffff else None
+
+
+def _battery_summary(values):
+    (state, session, last, discharge, pause, unknown, recovered, polls, bad, rate, i2c, gaps,
+     flips, rejected, one, two, three, more, saves, failures, blocked) = values
+    label = ("фаза не подтверждена", "USB-хост", "зарядка", "разряд")[state]
+    warning = " · запись заблокирована" if blocked else ""
+    return (f"Батарея · {label} · текущая сессия {session} с · предыдущая {last} с\n"
+            f"С запуска устройства · разряд {discharge} с (включая плато {recovered} с) · "
+            f"паузы и зарядка {pause} с · без подтверждения {unknown} с\n"
+            f"Опросов {polls} · без достоверного замера {bad} · без скорости {rate} · "
+            f"ошибок чтения I²C {i2c} · разрывов более 120 с {gaps}\n"
+            f"Смен знака скорости {flips} · отклонено сигналов зарядки {rejected} · "
+            f"изменений SOC через 1 / 2 / 3 / 4 и более опросов · {one} / {two} / {three} / {more}\n"
+            f"Сохранений статистики {saves} · ошибок записи {failures}{warning}")
+
+
 def diagnostic_overview(log):
     """Fixed labels and validated numbers only, safe for an anonymous export."""
     runs = {}
+    batteries = {}
+    active_run = None
     totals = Counter()
     screens = Counter()
     times = Counter()
     rejects = Counter()
     for raw in log.splitlines():
         line = clean_line(raw)
+        if boot_boundary(line):
+            active_run = None
+        if line.startswith("HZSC/1 BAT "):
+            sample = _battery_snapshot(line, active_run)
+            if sample:
+                batteries[active_run] = sample
+            continue
         snap = _SNAPSHOT.fullmatch(line)
         if snap:
+            active_run = None
             run, tick, panel, version, reset, screen, gap, radio, cfg, heap, low, psram, lost, cut = snap.groups()
             values = tuple(map(int, (tick, gap, heap, low, psram, lost, cut)))
             if max(values) > 0xffffffff:
                 continue
+            active_run = run
             if run not in runs:
                 runs[run] = (int(lost), int(cut), "")
             first_lost, first_cut, _ = runs[run]
@@ -111,7 +151,10 @@ def diagnostic_overview(log):
             if token in line:
                 totals[name] += 1
     rows = ["ОБОЛОЧКА И ПАМЯТЬ"]
-    rows.extend(data[2] for data in runs.values())
+    for run, data in runs.items():
+        rows.append(data[2])
+        if run in batteries:
+            rows.append(_battery_summary(batteries[run]))
     if not runs:
         rows.append("Нет снимков состояния оболочки. Для них нужна прошивка с HZSC/1 DIAG.")
     rows.append(f"Интервалы UI от 1 с · {totals['gaps']} · разрывы захвата · {totals['lost']}")
@@ -448,6 +491,9 @@ class UsbLogMonitor(threading.Thread):
         elf = None if log_frame else _ELF.fullmatch(line)
         if snap:
             self._snapshot(snap)
+        elif not log_frame and line.startswith("HZSC/1 BAT "):
+            if _battery_snapshot(line, self.run_id) is None:
+                return
         elif elf:
             if self.run_id != elf[1]:
                 return

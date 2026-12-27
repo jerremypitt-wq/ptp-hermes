@@ -42,7 +42,9 @@ struct GmPoi {
 
 // One bounded, on-demand exchange. No timers or radio traffic in idle mode.
 struct GmPoiRefresh {
-    static constexpr uint32_t kWindowMs = 5 * 60000;
+    // 50 points x 8 fragments x 1.7s = 680s before jitter or radio backpressure.
+    // This is an upper bound, not a periodic transmission interval.
+    static constexpr uint32_t kWindowMs = 15 * 60000;
     bool requested = false, responded = false;
     uint32_t requestMs = 0, responseMs = 0, nextMs = 0;
     uint8_t requestCh = 0, responseCh = 0, failures = 0, part = 0;

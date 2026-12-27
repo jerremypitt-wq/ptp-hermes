@@ -355,6 +355,46 @@ int main() {
         editor.handlePoiBeacon(60,0xffffffffu,0,request,true);
         assert(editor.poiRefresh.pending.empty());
     }
+    {
+        // Full map, eight fragments per point, around millis() rollover.
+        // The refresh must stop when drained, even with duplicate requests.
+        clockMs=UINT32_MAX-20000;
+        HorizonView owner, guest;
+        owner.ownNode=7; guest.ownNode=8;
+        GmPoi item;
+        for (int j=0;j<14;++j) item.sender+="М";
+        for (int j=0;j<20;++j) item.name+="я";
+        for (int j=0;j<150;++j) item.comment+="🧭";
+        const char *vertices="400,10;500,100;400,300;250,200;10,300";
+        item.x=10; item.y=10;
+        assert(item.area.parse(vertices,vertices+strlen(vertices),item.x,item.y));
+        for (size_t i=1; i<=GmMapStore::kMaxShared; ++i) {
+            snprintf(item.id,sizeof(item.id),"7-%u",unsigned(i));
+            assert(owner.mapStore.addMy(item));
+        }
+        assert(guest.mapRequestRefresh());
+        owner.handlePoiBeacon(8,0xffffffffu,0,guest.sent.front().c_str(),true);
+        assert(owner.poiRefresh.pending.size()==50);
+        for (int i=0;i<500 && !owner.poiRefresh.pending.empty();++i) {
+            clockMs+=1750;
+            HzWallet::queuePressure().busy=(i%10==0);
+            auto before=owner.sent.size();
+            owner.mapRefreshTick(clockMs);
+            if (owner.sent.size()==before) continue;
+            assert(!HzWallet::queuePressure().busy && owner.sent.size()==before+1);
+            guest.handlePoiBeacon(7,0xffffffffu,0,owner.sent.back().c_str(),true);
+        }
+        HzWallet::queuePressure().busy=false;
+        assert(owner.poiRefresh.pending.empty() && guest.mapStore.net().size()==50);
+        assert(guest.mapStore.find("7-1")->sameContent(item));
+        GmMapStore restored;
+        restored.loadAll();
+        assert(restored.net().size()==50 && restored.find("7-50")->sameContent(item));
+        const auto frames=owner.sent.size();
+        assert(frames==400);
+        owner.mapRefreshTick(clockMs+=60000);
+        assert(owner.sent.size()==frames);
+    }
     // No partial send if the whole UTF-8 comment cannot fit within 8 parts.
     tx.sent.clear(); p.tab = 77; p.name.clear(); p.sender.clear(); p.comment.clear();
     for (int i = 0; i < 20; ++i) { p.name += "\xF0\x9F\x9A\x80"; p.sender += "\xF0\x9F\x9A\x80"; }

@@ -1920,17 +1920,6 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
             !cfg.hasRankPermission(HorizonProfileRuntime::permissionRankForKey(dossier->rankId),
                                    HorizonConfig::kPermPoiEditAny)) return;
     }
-    if (refresh) {
-        // A peer already started serving this ID. Suppress our queued copy.
-        auto &queue = poiRefresh.pending;
-        for (auto it = queue.begin(); it != queue.end(); ++it) {
-            if (*it != id) continue;
-            if (it + 1 == queue.end()) poiRefresh.part = poiRefresh.failures = 0;
-            queue.erase(it);
-            break;
-        }
-        if (known || !poiRefresh.receiving(millis(), ch)) return; // gap fill only
-    }
     if (known && to == 0xFFFFFFFFu && (!canNotify || known->ch != ch || known->dmPeer || !known->shared))
         return;
     // Только десятичные цифры и uint32 без переполнения на ESP и на хосте.
@@ -1970,6 +1959,25 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         x > 1000 || y > 1000 || strlen(chunk) > kPoiChunkMax ||
         strchr(name, '\n') || strchr(name, '\r'))
         return;
+    if (refresh) {
+        // Only a valid first fragment may suppress an unsent copy. If two
+        // senders started simultaneously neither may abandon a partial point.
+        if (known && idx == 1) {
+            auto &queue = poiRefresh.pending;
+            for (auto it = queue.begin(); it != queue.end(); ++it) {
+                if (*it != id) continue;
+                const bool current = it + 1 == queue.end();
+                if (current && poiRefresh.part) break;
+                if (current) {
+                    poiRefresh.failures = 0;
+                    poiRefresh.current = {};
+                }
+                queue.erase(it);
+                break;
+            }
+        }
+        if (known || !poiRefresh.receiving(millis(), ch)) return; // gap fill only
+    }
     // Точку неизвестного этажа сохраняем с её ID, но не показываем на
     // другой карте: она станет доступна, если позднее установить этот этаж.
     // Личная доставка = пакет адресован лично мне. У личной копии свой ID,

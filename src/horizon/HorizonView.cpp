@@ -22,9 +22,6 @@
 #include "horizon/HorizonBatteryStats.h"
 #include "horizon/HorizonBoard.h"
 #include "horizon/HorizonFuel.h"
-#if defined(HORIZON_PACKET_LINK) && defined(HORIZON_PANEL_35) && ARDUINO_USB_MODE == 1
-#include <HWCDC.h>
-#endif
 #include "horizon/HorizonFileParsing.h"
 #include "horizon/HorizonRtc.h"
 #include "horizon/HorizonStc.h"
@@ -253,10 +250,8 @@ void HorizonView::init(IClientBase *client)
     }
     // Время: восстановить сохранённое (перезагрузка без сети не должна
     // ронять часы в нули). Mesh-синхронизация позже уточнит через updateTime.
-    // Наблюдения за батареей живут в LittleFS между загрузками: без этого
-    // «сколько раз заряжали» обнулялось бы при каждом включении.
-    batStats.load();
-    if (batStats.persistenceBlocked) ILOG_WARN("HZBAT unreadable history, writes blocked");
+    uptime.load();
+    if (uptime.persistenceBlocked) ILOG_WARN("HZTIME unreadable counter, writes blocked");
     HorizonConfig::instance().loadTime();
     // RTC точнее файла настроек: у него своя батарейка и счёт идёт всё время,
     // пока плата выключена. Если часы валидны - берём их и НЕ помечаем время
@@ -350,10 +345,11 @@ void HorizonView::task_handler(void)
         HzWallet::runtime().open(ownNode);
     }
     walletRecoverTick(nowMs);
+    if (!poiRefresh.pending.empty()) mapRefreshTick(nowMs);
 #if defined(HORIZON_PACKET_LINK) && (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50))
     HorizonUsbService::poll();
 #endif
-    pollBattery(nowMs);
+    pollBattery(millis());
 }
 
 void HorizonView::pollBattery(uint32_t nowMs)
@@ -366,47 +362,20 @@ void HorizonView::pollBattery(uint32_t nowMs)
     // Если датчик не отвечает, используем резервный замер делителя, когда он
     // предусмотрен конкретной сборкой. Неизвестный заряд не превращаем в 0%.
     auto &fuel = HorizonFuel::instance();
-    measuredBattery = fuel.poll() ? fuel.percent() : -1;
-    bool phaseStarted = false;
-    // Наблюдения ведём только по показаниям самого топливомера: делитель и
-    // телеметрия радио дают оценку, а не замер, и «циклы» по ним - вымысел.
-    if (measuredBattery >= 0) {
-        bool usbHost = false;
-#if defined(HORIZON_PACKET_LINK) && defined(HORIZON_PANEL_35) && ARDUINO_USB_MODE == 1
-        // Native USB J2 only. Absence of host traffic says nothing about VBUS.
-        usbHost = HWCDC::isPlugged();
-#endif
-        phaseStarted = batStats.observe(fuel.milliVolts(), fuel.percent256(), fuel.rateKnown(),
-                                        fuel.percentPerHour(), nowMs, usbHost);
-    } else {
-        // Never span a missed MAX17048 reading with a divider/USB estimate.
-        batStats.observe(-1, -1, false, 0, nowMs, false);
+    measuredBattery = fuel.poll(false) ? fuel.percent() : -1; // no discharge-rate read in normal operation
+    uptime.checkpoint(nowMs);
+    if (measuredBattery < 0) {
 #if !HORIZON_PANEL_RGB
         // GPIO17/18 are LCD D12/D13 on RGB panels, never ADC inputs.
         gmBatteryPoll(vbat, HorizonConfig::instance().vbatScale);
         if (!vbat.badReads) measuredBattery = vbat.percent;
 #endif
     }
-    // A pending checkpoint still matters if the gauge was disconnected.
-    if (batStats.checkpointDue(nowMs, lastBatterySaveMs, phaseStarted)) {
-        lastBatterySaveMs = nowMs;
-        batStats.save();
-    }
 }
 
 int HorizonView::batteryMv(void) const
 {
     return HorizonFuel::instance().present() ? HorizonFuel::instance().milliVolts() : vbat.battMv;
-}
-
-float HorizonView::batteryRate(void) const
-{
-    return HorizonFuel::instance().percentPerHour();
-}
-
-bool HorizonView::batteryRateKnown(void) const
-{
-    return HorizonFuel::instance().present() && HorizonFuel::instance().rateKnown();
 }
 
 int HorizonView::fuelPercent(void) const
@@ -1651,20 +1620,88 @@ bool HorizonView::mapAllocId(char *out, size_t cap)
     return false; // всё занято (не должно случиться: пулы маленькие)
 }
 
-bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to)
+bool HorizonView::mapRequestRefresh()
+{
+    const auto now = millis();
+    const uint8_t ch = HorizonConfig::instance().generalCh;
+    auto &sync = poiRefresh;
+    if (!ownNode || !radioConnected() || ch > 7 || HzWallet::queuePressure().defer(now) ||
+        (sync.receiving(now, ch) && now - sync.requestMs < 60000) ||
+        sendChannelRaw(ch, "GM:POI:SYNC1") == HzTxResult::Rejected)
+        return false;
+    sync.requested = true;
+    sync.requestMs = now;
+    sync.requestCh = ch;
+    return true;
+}
+
+void HorizonView::mapQueueRefresh(uint8_t ch)
+{
+    const auto &cfg = HorizonConfig::instance();
+    const auto now = millis();
+    auto &sync = poiRefresh;
+    if (!ownNode || ch != cfg.generalCh || ch > 7 || !radioConnected() || !sync.pending.empty() ||
+        (sync.responded && sync.responseCh == ch && now - sync.responseMs < 60000))
+        return;
+    sync.responded = true;
+    sync.responseMs = now;
+    sync.responseCh = ch;
+    sync.nextMs = now + 1200 + (ownNode % 23) * 170;
+    sync.part = sync.failures = 0;
+    // Pop from the back, own points first. Never relay a DM, a group, or a baked point.
+    if (cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny)) {
+        for (const auto &p : mapStore.net())
+            if (p.isGlobal(ch) && sync.pending.size() < GmMapStore::kMaxShared) sync.pending.emplace_back(p.id);
+        if (!sync.pending.empty()) announceDossier(false);
+    }
+    for (const auto &p : mapStore.my())
+        if (p.isGlobal(ch) && gmPoiAuthorNode(p.id) == ownNode && sync.pending.size() < GmMapStore::kMaxShared)
+            sync.pending.emplace_back(p.id);
+}
+
+void HorizonView::mapRefreshTick(uint32_t nowMs)
+{
+    auto &sync = poiRefresh;
+    if (sync.pending.empty() || int32_t(nowMs - sync.nextMs) < 0) return;
+    sync.nextMs = nowMs + 1700; // at most one fragment per slot, including retries
+    if (!radioConnected() || !ownNode || sync.responseCh != HorizonConfig::instance().generalCh ||
+        nowMs - sync.responseMs >= GmPoiRefresh::kWindowMs) {
+        sync.pending.clear();
+        sync.current = {};
+        return;
+    }
+    if (HzWallet::queuePressure().defer(nowMs)) return;
+    const auto *p = mapStore.find(sync.pending.back().c_str());
+    if (p && p->isGlobal(sync.responseCh) && (!sync.part || p->sameContent(sync.current))) {
+        if (!sync.part) sync.current = *p;
+        if (!mapSendPoint(sync.current, 0xFFFFFFFFu, &sync.part)) {
+            if (++sync.failures < 3) return;
+        } else if (sync.part) {
+            sync.failures = 0;
+            return;
+        }
+    }
+    sync.part = sync.failures = 0;
+    sync.current = {};
+    sync.pending.pop_back();
+}
+
+bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to, uint8_t *refreshPart)
 {
     if (!radioConnected())
         return false;
     const HorizonConfig &cfg = HorizonConfig::instance();
     const uint8_t ch = p.ch > 7 ? cfg.generalCh : p.ch;
+    if (refreshPart && (to != 0xFFFFFFFFu || !p.isGlobal(cfg.generalCh))) return false;
+    if (gmPoiAuthorNode(p.id) != ownNode && (to != 0xFFFFFFFFu || !p.isGlobal(cfg.generalCh))) return false;
     // Права игровых званий задаются в профиле. Это игровые ограничения интерфейса,
     // не криптографическая аутентификация участника в радиосети.
     if (to == 0xFFFFFFFFu && ch == cfg.generalCh) {
         const GmPoi *existing = mapStore.find(p.id);
         const uint32_t author = gmPoiAuthorNode(p.id);
         const bool editingOwn = existing && existing->shared && author == ownNode;
-        const bool editingOther = existing && existing->shared && author != ownNode;
-        if (editingOther) {
+        if (author != ownNode) {
+            if (!existing || !existing->isGlobal(cfg.generalCh)) return false;
             if (!cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny))
                 return false;
         } else if (!editingOwn &&
@@ -1692,7 +1729,7 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to)
     } else if (p.tab)
         snprintf(extension, sizeof(extension), "%u|", (unsigned)p.tab);
     char head[256];
-    int headLen = snprintf(head, sizeof(head), "%s%s|1|1|%u|%s|%u|%u|%s|%s", prefix, p.id,
+    int headLen = snprintf(head, sizeof(head), "%s%s%s|1|1|%u|%s|%u|%u|%s|%s", prefix, refreshPart ? "~" : "", p.id,
                            p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), extension);
     if (headLen < 0 || headLen > 216)
         return false;
@@ -1718,7 +1755,8 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to)
         ILOG_INFO("Horizon: POI '%s' does not fit in %u parts", p.id, (unsigned)kPoiTotalMax);
         return false;
     }
-    for (uint8_t i = 0; i < total; i++) {
+    if (refreshPart && *refreshPart >= total) return false;
+    for (uint8_t i = refreshPart ? *refreshPart : 0; i < total; i++) {
         size_t start = off[i];
         size_t end = (i + 1 < total) ? off[i + 1] : pos;
         char chunk[kPoiChunkMax + 1];
@@ -1728,7 +1766,8 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to)
         memcpy(chunk, cm + start, cl);
         chunk[cl] = '\0';
         char buf[256];
-        int written = snprintf(buf, sizeof(buf), "%s%s|%u|%u|%u|%s|%u|%u|%s|%s%s", prefix, p.id, total, i + 1,
+        int written = snprintf(buf, sizeof(buf), "%s%s%s|%u|%u|%u|%s|%u|%u|%s|%s%s", prefix,
+                               refreshPart ? "~" : "", p.id, total, i + 1,
                                p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), extension, chunk);
         if (written < 0 || written > 220) return false;
         if (to == 0xFFFFFFFFu) {
@@ -1736,6 +1775,10 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to)
                 return false; // предыдущие части уже могли попасть в очередь
         } else if (!mapSendDmRaw(to, ch, buf))
             return false;
+        if (refreshPart) {
+            *refreshPart = i + 1 < total ? i + 1 : 0;
+            return true;
+        }
     }
     ILOG_INFO("Horizon: POI '%s' sent (%u part(s))", p.id, (unsigned)total);
     return true;
@@ -1843,11 +1886,18 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
     if (from == 0 || from == ownNode || !msg ||
         (to != 0xFFFFFFFFu && (!ownNode || to != ownNode)))
         return;
+    if (ch > 7) return;
+    if (!strcmp(msg, "GM:POI:SYNC1")) {
+        if (canNotify && to == 0xFFFFFFFFu) mapQueueRefresh(ch);
+        return;
+    }
     const bool v2 = !strncmp(msg, kPoi2Prefix, kPoi2PrefixLen);
     const bool polygon = !strncmp(msg, kAreaPrefix, kAreaPrefixLen);
     if (!polygon && !v2 && strncmp(msg, kPoiPrefix, kPoiPrefixLen))
         return;
     const char *p = msg + (polygon ? kAreaPrefixLen : (v2 ? kPoi2PrefixLen : kPoiPrefixLen));
+    const bool refresh = *p == '~';
+    if (refresh) ++p;
     const char *sep = strchr(p, '|');
     if (!sep || sep == p || (size_t)(sep - p) > 27)
         return;
@@ -1856,13 +1906,32 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
     id[sep - p] = '\0';
     if (!gmPoiIdOk(id))
         return;
-    // Своё эхо через релей - мимо. ownNode==0 до my_info, а 0 - «автор»
-    // запечённых: без гейта ownNode выкинем вообще всё.
-    if (ownNode != 0 && gmPoiAuthorNode(id) == ownNode)
-        return;
-    // Обновлять точку может только её автор (запечённые Bxxx по эфиру
-    // не обновляются вообще: их автор 0, никогда != from).
-    if (gmPoiAuthorNode(id) != from)
+    const uint32_t author = gmPoiAuthorNode(id);
+    const auto &cfg = HorizonConfig::instance();
+    const GmPoi *known = mapStore.find(id);
+    if (!author || (refresh && (!canNotify || to != 0xFFFFFFFFu || ch != cfg.generalCh))) return;
+    if (from != author) {
+        // A third party must have a known role in this profile. Never trust
+        // a rank, sender label, or permission supplied by a point packet.
+        if (!canNotify || to != 0xFFFFFFFFu || ch != cfg.generalCh ||
+            (known ? !known->isGlobal(ch) : (!refresh || author == ownNode))) return;
+        const auto *dossier = store.findDossier(from);
+        if (!dossier || !dossier->hasStableKeys ||
+            !cfg.hasRankPermission(HorizonProfileRuntime::permissionRankForKey(dossier->rankId),
+                                   HorizonConfig::kPermPoiEditAny)) return;
+    }
+    if (refresh) {
+        // A peer already started serving this ID. Suppress our queued copy.
+        auto &queue = poiRefresh.pending;
+        for (auto it = queue.begin(); it != queue.end(); ++it) {
+            if (*it != id) continue;
+            if (it + 1 == queue.end()) poiRefresh.part = poiRefresh.failures = 0;
+            queue.erase(it);
+            break;
+        }
+        if (known || !poiRefresh.receiving(millis(), ch)) return; // gap fill only
+    }
+    if (known && to == 0xFFFFFFFFu && (!canNotify || known->ch != ch || known->dmPeer || !known->shared))
         return;
     // Только десятичные цифры и uint32 без переполнения на ESP и на хосте.
     auto number = [](const char *&cursor, uint32_t &value) {
@@ -1909,7 +1978,7 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
     purgePoiRx(millis());
     GmPoiRx *rx = nullptr;
     for (GmPoiRx &r : poiRx_) {
-        if (!strcmp(r.id, id) && r.direct == direct) {
+        if (r.from == from && r.refresh == refresh && r.ch == ch && !strcmp(r.id, id) && r.direct == direct) {
             rx = &r;
             break;
         }
@@ -1919,6 +1988,8 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         if (poiRx_.size() >= kPoiRxMax)
             poiRx_.erase(poiRx_.begin());
         GmPoiRx nr;
+        nr.from = from;
+        nr.refresh = refresh;
         strcpy(nr.id, id);
         strcpy(nr.head.id, id);
         nr.total = (uint8_t)total;
@@ -1967,7 +2038,7 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
               poi.comment.size() <= 768;
     // Сборщик - долой что на успехе, что на провале (битую версию не копим).
     for (auto it = poiRx_.begin(); it != poiRx_.end(); ++it) {
-        if (!strcmp(it->id, id) && it->direct == direct) {
+        if (&*it == rx) {
             poiRx_.erase(it);
             break;
         }
@@ -1990,21 +2061,23 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         strncpy(poi.sourceId, id, sizeof(poi.sourceId) - 1);
         poi.shared = false;
         poi.dmPeer = 0;
-        if (!mapStore.addMy(poi))
-            return;
-        mapStore.saveMy();
+        if (!mapStore.commitPoint(poi, true)) return;
     } else {
         if (!mapStore.find(id) && mapStore.sharedCount() >= GmMapStore::kMaxShared) {
             ILOG_INFO("Horizon: POI '%s' dropped (pool full)", id);
             return; // молча: тост на каждый чужой маяк - спам
         }
-        mapStore.upsertNet(poi);
-        mapStore.saveNet();
+        if (known && known->sameContent(poi)) return;
+        if (known && from != author) poi.sender = known->sender;
+        if (!mapStore.commitPoint(poi, mapStore.isMine(id))) {
+            if (canNotify && ui) ui->toast("Не удалось сохранить точку");
+            return;
+        }
     }
     ILOG_INFO("Horizon: POI '%s' stored (%u part(s), direct=%d)", id, (unsigned)total, direct ? 1 : 0);
     if (canNotify && ui) {
         ui->mapOnNetUpdate();
-        ui->onMapPoint(poi.id, poi.name.c_str());
+        if (!refresh) ui->onMapPoint(poi.id, poi.name.c_str());
     }
 }
 
@@ -2056,11 +2129,18 @@ void HorizonView::handlePoiDelete(uint32_t from, uint32_t to, uint8_t ch, const 
     const GmPoi *existing = mapStore.find(id);
     if (!existing)
         return;
-    const bool owner = gmPoiAuthorNode(id) == from;
-    const bool authorized = owner ||
-        (ch == HorizonConfig::instance().generalCh &&
-         HorizonConfig::instance().hasRankPermission(
-             (uint8_t)claimedRank, HorizonConfig::kPermPoiDeleteAny));
+    if (!canNotify || !existing->shared || existing->dmPeer || existing->sourceId[0]) return;
+    const auto &cfg = HorizonConfig::instance();
+    const uint8_t target = existing->ch == 0xFF ? cfg.generalCh : existing->ch;
+    if (ch != target || ch > 7) return;
+    bool authorized = gmPoiAuthorNode(id) == from;
+    if (!authorized && ch == cfg.generalCh) {
+        const auto *dossier = store.findDossier(from);
+        if (dossier && dossier->hasStableKeys) {
+            const uint8_t rank = HorizonProfileRuntime::permissionRankForKey(dossier->rankId);
+            authorized = rank == claimedRank && cfg.hasRankPermission(rank, HorizonConfig::kPermPoiDeleteAny);
+        }
+    }
     if (!authorized) {
         ILOG_INFO("Horizon: rank %u cannot delete shared POI '%s' from %08x",
                   (unsigned)claimedRank, id, (unsigned)from);
@@ -2304,7 +2384,7 @@ void HorizonView::pushOwnerFromDossier(void)
 void HorizonView::rebootNode(void)
 {
 #ifdef HORIZON_PACKET_LINK
-    batStats.save();
+    uptime.save(millis());
     // Радио и экран на одном ESP32. Команда reboot идёт в ТУ ЖЕ очередь,
     // что и sendConfig: сначала ядро применит и сохранит настройки (saveChanges),
     // затем запланирует перезапуск с нулевой задержкой. Прямой ESP.restart()
@@ -2326,6 +2406,18 @@ void HorizonView::resetNodeDb(void)
         if (ui)
             ui->toast(HZ_NO_LINK);
         return;
+    }
+    // Clear even favorites whose nodes have already fallen out of the cache.
+    // On a failed write leave both lists intact, before sending the reset.
+    auto &cfg = HorizonConfig::instance();
+    if (!cfg.favorites.empty()) {
+        auto previous = std::move(cfg.favorites);
+        cfg.favorites.clear();
+        if (!cfg.save()) {
+            cfg.favorites.swap(previous);
+            if (ui) ui->toast("Не удалось очистить избранное");
+            return;
+        }
     }
     // Панель тоже забывает чужие узлы, сохраняя свою запись как есть.
     // Сначала собираем ID: изменять базу во время обхода нельзя.

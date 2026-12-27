@@ -77,7 +77,7 @@ bool HorizonFuel::begin(void)
     return found;
 }
 
-bool HorizonFuel::poll(void)
+bool HorizonFuel::poll(bool withRate)
 {
     // J13 module may be connected after boot or recover after a loose cable.
     // Re-probe on each scheduled poll instead of requiring a reboot.
@@ -114,7 +114,7 @@ bool HorizonFuel::poll(void)
     }
     mv = nextMv;
     // CRATE: 0.208 %/час на единицу, знаковый 16-бит. Не ток и не ёмкость.
-    if (soc >= 0 && read(kRegCrate, rawRate)) {
+    if (withRate && soc >= 0 && read(kRegCrate, rawRate)) {
         rate = (float)(int16_t)rawRate * 0.208f;
         rateOk = true;
     } else {

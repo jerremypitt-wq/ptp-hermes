@@ -544,8 +544,7 @@ void HorizonUI::buildContacts(void)
     lv_obj_set_style_pad_hor(fFav, 4, LV_PART_MAIN);
     contactsFavLabel = lv_label_create(fFav);
     lv_obj_set_style_text_font(contactsFavLabel, HorizonTheme::fontSmall(), LV_PART_MAIN);
-    lv_label_set_text_fmt(contactsFavLabel, "Избранные (%u)",
-                           (unsigned)HorizonConfig::instance().favorites.size());
+    lv_label_set_text_fmt(contactsFavLabel, "Избранные (%u)", 0u);
     lv_obj_center(contactsFavLabel);
     lv_obj_set_user_data(fFav, (void *)(intptr_t)3);
     lv_obj_add_event_cb(fFav, cbFilter, LV_EVENT_CLICKED, this);
@@ -613,12 +612,14 @@ void HorizonUI::rebuildContactsList(void)
     static const uint32_t kContactFreshSec = 10 * 60;
     std::vector<Row> rows;
     HorizonConfig &cfg = HorizonConfig::instance();
+    unsigned favoriteCount = 0;
     if (contactsFilter == 2)
         view->refreshGroupContacts();
     view->forEachNode([&](const HzNodeInfo &node) {
         if (node.id == view->getMyNodeNum())
             return;
         bool fav = cfg.isFavorite(node.id);
+        if (fav) ++favoriteCount;
         if (!fav) {
             if (!node.hasContactName)
                 return; // заглушка без настоящего имени
@@ -641,7 +642,7 @@ void HorizonUI::rebuildContactsList(void)
     });
 
     if (contactsFavLabel && lv_obj_is_valid(contactsFavLabel))
-        lv_label_set_text_fmt(contactsFavLabel, "Избранные (%u)", (unsigned)cfg.favorites.size());
+        lv_label_set_text_fmt(contactsFavLabel, "Избранные (%u)", favoriteCount);
 
     if (rows.empty()) {
         lv_obj_t *e = lv_label_create(contactsList);
@@ -694,13 +695,8 @@ void HorizonUI::rebuildContactsList(void)
         lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
 
         lv_obj_t *nm = lv_label_create(col);
-        if (cfg.isFavorite(r.id)) {
-            char fav[72];
-            gsnprintf(fav, sizeof(fav), "★ %s", view->displayName(r.id));
-            lv_label_set_text(nm, fav);
-        } else {
-            lv_label_set_text(nm, view->displayName(r.id));
-        }
+        lv_label_set_text(nm, view->displayName(r.id));
+        if (r.fav) lv_obj_set_style_text_color(nm, gmColor(p.accent), LV_PART_MAIN);
         lv_obj_set_width(nm, lv_pct(100));
 
         char sub[72];
@@ -1031,14 +1027,13 @@ void HorizonUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
 
     lv_obj_t *favb = lv_btn_create(btnrow);
     HorizonTheme::styleButton(favb, false);
-    const bool compact = pay && HorizonBoard::ui().compact;
-    lv_obj_set_size(favb, compact ? 44 : 150, 40);
-    lv_obj_set_style_pad_hor(favb, 0, LV_PART_MAIN);
-    lv_obj_t *fl = lv_label_create(favb);
-    lv_obj_set_style_text_font(fl, HorizonTheme::fontSmall(), LV_PART_MAIN);
-    lv_label_set_text(fl, compact ? (cfg.isFavorite(id) ? "★" : "☆") :
-                         (cfg.isFavorite(id) ? "★ В избранном" : "☆ В избранное"));
-    lv_obj_center(fl);
+    lv_obj_set_size(favb, 48, 40);
+    lv_obj_set_style_pad_all(favb, 0, LV_PART_MAIN);
+    const bool selected = cfg.isFavorite(id);
+    const auto &palette = HorizonTheme::current();
+    auto *star = HorizonTheme::icon(favb, selected ? HorizonIcon::FavoriteFilled : HorizonIcon::FavoriteOutline,
+                                    28, selected ? palette.accent : palette.text);
+    lv_obj_center(star);
     lv_obj_add_event_cb(favb, cbCardFav, LV_EVENT_CLICKED, this);
 }
 

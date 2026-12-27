@@ -66,7 +66,9 @@ class HorizonUI {
 public:
     HorizonView *view = nullptr;
     uint8_t contactsFilter = 0;
-    std::vector<Row> filtered() const {
+    unsigned favoriteCount = 0;
+    std::vector<Row> filtered() {
+        favoriteCount = 0;
         static const uint32_t kContactFreshSec = 10 * 60;
         std::vector<Row> rows;
         HorizonConfig &cfg = HorizonConfig::instance();
@@ -107,7 +109,7 @@ int main()
     source.entries[2].channel = 4;
     source.entries[2].hopsAway = 2;
     HorizonView view; view.nodeSource = &source; view.group = {2, 4};
-    HorizonConfig::instance().favorites = {4, 6};
+    HorizonConfig::instance().favorites = {1, 4, 6, 999};
     HorizonUI ui; ui.view = &view;
 
     // Список строится по настоящему коду UI: избранные первыми, остальные
@@ -115,7 +117,12 @@ int main()
     expect(ui.filtered(), {6, 4, 2});
     ui.contactsFilter = 1; expect(ui.filtered(), {6, 2});
     ui.contactsFilter = 2; expect(ui.filtered(), {4, 2});
+    assert(ui.favoriteCount == 2); // independent of current filter and absent IDs
     ui.contactsFilter = 3; expect(ui.filtered(), {6, 4});
+    assert(ui.favoriteCount == 2);
+    HorizonConfig::instance().favorites.clear();
+    expect(ui.filtered(), {});
+    assert(ui.favoriteCount == 0);
     assert(view.nodeCount() == 8 && view.onlineCount() == 4); // узлы 2,3,6,8
     assert(!view.isNodeHeardWithin(7, 600)); // отметка в будущем не считается свежей
     assert(std::strcmp(view.nodeLongName(2), "Alpha") == 0);

@@ -72,13 +72,20 @@ struct HorizonConfig {
     bool writable = true;
     bool save() { return writable; }
 };
-struct HorizonDossierInfo { uint8_t rank = 0; };
+struct HorizonDossierInfo { uint8_t rank = 0; bool hasStableKeys=true; std::string rankId="master"; };
+namespace HzWallet {
+struct Pressure { bool busy=false; bool defer(uint32_t) const {return busy;} };
+Pressure &queuePressure(){static Pressure p;return p;}
+}
 namespace HorizonProfileRuntime {
+uint8_t permissionRankForKey(const std::string &key){return key=="master" ? 3 : UINT8_MAX;}
 uint8_t characterPermissionRank() { return HorizonConfig::instance().rank; }
 }
 struct FakeStore {
     int messages = 0;
-    const HorizonDossierInfo *findDossier(uint32_t) { return nullptr; }
+    uint32_t master=0;
+    HorizonDossierInfo dossier;
+    const HorizonDossierInfo *findDossier(uint32_t node) {return node==master ? &dossier : nullptr;}
     void addMessage(uint32_t, uint32_t, uint8_t, uint32_t, const char *, bool, uint8_t, uint32_t, bool) { ++messages; }
 };
 struct FakeUI {
@@ -122,7 +129,14 @@ public:
     bool rejectBroadcast = false;
     int rejectAfter = -1;
     std::vector<std::string> sent;
+    GmPoiRefresh poiRefresh;
+    void announceDossier(bool wallet) {assert(!wallet);}
+    bool mapRequestRefresh();
+    void mapRefreshTick(uint32_t);
+    void mapQueueRefresh(uint8_t);
     struct GmPoiRx {
+        uint32_t from = 0;
+        bool refresh = false;
         char id[28] = "";
         uint8_t total = 0, got = 0;
         uint32_t t0 = 0;
@@ -142,7 +156,7 @@ public:
     }
     bool mapSendDmRaw(uint32_t, uint8_t, const char *text) { sent.emplace_back(text); return connected; }
     bool mapAllocId(char *, size_t);
-    bool mapSendPoint(const GmPoi &, uint32_t to = 0xffffffffu);
+    bool mapSendPoint(const GmPoi &, uint32_t to = 0xffffffffu, uint8_t *refreshPart = nullptr);
     void purgePoiRx(uint32_t);
     void handlePoiBeacon(uint32_t, uint32_t, uint8_t, const char *, bool);
     void handlePoiDelete(uint32_t, uint32_t, uint8_t, const char *, bool);
@@ -217,7 +231,14 @@ int main() {
     assert(rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 2);
     rx.newMessage(43, 0xffffffffu, 0, "GM:POID:42-7|43|0", time); // rank 0 cannot delete another node's shared point
     assert(rx.mapStore.find("42-7") && rxUi.changes == 2);
-    rx.newMessage(43, 0xffffffffu, 0, "GM:POID:42-7|43|3", time); // rank 3 has delete-any permission
+    rx.newMessage(43, 0xffffffffu, 0, "GM:POID:42-7|43|3", time);
+    assert(rx.mapStore.find("42-7")); // a rank in the packet alone is insufficient
+    rx.store.master=43;
+    HorizonConfig::instance().rankPermissions[3]=HorizonConfig::kPermPoiEditAny;
+    rx.newMessage(43, 0xffffffffu, 0, "GM:POID:42-7|43|3", time);
+    assert(rx.mapStore.find("42-7")); // edit permission is independent of deletion
+    HorizonConfig::instance().rankPermissions[3]=15;
+    rx.newMessage(43, 0xffffffffu, 0, "GM:POID:42-7|43|3", time); // known rank has delete-any permission
     assert(!rx.mapStore.find("42-7") && rx.mapStore.find(copyId.c_str()) && rxUi.changes == 3);
     assert(rx.store.messages == 0 && rxUi.messages == 0 && HorizonSound::instance().plays == 0);
     assert(rx.mapStore.removeEverywhere(copyId.c_str()));
@@ -272,6 +293,68 @@ int main() {
     HorizonView old; old.ownNode = 123;
     old.handlePoiBeacon(42, 0xffffffffu, 1, tx.sent[0].c_str(), false);
     assert(old.mapStore.find("42-7") && old.mapStore.find("42-7")->tab == 0);
+    {
+        HorizonView author, editor, late;
+        author.ownNode=42; editor.ownNode=43; late.ownNode=60;
+        GmPoi point=p;
+        point.name="Base"; point.comment=std::string(150,'a');
+        assert(author.mapStore.addMy(point));
+        editor.mapStore.upsertNet(point);
+        auto changed=point; changed.name="Revised"; changed.sender="Other";
+        assert(editor.mapSendPoint(changed) && editor.sent.size()==2);
+        auto apply=[&](uint8_t ch, bool live, uint32_t to=0xffffffffu) {
+            for(auto &msg:editor.sent) author.handlePoiBeacon(43,to,ch,msg.c_str(),live);
+        };
+        apply(0,true); // no dossier
+        author.store.master=43;
+        author.store.dossier.rankId="unknown";
+        apply(0,true);
+        author.store.dossier.rankId="master";
+        apply(1,true); apply(0,false); apply(0,true,42);
+        assert(author.mapStore.find(point.id)->name=="Base" && author.poiRx_.empty());
+        apply(0,true);
+        assert(author.mapStore.find(point.id)->name=="Revised");
+        assert(author.mapStore.find(point.id)->sender=="Sender" && author.mapStore.net().empty());
+        author.mapStore.findMut(point.id)->shared=false;
+        apply(0,true);
+        assert(!author.mapStore.find(point.id)->shared);
+        author.mapStore.findMut(point.id)->shared=true;
+        // Only explicit live requests. A cached public point can be served with its original ID.
+        editor.sent.clear();
+        GmPoi secret=point; strcpy(secret.id,"43-2"); secret.shared=false;
+        assert(editor.mapStore.addMy(secret));
+        secret.shared=true; strcpy(secret.id,"43-3");secret.dmPeer=60;
+        assert(editor.mapStore.addMy(secret));
+        strcpy(secret.id,"43-4");secret.dmPeer=0;secret.ch=1;
+        assert(editor.mapStore.addMy(secret));
+        assert(late.mapRequestRefresh() && !late.mapRequestRefresh() && late.sent.size()==1);
+        const char *request=late.sent[0].c_str();
+        editor.handlePoiBeacon(60,0xffffffffu,0,request,false);
+        editor.handlePoiBeacon(60,0xffffffffu,1,request,true);
+        editor.handlePoiBeacon(60,43,0,request,true);
+        assert(editor.poiRefresh.pending.empty());
+        editor.handlePoiBeacon(60,0xffffffffu,0,request,true);
+        assert(editor.poiRefresh.pending.size()==1);
+        HzWallet::queuePressure().busy=true;
+        editor.mapRefreshTick(clockMs+=6000);
+        assert(editor.sent.empty());
+        HzWallet::queuePressure().busy=false;
+        editor.mapRefreshTick(clockMs+=2000);
+        editor.mapRefreshTick(clockMs);
+        assert(editor.sent.size()==1);
+        editor.mapRefreshTick(clockMs+=2000);
+        assert(editor.poiRefresh.pending.empty() && editor.sent.size()==2);
+        late.store.master=43;
+        for(auto &msg:editor.sent) {
+            assert(msg.find("~42-7|")!=std::string::npos);
+            late.handlePoiBeacon(43,0xffffffffu,0,msg.c_str(),true);
+            author.handlePoiBeacon(43,0xffffffffu,0,msg.c_str(),true);
+        }
+        assert(late.mapStore.net().size()==1 && late.mapStore.find(point.id)->sameContent(point));
+        assert(author.mapStore.find(point.id)->name=="Revised");
+        editor.handlePoiBeacon(60,0xffffffffu,0,request,true);
+        assert(editor.poiRefresh.pending.empty());
+    }
     // No partial send if the whole UTF-8 comment cannot fit within 8 parts.
     tx.sent.clear(); p.tab = 77; p.name.clear(); p.sender.clear(); p.comment.clear();
     for (int i = 0; i < 20; ++i) { p.name += "\xF0\x9F\x9A\x80"; p.sender += "\xF0\x9F\x9A\x80"; }
@@ -287,6 +370,7 @@ class MapRadioRuntime(unittest.TestCase):
         if not cxx:
             self.skipTest("g++ not installed")
         methods = [function(name) for name in ("HorizonView::mapAllocId", "HorizonView::mapSendPoint",
+                    "HorizonView::mapRequestRefresh", "HorizonView::mapQueueRefresh", "HorizonView::mapRefreshTick",
                     "HorizonView::purgePoiRx", "HorizonView::handlePoiBeacon", "HorizonView::handlePoiDelete",
                     "HorizonView::newMessage", "HorizonView::onRadioText")]
         with tempfile.TemporaryDirectory(prefix="gm-radio-") as directory:

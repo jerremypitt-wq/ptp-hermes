@@ -37,6 +37,8 @@ _SNAPSHOT = re.compile(
     r"reset=(\d{1,3}) screen=(\d{1,3}) gap=(\d{1,10}) radio=([01]) config=([01]) "
     r"heap=(\d{1,10}) min=(\d{1,10}) psram=(\d{1,10}) lost=(?P<lost>\d{1,10}) cut=(\d{1,10})", re.ASCII)
 _ELF = re.compile(r"HZSC/1 ELF run=([0-9a-f]{8}) ELF file SHA256: ([0-9a-f]{64})")
+_UPTIME = re.compile(r"HZSC/1 UPTIME run=([0-9a-f]{8}) seconds=(\d{1,10}) i2c=(\d{1,10}) "
+                     r"failed=([01]) blocked=([01])", re.ASCII)
 _BATTERY = re.compile(
     r"HZSC/1 BAT run=([0-9a-f]{8}) state=([0-3]) session=(\d{1,10}) last=(\d{1,10}) "
     r"discharge=(\d{1,10}) pause=(\d{1,10}) unknown=(\d{1,10}) recovered=(\d{1,10}) "
@@ -70,6 +72,14 @@ def screen_label(value):
     return _SCREENS[index] if 0 <= index < len(_SCREENS) else "неизвестен"
 
 
+def _runtime_snapshot(line, run):
+    match = _UPTIME.fullmatch(line)
+    if not match or match[1] != run:
+        return None
+    values = tuple(map(int, match.groups()[1:]))
+    return values if max(values) <= 0xffffffff else None
+
+
 def _battery_snapshot(line, run):
     match = _BATTERY.fullmatch(line)
     if not match or match[1] != run:
@@ -97,6 +107,7 @@ def diagnostic_overview(log):
     """Fixed labels and validated numbers only, safe for an anonymous export."""
     runs = {}
     batteries = {}
+    runtimes = {}
     active_run = None
     totals = Counter()
     screens = Counter()
@@ -106,6 +117,11 @@ def diagnostic_overview(log):
         line = clean_line(raw)
         if boot_boundary(line):
             active_run = None
+        if line.startswith("HZSC/1 UPTIME "):
+            sample = _runtime_snapshot(line, active_run)
+            if sample:
+                runtimes[active_run] = sample
+            continue
         if line.startswith("HZSC/1 BAT "):
             sample = _battery_snapshot(line, active_run)
             if sample:
@@ -153,7 +169,13 @@ def diagnostic_overview(log):
     rows = ["ОБОЛОЧКА И ПАМЯТЬ"]
     for run, data in runs.items():
         rows.append(data[2])
-        if run in batteries:
+        if run in runtimes:
+            seconds, i2c, failed, blocked = runtimes[run]
+            label = "Время с запуска, ошибка чтения" if blocked else "Общее время работы"
+            warning = " · ошибка сохранения" if failed else ""
+            rows.append(f"{label} {seconds // 3600}:{seconds // 60 % 60:02}:{seconds % 60:02} · "
+                        f"ошибок чтения I²C {i2c}{warning}")
+        elif run in batteries:
             rows.append(_battery_summary(batteries[run]))
     if not runs:
         rows.append("Нет снимков состояния оболочки. Для них нужна прошивка с HZSC/1 DIAG.")
@@ -491,6 +513,9 @@ class UsbLogMonitor(threading.Thread):
         elf = None if log_frame else _ELF.fullmatch(line)
         if snap:
             self._snapshot(snap)
+        elif not log_frame and line.startswith("HZSC/1 UPTIME "):
+            if _runtime_snapshot(line, self.run_id) is None:
+                return
         elif not log_frame and line.startswith("HZSC/1 BAT "):
             if _battery_snapshot(line, self.run_id) is None:
                 return

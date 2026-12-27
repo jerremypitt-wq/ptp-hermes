@@ -20,7 +20,7 @@ class HorizonFuel
 
     // Один опрос: процент (0..100) и напряжение (мВ, целое).
     // Возвращает false, если чипа нет или чтение не удалось.
-    bool poll(void);
+    bool poll(bool withRate = true);
     // Keep the fractional SOC for comparing adjacent samples (1/256 %).
     static int roundedPercent(int soc256) { return soc256 < 0 ? -1 : (soc256 + 128) / 256; }
     int percent(void) const { return roundedPercent(soc); }

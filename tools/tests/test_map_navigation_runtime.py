@@ -47,6 +47,7 @@ namespace HorizonProfileRuntime {
 uint8_t characterPermissionRank() { return HorizonConfig::instance().rank; }
 }
 struct GmMapUi {
+    GmPoi openedPoint;
     uint8_t tab = 0, formDestFirst = 0;
     bool fType[5] = {true, true, true, true, true}, fShared = true, fPriv = true;
     int mapW = 480, mapH = 320, viewW = 480, viewH = 320;
@@ -177,6 +178,51 @@ int main() {
     imported = *view.map.find("99-4");
     assert(!imported.shared && imported.tab == 3 && imported.sender == "Original");
     assert(view.broadcasts == 0 && view.direct == 1);
+    // Master edits another author's point in the network pool, never as a new point.
+    strcpy(ui.storage.formEditId, "42-7");
+    name.text = net.name; comment.text = net.comment; typ.choice = net.type;
+    ui.storage.formX = net.x; ui.storage.formY = net.y;
+    ui.storage.openedPoint = net;
+    vis.choice = 0; dest.choice = 0;
+    ui.mapSaveForm();
+    assert(!view.broadcasts && !view.deletes && !view.map.isMine(net.id));
+    name.text = "Update";
+    auto &config = HorizonConfig::instance();
+    config.permissions = HorizonConfig::kPermPoiCreateGlobal;
+    ui.mapSaveForm();
+    assert(!view.broadcasts && view.map.find(net.id)->name=="Roof");
+    config.permissions = HorizonConfig::kPermPoiEditAny;
+    for (unsigned scope : {1u,2u}) {
+        vis.choice = scope;
+        ui.mapSaveForm();
+        assert(!view.broadcasts && view.direct==1 && view.map.find(net.id)->name=="Roof");
+    }
+    vis.choice = 0; dest.choice = 1;
+    ui.mapSaveForm();
+    assert(!view.broadcasts);
+    dest.choice = 0;
+    PortduinoFS.writeLimits["/gmmap/net.tmp"]=5;
+    ui.mapSaveForm();
+    assert(!view.broadcasts && view.map.find(net.id)->name=="Roof");
+    PortduinoFS.writeLimits.clear();
+    PortduinoFS.failRename.insert("/gmmap/net.tmp");
+    ui.mapSaveForm();
+    assert(!view.broadcasts && view.map.find(net.id)->name=="Roof");
+    PortduinoFS.failRename.clear();
+    ui.mapSaveForm();
+    assert(view.broadcasts==1 && !view.deletes && !view.map.isMine(net.id));
+    assert(view.last.sender=="Other" && view.last.name=="Update" && view.last.tab==3);
+    assert(view.map.find(net.id)->name=="Update");
+    name.text = "Stale"; ui.mapSaveForm();
+    assert(view.broadcasts==1 && view.map.find(net.id)->name=="Update");
+    ui.storage.openedPoint=*view.map.find(net.id);
+    int saves=PortduinoFS.opens["/gmmap/net.tmp"];
+    name.text="Update"; ui.mapSaveForm();
+    assert(view.broadcasts==1 && PortduinoFS.opens["/gmmap/net.tmp"]==saves);
+    GmMapStore reboot;
+    reboot.loadAll();
+    assert(reboot.find(net.id)->name=="Update" && !reboot.isMine(net.id));
+    view.broadcasts=0;
     // Low ranks cannot broadcast on a group channel equal to the general one.
     ui.storage.formEditId[0] = 0; HorizonConfig::instance().permissions = 0; ui.storage.formDestFirst = 1;
     HorizonConfig::instance().groupCh = HorizonConfig::instance().generalCh;

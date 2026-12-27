@@ -7,6 +7,7 @@
 #include "util/ILog.h"
 #include <stdio.h>
 #include <string.h>
+#include <utility>
 
 #if defined(ARCH_PORTDUINO)
 #include "PortduinoFS.h"
@@ -123,32 +124,48 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
     return true;
 }
 
-void saveCsv(const char *path, const std::vector<GmPoi> &v, int mode)
+bool saveCsv(const char *path, const std::vector<GmPoi> &v, int mode)
 {
-    File f = mapFs.open(path, "w");
-    if (!f) {
-        ILOG_ERROR("Horizon: cannot write %s", path);
-        return;
-    }
+    // Never truncate a working map to store an edit. Bound RAM to one CSV row.
+    const char *tmp = mode == 1 ? "/gmmap/my.tmp" : "/gmmap/net.tmp";
+    File f = mapFs.open(tmp, "w");
+    if (!f) return false;
+    size_t expected = 0;
+    bool ok = true;
     for (const GmPoi &p : v) {
-        // Поля уже без '|' и переводов строк (санитизация на входе) - пишем как есть.
-        f.printf("%s|%u|%s|%u|%u|%s|%s", p.id, p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(),
-                 p.comment.c_str());
+        char line[1024];
+        size_t n = 0;
+        auto append = [&](const char *format, auto... args) {
+            if (!ok) return;
+            const int len = snprintf(line + n, sizeof(line) - n, format, args...);
+            if (len < 0 || size_t(len) >= sizeof(line) - n) ok = false;
+            else n += size_t(len);
+        };
+        append("%s|%u|%s|%u|%u|%s|%s", p.id, unsigned(p.type), p.name.c_str(), unsigned(p.x),
+               unsigned(p.y), p.sender.c_str(), p.comment.c_str());
         if (mode == 1)
-            f.printf("|%u|%u|%u|%s", p.shared ? 1 : 0, p.ch, (unsigned)p.dmPeer, p.sourceId);
-        else if (mode == 2)
-            f.printf("|%u", p.ch);
-        // Старый формат сохранён для обычной точки на основной карте.
-        if (p.tab != 0 || p.area.count)
-            f.printf("|%u", (unsigned)p.tab);
+            append("|%u|%u|%u|%s", unsigned(p.shared), unsigned(p.ch), unsigned(p.dmPeer), p.sourceId);
+        else
+            append("|%u", unsigned(p.ch));
+        if (p.tab != 0 || p.area.count) append("|%u", unsigned(p.tab));
         if (p.area.count) {
             char coordinates[52];
-            if (p.area.encode(coordinates, sizeof(coordinates), p.x, p.y))
-                f.printf("|A1:%s", coordinates);
+            if (!p.area.encode(coordinates, sizeof(coordinates), p.x, p.y)) ok = false;
+            else append("|A1:%s", coordinates);
         }
-        f.printf("\n");
+        if (!ok || f.printf("%s\n", line) != n + 1) {
+            ok = false;
+            break;
+        }
+        expected += n + 1;
     }
     f.close();
+    if (!ok) return false;
+    File check = mapFs.open(tmp, "r");
+    if (!check) return false;
+    ok = check.size() == expected;
+    check.close();
+    return ok && mapFs.rename(tmp, path);
 }
 } // namespace
 
@@ -255,14 +272,34 @@ void GmMapStore::loadAll(void)
               (unsigned)net_.size(), (unsigned)my_.size(), (unsigned)del_.size());
 }
 
-void GmMapStore::saveMy(void)
+bool GmMapStore::saveMy(void)
 {
-    saveCsv(kMyPath, my_, 1);
+    return saveCsv(kMyPath, my_, 1);
 }
 
-void GmMapStore::saveNet(void)
+bool GmMapStore::saveNet(void)
 {
-    saveCsv(kNetPath, net_, 2);
+    return saveCsv(kNetPath, net_, 2);
+}
+
+bool GmMapStore::commitPoint(const GmPoi &value, bool own)
+{
+    auto &pool = own ? my_ : net_;
+    for (auto &point : pool) {
+        if (strcmp(point.id, value.id)) continue;
+        if (point.sameContent(value)) return true;
+        GmPoi original = std::move(point);
+        point = value;
+        if (own ? saveMy() : saveNet()) return true;
+        point = std::move(original);
+        return false;
+    }
+    if (find(value.id) || (value.shared ? sharedCount() >= kMaxShared : privCount() >= kMaxPriv))
+        return false;
+    pool.push_back(value);
+    if (own ? saveMy() : saveNet()) return true;
+    pool.pop_back();
+    return false;
 }
 
 void GmMapStore::saveDel(void)
@@ -352,6 +389,18 @@ const GmPoi *GmMapStore::find(const char *id) const
             return isTombstoned(id) ? nullptr : &b;
     }
     return nullptr;
+}
+
+bool GmPoi::isGlobal(uint8_t generalCh) const
+{
+    return shared && ch <= 7 && ch == generalCh && !dmPeer && !sourceId[0] && gmPoiAuthorNode(id) != 0;
+}
+
+bool GmPoi::sameContent(const GmPoi &other) const
+{
+    return type == other.type && tab == other.tab && name == other.name && comment == other.comment &&
+           x == other.x && y == other.y && area == other.area && shared == other.shared &&
+           (!shared || (dmPeer == other.dmPeer && (dmPeer || ch == other.ch)));
 }
 
 GmPoi *GmMapStore::findMut(const char *id)

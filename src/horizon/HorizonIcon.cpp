@@ -94,6 +94,8 @@ void buildShape(HorizonIcon::Id id, Shape &s)
         s.arc(0.56f, 0.50f, 0.30f, -32.f, 32.f, 0.06f); // волна 1
         s.arc(0.56f, 0.50f, 0.44f, -30.f, 30.f, 0.06f); // волна 2
         break;
+    case HorizonIcon::FavoriteOutline:
+    case HorizonIcon::FavoriteFilled:
     case HorizonIcon::SquadChat:
         // Пятилуч без цикла: вершины посчитаны заранее (r=0.40, центр 0.5/0.54).
         // Так геометрию видно в коде без вычислений в уме - и её можно
@@ -270,6 +272,17 @@ void rasterize(HorizonIcon::Id id, uint8_t *buf, int size)
                     best = d;
                     bestW = sh.segs[i].w;
                 }
+            }
+            if (id == HorizonIcon::FavoriteFilled) {
+                // Same five-point contour on both panels, irrespective of font.
+                bool inside = false;
+                for (int i = 0; i < sh.n; ++i) {
+                    const auto &s = sh.segs[i];
+                    if ((s.y0 > py) != (s.y1 > py) &&
+                        px < s.x0 + (py - s.y0) * (s.x1 - s.x0) / (s.y1 - s.y0))
+                        inside = !inside;
+                }
+                if (inside) best = 0;
             }
             float half = bestW * 0.5f;
             float a = (half + inv * 0.5f - best) / inv; // покрытие в долях пикселя

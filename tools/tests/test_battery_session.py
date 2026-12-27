@@ -289,7 +289,7 @@ bool HorizonI2cBus::readRegister(uint8_t addr, uint8_t reg, uint8_t *data, size_
     case 0x08: word = 0x12; break;
     case 0x02: word = 51200; ++samples; break;
     case 0x04: word = soc; break;
-    case 0x16: word = 0xffed; break; // CRATE stuck at -3.952 %/h
+    case 0x16: assert(false); return false; // no CRATE read for the device timer
     default: assert(false); return false;
     }
     data[0] = word >> 8;
@@ -309,10 +309,10 @@ struct HWCDC {
 };
 #endif
 struct HorizonView {
-    GmBatteryStats batStats;
+    GmDeviceRuntime uptime;
     GmBatteryState vbat;
     bool batteryProbed = false;
-    uint32_t lastBatteryMs = 0, lastBatterySaveMs = 0;
+    uint32_t lastBatteryMs = 0;
     int battery = -1, measuredBattery = -1;
     bool radioBatteryValid = false;
     // @MY_BATTERY@
@@ -323,7 +323,7 @@ struct HorizonView {
 int main() {
     // 21 samples span ten minutes. Keep the display rounded to the same
     // percent while the raw gauge moves by one LSB per poll.
-    auto replay = [](int start, int step, uint32_t expected) {
+    auto replay = [](int start, int step) {
         HorizonView view;
         samples = 0;
         for (int i = 0; i <= 20; ++i) {
@@ -332,17 +332,14 @@ int main() {
             view.pollBattery(30000 * i + 29999);
         }
         assert(samples == 21 && view.myBattery() == start / 256);
-        assert(view.batStats.sessionSeconds == expected);
-        assert(view.batStats.dischargeSeconds == expected);
+        assert(view.uptime.seconds(600000)==600);
+        GmDeviceRuntime reboot;
+        reboot.load();
+        assert(reboot.seconds(0)==600);
     };
-    replay(100 * 256, 0, 0);
-    replay(80 * 256, 1, 0);
-    replay(80 * 256, -1, 600);
-#ifdef HORIZON_PANEL_35
-    HWCDC::host = true;
-    replay(80 * 256, -1, 0);
-    HWCDC::host = false;
-#endif
+    replay(100 * 256, 0);
+    replay(80 * 256, 1);
+    replay(80 * 256, -1);
     HorizonView view;
     soc = 80 * 256;
     view.pollBattery(0);
@@ -362,31 +359,20 @@ int main() {
     assert(view.myBattery()==80 && dividerPolls == 1);
 #endif
     assert(HorizonFuel::instance().readErrors()==errors+1);
-    assert(view.batStats.diagnostics().invalid==1);
-    missing = false;
-    --soc;
     view.pollBattery(60000);
-    assert(!view.batStats.sessionSeconds);
-    --soc;
-    view.pollBattery(90000);
-    assert(view.batStats.sessionSeconds == 30);
-    --soc;
-    view.pollBattery(120000);
-    assert(view.batStats.dirty);
-    missing = true;
     view.pollBattery(210000);
-    assert(!view.batStats.dirty && view.batStats.sessionSeconds==60);
-    assert(view.batStats.diagnostics().saves==3);
+    assert(view.uptime.seconds(210000)==210);
     missing = false;
     soc=0xffff;
     view.pollBattery(240000);
-    assert(!HorizonFuel::instance().rateKnown() && view.batStats.diagnostics().invalid==3);
+    assert(!HorizonFuel::instance().rateKnown() && view.uptime.seconds(240000)==240);
 }
 '''
 
 
 class BatterySession(unittest.TestCase):
-    def run_harness(self, source, flags, extra_sources=()):
+    def run_harness(self, source, flags, extra_sources=(), legacy=False):
+        root = ROOT / ("tools/audit/legacy" if legacy else "src")
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             (base / 'PortduinoFS.h').write_text(FS_STUB, encoding='utf-8')
@@ -397,16 +383,59 @@ class BatterySession(unittest.TestCase):
             for panel in ('35', '50'):
                 exe = base / ('battery' + panel)
                 subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
-                                *flags, '-DHORIZON_PANEL_' + panel, '-I', str(ROOT / 'src'),
-                                '-I', tmp, str(ROOT / 'src/horizon/HorizonBatteryStats.cpp'), *extra_sources,
+                                *flags, '-DHORIZON_PANEL_' + panel, '-I', str(root), '-I', str(ROOT / 'src'),
+                                '-I', str(ROOT / 'src/horizon'),
+                                '-I', tmp, str(root / 'horizon/HorizonBatteryStats.cpp'), *extra_sources,
                                 str(base / 'main.cpp'), '-o', str(exe)], check=True)
                 subprocess.run([str(exe)], check=True)
 
     def test_resume_and_checkpoint_faults(self):
-        self.run_harness(HARNESS, ['-DARCH_PORTDUINO'])
+        self.run_harness(HARNESS, ['-DARCH_PORTDUINO'], legacy=True)
 
     def test_short_plateaus_need_confirmation_and_continuity(self):
-        self.run_harness(PLATEAU_HARNESS, ['-DARCH_PORTDUINO'])
+        self.run_harness(PLATEAU_HARNESS, ['-DARCH_PORTDUINO'], legacy=True)
+
+    def test_total_time_boot_reset_rollover_and_write_failures(self):
+        self.run_harness(r'''
+#include "PortduinoFS.h"
+#include "horizon/HorizonBatteryStats.h"
+#include <cassert>
+fs::FS PortduinoFS;
+int main() {
+    auto &fs=PortduinoFS;
+    const char *path="/horizon.uptime", *tmp="/horizon.uptime.tmp";
+    GmDeviceRuntime a;
+    a.load();
+    a.checkpoint(30000);
+    assert(!fs.exists(path));
+    a.checkpoint(60500);
+    assert(a.seconds(65500)==65 && *fs.files.at(path)=="HZTIME1 60 500\n");
+    GmDeviceRuntime b;
+    b.load();
+    assert(b.seconds(0)==60 && b.seconds(500)==61);
+    fs.writeLimits[tmp]=3;
+    assert(!b.resetRuntime(3000) && b.seconds(3500)==64);
+    fs.writeLimits.clear();
+    fs.failRename.insert(tmp);
+    b.checkpoint(60000);
+    assert(b.saveFailed && *fs.files.at(path)=="HZTIME1 60 500\n");
+    fs.failRename.clear();
+    assert(b.save(60700) && !b.saveFailed);
+    GmDeviceRuntime c;
+    c.load();
+    assert(c.seconds(800)==122);
+    assert(c.resetRuntime(UINT32_MAX-1499) && c.seconds(1500)==3);
+    assert(c.save(1500));
+    a.load();
+    assert(a.seconds(0)==3);
+    for (const char *bad: {"", "HZTIME1 1 0", "HZTIME1 2 1000\n", "HZTIME1 4294967296 0\n", "HZTIME1 -1 0\n"}) {
+        *fs.files.at(path)=bad;
+        a.load();
+        assert(a.persistenceBlocked && !a.save(60000) && *fs.files.at(path)==bad);
+    }
+    assert(a.resetRuntime(60000) && !a.persistenceBlocked && a.seconds(61000)==1);
+}
+''', ['-DARCH_PORTDUINO'])
 
     def test_view_polls_gauge_and_ignores_stale_rate(self):
         view = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding='utf-8')

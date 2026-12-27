@@ -430,11 +430,13 @@ class FirmwareSafety(unittest.TestCase):
             "/horizon.cfg": b"marker-horizon-config",
             "/horizon.msg": b"marker-horizon-messages",
             "/horizon.dos": b"marker-horizon-dossier",
+            "/horizon.uptime": b"marker-horizon-uptime",
             "/horizon.battery": b"marker-horizon-battery",
             "/hzmap/my.csv": b"marker-horizon-map",
             "/horizon.cfg": b"marker-horizon-config",
             "/horizon.msg": b"marker-horizon-messages",
             "/horizon.dos": b"marker-horizon-dossier",
+            "/horizon.uptime": b"marker-horizon-uptime",
             "/horizon.battery": b"marker-horizon-battery",
             "/gmmap/my.csv": b"marker-horizon-map",
         }

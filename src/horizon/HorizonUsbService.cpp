@@ -739,21 +739,11 @@ void diagnosticSnapshot()
         writeLine(response);
     }
     if (serviceView) {
-        const auto &battery = serviceView->batteryStats();
-        const auto &d = battery.diagnostics();
-        const auto seconds = [](uint64_t ms) -> unsigned {
-            return ms / 1000 > UINT32_MAX ? UINT32_MAX : static_cast<unsigned>(ms / 1000);
-        };
+        const auto &timer = serviceView->deviceRuntime();
         const int length = snprintf(response, sizeof(response),
-            "HZSC/1 BAT run=%08x state=%u session=%u last=%u discharge=%u pause=%u unknown=%u recovered=%u "
-            "polls=%u bad=%u rate=%u i2c=%u gaps=%u flips=%u reject=%u soc=%u,%u,%u,%u save=%u fail=%u blocked=%u\n",
-            (unsigned)run, (unsigned)battery.state(), (unsigned)battery.sessionSeconds,
-            (unsigned)battery.lastSessionSeconds, seconds(d.dischargeMs), seconds(d.pauseMs),
-            seconds(d.unknownMs()), seconds(d.recoveredMs), (unsigned)d.polls, (unsigned)d.invalid,
-            (unsigned)d.noRate, (unsigned)HorizonFuel::instance().readErrors(), (unsigned)d.gaps,
-            (unsigned)d.reversals, (unsigned)d.rejected, (unsigned)d.cadence[0], (unsigned)d.cadence[1],
-            (unsigned)d.cadence[2], (unsigned)d.cadence[3], (unsigned)d.saves, (unsigned)d.failures,
-            (unsigned)battery.persistenceBlocked);
+            "HZSC/1 UPTIME run=%08x seconds=%u i2c=%u failed=%u blocked=%u\n",
+            unsigned(run), unsigned(timer.seconds(millis())), unsigned(HorizonFuel::instance().readErrors()),
+            unsigned(timer.saveFailed), unsigned(timer.persistenceBlocked));
         if (length > 0 && static_cast<size_t>(length) < sizeof(response)) writeLine(response);
     }
 }
@@ -877,7 +867,7 @@ void handleCommand(void)
     if (!strcmp(commandLine, "HZSC/1 BOOT")) {
         // Ответ должен уйти до перезапуска, иначе ПК не успеет закрыть COM-порт.
 #ifdef HORIZON_PACKET_LINK
-        if (serviceView) serviceView->batteryStats().save();
+        if (serviceView) serviceView->deviceRuntime().save(millis());
 #endif
         writeLine("HZSC/1 READY\n");
         delay(120);
@@ -933,7 +923,7 @@ void poll(void)
     if (profileRestartPending) {
         if (static_cast<int32_t>(millis() - profileRestartAt) >= 0) {
 #ifdef HORIZON_PACKET_LINK
-            if (serviceView) serviceView->batteryStats().save();
+            if (serviceView) serviceView->deviceRuntime().save(millis());
 #endif
             esp_restart();
         }

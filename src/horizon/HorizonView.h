@@ -217,14 +217,12 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     int myBattery(void) const { return measuredBattery >= 0 ? measuredBattery : (radioBatteryValid ? battery : -1); } // -1 - неизвестно
     void pollBattery(uint32_t nowMs);             // опрос делителя (из task_handler)
     int batteryMv(void) const;
-    float batteryRate(void) const;
-    bool batteryRateKnown(void) const;
     bool fuelPresent(void) const;
     int fuelPercent(void) const;
     // Наблюдения за батареей (см. HorizonBatteryStats.h) и причина загрузки -
     // для экрана «О приборе». Показываем код рядом с названием: по одному
     // слову не отличить «сторож задачи» от «сторож прерываний».
-    GmBatteryStats &batteryStats(void) { return batStats; }
+    GmDeviceRuntime &deviceRuntime(void) { return uptime; }
     int resetReasonCode(void) const { return lastResetReason; }
     const char *resetReasonName(void) const;
     int batteryRawMv(void) const { return vbat.rawMv; }
@@ -294,7 +292,8 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     // --- Карта: точки (см. docs/MAP.md) ---
     GmMapStore &getMapStore(void) { return mapStore; }
     bool mapAllocId(char *out, size_t cap); // новый ID <node>-<seq> (false = нет своего номера)
-    bool mapSendPoint(const GmPoi &p, uint32_t to = 0xFFFFFFFFu); // точка (to = узел для лички)
+    bool mapRequestRefresh();
+    bool mapSendPoint(const GmPoi &p, uint32_t to = 0xFFFFFFFFu, uint8_t *refreshPart = nullptr); // точка (to = узел для лички)
     bool mapSendPointDm(const GmPoi &p, uint32_t peer); // точка в личку (канал подставит сам)
     uint8_t mapDmChannel(uint32_t peer) const { return nodeChannel(peer); }
     bool mapSendDmRaw(uint32_t peer, uint8_t ch, const char *text); // сырой текст в личку (без истории)
@@ -363,10 +362,9 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     bool radioBatteryValid = false;
     int measuredBattery = -1; // current local sample, MAX17048 before divider
     GmBatteryState vbat;
-    GmBatteryStats batStats;
+    GmDeviceRuntime uptime;
     int lastResetReason = 0;
     uint32_t lastBatteryMs = 0;
-    uint32_t lastBatterySaveMs = 0;
     bool batteryProbed = false;
     bool linkStartLogged = false;
 
@@ -399,8 +397,13 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void flushDossierBeacon(uint32_t nowMs);
     // --- Карта: точки (см. docs/MAP.md) ---
     GmMapStore mapStore;
+    GmPoiRefresh poiRefresh;
+    void mapRefreshTick(uint32_t nowMs);
+    void mapQueueRefresh(uint8_t ch);
     // Сборка многочастевых точек из эфира (шапка - из первой пришедшей части).
     struct GmPoiRx {
+        uint32_t from = 0;
+        bool refresh = false;
         char id[28] = "";
         uint8_t total = 0;
         uint8_t got = 0;

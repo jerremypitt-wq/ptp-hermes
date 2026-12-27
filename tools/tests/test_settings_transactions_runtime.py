@@ -93,6 +93,7 @@ static void lv_obj_add_state(Object *o,int){o->checked=true;}
 static void lv_obj_remove_state(Object *o,int){o->checked=false;}
 static uint32_t clockMs=100;
 static uint32_t nowMs(){return clockMs;}
+static uint32_t millis(){return clockMs;}
 static void lv_obj_delete(Object *){}
 static void lv_label_set_text(Object *,const char *){}
 struct DisplayDriver {int changes=0;void setBrightness(uint8_t){++changes;}void setScreenTimeout(uint16_t){++changes;}};
@@ -100,9 +101,9 @@ struct meshtastic_Channel {bool has_settings=false;struct {char name[12]="";} se
 struct View {
     struct Runtime {
         int attempts=0;
-        bool resetRuntime(){++attempts;return saveOk;}
+        bool resetRuntime(uint32_t){++attempts;return saveOk;}
     } runtime;
-    Runtime &batteryStats(){return runtime;}
+    Runtime &deviceRuntime(){return runtime;}
     int owners=0,announces=0,refreshes=0,channels=0;DisplayDriver driver;
     void syncDossierOwner(){++owners;}void announceDossier(){++announces;}
     void rebootNode(){}void refreshGroupContacts(){++refreshes;}
@@ -206,10 +207,12 @@ int main(){
         strcpy(cfg.masterPin,"12345678");
         int saved=0;
         auto change=[&](){dialog.setUserPin([&](){++saved;});assert(dialog.prompt=="Введите PIN");};
-        change();assert(!dialog.pinAllowUser);
-        dialog.enter("12345678");dialog.enter("0042");dialog.enter("1234");
+        auto setup=[&](){dialog.setUserPin([&](){++saved;});assert(dialog.pinSubmitMode && dialog.pinMaxLength==4);};
+        setup();dialog.enter("0042");dialog.enter("1234");
         assert(!saved && !*cfg.userPin);
-        saveOk=true;change();dialog.enter("12345678");dialog.enter("0042");dialog.enter("0042");
+        saveOk=false;setup();dialog.enter("0042");dialog.enter("0042");
+        assert(!saved && !*cfg.userPin && cfg.checkPin("12345678"));
+        saveOk=true;setup();dialog.enter("0042");dialog.enter("0042");
         assert(saved==1 && cfg.checkUnlockPin("0042") && !cfg.checkPin("0042"));
         cfg.lockEnabled=true;
         change();assert(dialog.pinAllowUser);

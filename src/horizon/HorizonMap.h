@@ -36,6 +36,21 @@ struct GmPoi {
     // Копия независима - свой id, свой комментарий, своё удаление; ссылка из
     // чата находит копию по sourceId, а не по исходному id.
     char sourceId[28] = "";
+    bool isGlobal(uint8_t generalCh) const;
+    bool sameContent(const GmPoi &other) const;
+};
+
+// One bounded, on-demand exchange. No timers or radio traffic in idle mode.
+struct GmPoiRefresh {
+    static constexpr uint32_t kWindowMs = 5 * 60000;
+    bool requested = false, responded = false;
+    uint32_t requestMs = 0, responseMs = 0, nextMs = 0;
+    uint8_t requestCh = 0, responseCh = 0, failures = 0, part = 0;
+    GmPoi current;
+    std::vector<std::string> pending;
+    bool receiving(uint32_t now, uint8_t ch) const {
+        return requested && ch == requestCh && now - requestMs < kWindowMs;
+    }
 };
 
 struct GmMapTab {
@@ -61,8 +76,9 @@ class GmMapStore
 
     bool loaded = false;
     void loadAll(void); // всё из /gmmap (раз при старте)
-    void saveMy(void);
-    void saveNet(void);
+    bool saveMy(void);
+    bool saveNet(void);
+    bool commitPoint(const GmPoi &value, bool own); // restore RAM if the file replacement failed
     void saveDel(void);
     void saveDirectDismissed(void); // личные копии, удалённые локально
 

@@ -220,6 +220,7 @@ struct GmMapUi {
     bool framePending = false;
     bool frameReady = false; // кадр соответствует текущему виду и живёт до удаления LVGL-изображения
     char popupId[28] = "";
+    GmPoi openedPoint; // detect an intervening edit while the form is open
     char formEditId[28] = ""; // "" = новая точка
     int formX = 0;            // тысячные доли для новой точки
     int formY = 0;
@@ -1276,7 +1277,7 @@ void HorizonUI::mapOpenPopup(const char *id)
     bool mine = st.isMine(id);
     const HorizonConfig &cfg = HorizonConfig::instance();
     const uint8_t pointCh = p->ch > 7 ? cfg.generalCh : p->ch;
-    bool canEdit = mine || (pointCh == cfg.generalCh &&
+    bool canEdit = mine || (p->isGlobal(cfg.generalCh) &&
                             cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny));
     bool canDel = mine || (pointCh == cfg.generalCh &&
                            cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiDeleteAny));
@@ -1378,10 +1379,14 @@ void HorizonUI::buildMapForm(void)
     GmMapStore &st = view->getMapStore();
     bool editing = m->formEditId[0] != '\0';
     const GmPoi *cur = editing ? st.find(m->formEditId) : nullptr;
-    if (editing && (!cur || !st.isMine(m->formEditId))) {
+    const bool foreign = editing && !st.isMine(m->formEditId);
+    const auto &permissions = HorizonConfig::instance();
+    if (editing && (!cur || (foreign && (!cur->isGlobal(permissions.generalCh) ||
+        !permissions.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny))))) {
         showMap(); // точку уже снесли или чужая
         return;
     }
+    if (!m->formDraft) m->openedPoint = cur ? *cur : GmPoi{};
     clearScreen(Screen::MAP_FORM); // виджеты умерли, буферы карты целы
     HorizonConfig &cfg = HorizonConfig::instance();
 
@@ -1513,7 +1518,7 @@ void HorizonUI::buildMapForm(void)
     lv_dropdown_set_selected(m->formVis, vVis);
     // Чужую копию правим только локально: у неё нет своего автора в эфире,
     // и «поделиться» ею заново значило бы выдать её за свою.
-    if (cur && cur->sourceId[0])
+    if (foreign || (cur && cur->sourceId[0]))
         lv_obj_add_state(m->formVis, LV_STATE_DISABLED);
     lv_obj_set_width(m->formVis, lv_pct(100));
     styleDropdownListLocal(m->formVis);
@@ -1537,6 +1542,7 @@ void HorizonUI::buildMapForm(void)
     const std::string destinations = canSelectGlobal ? "Общая\n" + group : group;
     lv_dropdown_set_options(m->formDest, destinations.c_str());
     lv_dropdown_set_selected(m->formDest, vDest - (canSelectGlobal ? 0 : 1));
+    if (foreign) lv_obj_add_state(m->formDest, LV_STATE_DISABLED);
     lv_obj_set_width(m->formDest, lv_pct(100));
     styleDropdownListLocal(m->formDest);
 
@@ -1630,18 +1636,20 @@ void HorizonUI::mapSaveForm(void)
     const bool editing = m->formEditId[0] != '\0';
     const bool editingMine = editing && st.isMine(m->formEditId);
     const bool toGlobal = dest == 0 || (dest == 1 && cfg.groupCh == cfg.generalCh);
-    if (vis == 0 && toGlobal) {
-        const bool editingSharedOther = editing && existing && existing->shared && !editingMine;
-        if (editingSharedOther &&
+    if (editing && !existing) {
+        showMap();
+        return;
+    }
+    if (editing && !editingMine) {
+        if (vis != 0 || !toGlobal || !existing->isGlobal(cfg.generalCh) ||
             !cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny)) {
             toast("Нет права редактировать общие точки");
             return;
         }
-        if (!editingSharedOther && !editingMine &&
-            !cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiCreateGlobal)) {
-            toast("Нет права создавать общие точки");
-            return;
-        }
+    } else if (vis == 0 && toGlobal && (!existing || !existing->isGlobal(cfg.generalCh)) &&
+               !cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiCreateGlobal)) {
+        toast("Нет права создавать общие точки");
+        return;
     }
     uint32_t peer = (vis == 2) ? mapPickPeer : 0;
     if (vis == 2 && (!peer || peer == 0xFFFFFFFFu)) {
@@ -1668,11 +1676,12 @@ void HorizonUI::mapSaveForm(void)
     gmSanitizeField(sender);
 
     if (editing) {
-        GmPoi *e = st.findMut(m->formEditId);
-        if (!e) {
-            showMap();
+        if (m->openedPoint.id[0] && !m->openedPoint.sameContent(*existing)) {
+            toast("Точка изменена. Откройте её заново");
             return;
         }
+        GmPoi edited = *existing; // keep the author's identity, layer and ID
+        GmPoi *e = &edited;
         bool wasShared = e->shared;
         uint8_t oldCh = e->ch;
         uint32_t oldPeer = e->dmPeer;
@@ -1693,8 +1702,6 @@ void HorizonUI::mapSaveForm(void)
         e->y = (uint16_t)m->formY;
         e->name = name;
         e->comment = comment;
-        if (!imported)
-            e->sender = sender; // у личной копии сохраняем исходного автора
         e->shared = shared;
         if (!imported) {
             e->ch = ch;
@@ -1702,7 +1709,16 @@ void HorizonUI::mapSaveForm(void)
         } else {
             e->dmPeer = 0;
         }
-        st.saveMy();
+        if (existing->sameContent(edited)) {
+            m->formDraft = false;
+            mapPickPeer = 0;
+            showMap();
+            return;
+        }
+        if (!st.commitPoint(edited, editingMine)) {
+            toast("Не удалось сохранить точку");
+            return;
+        }
         bool destChanged = (peer != oldPeer) || (!peer && ch != oldCh);
         if (!imported && wasShared && (!shared || destChanged)) {
             if (oldPeer)
@@ -1740,11 +1756,10 @@ void HorizonUI::mapSaveForm(void)
     p.shared = shared;
     p.ch = ch;
     p.dmPeer = peer;
-    if (!st.addMy(p)) {
-        toast("Нет места для точек");
+    if (!st.commitPoint(p, true)) {
+        toast("Не удалось сохранить точку");
         return;
     }
-    st.saveMy();
     if (shared && !sendShared(p))
         toast("Сохранено, но не отправлено"); // связь или размер пакета
     else
@@ -1850,8 +1865,7 @@ void HorizonUI::cbMapPopup(lv_event_t *e)
         if (!point)
             return;
         const bool mine = self->view->getMapStore().isMine(pid.c_str());
-        const uint8_t pointCh = point->ch > 7 ? cfg.generalCh : point->ch;
-        if (!mine && (pointCh != cfg.generalCh ||
+        if (!mine && (!point->isGlobal(cfg.generalCh) ||
                       !cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny)))
             return;
         strncpy(self->mapUi->formEditId, pid.c_str(), sizeof(self->mapUi->formEditId) - 1);
@@ -1989,6 +2003,18 @@ void HorizonUI::mapBuildFilterPanel(void)
     lv_label_set_text(t, "Фильтры");
     lv_obj_set_style_text_font(t, HorizonTheme::fontMedium(), LV_PART_MAIN);
     lv_obj_set_width(t, lv_pct(100));
+    lv_obj_t *sync = lv_btn_create(panel);
+    HorizonTheme::styleButton(sync, false);
+    lv_obj_set_size(sync, lv_pct(100), 40);
+    lv_obj_t *syncLabel = lv_label_create(sync);
+    lv_label_set_text(syncLabel, "Обновить точки");
+    lv_obj_set_style_text_font(syncLabel, HorizonTheme::fontNormal(), LV_PART_MAIN);
+    lv_obj_center(syncLabel);
+    lv_obj_add_event_cb(sync, [](lv_event_t *event) {
+        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+        if (!self->view->radioConnected()) self->toast("Нет связи");
+        else self->toast(self->view->mapRequestRefresh() ? "Запрошены общие точки" : "Повторите запрос позже");
+    }, LV_EVENT_CLICKED, this);
     sectionLabel(panel, "По типу");
 
     for (int i = 0; i < 7; i++) {

@@ -1,4 +1,4 @@
-"""Replay synthetic nights through GmBatteryStats. No firmware or hardware needed.
+"""Replay synthetic nights through the archived 2.11.25 GmBatteryStats. No firmware or hardware needed.
 
 Run with python3 tools/audit/battery_runtime.py. The output is descriptive so
 future fixes can be compared without encoding today's undercount as a contract.
@@ -89,8 +89,8 @@ def main():
             subprocess.run([
                 "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DARCH_PORTDUINO",
                 "-DHORIZON_PANEL_" + panel, "-DPANEL=" + panel,
-                "-I", tmp, "-I", ROOT / "src", "-I", ROOT / "src/horizon",
-                ROOT / "src/horizon/HorizonBatteryStats.cpp", tmp / "replay.cpp",
+                "-I", tmp, "-I", ROOT / "tools/audit/legacy", "-I", ROOT / "src", "-I", ROOT / "src/horizon",
+                ROOT / "tools/audit/legacy/horizon/HorizonBatteryStats.cpp", tmp / "replay.cpp",
                 "-o", binary,
             ], check=True)
             subprocess.run([binary], check=True)

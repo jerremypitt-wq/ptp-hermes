@@ -20,6 +20,10 @@
 
 struct HorizonConfig {
     bool meshOwnerManaged = false;
+    std::vector<uint32_t> favorites;
+    unsigned saves=0;
+    bool saveOk=true;
+    bool save(){++saves;return saveOk;}
     char callsign[32]{};
     std::string longName = "Dossier owner", shortName = "DOS";
     static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
@@ -952,6 +956,8 @@ static void testOwnerAndReset()
     v.groupContacts.configure(true, 1, "team", 1, key, sizeof(key));
     assert(v.groupContacts.observe(22, 1, true));
     HorizonUI resetUi;
+    auto &resetCfg=HorizonConfig::instance();
+    resetCfg.favorites={22,23,999};
     v.ui = &resetUi; v.connected = false; v.nodesDirty = false;
     v.resetNodeDb();
     assert(resetUi.lastToast == "no link" && v.adapter.resetCalls == 0 && !v.nodesDirty);
@@ -959,7 +965,13 @@ static void testOwnerAndReset()
 
     // Клиент вернул отказ: локальное удаление уже случилось, но выдавать
     // пользователю неподтверждённый успех нельзя.
-    v.connected = true; v.resetNodeDb();
+    assert(resetCfg.favorites.size()==3 && resetCfg.saves==0);
+    v.connected=true;
+    resetCfg.saveOk=false;v.resetNodeDb();
+    assert(resetCfg.favorites.size()==3 && resetCfg.saves==1 && !v.adapter.resetCalls && v.nodeStore.find(22));
+    resetCfg.saveOk=true;
+    v.resetNodeDb();
+    assert(resetCfg.favorites.empty() && resetCfg.saves==2);
     assert(v.nodesDirty && v.nodeStore.size() == 1 && v.nodeStore.find(v.ownNode));
     assert(v.nodeStore.find(v.ownNode)->hasKey && v.nodeStore.find(v.ownNode)->hasBadKey);
     assert(!v.nodeStore.find(22) && !v.nodeStore.find(23) && !v.groupContacts.contains(22));
@@ -971,6 +983,7 @@ static void testOwnerAndReset()
     v.adapter.resetResult = true;
     v.resetNodeDb();
     assert(!v.nodeStore.find(22) && v.adapter.resetCalls == 2);
+    assert(resetCfg.saves==2);
     assert(resetUi.lastToast == "Сброс запрошен. Выполнение не подтверждено.");
     v.connected = false; v.ui = &ui; v.nodesDirty = false;
     v.resetNodeDb();

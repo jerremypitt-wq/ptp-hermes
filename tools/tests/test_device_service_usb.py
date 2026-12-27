@@ -515,6 +515,18 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertEqual(combined.count("Батарея ·"), 2)
         self.assertEqual(combined.count("запись заблокирована"), 1)
 
+        events.clear()
+        reader._record(diag)
+        up = "HZSC/1 UPTIME run=0000abcd seconds=90061 i2c=2 failed=1 blocked=0"
+        for line in (up, up + " pin=1234", up.replace("abcd", "0001"), up.replace("90061", "4294967296")):
+            reader._record(line)
+        newlog = "".join(v for k, v in events if k == "usb_log")
+        self.assertEqual(newlog.count("HZSC/1 UPTIME "), 1)
+        summary = diagnostic_overview(newlog)
+        self.assertIn("Общее время работы 25:01:01", summary)
+        self.assertIn("ошибка сохранения", summary)
+        self.assertNotIn("текущая сессия", summary)
+
     def test_busy_port_is_not_retried_or_replaced(self):
         from service_center.usb_diagnostics import UsbLogMonitor
         events = []

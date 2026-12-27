@@ -18,6 +18,7 @@ std::string characterGroupKey();
 const char *characterRankLabel();
 const char *characterGroupLabel();
 const char *characterGroupTag();
+uint8_t permissionRankForKey(const std::string &key);
 uint8_t characterPermissionRank();
 struct CharacterOption {
     std::string id;

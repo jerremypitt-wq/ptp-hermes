@@ -403,7 +403,7 @@ struct lv_image_dsc_t { image_header header; unsigned data_size; const uint8_t *
     def test_own_points_older_csv_and_direct_delivery(self):
         self.assertIn("nf < 9 || nf > 12", STORE)  # 9–11 старые, 12-е поле — tab
         self.assertIn("p.dmPeer = mode == 1 ? peer : 0", STORE)
-        self.assertIn('f.printf("|%u|%u|%u|%s"', STORE)  # shared|ch|peer|sourceId
+        self.assertIn('append("|%u|%u|%u|%s"', STORE)  # shared|ch|peer|sourceId
         self.assertIn("mapSendDmRaw(to, ch, buf)", VIEW)
         self.assertIn("mapSendDeleteDm(id, peer)", VIEW)
         self.assertIn("p.ch = ch", UI)

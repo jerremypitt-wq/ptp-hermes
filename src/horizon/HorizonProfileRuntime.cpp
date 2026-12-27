@@ -193,7 +193,12 @@ const char *characterGroupTag()
 
 uint8_t characterPermissionRank()
 {
-    const auto key = characterRankKey();
+    return permissionRankForKey(characterRankKey());
+}
+
+uint8_t permissionRankForKey(const std::string &key)
+{
+    if (key.empty()) return UINT8_MAX;
     if (const auto *bundle = active()) {
         for (size_t i = 0; i < bundle->rankCount; ++i)
             if (key == bundle->ranks[i].id) return bundle->ranks[i].legacyIndex;

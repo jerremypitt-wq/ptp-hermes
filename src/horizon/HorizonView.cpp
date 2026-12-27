@@ -689,6 +689,7 @@ void HorizonView::removeNode(uint32_t nodeNum)
 void HorizonView::onRadioNodeRemoved(uint32_t node)
 {
     groupContacts.remove(node);
+    walletRecipients.observe(node, 0, 0);
     if (nodeWriter)
         nodeWriter->removeNode(node);
     nodesDirty = true;
@@ -776,6 +777,18 @@ void HorizonView::updateChannelConfig(const meshtastic_Channel &ch)
 {
     if (ch.index < 0 || ch.index >= (int8_t)c_max_channels)
         return;
+    // A channel slot may be reused for a different network without disconnecting.
+    // Repeated reports of the same settings must not cancel an active sync.
+    if (radioChKnown[ch.index] && ch.index == HorizonConfig::instance().generalCh) {
+        const auto &old = radioCh[ch.index];
+        const auto &a = old.settings;
+        const auto &b = ch.settings;
+        if (old.role != ch.role || old.has_settings != ch.has_settings ||
+            (ch.has_settings && (a.id != b.id || strncmp(a.name, b.name, sizeof(a.name)) ||
+                                 a.psk.size != b.psk.size || b.psk.size > sizeof(b.psk.bytes) ||
+                                 memcmp(a.psk.bytes, b.psk.bytes, b.psk.size))))
+            discardRadioCaches();
+    }
     radioCh[ch.index] = ch;
     radioChKnown[ch.index] = true;
     syncGroupContacts(); // имя, ID или ключ изменились - сбросить прежние наблюдения
@@ -876,11 +889,19 @@ void HorizonView::notifyConnected(const char *info)
     announceDossier(); // представиться сети (с rate-limit внутри)
 }
 
+void HorizonView::discardRadioCaches()
+{
+    walletRecipients.clear();
+    poiRefresh = {};
+    poiRx_.clear();
+}
+
 void HorizonView::notifyDisconnected(const char *info)
 {
     (void)info;
     connected = false;
     groupContacts.clear();
+    discardRadioCaches();
     // После переподключения не считать прежнюю конфигурацию достоверной:
     // подключённое радио может оказаться другим или иметь другой ключ.
     for (bool &known : radioChKnown)
@@ -1625,7 +1646,8 @@ bool HorizonView::mapRequestRefresh()
     const auto now = millis();
     const uint8_t ch = HorizonConfig::instance().generalCh;
     auto &sync = poiRefresh;
-    if (!ownNode || !radioConnected() || ch > 7 || HzWallet::queuePressure().defer(now) ||
+    if (!ownNode || !radioConnected() || ch > 7 || mapStore.sharedCount() >= GmMapStore::kMaxShared ||
+        HzWallet::queuePressure().defer(now) ||
         (sync.receiving(now, ch) && now - sync.requestMs < 60000) ||
         sendChannelRaw(ch, "GM:POI:SYNC1") == HzTxResult::Rejected)
         return false;
@@ -1635,7 +1657,7 @@ bool HorizonView::mapRequestRefresh()
     return true;
 }
 
-void HorizonView::mapQueueRefresh(uint8_t ch)
+void HorizonView::mapQueueRefresh(uint8_t ch, uint32_t requester)
 {
     const auto &cfg = HorizonConfig::instance();
     const auto now = millis();
@@ -1643,20 +1665,24 @@ void HorizonView::mapQueueRefresh(uint8_t ch)
     if (!ownNode || ch != cfg.generalCh || ch > 7 || !radioConnected() || !sync.pending.empty() ||
         (sync.responded && sync.responseCh == ch && now - sync.responseMs < 60000))
         return;
-    sync.responded = true;
-    sync.responseMs = now;
-    sync.responseCh = ch;
-    sync.nextMs = now + 1200 + (ownNode % 23) * 170;
-    sync.part = sync.failures = 0;
     // Pop from the back, own points first. Never relay a DM, a group, or a baked point.
     if (cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny)) {
+        // The requester never accepts a relayed copy of its own point.
         for (const auto &p : mapStore.net())
-            if (p.isGlobal(ch) && sync.pending.size() < GmMapStore::kMaxShared) sync.pending.emplace_back(p.id);
+            if (p.isGlobal(ch) && gmPoiAuthorNode(p.id) != requester && sync.pending.size() < GmMapStore::kMaxShared)
+                sync.pending.emplace_back(p.id);
         if (!sync.pending.empty()) announceDossier(false);
     }
     for (const auto &p : mapStore.my())
         if (p.isGlobal(ch) && gmPoiAuthorNode(p.id) == ownNode && sync.pending.size() < GmMapStore::kMaxShared)
             sync.pending.emplace_back(p.id);
+    // An empty response must not block a different requester for a minute.
+    if (sync.pending.empty()) return;
+    sync.responded = true;
+    sync.responseMs = now;
+    sync.responseCh = ch;
+    sync.nextMs = now + 1200 + (ownNode % 23) * 170;
+    sync.part = sync.failures = 0;
 }
 
 void HorizonView::mapRefreshTick(uint32_t nowMs)
@@ -1888,7 +1914,7 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         return;
     if (ch > 7) return;
     if (!strcmp(msg, "GM:POI:SYNC1")) {
-        if (canNotify && to == 0xFFFFFFFFu) mapQueueRefresh(ch);
+        if (canNotify && to == 0xFFFFFFFFu) mapQueueRefresh(ch, from);
         return;
     }
     const bool v2 = !strncmp(msg, kPoi2Prefix, kPoi2PrefixLen);
@@ -1960,6 +1986,7 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         strchr(name, '\n') || strchr(name, '\r'))
         return;
     if (refresh) {
+        if (!known && mapStore.sharedCount() >= GmMapStore::kMaxShared) return;
         // Only a valid first fragment may suppress an unsent copy. If two
         // senders started simultaneously neither may abandon a partial point.
         if (known && idx == 1) {
@@ -2415,6 +2442,10 @@ void HorizonView::resetNodeDb(void)
             ui->toast(HZ_NO_LINK);
         return;
     }
+    if (!controller || !nodeSource || !nodeWriter) {
+        if (ui) ui->toast("Сброс не начат. База узлов недоступна");
+        return;
+    }
     // Clear even favorites whose nodes have already fallen out of the cache.
     // On a failed write leave both lists intact, before sending the reset.
     auto &cfg = HorizonConfig::instance();
@@ -2434,12 +2465,16 @@ void HorizonView::resetNodeDb(void)
         if (node.id != ownNode)
             drop.push_back(node.id);
     });
-    if (nodeWriter) {
-        for (uint32_t n : drop)
-            nodeWriter->removeNode(n);
-    }
+    bool removedAll = true;
+    for (uint32_t n : drop)
+        if (!nodeWriter->removeNode(n)) removedAll = false;
     groupContacts.clear();
+    discardRadioCaches();
     nodesDirty = true;
+    if (!removedAll) {
+        if (ui) ui->toast("Не все узлы удалены. Повторите сброс");
+        return;
+    }
     // Локальный кэш уже очищен. Результат клиента не является ACK от радио;
     // при отказе нельзя говорить, что запрос отправлен или что кэш сохранён.
     const bool requested = controller->requestReset(false, ownNode);

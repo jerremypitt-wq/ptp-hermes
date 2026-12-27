@@ -247,6 +247,8 @@ static void testJournalLimit() {
     PortduinoFS.failRemoves.clear();
     PortduinoFS.failRemoves.insert("/horizon.idx");
     assert(!retained.clearAll());
+    assert(retained.dmList().empty() && !retained.unreadTotal());
+    assert(!PortduinoFS.files.count(path) && PortduinoFS.files.count("/horizon.idx"));
     HorizonMessage test;
     assert(!retained.saveMessage(test));
     PortduinoFS.failRemoves.clear();

@@ -31,7 +31,7 @@ STUB = r"""
 std::string frame;
 void writeLine(const char *text){ frame=text; }
 int orientationDefault;
-bool storageOk = true;
+bool storageOk = true, archiveOk = true, dossierOk = true, commitOk = true;
 bool writeOk, readError, connected, ready, transportOk, confirmed, pinOk, pending;
 int writes, chats, transport, dossiers, factory, nodes, history, prompts, pins;
 struct HorizonConfig {
@@ -39,7 +39,15 @@ struct HorizonConfig {
     bool walletProfilePending = false;
     static HorizonConfig& instance(){ static HorizonConfig config; return config; }
     void resetToDefaults(){ orientation = orientationDefault; }
-    bool save(){ ++writes; return writeOk; }
+    enum class ResetResult {PrepareFailed, CleanupFailed, CommitFailed, Ok};
+    template<class Cleanup> ResetResult resetAfterCleanup(Cleanup cleanup){
+        ++writes;
+        if(!writeOk) return ResetResult::PrepareFailed;
+        if(!cleanup()) return ResetResult::CleanupFailed;
+        if(!commitOk) return ResetResult::CommitFailed;
+        resetToDefaults();
+        return ResetResult::Ok;
+    }
     bool loadFailed() const { return readError; }
     int brightness = 0, timeoutSec = 0;
 };
@@ -48,9 +56,9 @@ struct View {
     bool radioConnected(){ return connected; }
     bool canClearHistory(){ return ready; }
     View& getStore(){ return *this; }
-    bool clearAll(){ ++chats; return true; }
+    bool clearAll(){ ++chats; return archiveOk; }
     bool clearTransportHistory(){ ++transport; return transportOk; }
-    bool clearDossiers(){ ++dossiers; return true; }
+    bool clearDossiers(){ ++dossiers; return dossierOk; }
     bool factoryResetNode(){ ++factory; return true; }
     void resetNodeDb(){ ++nodes; }
     DisplayDriver* getDisplayDriver(){ return nullptr; }
@@ -114,18 +122,30 @@ int main(){
     run(0); assert(!writes && !chats);
     readError = false; writeOk = false;
     run(0); assert(writes==1 && !chats);
+    assert(ui.status=="Сброс не начат. Проверьте память");
+    cfg.orientation=1;
     writeOk = true; transportOk = false;
     run(2); assert(chats==1 && transport==1 && !dossiers && !factory);
+    assert(ui.status=="Очистка не завершена. Настройки и PIN сохранены" && cfg.orientation==1);
+    archiveOk=false; run(2);
+    assert(chats==2 && transport==1 && !dossiers && !factory && cfg.orientation==1);
+    archiveOk=true;
     run(3); assert(transport==2 && ui.status=="Журнал сообщений очищен не полностью");
     transportOk = true;
-    run(2); assert(dossiers==1 && factory==1);
+    dossierOk=false; run(2);
+    assert(dossiers==1 && !factory && cfg.orientation==1);
+    dossierOk=true; commitOk=false;
+    run(2); assert(dossiers==2 && !factory && cfg.orientation==1);
+    assert(ui.status=="Данные очищены. Настройки и PIN не сброшены");
+    commitOk=true;
+    run(2); assert(dossiers==3 && factory==1 && cfg.orientation==0);
     for(orientationDefault=0;orientationDefault<=1;++orientationDefault){
         for(int old=0;old<=1;++old){
             cfg.orientation = old;
             prompts = 0;
             run(0);
             assert(prompts == 1 + (old != orientationDefault));
-            assert(cfg.orientation == orientationDefault && dossiers==1);
+            assert(cfg.orientation == orientationDefault && dossiers==3);
         }
     }
     run(1); assert(nodes==1);

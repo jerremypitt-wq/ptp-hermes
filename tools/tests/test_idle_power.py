@@ -239,6 +239,88 @@ int main(){
 }
 """)
 
+    def test_incoming_chat_does_not_render_or_mark_read_before_wake(self):
+        ui = (ROOT / 'src/horizon/HorizonUI.cpp').read_text(encoding='utf-8')
+        start = ui.index('void HorizonUI::onMessage(')
+        end = ui.index('\n}', start) + 2
+        dirty = ui.index('        if (view->takeMsgsDirty())', ui.index('void HorizonUI::tick('))
+        flush = ui[dirty:ui.index('        // На детекторе', dirty)]
+        check(r"""
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+enum class Screen { CHAT, OPENCHATS, LOCK };
+bool dark=true;
+bool horizonPanelAsleep(){return dark;}
+bool isMappedChannel(uint8_t ch){return ch==1;}
+bool gmPoiLinkId(const char *,char *){return false;}
+void copyUtf8(char *out,unsigned,const char *s){strcpy(out,s);}
+bool lv_obj_is_valid(int){return false;}
+void lv_obj_add_flag(int,int){}
+constexpr int LV_OBJ_FLAG_CLICKABLE=0;
+struct HorizonConvo {unsigned rev=0;};
+struct HorizonStore {
+    unsigned reads=0,dmRev=0;
+    HorizonConvo c;
+    HorizonConvo &channelConvo(int){return c;}
+    HorizonConvo &dmConvo(int){return c;}
+    HorizonConvo *findChannelConvo(int){return &c;}
+    HorizonConvo *findDmConvo(int){return &c;}
+    void markRead(HorizonConvo&){++reads;}
+};
+struct View {
+    bool dirty=false;
+    HorizonStore st;
+    HorizonStore &getStore(){return st;}
+    uint32_t getMyNodeNum(){return 23;}
+    bool takeMsgsDirty(){bool d=dirty;dirty=false;return d;}
+    void pokeMsgsDirty(){dirty=true;}
+    const char *displayName(uint32_t){return "name";}
+    const char *channelLabel(uint8_t){return "channel";}
+};
+struct HorizonUI {
+    View storage,*view=&storage;
+    Screen current=Screen::CHAT;
+    bool chatIsChannel=false,refreshAfterSleep=false,toastHasTarget=false,toastIsChannel=false;
+    unsigned chatPeer=42,chatCh=1,chatRevShown=0,openRevShown=0,builds=0,paints=0,toastPeer=0,toastCh=0;
+    int toastBtn=0;
+    void onMessage(uint32_t,uint32_t,uint8_t,const char*,uint32_t);
+    void appendChatBubble(uint32_t,const char*,uint32_t,bool){++paints;}
+    void onMapPoint(const char*,const char*,bool){++paints;}
+    void refreshStatus(){++paints;}
+    void refreshMenuBadges(){++paints;}
+    bool fingerDown(){return false;}
+    void buildOpenChats(){++paints;}
+    void rebuildChatList(){++builds;chatRevShown=storage.st.c.rev;storage.st.markRead(storage.st.c);}
+    void toast(const char*,...){++paints;}
+    void flush(){
+""" + flush + r"""
+    }
+};
+""" + ui[start:end] + r"""
+int main(){
+    HorizonUI ui;
+    for(int i=0;i<100;++i){
+        ++ui.storage.st.c.rev;ui.storage.dirty=true;
+        ui.onMessage(42,23,1,"dm",i);
+        ui.onMessage(42,0xffffffff,1,"channel",i);
+    }
+    assert(!ui.paints && !ui.storage.st.reads && ui.storage.dirty);
+    dark=false;
+    ui.refreshAfterSleep=true;
+    ui.onMessage(42,23,1,"wake",100);
+    assert(!ui.paints && !ui.storage.st.reads);
+    ui.refreshAfterSleep=false;
+    ui.flush();ui.flush();
+    assert(ui.builds==1 && ui.storage.st.reads==1);
+    ui.onMessage(42,23,1,"active",101);
+    assert(ui.storage.st.reads==2);
+    ui.current=Screen::LOCK;
+    ui.onMessage(42,23,1,"locked",102);
+    assert(ui.storage.st.reads==2);
+}
+""")
+
     def test_tft_cadence(self):
         glue = (ROOT / 'fw/tftSetup_horizon.cpp').read_text(encoding='utf-8')
         start = glue.index('static void hz_tft_task_handler')

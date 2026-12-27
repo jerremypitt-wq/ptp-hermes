@@ -73,6 +73,7 @@ int main() {
 # Compile the actual receive/configuration methods with small Meshtastic doubles.
 # This tests their behavior, not just the presence of calls in source text.
 INTEGRATION_PRELUDE = r'''#include "horizon/HorizonGroupContacts.h"
+#include "horizon/HzWalletPresence.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -111,6 +112,10 @@ struct Nodes {
 class HorizonView : public MeshtasticView {
 public:
     HorizonGroupContacts groupContacts;
+    HzWallet::RecipientDirectory walletRecipients;
+    struct { bool requested=false; } poiRefresh;
+    std::vector<int> poiRx_;
+    void discardRadioCaches();
     meshtastic_Channel radioCh[c_max_channels] = {};
     bool radioChKnown[c_max_channels] = {};
     struct { HorizonChannelInfo channels[c_max_channels]; } store;
@@ -183,7 +188,12 @@ int main() {
     group.role = meshtastic_Channel_Role_SECONDARY; view.updateChannelConfig(group);
     assert(!view.groupContacts.contains(101));
     view.packetReceived(p); assert(view.groupContacts.contains(101));
+    view.walletRecipients.observe(101, 2, 100);
+    view.poiRefresh.requested=true;
+    view.poiRx_.push_back(1);
     view.notifyDisconnected(""); view.connected = true;
+    assert(!view.walletRecipients.contains(101, 2, 105));
+    assert(!view.poiRefresh.requested && view.poiRx_.empty());
     view.packetReceived(p); assert(!view.groupContacts.contains(101));
     view.updateChannelConfig(primary); view.updateChannelConfig(group);
     assert(!view.groupContacts.contains(101));
@@ -228,7 +238,7 @@ class GroupContactsRuntime(unittest.TestCase):
         for start, end in (("void HorizonView::syncGroupContacts(", "void HorizonView::refreshGroupContacts"),
                            ("void HorizonView::packetReceived(", "#ifndef HORIZON_PACKET_LINK"),
                            ("void HorizonView::updateChannelConfig(", "void HorizonView::updateDeviceConfig"),
-                           ("void HorizonView::notifyDisconnected(", "void HorizonView::notifyMessagesRestored"),
+                           ("void HorizonView::discardRadioCaches(", "void HorizonView::notifyMessagesRestored"),
                            ("void HorizonView::notePacketTools(", "std::vector<HorizonView::GmNodeStats>")):
             methods.append(start + view.split(start, 1)[1].split(end, 1)[0])
         source = INTEGRATION_PRELUDE + "\n" + "\n".join(methods) + "\n" + INTEGRATION_MAIN

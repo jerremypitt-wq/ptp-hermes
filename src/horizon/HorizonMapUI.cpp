@@ -1042,9 +1042,26 @@ void HorizonUI::mapRefreshMarkers(void)
 // Точка прилетела/удалилась из эфира: обновить открытый экран карты.
 void HorizonUI::mapOnNetUpdate(void)
 {
-    if (current != Screen::MAP || !mapUi)
+    if (current != Screen::MAP || !mapUi) {
+        mapNetDirty = false;
         return;
+    }
+    if (refreshAfterSleep || horizonPanelAsleep()) {
+        mapNetDirty = true;
+        return;
+    }
+    const bool deferred = mapNetDirty;
+    mapNetDirty = false;
     GmMapStore &st = view->getMapStore();
+    if (deferred && pendingMapId[0] && !mapUi->drawing) {
+        // Resolve a previously tapped link once, from the final store state.
+        const GmPoi *target = pendingMapDirect ? nullptr : st.find(pendingMapId);
+        if (!target) target = st.findBySource(pendingMapId);
+        if (target && st.hasTab(target->tab)) {
+            mapOpenPoint(target->id);
+            return;
+        }
+    }
     const GmPoi *shown = mapUi->popupId[0] ? st.find(mapUi->popupId) : nullptr;
     if (mapUi->popupId[0] && (!shown || shown->tab != mapUi->tab))
         mapClosePopup(); // точка удалена или переехала на другой этаж
@@ -1057,7 +1074,8 @@ void HorizonUI::mapOnNetUpdate(void)
 // и выдёргивать его на карту без спроса нельзя.
 void HorizonUI::onMapPoint(const char *id, const char *name, bool preferDirect)
 {
-    if (current == Screen::LOCK || (mapUi && mapUi->drawing) || !id || !gmPoiIdOk(id))
+    if (current == Screen::LOCK || refreshAfterSleep || horizonPanelAsleep() ||
+        (mapUi && mapUi->drawing) || !id || !gmPoiIdOk(id))
         return;
     // Ожидание включается только после явного нажатия ссылки. Если параллельно
     // приходит публичная версия, входящую личку ждём до личной копии.
@@ -2013,6 +2031,8 @@ void HorizonUI::mapBuildFilterPanel(void)
     lv_obj_add_event_cb(sync, [](lv_event_t *event) {
         auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
         if (!self->view->radioConnected()) self->toast("Нет связи");
+        else if (self->view->getMapStore().sharedCount() >= GmMapStore::kMaxShared)
+            self->toast("Нет места для точек");
         else self->toast(self->view->mapRequestRefresh() ? "Запрошены общие точки" : "Повторите запрос позже");
     }, LV_EVENT_CLICKED, this);
     sectionLabel(panel, "По типу");

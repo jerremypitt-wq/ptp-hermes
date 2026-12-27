@@ -46,7 +46,10 @@ struct HorizonConfig {
 namespace HorizonProfileRuntime {
 uint8_t characterPermissionRank() { return HorizonConfig::instance().rank; }
 }
+static bool dark=false;
+bool horizonPanelAsleep() {return dark;}
 struct GmMapUi {
+    char popupId[28] = "";
     GmPoi openedPoint;
     uint8_t tab = 0, formDestFirst = 0;
     bool fType[5] = {true, true, true, true, true}, fShared = true, fPriv = true;
@@ -90,7 +93,10 @@ public:
     bool pendingMapDirect = false, toastMapDirect = false, toastHasTarget = false;
     lv_obj_t toastObject, *toastBtn = &toastObject;
     uint32_t mapPickPeer = 0;
-    int shows = 0;
+    int shows = 0, builds = 0;
+    bool refreshAfterSleep=false, mapNetDirty=false;
+    void mapOnNetUpdate();
+    void mapClosePopup(){mapUi->popupId[0]=0;}
     std::string message;
     explicit HorizonUI(HorizonView *v) : view(v) {}
     void toast(const char *fmt, ...) { message = fmt; toastHasTarget = false; toastMapId[0] = 0; }
@@ -99,7 +105,7 @@ public:
         mapUi->tab = id; return true;
     }
     void showMap() { current = Screen::MAP; ++shows; }
-    void mapRefreshMarkers() {}
+    void mapRefreshMarkers() {++builds;}
     void mapPlaceTag() {}
     void mapPulseTick(uint32_t) {}
     void onMapPoint(const char *, const char *, bool preferDirect = false);
@@ -128,6 +134,34 @@ int main() {
     ui.onMapPoint("99-1", "Private");
     assert(!ui.pendingMapId[0] && ui.mapUi->tab == 3);
     assert(!strcmp(ui.mapUi->selId, "99-1") && !strcmp(ui.mapUi->pulseId, "99-1"));
+    {
+        HorizonUI sleeper(&view);
+        sleeper.current=HorizonUI::Screen::MAP;
+        sleeper.storage.tab=3;
+        dark=true;
+        for(int i=0;i<50;++i) {
+            sleeper.mapOnNetUpdate();
+            sleeper.onMapPoint("42-7","Roof");
+        }
+        assert(!sleeper.builds && sleeper.message.empty() && sleeper.mapNetDirty);
+        dark=false;
+        sleeper.refreshAfterSleep=true;
+        sleeper.mapOnNetUpdate();
+        assert(!sleeper.builds);
+        sleeper.refreshAfterSleep=false;
+        sleeper.mapOnNetUpdate();
+        assert(sleeper.builds==1 && !sleeper.mapNetDirty);
+        // Keep the DM navigation request, never jump to the public namesake.
+        strcpy(sleeper.pendingMapId,"42-7"); sleeper.pendingMapDirect=true;
+        dark=true;
+        sleeper.mapOnNetUpdate();
+        sleeper.onMapPoint("99-1","Private");
+        assert(sleeper.shows==0 && sleeper.pendingMapDirect);
+        dark=false;
+        sleeper.mapOnNetUpdate();
+        assert(sleeper.shows==1 && !strcmp(sleeper.mapUi->selId,"99-1"));
+        assert(!sleeper.pendingMapId[0] && !sleeper.mapNetDirty);
+    }
     // An unavailable tab cannot silently open another map.
     GmPoi unknown = net; strcpy(unknown.id, "42-8"); unknown.tab = 77;
     view.map.upsertNet(unknown);
@@ -237,7 +271,7 @@ class NavigationRuntime(unittest.TestCase):
         cxx = shutil.which("g++")
         if not cxx:
             self.skipTest("g++ not installed")
-        methods = [function(n) for n in ("mapFormDestination", "HorizonUI::onMapPoint",
+        methods = [function(n) for n in ("mapFormDestination", "HorizonUI::mapOnNetUpdate", "HorizonUI::onMapPoint",
                                           "HorizonUI::mapOpenPoint", "HorizonUI::mapSaveForm")]
         with tempfile.TemporaryDirectory(prefix="gm-map-nav-") as directory:
             tmp = Path(directory)

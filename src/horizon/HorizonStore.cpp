@@ -1206,17 +1206,18 @@ bool HorizonStore::clearAll(void)
     }
     // A failed archive removal must leave its index intact. If index
     // removal fails after clearing, never reuse those byte positions.
-    if ((indexOnDisk || msgFs.exists(kReadFile)) && !msgFs.remove(kReadFile)) {
-        messageSaveFailure = messageWritesBlocked = true;
-        return false;
-    }
-    indexOnDisk = false;
+    const bool indexLeft = (indexOnDisk || msgFs.exists(kReadFile)) && !msgFs.remove(kReadFile);
+    // The archive is gone even if deleting its index failed. Drop its RAM
+    // copy and invalidate page scans. Never write using stale offsets.
+    if (indexLeft) messageSaveFailure = true;
+    indexOnDisk = indexLeft;
     for (auto &t : tracking) t = {};
     compactPending = indexDirty = false;
     cursorCount = 0;
     cursorsLoaded = true;
     archiveBytes = 0;
-    messageWritesBlocked = rewritePending = false;
+    messageWritesBlocked = indexLeft;
+    rewritePending = false;
     dms.clear();
     outsideUnread = 0;
     dmUnreadIncomplete_ = false;
@@ -1224,10 +1225,12 @@ bool HorizonStore::clearAll(void)
     for (uint8_t i = 0; i < kMaxChannels; i++) {
         chanConvos[i].messages.clear();
         chanConvos[i].unread = 0;
+        chanConvos[i].lastActivity = 0;
+        chanConvos[i].partialUnread = false;
         chanConvos[i].rev++;
     }
     ++archiveRevision;
-    return true;
+    return !indexLeft;
 }
 
 bool HorizonStore::clearDossiers(void)

@@ -472,6 +472,7 @@ class HorizonUI
     uint32_t transitionStart = 0;
     bool transitionPending = false;
     bool refreshAfterSleep = false;
+    bool mapNetDirty = false; // collapse incoming updates until the map is visible
     uint32_t lastSlowMs = 0;
     bool nodeCapacityNoticeShown = false;  // переполнение кэша экрана
     bool radioCapacityNoticeShown = false; // отдельный отказ приёма новых узлов радио

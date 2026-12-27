@@ -46,6 +46,11 @@ inline bool isKeyQuery(const uint8_t *bytes, size_t size, uint32_t own)
 class RecipientDirectory
 {
 public:
+    void clear()
+    {
+        for (auto &entry : entries_) entry = {};
+    }
+
     void observe(uint32_t node, uint64_t economy, uint32_t now)
     {
         if (!node || node == UINT32_MAX) return;

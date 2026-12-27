@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include "horizon/HorizonStrings.h"
 #include <string>
+#include <functional>
 #include <vector>
 
 class HorizonConfig
@@ -134,6 +135,8 @@ class HorizonConfig
     void loadTime(void);  // прочитать /horizon.time в savedEpoch/savedMs
     bool saveTime(uint32_t epoch, uint32_t ms) const; // записать /horizon.time
     void resetToDefaults(void);
+    enum class ResetResult { PrepareFailed, CleanupFailed, CommitFailed, Ok };
+    ResetResult resetAfterCleanup(const std::function<bool()> &cleanup);
 
     bool checkPin(const char *pin) const;      // мастер-PIN (досье, сброс)
     bool checkUnlockPin(const char *pin) const; // PIN пользователя ИЛИ мастер-PIN
@@ -148,6 +151,7 @@ class HorizonConfig
     static HorizonConfig &instance(void);
 
   private:
+    bool prepareSave(const char *temp) const;
     bool loadFailure = false;
     mutable bool saveFailure = false;
     HorizonConfig(const HorizonConfig &) = delete;

@@ -25,7 +25,7 @@ class Builder {
     bool ok() const { return ok_; }
     const std::string &text() const { return text_; }
 };
-template <typename FS> bool replace(FS &fs, const char *path, const char *temp, const std::string &text)
+template <typename FS> bool prepare(FS &fs, const char *temp, const std::string &text)
 {
     auto f = fs.open(temp, "w");
     if (!f) return false;
@@ -43,6 +43,10 @@ template <typename FS> bool replace(FS &fs, const char *path, const char *temp, 
         offset += count;
     }
     f.close();
-    return ok && fs.rename(temp, path);
+    return ok;
+}
+template <typename FS> bool replace(FS &fs, const char *path, const char *temp, const std::string &text)
+{
+    return prepare(fs, temp, text) && fs.rename(temp, path);
 }
 } // namespace HorizonCheckedTextFile

@@ -136,6 +136,7 @@ void HorizonUI::clearScreen(Screen s)
     // Указатели на виджеты больше не используем, но старый LVGL-экран ещё
     // жив до lv_obj_delete ниже и всё ещё ссылается на дескриптор и viewBuf.
     mapDropWidgets();
+    mapNetDirty = false;
     // При выборе получателя черновик и буферы переживают экран контактов.
     const bool cleanupMap = s != Screen::MAP && s != Screen::MAP_FORM &&
                             !(s == Screen::CONTACTS && mapPickMode);
@@ -1773,8 +1774,10 @@ static bool isMappedChannel(uint8_t ch)
 
 void HorizonUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *text, uint32_t msgtime)
 {
-    if (current == Screen::LOCK)
-        return; // сообщение сохранено, содержимое и переходы за PIN не выводим
+    // The store already has this message. The visible tick will rebuild the
+    // chat by revision, including packets arriving between wake and that tick.
+    if (current == Screen::LOCK || refreshAfterSleep || horizonPanelAsleep())
+        return;
     bool isBroadcast = (to == 0xFFFFFFFFu);
     // Шум с непривязанных каналов - тихо в хранилище, без тостов
     if (isBroadcast && !isMappedChannel(ch))
@@ -1993,6 +1996,7 @@ void HorizonUI::tick(void)
     // медленные обновления раз в секунду
     if (slow || refreshAfterSleep) {
         refreshAfterSleep = false;
+        if (mapNetDirty) mapOnNetUpdate();
         refreshStatus();
         refreshMenuBadges();
         if (current == Screen::SET_BATTERY ||

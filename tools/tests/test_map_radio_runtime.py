@@ -81,7 +81,24 @@ namespace HorizonProfileRuntime {
 uint8_t permissionRankForKey(const std::string &key){return key=="master" ? 3 : UINT8_MAX;}
 uint8_t characterPermissionRank() { return HorizonConfig::instance().rank; }
 }
+constexpr int c_max_channels = 8;
+enum { meshtastic_Channel_Role_DISABLED, meshtastic_Channel_Role_PRIMARY };
+struct meshtastic_Channel {
+    int index=0, role=meshtastic_Channel_Role_PRIMARY;
+    bool has_settings=true;
+    struct {
+        unsigned id=0;
+        char name[12]{};
+        struct { size_t size=0; uint8_t bytes[32]{}; } psk;
+    } settings;
+};
+struct HorizonChannelInfo {
+    bool known=false, disabled=false, primary=false, hasKey=false;
+    size_t pskLen=0;
+    char name[12]{};
+};
 struct FakeStore {
+    HorizonChannelInfo channels[c_max_channels];
     int messages = 0;
     uint32_t master=0;
     HorizonDossierInfo dossier;
@@ -130,10 +147,17 @@ public:
     int rejectAfter = -1;
     std::vector<std::string> sent;
     GmPoiRefresh poiRefresh;
-    void announceDossier(bool wallet) {assert(!wallet);}
+    unsigned announcements = 0;
+    void announceDossier(bool wallet) {assert(!wallet); ++announcements;}
+    struct { void clear() {} } walletRecipients;
+    void discardRadioCaches();
+    meshtastic_Channel radioCh[c_max_channels];
+    bool radioChKnown[c_max_channels]{}, channelsDirty=false;
+    void syncGroupContacts() {}
+    void updateChannelConfig(const meshtastic_Channel &);
     bool mapRequestRefresh();
     void mapRefreshTick(uint32_t);
-    void mapQueueRefresh(uint8_t);
+    void mapQueueRefresh(uint8_t, uint32_t);
     struct GmPoiRx {
         uint32_t from = 0;
         bool refresh = false;
@@ -329,12 +353,15 @@ int main() {
         assert(editor.mapStore.addMy(secret));
         assert(late.mapRequestRefresh() && !late.mapRequestRefresh() && late.sent.size()==1);
         const char *request=late.sent[0].c_str();
+        auto before=editor.announcements;
+        editor.handlePoiBeacon(42,0xffffffffu,0,request,true);
+        assert(editor.poiRefresh.pending.empty() && editor.announcements==before);
         editor.handlePoiBeacon(60,0xffffffffu,0,request,false);
         editor.handlePoiBeacon(60,0xffffffffu,1,request,true);
         editor.handlePoiBeacon(60,43,0,request,true);
         assert(editor.poiRefresh.pending.empty());
         editor.handlePoiBeacon(60,0xffffffffu,0,request,true);
-        assert(editor.poiRefresh.pending.size()==1);
+        assert(editor.poiRefresh.pending.size()==1 && editor.announcements==before+1);
         HzWallet::queuePressure().busy=true;
         editor.mapRefreshTick(clockMs+=6000);
         assert(editor.sent.empty());
@@ -392,6 +419,28 @@ int main() {
         assert(restored.net().size()==50 && restored.find("7-50")->sameContent(item));
         const auto frames=owner.sent.size();
         assert(frames==400);
+        assert(!guest.mapRequestRefresh() && guest.sent.size()==1);
+        assert(!owner.mapRequestRefresh() && owner.sent.size()==frames);
+        // No delayed work or fragment mixing after reset / network change.
+        owner.handlePoiBeacon(8,0xffffffffu,0,guest.sent.front().c_str(),true);
+        assert(!owner.poiRefresh.pending.empty());
+        owner.poiRx_.emplace_back();
+        meshtastic_Channel channel;
+        channel.settings.psk.size=1;
+        channel.settings.psk.bytes[0]=1;
+        owner.updateChannelConfig(channel);
+        owner.updateChannelConfig(channel);
+        auto otherChannel=channel;
+        otherChannel.index=1;
+        owner.updateChannelConfig(otherChannel);
+        otherChannel.settings.id=12;
+        owner.updateChannelConfig(otherChannel);
+        assert(!owner.poiRx_.empty() && !owner.poiRefresh.pending.empty());
+        channel.settings.psk.bytes[0]=2;
+        owner.updateChannelConfig(channel);
+        guest.discardRadioCaches();
+        assert(owner.poiRx_.empty() && owner.poiRefresh.pending.empty());
+        assert(!guest.poiRefresh.receiving(clockMs,0));
         owner.mapRefreshTick(clockMs+=60000);
         assert(owner.sent.size()==frames);
     }
@@ -410,7 +459,8 @@ class MapRadioRuntime(unittest.TestCase):
         if not cxx:
             self.skipTest("g++ not installed")
         methods = [function(name) for name in ("HorizonView::mapAllocId", "HorizonView::mapSendPoint",
-                    "HorizonView::mapRequestRefresh", "HorizonView::mapQueueRefresh", "HorizonView::mapRefreshTick",
+                    "HorizonView::mapRequestRefresh", "HorizonView::discardRadioCaches", "HorizonView::updateChannelConfig",
+                    "HorizonView::mapQueueRefresh", "HorizonView::mapRefreshTick",
                     "HorizonView::purgePoiRx", "HorizonView::handlePoiBeacon", "HorizonView::handlePoiDelete",
                     "HorizonView::newMessage", "HorizonView::onRadioText")]
         with tempfile.TemporaryDirectory(prefix="gm-radio-") as directory:

@@ -4,6 +4,7 @@
 #include "horizon/HorizonMeshtasticRadio.h"
 #include "horizon/HorizonMeshtasticRx.h"
 #include "horizon/HorizonGroupContacts.h"
+#include "horizon/HzWalletPresence.h"
 #include "horizon/HorizonStore.h"
 #include "horizon/HzMemoryNodeCache.h"
 #include "horizon/HzNodeRetentionAdvisor.h"
@@ -39,6 +40,10 @@ struct HorizonUI {
     void toast(const char *text) { ++toasts; lastToast = text ? text : ""; }
 };
 struct RecordingController : GmMeshtasticController {
+    uint32_t blockedNode = 0;
+    bool removeNode(uint32_t node) override {
+        return node != blockedNode && GmMeshtasticController::removeNode(node);
+    }
     unsigned ownerCalls = 0, resetCalls = 0, textCalls = 0;
     bool ownerResult = false, resetResult = false, lastFactory = true, lastPkc = false;
     uint32_t ownerNode = 0, resetNode = 0;
@@ -70,6 +75,10 @@ public:
     const IHzNodeSource *nodeSource = &adapter;
     IHzNodeWriter *nodeWriter = &adapter;
     HorizonGroupContacts groupContacts;
+    HzWallet::RecipientDirectory walletRecipients;
+    struct { bool requested=false; } poiRefresh;
+    std::vector<int> poiRx_;
+    void discardRadioCaches();
     HorizonStore store; // реальные методы dmConvo/findDmConvo, без ФС
     HorizonUI *ui = nullptr;
     uint32_t ownNode = 7, curtime = 1234, now = 2000000;
@@ -660,7 +669,9 @@ static void testUserAndObservations()
     v.groupContacts.configure(true, 1, "team", 1, key, sizeof(key));
     assert(v.groupContacts.observe(42, 1, true));
     v.nodesDirty = false;
+    v.walletRecipients.observe(42, 7, 100);
     v.removeNode(42);
+    assert(!v.walletRecipients.contains(42, 7, 101));
     assert(v.nodesDirty && !v.nodeStore.find(42) && !v.groupContacts.contains(42));
     v.nodesDirty = false;
     v.onRadioNodeRemoved(999);
@@ -967,9 +978,33 @@ static void testOwnerAndReset()
     // пользователю неподтверждённый успех нельзя.
     assert(resetCfg.favorites.size()==3 && resetCfg.saves==0);
     v.connected=true;
+    v.walletRecipients.observe(22, 7, 100);
+    v.walletRecipients.observe(999, 7, 100); // no longer in the node cache
+    v.nodeWriter=nullptr;
+    v.resetNodeDb();
+    v.nodeWriter=&v.adapter;
+    v.controller=nullptr;
+    v.resetNodeDb();
+    v.controller=&v.adapter;
+    v.nodeSource=nullptr;
+    v.resetNodeDb();
+    v.nodeSource=&v.adapter;
+    assert(resetCfg.favorites.size()==3 && !resetCfg.saves && !v.adapter.resetCalls);
+    assert(v.nodeStore.find(22) && v.walletRecipients.contains(22, 7, 101));
     resetCfg.saveOk=false;v.resetNodeDb();
     assert(resetCfg.favorites.size()==3 && resetCfg.saves==1 && !v.adapter.resetCalls && v.nodeStore.find(22));
+    assert(v.walletRecipients.contains(22, 7, 101));
     resetCfg.saveOk=true;
+    v.poiRefresh.requested=true;
+    v.poiRx_.push_back(42);
+    v.adapter.blockedNode=22;
+    v.resetNodeDb();
+    assert(v.nodeStore.find(22) && !v.nodeStore.find(23) && v.nodeStore.find(v.ownNode));
+    assert(!v.walletRecipients.contains(22, 7, 101) && !v.walletRecipients.contains(999, 7, 101));
+    assert(!v.adapter.resetCalls && v.nodesDirty && resetCfg.favorites.empty());
+    assert(!v.poiRefresh.requested && v.poiRx_.empty());
+    assert(resetUi.lastToast == "Не все узлы удалены. Повторите сброс");
+    v.adapter.blockedNode=0;
     v.resetNodeDb();
     assert(resetCfg.favorites.empty() && resetCfg.saves==2);
     assert(v.nodesDirty && v.nodeStore.size() == 1 && v.nodeStore.find(v.ownNode));

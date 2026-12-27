@@ -3044,17 +3044,18 @@ bool HorizonUI::wipeLocalData(bool full)
         return false;
     }
     if (!canResetWalletDependencies()) return false;
-    HorizonConfig defaults;
-    defaults.resetToDefaults();
-    if (HorizonConfig::instance().loadFailed() || !defaults.save()) {
-        toast("Ошибка сохранения настроек. Изменения могут быть потеряны.");
-        return false;
-    }
-    HorizonConfig::instance().resetToDefaults();
-    const bool cleared = view->getStore().clearAll();
-    const bool transportCleared = cleared && view->clearTransportHistory();
-    if (!transportCleared || (full && !view->getStore().clearDossiers())) {
-        toast("Настройки сброшены. Очистка данных не завершена.");
+    using Reset = HorizonConfig::ResetResult;
+    const auto result = HorizonConfig::instance().resetAfterCleanup([this, full]() {
+        return view->getStore().clearAll() && view->clearTransportHistory() &&
+               (!full || view->getStore().clearDossiers());
+    });
+    if (result != Reset::Ok) {
+        if (result == Reset::PrepareFailed)
+            toast("Сброс не начат. Проверьте память");
+        else if (result == Reset::CleanupFailed)
+            toast("Очистка не завершена. Настройки и PIN сохранены");
+        else
+            toast("Данные очищены. Настройки и PIN не сброшены");
         return false;
     }
     DisplayDriver *dd = view->getDisplayDriver();
@@ -3095,7 +3096,7 @@ void HorizonUI::cbSetReset(lv_event_t *e)
     } else if (id == 2) {
         // PIN уже спрошен на входе в меню сбросов - здесь только подтверждение.
 #ifdef HORIZON_PACKET_LINK
-        self->askConfirm("ПОЛНЫЙ сброс прибора? Всё сотрётся!", "Сбросить", [self]() {
+        self->askConfirm("Сбросить настройки и радио, удалить чаты и досье?", "Сбросить", [self]() {
 #else
         self->askConfirm("Удалить местные настройки, чаты и досье и полностью сбросить радиомодуль?", "Сбросить", [self]() {
 #endif
@@ -3103,7 +3104,7 @@ void HorizonUI::cbSetReset(lv_event_t *e)
                 self->toast("Нет связи. Локальные данные сохранены");
                 return;
             }
-            if (!self->wipeLocalData(true)) return; // «Всё сотрётся» - включая локальное
+            if (!self->wipeLocalData(true)) return;
             const bool requested = self->view->factoryResetNode();
             self->showMenu();
             self->toast(requested ? "Сброс запрошен. Выполнение не подтверждено."

@@ -121,6 +121,43 @@ int main() {
     assert(initial.save());
     const std::string original=*PortduinoFS.files.at("/horizon.cfg");
     assert(!initial.checkPin("5678") && initial.checkUnlockPin("1234"));
+    // The live file and both PINs survive any failed reset, including
+    // reboot between cleanup stages or a failure of the final rename.
+    for(int fault=0;fault<=5;++fault) {
+        PortduinoFS=fs::FS{};
+        PortduinoFS.seed("/horizon.cfg",original);
+        HorizonConfig current;current.load();
+        const char *tmp="/horizon.reset.tmp";
+        if(fault==0) PortduinoFS.failWriteOpen.insert(tmp);
+        if(fault==1) PortduinoFS.writeLimits[tmp]=13;
+        if(fault==2) PortduinoFS.failReads.insert(tmp);
+        if(fault==4) PortduinoFS.failRename.insert(tmp);
+        int calls=0;
+        using Reset=HorizonConfig::ResetResult;
+        const auto result=current.resetAfterCleanup([&](){
+            ++calls;
+            HorizonConfig interrupted;interrupted.load();
+            assert(!interrupted.loadFailed() && interrupted.checkPin("1234"));
+            assert(interrupted.checkUnlockPin("5678") && interrupted.lockEnabled);
+            assert(*PortduinoFS.files.at("/horizon.cfg")==original);
+            return fault!=3;
+        });
+        assert(calls==(fault>=3));
+        assert(result==(fault<3?Reset::PrepareFailed:fault==3?Reset::CleanupFailed:
+                        fault==4?Reset::CommitFailed:Reset::Ok));
+        HorizonConfig reboot;reboot.load();
+        for(const auto *config:{&reboot,&current}) {
+            assert(!config->loadFailed());
+            assert(config->checkPin("1234")== (fault!=5));
+            assert(config->checkUnlockPin("5678")== (fault!=5));
+            assert(config->lockEnabled==(fault!=5));
+        }
+        if(fault<5) assert(*PortduinoFS.files.at("/horizon.cfg")==original);
+        PortduinoFS.failWriteOpen.clear();PortduinoFS.writeLimits.clear();
+        PortduinoFS.failReads.clear();PortduinoFS.failRename.clear();
+        assert(reboot.resetAfterCleanup([](){return true;})==Reset::Ok);
+        assert(!reboot.lockEnabled && !reboot.userPin[0]);
+    }
     for(bool remove:{false,true}) {
         for(bool fault:{false,true}) {
             PortduinoFS=fs::FS{};PortduinoFS.seed("/horizon.cfg",original);

@@ -493,7 +493,7 @@ void HorizonConfig::load(void)
               orientation);
 }
 
-bool HorizonConfig::save(void) const
+bool HorizonConfig::prepareSave(const char *temp) const
 {
     if (loadFailure) { saveFailure = true; return false; }
     // Names are values in a line-based format, not new configuration lines.
@@ -561,13 +561,44 @@ bool HorizonConfig::save(void) const
         f.printf(i ? ",%08x" : "%08x", (unsigned)favorites[i]);
     f.printf("\n");
     f.printf("hzEnd=1\n");
-    if (!f.ok() || !HorizonCheckedTextFile::replace(cfgFs, kPath, "/horizon.cfg.tmp", configHeader(f.text()) + f.text())) {
+    if (!f.ok() || !HorizonCheckedTextFile::prepare(cfgFs, temp, configHeader(f.text()) + f.text())) {
         saveFailure = true;
         ILOG_ERROR("Horizon: config save failed; original retained");
         return false;
     }
+    return true;
+}
+
+bool HorizonConfig::save(void) const
+{
+    constexpr auto tmp = "/horizon.cfg.tmp";
+    if (!prepareSave(tmp) || !cfgFs.rename(tmp, kPath)) {
+        saveFailure = true;
+        return false;
+    }
     ILOG_INFO("Horizon: config saved");
     return true;
+}
+
+HorizonConfig::ResetResult HorizonConfig::resetAfterCleanup(const std::function<bool()> &cleanup)
+{
+    // Never install default PINs while retained data may still be accessible.
+    // Boot reads only kPath. An interrupted attempt is never resumed implicitly.
+    constexpr auto tmp = "/horizon.reset.tmp";
+    if (loadFailure || walletProfilePending || !cleanup) return ResetResult::PrepareFailed;
+    HorizonConfig defaults;
+    defaults.resetToDefaults();
+    if (!defaults.prepareSave(tmp)) {
+        saveFailure = true;
+        return ResetResult::PrepareFailed;
+    }
+    if (!cleanup()) return ResetResult::CleanupFailed;
+    if (!cfgFs.rename(tmp, kPath)) {
+        saveFailure = true;
+        return ResetResult::CommitFailed;
+    }
+    resetToDefaults();
+    return ResetResult::Ok;
 }
 
 void HorizonConfig::loadTime(void)

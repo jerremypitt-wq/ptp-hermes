@@ -28,6 +28,44 @@ class RadioTraffic(unittest.TestCase):
         self.assertEqual(result["matched_broadcast_failures"], {"private": 1})
         self.assertNotIn("1234abcd", str(result))
 
+    def test_text_broadcast_delay_keeps_the_first_visible_start_only(self):
+        begin = "[2026-12-21T23:59:59.100Z] "
+        end = "[2026-12-22T00:00:51.961Z] "
+        request = begin + USER.replace("Portnum=256", "Portnum=1")
+        tx = end + line("RadioIf", "Started Tx " + PACKET.replace("fr=0x00000000", "fr=0x87654321"), 54)
+        key = "broadcast_text_host_ms"
+        for row in (request, request.replace("WantAck=1", "WantAck=0")):
+            self.assertEqual(analyze([row, tx, tx])[key],
+                             dict(samples=1, median_low=52861, p95=52861, maximum=52861))
+        for rows in ([request, request, tx], [request, "HZCAP gap disconnected", tx],
+                     [request, tx.replace('transport = 7', 'transport = 1')], [USER, tx],
+                     [request, tx.replace('ffffffff', 'aaaa0000')], [request, tx.replace(end, ''), tx],
+                     [request, tx.replace('2026-12-22', '2026-12-21')]):
+            self.assertNotIn(key, analyze(rows))
+
+    def test_repeat_needs_a_second_visible_start_and_consistent_sender(self):
+        actual = PACKET.replace('fr=0x00000000', 'fr=0x87654321').replace('WantAck=1', 'WantAck=0')
+        tx = line('RadioIf', 'Started Tx ' + actual)
+        report = analyze([USER, tx, RETRY, tx, tx, RETRY, tx, FAIL, tx])
+        self.assertEqual(report['events']['repeated_tx'], 4)
+        self.assertEqual(report['events']['repeated_broadcast_tx'], 4)
+        self.assertEqual(report['broadcast_restarts_after_retry'], {'private': 2})
+        for token in ('87654321', '1234abcd', 'ffffffff'):
+            self.assertNotIn(token, str(report))
+        for changed in (tx.replace('87654321','12345678'), tx.replace('transport = 7','transport = 1'),
+                        tx.replace('ffffffff','11111111'), tx.replace('1234abcd','00000000'),
+                        tx.replace(' 1 [', ' 602 [')):
+            result = analyze([USER, tx, RETRY, changed])
+            self.assertNotIn('repeated_tx', result['events'])
+            self.assertFalse(result['broadcast_restarts_after_retry'])
+        for middle in ('HZCAP gap disconnected', 'ESP-ROM:boot', 'HZCAP run=00000001',
+                       line('DeviceUI', 'HZBOOT t=100')):
+            self.assertNotIn('repeated_tx', analyze([USER, tx, RETRY, middle, tx])['events'])
+        for rows in ([USER, USER, tx, RETRY, tx], [USER, RETRY, tx, tx], [USER, tx, RETRY],
+                     [USER, tx, RETRY, FAIL, tx], [tx, RETRY, tx],
+                     [USER, tx, RETRY, tx.replace('87654321', '12345678'), tx]):
+            self.assertFalse(analyze(rows)['broadcast_restarts_after_retry'])
+
     def test_no_cross_session_or_ambiguous_match(self):
         for rows in ([USER, USER, RETRY], [USER, line("DeviceUI", "HZBOOT t=32"), RETRY],
                      [USER, RETRY.replace("00000000", "00000001")],

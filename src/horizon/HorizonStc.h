@@ -82,7 +82,7 @@ class HorizonStc
     void buzzer(bool on);
     void beep(uint16_t ms);
     void tick(uint32_t nowMs);
-    bool needsTick() const { return timedBeep || offRetries; }
+    bool needsTick() const { return timedBeep || offRetries || rampLevel; }
 
     // Усилитель NS4168 на плате (J15) - для будущего голосового канала.
     void amp(bool on);
@@ -104,6 +104,11 @@ class HorizonStc
     uint32_t beepUntil = 0;
     bool timedBeep = false;
     uint8_t offRetries = 0;
+    uint8_t rampLevel = 0;
+#if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
+    uint8_t rampFailures = 0;
+    uint32_t rampAt = 0;
+#endif
 
     HorizonStc(const HorizonStc &) = delete;
     HorizonStc &operator=(const HorizonStc &) = delete;

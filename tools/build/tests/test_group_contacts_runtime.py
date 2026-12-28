@@ -74,6 +74,7 @@ int main() {
 # This tests their behavior, not just the presence of calls in source text.
 INTEGRATION_PRELUDE = r'''#include "horizon/HorizonGroupContacts.h"
 #include "horizon/HzWalletPresence.h"
+#include "horizon/HzDossierBeaconGate.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -111,11 +112,15 @@ struct Nodes {
 };
 class HorizonView : public MeshtasticView {
 public:
+    uint8_t observedGeneralCh=UINT8_MAX;
     HorizonGroupContacts groupContacts;
     HzWallet::RecipientDirectory walletRecipients;
     struct { bool requested=false; } poiRefresh;
     std::vector<int> poiRx_;
     void discardRadioCaches();
+    uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
+    bool walletDiscoveryRequested=false, advertisedWallet=false;
+    HzDossierBeaconGate walletPresenceGate;
     meshtastic_Channel radioCh[c_max_channels] = {};
     bool radioChKnown[c_max_channels] = {};
     struct { HorizonChannelInfo channels[c_max_channels]; } store;
@@ -178,7 +183,13 @@ int main() {
     group.settings.use_aead = true; view.updateChannelConfig(group);
     assert(!view.groupContacts.contains(101));
     view.packetReceived(p); assert(view.groupContacts.contains(101));
+    view.walletDiscoveryReplyAt=88;
     cfg.generalCh = 1; view.syncGroupContacts(); assert(!view.groupContacts.contains(101));
+    assert(!view.walletDiscoveryReplyAt);
+    view.walletDiscoveryReplyAt=98;
+    view.updateChannelConfig(primary); assert(view.walletDiscoveryReplyAt==98);
+    ++primary.settings.psk.bytes[0]; view.updateChannelConfig(primary);
+    assert(!view.walletDiscoveryReplyAt); // inherited key
     cfg.generalCh = 0; view.syncGroupContacts(); assert(!view.groupContacts.contains(101));
     view.packetReceived(p); view.removeNode(101); assert(!view.groupContacts.contains(101));
     assert(view.nodeStore.lastRemoved == 101);
@@ -191,7 +202,11 @@ int main() {
     view.walletRecipients.observe(101, 2, 100);
     view.poiRefresh.requested=true;
     view.poiRx_.push_back(1);
+    view.walletDiscoveryReplyAt=98;
+    view.walletPresenceGate.request();
+    view.walletPresenceGate.requestForNetwork();
     view.notifyDisconnected(""); view.connected = true;
+    assert(!view.walletDiscoveryReplyAt && view.walletPresenceGate.pending());
     assert(!view.walletRecipients.contains(101, 2, 105));
     assert(!view.poiRefresh.requested && view.poiRx_.empty());
     view.packetReceived(p); assert(!view.groupContacts.contains(101));

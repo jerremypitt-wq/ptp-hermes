@@ -1851,7 +1851,13 @@ void HorizonUI::pollWalletDiscovery(uint32_t now)
         if (walletRecipient && lv_dropdown_is_open(walletRecipient))
             lv_dropdown_close(walletRecipient);
     }
-    updateWalletRecipients();
+    // Formatting and disambiguating callsigns allocates strings. Rebuild at
+    // most once a second in a steady form. Always refresh before discovery.
+    const bool due = walletSearchTries < 3 && int32_t(now - walletSearchAt) >= 0;
+    if (woke || now - walletListMs >= 1000u || (walletPeers.empty() && due)) {
+        walletListMs = now;
+        updateWalletRecipients();
+    }
     if (!walletPeers.empty()) {
         walletSearchTries = 0;
         walletSearchAt = now;
@@ -1859,7 +1865,7 @@ void HorizonUI::pollWalletDiscovery(uint32_t now)
     }
     // Only an empty transfer form needs discovery after a wake.
     // Opening the form still requests fresh peers even with cached entries.
-    if (walletSearchTries < 3 && static_cast<int32_t>(now - walletSearchAt) >= 0) {
+    if (due) {
         view->announceWalletPresence(true);
         ++walletSearchTries;
         walletSearchAt = now + 30000;

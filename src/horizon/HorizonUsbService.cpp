@@ -637,6 +637,7 @@ void applyDeviceSettings(const char *arguments)
         return;
     }
 #ifdef HORIZON_PACKET_LINK
+    if (serviceView) serviceView->refreshGroupContacts();
     if (replaceBalance && wallet.open(localNode) != HzWallet::BootResult::Ready) {
         writeLine("HZSC/1 DEVICE RECOVERY_PENDING\n");
         return;

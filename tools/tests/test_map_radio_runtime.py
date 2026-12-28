@@ -21,6 +21,7 @@ def function(name):
 
 PRELUDE = r'''#include "PortduinoFS.h"
 #include "horizon/HorizonMap.h"
+#include "horizon/HzDossierBeaconGate.h"
 #include "horizon/HorizonFileParsing.h"
 #include "horizon/IHzRadioTx.h"
 #include "horizon/HorizonMeshtasticRx.h"
@@ -82,11 +83,12 @@ uint8_t permissionRankForKey(const std::string &key){return key=="master" ? 3 : 
 uint8_t characterPermissionRank() { return HorizonConfig::instance().rank; }
 }
 constexpr int c_max_channels = 8;
-enum { meshtastic_Channel_Role_DISABLED, meshtastic_Channel_Role_PRIMARY };
+enum { meshtastic_Channel_Role_DISABLED, meshtastic_Channel_Role_PRIMARY, meshtastic_Channel_Role_SECONDARY };
 struct meshtastic_Channel {
     int index=0, role=meshtastic_Channel_Role_PRIMARY;
     bool has_settings=true;
     struct {
+        bool use_aead=false;
         unsigned id=0;
         char name[12]{};
         struct { size_t size=0; uint8_t bytes[32]{}; } psk;
@@ -151,6 +153,9 @@ public:
     void announceDossier(bool wallet) {assert(!wallet); ++announcements;}
     struct { void clear() {} } walletRecipients;
     void discardRadioCaches();
+    uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
+    bool walletDiscoveryRequested=false, advertisedWallet=false;
+    HzDossierBeaconGate walletPresenceGate;
     meshtastic_Channel radioCh[c_max_channels];
     bool radioChKnown[c_max_channels]{}, channelsDirty=false;
     void syncGroupContacts() {}
@@ -425,6 +430,12 @@ int main() {
         owner.handlePoiBeacon(8,0xffffffffu,0,guest.sent.front().c_str(),true);
         assert(!owner.poiRefresh.pending.empty());
         owner.poiRx_.emplace_back();
+        owner.walletPresenceGate.requestForNetwork();
+        owner.walletPresenceGate.noteAttempt(99,false);
+        owner.walletDiscoveryReplyAt=234;
+        owner.lastWalletDiscoveryMs=123;
+        owner.walletDiscoveryRequested=true;
+        owner.advertisedWallet=true;
         meshtastic_Channel channel;
         channel.settings.psk.size=1;
         channel.settings.psk.bytes[0]=1;
@@ -436,8 +447,12 @@ int main() {
         otherChannel.settings.id=12;
         owner.updateChannelConfig(otherChannel);
         assert(!owner.poiRx_.empty() && !owner.poiRefresh.pending.empty());
+        assert(owner.walletDiscoveryReplyAt==234 && owner.walletDiscoveryRequested);
         channel.settings.psk.bytes[0]=2;
         owner.updateChannelConfig(channel);
+        assert(!owner.walletDiscoveryReplyAt && !owner.walletDiscoveryRequested);
+        assert(!owner.walletPresenceGate.pending());
+        assert(!owner.lastWalletDiscoveryMs && !owner.advertisedWallet);
         guest.discardRadioCaches();
         assert(owner.poiRx_.empty() && owner.poiRefresh.pending.empty());
         assert(!guest.poiRefresh.receiving(clockMs,0));

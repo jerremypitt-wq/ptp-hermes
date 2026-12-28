@@ -701,7 +701,8 @@ void HorizonUI::buildWalletTransfer(uint32_t contact)
     updateWalletRecipients();
     view->announceWalletPresence(true);
     walletSearchTries = 1;
-    walletSearchAt = nowMs() + 30000;
+    walletListMs = nowMs();
+    walletSearchAt = walletListMs + 30000;
     styleDropdownList(walletRecipient);
     const auto addField = [&](const char *placeholder, uint32_t maxLength) {
         auto *input = lv_textarea_create(body);

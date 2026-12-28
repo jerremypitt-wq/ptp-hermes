@@ -246,6 +246,7 @@ class HorizonUI
     bool walletWasAsleep = false;
     uint8_t walletSearchTries = 0;
     uint32_t walletSearchAt = 0;
+    uint32_t walletListMs = 0;
     uint32_t walletContact = 0;
     void buildWalletSettings();
     void buildWalletDetail(const HzWallet::Entry &entry);

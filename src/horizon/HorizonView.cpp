@@ -331,7 +331,7 @@ void HorizonView::task_handler(void)
     uint32_t nowMs = millis();
     if (walletDiscoveryReplyAt && static_cast<int32_t>(nowMs - walletDiscoveryReplyAt) >= 0) {
         walletDiscoveryReplyAt = 0;
-        walletPresenceGate.request();
+        walletPresenceGate.requestForNetwork();
     }
     // Request before draining. A delayed reply and a regular refresh then
     // occupy one pending slot, including when radio pressure just cleared.
@@ -586,6 +586,11 @@ void HorizonView::onRadioHeard(uint32_t node)
 void HorizonView::syncGroupContacts(void)
 {
     const HorizonConfig &cfg = HorizonConfig::instance();
+    if (observedGeneralCh != cfg.generalCh) {
+        if (observedGeneralCh != UINT8_MAX)
+            discardRadioCaches();
+        observedGeneralCh = cfg.generalCh;
+    }
     const uint8_t ch = cfg.groupCh;
     // Не принимать общий/информационный канал за подразделение, даже если в
     // старом файле настроек совпадают индексы. Нужны свежие настройки радио.
@@ -783,14 +788,22 @@ void HorizonView::updateChannelConfig(const meshtastic_Channel &ch)
         return;
     // A channel slot may be reused for a different network without disconnecting.
     // Repeated reports of the same settings must not cancel an active sync.
-    if (radioChKnown[ch.index] && ch.index == HorizonConfig::instance().generalCh) {
+    const uint8_t general = HorizonConfig::instance().generalCh;
+    if (radioChKnown[ch.index] && general < c_max_channels) {
         const auto &old = radioCh[ch.index];
         const auto &a = old.settings;
         const auto &b = ch.settings;
-        if (old.role != ch.role || old.has_settings != ch.has_settings ||
-            (ch.has_settings && (a.id != b.id || strncmp(a.name, b.name, sizeof(a.name)) ||
-                                 a.psk.size != b.psk.size || b.psk.size > sizeof(b.psk.bytes) ||
-                                 memcmp(a.psk.bytes, b.psk.bytes, b.psk.size))))
+        const bool keyChanged = old.has_settings && ch.has_settings &&
+                                (a.psk.size != b.psk.size || b.psk.size > sizeof(b.psk.bytes) ||
+                                 memcmp(a.psk.bytes, b.psk.bytes, b.psk.size));
+        const bool roleChanged = old.role != ch.role || old.has_settings != ch.has_settings;
+        const auto &shared = radioCh[general];
+        const bool inherited = radioChKnown[general] && shared.has_settings &&
+                               shared.role == meshtastic_Channel_Role_SECONDARY && !shared.settings.psk.size &&
+                               (old.role == meshtastic_Channel_Role_PRIMARY || ch.role == meshtastic_Channel_Role_PRIMARY);
+        const bool identityChanged = roleChanged || keyChanged || (ch.has_settings &&
+                                     (a.id != b.id || a.use_aead != b.use_aead || strncmp(a.name, b.name, sizeof(a.name))));
+        if ((ch.index == general && identityChanged) || (inherited && (roleChanged || keyChanged)))
             discardRadioCaches();
     }
     radioCh[ch.index] = ch;
@@ -896,6 +909,11 @@ void HorizonView::notifyConnected(const char *info)
 void HorizonView::discardRadioCaches()
 {
     walletRecipients.clear();
+    walletDiscoveryReplyAt = 0;
+    lastWalletDiscoveryMs = 0;
+    walletDiscoveryRequested = false;
+    advertisedWallet = false;
+    walletPresenceGate.forgetNetwork();
     poiRefresh = {};
     poiRx_.clear();
 }
@@ -1357,7 +1375,10 @@ void HorizonView::announceWalletPresence(bool discover)
     const uint32_t now = millis();
     if (discover && lastWalletDiscoveryMs && now - lastWalletDiscoveryMs < 30000) return;
     walletDiscoveryRequested |= discover;
-    walletPresenceGate.request();
+    if (discover)
+        walletPresenceGate.requestForNetwork();
+    else
+        walletPresenceGate.request();
     flushWalletPresence(now);
 }
 

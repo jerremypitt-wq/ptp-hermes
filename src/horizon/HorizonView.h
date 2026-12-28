@@ -343,6 +343,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void syncGroupContacts(void);
 
     meshtastic_Channel radioCh[c_max_channels];
+    uint8_t observedGeneralCh = UINT8_MAX;
     bool radioChKnown[c_max_channels] = {false};
     meshtastic_Config_LoRaConfig lora{};
     meshtastic_Config_DeviceConfig device{};

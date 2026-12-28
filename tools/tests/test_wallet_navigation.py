@@ -38,9 +38,9 @@ void lv_dropdown_set_selected(Dropdown *d, unsigned i){d->index=i;}
 void lv_dropdown_set_options(Dropdown *d,const char *s){d->choices=s; d->index=0;}
 const char* gmTr(const char *s){return s;}
 struct View {
-    int queries=0, scans=0, traces=0;
+    int queries=0, scans=0, traces=0, enumerations=0;
     std::vector<uint32_t> peers;
-    std::vector<uint32_t> walletRecipientNodes(){return peers;}
+    std::vector<uint32_t> walletRecipientNodes(){++enumerations;return peers;}
     const char* walletCallsign(uint32_t id){return id==43 ? "Beta" : "Alpha";}
     void announceWalletPresence(bool discover){assert(discover); ++queries;}
     void stopScan(){++scans;}
@@ -51,7 +51,7 @@ struct HorizonUI {
     Screen current=Screen::WALLET_SEND;
     View *view=nullptr;
     Dropdown *walletRecipient=nullptr;
-    uint32_t walletContact=0,walletSearchAt=0;
+    uint32_t walletContact=0,walletSearchAt=0,walletListMs=0;
     uint8_t walletSearchTries=0;
     bool walletWasAsleep=false;
     std::vector<uint32_t> walletPeers;
@@ -102,6 +102,9 @@ int main() {
     ui.current=Screen::WALLET_SEND;
     sleeping=true; ui.pollWalletDiscovery(202000); sleeping=false; ui.pollWalletDiscovery(202500);
     assert(v.queries==3 && !ui.walletPeers.empty());
+    const int before=v.enumerations;
+    for(unsigned t=200;t<=60000;t+=200)ui.pollWalletDiscovery(202500+t);
+    assert(v.enumerations-before==60 && v.queries==3);
     HorizonConfig::instance().walletEnabled=false;
     sleeping=true; ui.pollWalletDiscovery(203000); sleeping=false; ui.pollWalletDiscovery(204000);
     assert(v.queries==3);

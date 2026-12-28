@@ -135,6 +135,10 @@ int main(){
  }
  stc.setBrightness(100);stc.backlight(false);assert(Wire.commands.back()==245);
  stc.backlight(true);assert(stc.brightness()==100);
+#if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
+ assert(stc.needsTick());stc.tick(clockMs+=40);stc.tick(clockMs+=40);
+ assert(!stc.needsTick() && Wire.commands.back()==(255-100)*244/255);
+#endif
 #if defined(HORIZON_PANEL_50) && !defined(HORIZON_STC_PWM_DIMMING)
  assert(Wire.commands.back()==0);
  auto beforeBrightnessWrites=Wire.commands.size();
@@ -174,6 +178,26 @@ int main(){
  assert(Wire.commands.back()==246);
  sound.stop();stc.beep(50);stc.tick(clockMs+=50);
  assert(Wire.commands.back()==247);
+#if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
+ stc.setBrightness(173);assert(stc.backlight(false));clockMs=UINT32_MAX-28;
+ assert(stc.backlight(true));assert(stc.needsTick() && stc.brightness()==173);
+ auto step=Wire.commands.size();
+ assert(Wire.commands.back()==(255-32)*244/255);
+ stc.tick(clockMs+39);assert(Wire.commands.size()==step);
+ stc.tick(clockMs+=40);assert(Wire.commands.size()==step+1);
+ stc.tick(clockMs+=500);stc.tick(clockMs);assert(Wire.commands.size()==step+2);
+ stc.tick(clockMs+=40);assert(!stc.needsTick() && Wire.commands.back()==(255-173)*244/255);
+ assert(stc.backlight(false) && stc.backlight(true));
+ assert(stc.backlight(false));step=Wire.commands.size();
+ stc.tick(clockMs+=500);assert(Wire.commands.size()==step && Wire.commands.back()==245);
+ assert(stc.backlight(true));stc.setBrightness(89);stc.tick(clockMs+=500);
+ assert(!stc.needsTick() && Wire.commands.back()==(255-89)*244/255);
+ assert(stc.backlight(false) && stc.backlight(true));
+ Wire.fail=true;step=Wire.commands.size();
+ for(int i=0;i<10;i++)stc.tick(clockMs+=200);
+ assert(!stc.needsTick() && Wire.commands.size()==step+3);
+ Wire.fail=false;
+#endif
  stc.setAutoFamily(0);Wire.fail=true;assert(!stc.begin());Wire.fail=false;
  sound.init();assert(!gpioCalls && !tones); // A bus failure is NOT V1.0.
  assert(stc.backlight(false) && stc.present() && Wire.commands.back()==245);
@@ -193,8 +217,8 @@ class SoundStc(unittest.TestCase):
    (p/'Arduino.h').write_text(ARDUINO);(p/'Wire.h').write_text(WIRE);(p/'LovyanGFX.hpp').write_text(LGFX)
    (p/'util/ILog.h').write_text('#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n#define ILOG_WARN(...) ((void)0)\n')
    (p/'main.cpp').write_text(MAIN)
-   for panel,external in (('35',0),('50',0),('70',0),('35',1),('50',1),('70',1)):
+   for panel,external,pwm in [('50',1,True)]+[(panel,ext,False) for panel in ('35','50','70') for ext in (0,1)]:
     binary=p/('sound'+panel)
-    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DHORIZON_EXTERNAL_MAX17048='+str(external),'-DHORIZON_PANEL_'+panel,'-I',str(p),'-I',str(ROOT/'src'),str(ROOT/'src/horizon/HorizonSound.cpp'),str(ROOT/'src/horizon/HorizonStc.cpp'),str(ROOT/'src/horizon/HorizonI2cBus.cpp'),str(ROOT/'src/horizon/HorizonRtc.cpp'),str(ROOT/'src/horizon/HorizonFuel.cpp'),str(p/'main.cpp'),'-o',str(binary)],check=True)
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DHORIZON_EXTERNAL_MAX17048='+str(external),'-DHORIZON_PANEL_'+panel,*(['-DHORIZON_STC_PWM_DIMMING'] if pwm else []),'-I',str(p),'-I',str(ROOT/'src'),str(ROOT/'src/horizon/HorizonSound.cpp'),str(ROOT/'src/horizon/HorizonStc.cpp'),str(ROOT/'src/horizon/HorizonI2cBus.cpp'),str(ROOT/'src/horizon/HorizonRtc.cpp'),str(ROOT/'src/horizon/HorizonFuel.cpp'),str(p/'main.cpp'),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
 if __name__=='__main__':unittest.main()

@@ -75,7 +75,7 @@ bool HorizonStc::begin(void)
     // Шину уже поднял общий lgfx-backend, тач/RTC живут там же.
     lastBriCommand = 255;
     enabled = true;
-    offRetries = 0;
+    rampLevel = offRetries = 0;
     timedBeep = false;
     found = i2cAck(kAddr);
     if (!found) {
@@ -151,6 +151,7 @@ bool HorizonStc::touchResetCycle(uint8_t tries)
 void HorizonStc::setFamily(Family f)
 {
     lastBriCommand = 255;
+    rampLevel = 0;
     fam = f;
     if (found && fam != FAMILY_GPIO && enabled) {
         // Пере-инициализация после смены семейства: поднять подсветку.
@@ -196,6 +197,7 @@ bool HorizonStc::applyBrightness(uint8_t value255)
 
 void HorizonStc::setBrightness(uint8_t percent255)
 {
+    rampLevel = 0;
     lastBri = percent255;
     if (enabled) applyBrightness(percent255);
 }
@@ -203,10 +205,22 @@ void HorizonStc::setBrightness(uint8_t percent255)
 bool HorizonStc::backlight(bool on)
 {
     // Keep user brightness independent of temporary power state.
+    rampLevel = 0;
     enabled = false;
     // A missing ACK at boot may have been transient. Do not rerun begin(),
     // which would light the panel at maximum brightness during sleep.
     if (!found && fam != FAMILY_GPIO) found = i2cAck(kAddr);
+#if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
+    // Only the hardware PWM variant. Don't block input or radio during wake.
+    if (on && found && fam == FAMILY_13 && lastBri > 32) {
+        if (!applyBrightness(32)) return false;
+        rampLevel = 32;
+        rampAt = millis() + 40u;
+        rampFailures = 0;
+        enabled = true;
+        return true;
+    }
+#endif
     if (!applyBrightness(on ? lastBri : 0)) return false;
     enabled = on;
     return true;
@@ -245,6 +259,20 @@ void HorizonStc::tick(uint32_t nowMs)
             beepUntil = nowMs + (offRetries == 2 ? 200u : 800u);
         }
     }
+#if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
+    if (rampLevel && int32_t(nowMs - rampAt) >= 0) {
+        // At most one step per tick. OFF and manual brightness cancel the ramp.
+        const uint8_t next = lastBri - rampLevel > 48 ? rampLevel + 48 : lastBri;
+        if (applyBrightness(next)) {
+            rampLevel = next < lastBri ? next : 0;
+            rampFailures = 0;
+            rampAt = nowMs + 40u;
+        } else {
+            if (++rampFailures >= 3) rampLevel = 0;
+            rampAt = nowMs + 100u;
+        }
+    }
+#endif
 }
 
 void HorizonStc::amp(bool on)

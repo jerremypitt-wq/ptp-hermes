@@ -82,6 +82,9 @@ void HorizonUI::clearScreen(Screen s)
     transitionStart = nowMs();
     transitionPending = true;
     ILOG_INFO("HZUI open t=%u from=%u to=%u", (unsigned)transitionStart, (unsigned)current, (unsigned)s);
+    // Toast navigation can bypass the back button and Mesh tool menu.
+    if (current == Screen::TOOL_SCAN && s != current) view->stopScan();
+    if (current == Screen::TOOL_ROUTE && s != current) view->stopTrace();
     archiveList = nullptr;
     if (current == Screen::DM_ARCHIVE && s != Screen::DM_ARCHIVE)
         archive = {};
@@ -1978,7 +1981,7 @@ void HorizonUI::tick(void)
     const bool slow = now - lastSlowMs >= 1000;
     if (slow) {
         lastSlowMs = now;
-        view->pollTools(now);
+        view->pollTools();
         if (now - lastTimeSaveMs >= 15000) {
             lastTimeSaveMs = now;
             view->persistTime(true); // проверка RTC и резервное сохранение при необходимости

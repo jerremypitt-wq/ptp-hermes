@@ -33,7 +33,7 @@ class Protocol {
   if (packet.type == Message::ProbeReply || packet.type == Message::ProbeWithCommentReply) return ProtocolResult::NoResponse;
   const Entry *known=findEntry(ledger_.state(),packet.id);
   Entry archived{};
-  if (!known) {
+  if (!known && packet.type != Message::Prepare) {
    const auto result = ledger_.archivedEntry(packet.id, archived);
    if (result == ArchiveRead::Fault) return ProtocolResult::StorageUncertain;
    if (result == ArchiveRead::Found) return answerArchived(archived, owner, packet, reply);
@@ -58,11 +58,11 @@ class Protocol {
   bool respond=true;
   switch(packet.type) {
    case Message::Prepare:
-    result = (known || acceptNewPayments)
-        ? ledger_.acceptPrepare(packet.id,packet.sender,packet.amount,packet.comment)
-        : Result::NotReady;
+    result = ledger_.acceptPrepare(packet.id,packet.sender,packet.amount,packet.comment,&archived,acceptNewPayments);
+    if (archived.phase != Phase::Empty) return answerArchived(archived, owner, packet, reply);
     if(result==Result::Ok||result==Result::Duplicate) {
      const Entry *entry=findEntry(ledger_.state(),packet.id);
+     if (!entry) return ProtocolResult::StorageUncertain;
      if (entry->phase == Phase::Rejected) response = Message::Reject;
      else if (entry->phase == Phase::Committed || entry->phase == Phase::Settled) response = Message::Receipt;
      else response = Message::Ready;

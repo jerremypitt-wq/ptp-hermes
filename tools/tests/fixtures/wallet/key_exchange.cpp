@@ -31,9 +31,10 @@ struct TestWallet:DurableState {
         assert(l.load(s));
     }
     Write commit(const State &) noexcept override {return Write::Durable;}
-    BootResult openRadio(uint32_t) {return BootResult::Ready;}
+    unsigned opens=0,recoveryChecks=0;
+    BootResult openRadio(uint32_t) {++opens;return BootResult::Ready;}
     Ledger &ledger(){return l;}
-    Protocol &protocol(){return proto;}
+    Protocol &protocol(){++recoveryChecks;return proto;}
     Result reserveProbe(const TxId &id,uint32_t peer,uint64_t amount,const Comment &comment) {
         return l.prepareOutgoing(id,peer,amount,comment,true);
     }
@@ -88,12 +89,18 @@ struct HorizonView {
     void requestWalletKey(uint32_t,uint8_t,uint32_t);
     bool queueWalletPacket(const HzWallet::WirePacket&,uint8_t);
     const char *requestWalletTransfer(uint32_t,uint64_t,const char*,const HzWallet::Comment&,bool&);
+    void cancelNetworkProbe();
     void walletRecoverTick(uint32_t);
 };
 // @CALLBACKS@
 int main() {
     HorizonView view;
     auto &ledger=HzWallet::runtime().ledger();
+    auto &wallet=HzWallet::runtime();
+    for(unsigned i=0;i<720;++i)view.walletRecoverTick(tick+=5000);
+    std::fprintf(stderr,"idle hour: opens=%u recovery checks=%u\n", wallet.opens, wallet.recoveryChecks);
+    assert(!wallet.opens && !wallet.recoveryChecks);
+    view.lastWalletRetryMs=0;
     tick=UINT32_MAX-4000;
     bool accepted=false;
     auto &pressure = HzWallet::queuePressure();
@@ -155,4 +162,39 @@ int main() {
     pressure.observe(tick, 1, 16);
     view.walletRecoverTick(tick);
     assert(radio.recovery==1 && ledger.reserved()==5);
+    // Re-load an earlier snapshot into the same wallet object. No cached
+    // idle result can override a durable pending operation or a boot fault.
+    const auto pending=ledger.state();
+    assert(ledger.settleReceipt(radio.expected)==HzWallet::Result::Ok);
+    const auto quiet=wallet.recoveryChecks;
+    for(unsigned i=0;i<720;++i)view.walletRecoverTick(tick+=5000);
+    assert(wallet.recoveryChecks==quiet);
+    assert(ledger.load(pending));
+    view.walletRecoverTick(tick+=5000);
+    assert(radio.recovery==2 && ledger.reserved()==5);
+    assert(ledger.settleReceipt(radio.expected)==HzWallet::Result::Ok);
+    // A radio change invalidates only a preflight reservation. A durable
+    // outgoing payment waiting for a receipt remains recoverable.
+    assert(ledger.load(pending));
+    auto &check=view.walletRequest;
+    memset(check.id.bytes,0x77,sizeof(check.id.bytes));
+    check.peer=22;
+    assert(wallet.reserveProbe(check.id,22,9,{})==HzWallet::Result::Ok);
+    HzWallet::flights().open(check.id,check.peer,tick);
+    assert(ledger.reserved()==14);
+    view.cancelNetworkProbe();
+    assert(!check.peer && !HzWallet::flights().probe().peer);
+    assert(ledger.reserved()==5 && ledger.hasPendingTransfers());
+    const auto after=ledger.state().sequence;
+    view.cancelNetworkProbe();
+    assert(ledger.state().sequence==after);
+    assert(ledger.settleReceipt(radio.expected)==HzWallet::Result::Ok);
+    auto beforeOpen=wallet.opens;
+    view.ownNode=44;
+    view.walletRecoverTick(tick+=5000);
+    assert(wallet.opens==beforeOpen+1);
+    view.ownNode=11;
+    ledger.invalidate();
+    view.walletRecoverTick(tick+=5000);
+    assert(wallet.opens==beforeOpen+2);
 }

@@ -434,17 +434,16 @@ void HorizonView::setMyInfo(uint32_t nodeNum, meshtastic_MyNodeInfo_device_id_t 
     (void)device_id;
 #endif
     if (!nodeNum || nodeNum == UINT32_MAX) return;
-    if (ownNode != nodeNum) {
-        if (walletRequest.peer) {
-            HzWallet::flights().close(walletRequest.id);
-            HzWallet::runtime().cancelProbes();
-        }
-        walletRequest = {};
+    HorizonConfig &cfg = HorizonConfig::instance();
+    // Repeated MyInfo is not a new connection. Don't relabel the entire
+    // chat history, restart owner retries or broadcast a second greeting.
+    if (lastReportedNode == nodeNum && ownNode == nodeNum && cfg.meshNode == nodeNum) return;
+    if (ownNode != nodeNum || (lastReportedNode && lastReportedNode != nodeNum)) {
+        if (ownNode || lastReportedNode || walletRequest.peer) discardRadioCaches();
         if (groupContacts.clear()) nodesDirty = true;
     }
-    ownNode = nodeNum;
+    lastReportedNode = ownNode = nodeNum;
     store.setMyNode(nodeNum);
-    HorizonConfig &cfg = HorizonConfig::instance();
     if (cfg.meshNode != nodeNum) {
         cfg.meshNode = nodeNum;
         cfg.save(); // персист: следующая загрузка разложит историю до линка
@@ -906,19 +905,26 @@ void HorizonView::updateTime(uint32_t timeVal)
 void HorizonView::notifyConnected(const char *info)
 {
     (void)info;
+    if (connected) return;
     connected = true;
     ILOG_INFO("Horizon: local PacketAPI connected (RF status independent)");
-    announceDossier(); // представиться сети (с rate-limit внутри)
+    // MyInfo queues the greeting, even when it precedes this callback.
+    // The next task tick drains it only after both events have arrived.
 }
 
 void HorizonView::discardRadioCaches(bool networkChanged)
 {
+    cancelRadioTools();
     walletRecipients.clear();
     walletDiscoveryReplyAt = 0;
     lastWalletDiscoveryMs = 0;
     walletDiscoveryRequested = false;
     // A local reset still owes the same peers a pending withdrawal.
-    if (networkChanged) advertisedWallet = false;
+    if (networkChanged) {
+        advertisedWallet = false;
+        cancelNetworkProbe();
+    }
+    HzWallet::keyAnnouncement().forgetNetwork();
     walletPresenceGate.forgetNetwork();
     poiRefresh = {};
     poiRx_.clear();
@@ -928,6 +934,7 @@ void HorizonView::notifyDisconnected(const char *info)
 {
     (void)info;
     connected = false;
+    lastReportedNode = 0; // ownNode may still refer to the previous radio
     groupContacts.clear();
     discardRadioCaches();
     // После переподключения не считать прежнюю конфигурацию достоверной:
@@ -1347,6 +1354,18 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
     return "Ожидаем отправки запроса по радио…";
 }
 
+void HorizonView::cancelNetworkProbe()
+{
+    // Only an unconfirmed PROBE belongs to the previous network. Never
+    // release funds for PREPARE or COMMIT on a channel change.
+    if (!walletRequest.peer) return;
+    HzWallet::flights().close(walletRequest.id);
+    walletRequest = {};
+    const auto result = HzWallet::runtime().cancelProbes();
+    if (ui) ui->toast(result == HzWallet::Result::Ok ? "Сеть изменилась. Проверка получателя отменена"
+                                                     : "Не удалось сохранить отмену перевода");
+}
+
 const char *HorizonView::walletCallsign(uint32_t node) const
 {
     const auto &ledger = HzWallet::runtime().ledger();
@@ -1576,10 +1595,14 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
     if ((lastWalletRetryMs && nowMs - lastWalletRetryMs < 5000) ||
         !radioTx || !ownNode || !radioConnected() || !HorizonConfig::instance().walletEnabled) return;
     lastWalletRetryMs = nowMs;
-    if (HzWallet::runtime().openRadio(ownNode) != HzWallet::BootResult::Ready) return;
+    auto &wallet = HzWallet::runtime();
+    const auto &ledger = wallet.ledger();
+    if (ledger.ready() && ledger.state().activeRadioNode() == ownNode && !ledger.hasPendingTransfers())
+        return;
+    if (wallet.openRadio(ownNode) != HzWallet::BootResult::Ready) return;
     HzWallet::WirePacket packet{};
     const uint32_t retryNow = millis();
-    if (!HzWallet::runtime().protocol().nextRetryPacket(walletRetryCursor, ownNode, packet,
+    if (!wallet.protocol().nextRetryPacket(walletRetryCursor, ownNode, packet,
             [this, retryNow](const HzWallet::WirePacket &p) {
                 if (p.type == HzWallet::Message::Prepare && HzWallet::queuePressure().defer(retryNow))
                     return false;
@@ -1680,7 +1703,7 @@ bool HorizonView::mapRequestRefresh()
     auto &sync = poiRefresh;
     if (!ownNode || !radioConnected() || ch > 7 || mapStore.sharedCount() >= GmMapStore::kMaxShared ||
         HzWallet::queuePressure().defer(now) ||
-        (sync.receiving(now, ch) && now - sync.requestMs < 60000) ||
+        (sync.receiving(now, ch) && now - sync.requestMs < GmPoiRefresh::kCooldownMs) ||
         sendChannelRaw(ch, "GM:POI:SYNC1") == HzTxResult::Rejected)
         return false;
     sync.requested = true;
@@ -1695,7 +1718,7 @@ void HorizonView::mapQueueRefresh(uint8_t ch, uint32_t requester)
     const auto now = millis();
     auto &sync = poiRefresh;
     if (!ownNode || ch != cfg.generalCh || ch > 7 || !radioConnected() || !sync.pending.empty() ||
-        (sync.responded && sync.responseCh == ch && now - sync.responseMs < 60000))
+        (sync.responded && sync.responseCh == ch && now - sync.responseMs < GmPoiRefresh::kCooldownMs))
         return;
     // Pop from the back, own points first. Never relay a DM, a group, or a baked point.
     if (cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny)) {
@@ -2283,8 +2306,12 @@ void HorizonView::flushDossierOwner(uint32_t nowMs)
     if (!ownerSyncGate.due(nowMs, retryMs) || !ownNode || !radioConnected() || !radioTx)
         return;
     HzNodeInfo local;
-    if (!findNode(ownNode, local) || !local.hasContactName)
-        return; // the radio's own snapshot preserves its existing owner attributes
+    if (!findNode(ownNode, local) || !local.hasContactName) {
+        // Await the local snapshot without polling the node store at TFT
+        // cadence. No command was sent, so retain all four write attempts.
+        ownerSyncGate.noteAttempt(nowMs, false);
+        return;
+    }
     const auto &cfg = HorizonConfig::instance();
     const auto longName = cfg.meshLongName(HorizonProfileRuntime::characterGroupTag());
     const auto shortName = cfg.meshShortName();
@@ -2631,9 +2658,18 @@ bool HorizonView::takeToolsDirty(void)
     return d;
 }
 
+void HorizonView::cancelRadioTools()
+{
+    if (scanRunning || scanReq) stopScan();
+    if (traceRunning || traceReq) {
+        traceFail = true;
+        stopTrace();
+    }
+}
+
 void HorizonView::startScan(uint32_t node)
 {
-    stopTrace();
+    cancelRadioTools();
     scanNode = node;
     scanCount = 0;
     scanWant = kScanCount;
@@ -2641,9 +2677,9 @@ void HorizonView::startScan(uint32_t node)
     scanRssi = 0;
     scanSnr = 0;
     scanDirect = false;
-    scanReq = 0;
-    scanNextMs = 0; // первый замер сразу
-    scanRunning = true;
+    // Zero is not an immediate deadline in the upper half of millis().
+    scanNextMs = millis();
+    scanRunning = controller && radioConnected() && node && node != UINT32_MAX;
     toolsDirty = true;
     ILOG_INFO("Horizon: scan start %08x", (unsigned)node);
 }
@@ -2659,20 +2695,24 @@ void HorizonView::stopScan(void)
 
 void HorizonView::startTrace(uint32_t node)
 {
-    stopScan();
+    cancelRadioTools();
+    toolsDirty = true;
     traceNode = node;
     traceGot = false;
     traceFail = false;
     trace = GmTraceResult();
-    if (!controller) {
+    if (!controller || !radioConnected() || !node || node == UINT32_MAX) {
         traceFail = true;
         return;
     }
     traceReq = requests.addRequest(node, ResponseHandler::TraceRouteRequest, nullptr, nullptr);
-    controller->traceRoute(node, nodeChannel(node), nodeHopLimit(node), traceReq);
+    if (!traceReq) {
+        traceFail = true;
+        return;
+    }
     traceStartMs = millis();
     traceRunning = true;
-    toolsDirty = true;
+    controller->traceRoute(node, nodeChannel(node), nodeHopLimit(node), traceReq);
     ILOG_INFO("Horizon: trace start %08x", (unsigned)node);
 }
 
@@ -2685,32 +2725,44 @@ void HorizonView::stopTrace(void)
     toolsDirty = true;
 }
 
-void HorizonView::pollTools(uint32_t nowMs)
+uint32_t HorizonView::traceSecondsLeft() const
 {
-    if (scanRunning) {
+    const uint32_t elapsed = millis() - traceStartMs;
+    return elapsed >= kTraceTimeoutMs ? 0 : (kTraceTimeoutMs - elapsed + 999) / 1000;
+}
+
+void HorizonView::pollTools()
+{
+    // Same clock as sentMs, traceStartMs and incoming map fragments, even
+    // on targets whose LVGL tick starts at a different time.
+    const uint32_t nowMs = millis();
+    if ((scanRunning || traceRunning) && (!controller || !radioConnected()))
+        cancelRadioTools();
+    if (scanRunning && int32_t(nowMs - scanNextMs) >= 0) {
+        // The last request owns the same response window as the first.
         if (scanCount >= scanWant) {
-            scanRunning = false; // замеры кончились - экран покажет итог
-            toolsDirty = true;
-        } else if ((int32_t)(nowMs - scanNextMs) >= 0) {
+            stopScan();
+        } else {
             if (scanReq)
                 requests.removeRequest(scanReq);
             scanReq = requests.addRequest(scanNode, ResponseHandler::PositionRequest, nullptr, nullptr);
-            if (controller)
+            if (!scanReq) {
+                stopScan();
+            } else {
+                ++scanCount;
+                scanNextMs = nowMs + kScanIntervalMs;
+                toolsDirty = true;
                 controller->requestPosition(scanNode, nodeChannel(scanNode), scanReq);
-            scanCount++;
-            scanNextMs = nowMs + kScanIntervalMs;
-            toolsDirty = true;
+            }
         }
     }
-    expirePendingTexts(nowMs);
     if (traceRunning && nowMs - traceStartMs >= kTraceTimeoutMs) {
         traceFail = true;
-        traceRunning = false;
-        if (traceReq)
-            requests.removeRequest(traceReq);
-        traceReq = 0;
-        toolsDirty = true;
+        stopTrace();
     }
+    if (!poiRx_.empty()) purgePoiRx(nowMs);
+    poiRefresh.expire(nowMs);
+    expirePendingTexts(nowMs);
     // Сохраняем отметки ACK вместе. Полная перезапись нужна при заполнении индекса,
     // не чаще раза в 10 с, чтобы не вешать интерфейс на каждой доставке.
     if (store.takeRewritePending()) {
@@ -2781,8 +2833,9 @@ void HorizonView::handleTextDelivery(uint32_t from, uint32_t id, const meshtasti
 
 void HorizonView::handleResponse(uint32_t from, uint32_t id, const meshtastic_RouteDiscovery &route)
 {
-    (void)from;
-    if (!traceRunning || id != traceReq)
+    // RX runs before the slow UI tick that retires timed-out requests.
+    if (!traceRunning || id != traceReq || from != traceNode ||
+        uint32_t(millis() - traceStartMs) >= kTraceTimeoutMs)
         return;
     trace = GmTraceResult();
     trace.valid = true;
@@ -2803,7 +2856,8 @@ void HorizonView::handleResponse(uint32_t from, uint32_t id, const meshtastic_Ro
 void HorizonView::handlePositionResponse(uint32_t from, uint32_t request_id, int32_t rx_rssi, float rx_snr,
                                          bool isNeighbor)
 {
-    if (!scanRunning || request_id != scanReq || from != scanNode)
+    if (!scanRunning || !request_id || request_id != scanReq || from != scanNode ||
+        int32_t(millis() - scanNextMs) >= 0)
         return;
     scanRssi = rx_rssi;
     scanSnr = rx_snr;
@@ -2811,6 +2865,7 @@ void HorizonView::handlePositionResponse(uint32_t from, uint32_t request_id, int
     scanGot = true;
     requests.removeRequest(request_id);
     scanReq = 0;
+    if (scanCount >= scanWant) scanRunning = false;
     toolsDirty = true;
 }
 

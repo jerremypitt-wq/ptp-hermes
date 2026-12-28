@@ -228,6 +228,146 @@ int main(){
             with self.assertRaises(RuntimeError):
                 runpy.run_path(str(script), init_globals={'env': Env(), 'Import': lambda _: None})
 
+    def test_reconnect_requests_fresh_identity_once(self):
+        for flavor in ('upstream', 'fork'):
+            with self.subTest(flavor=flavor), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.populate(root, flavor)
+                view = root / 'source/graphics/common/ViewController.cpp'
+                digest = patch.VIEW_HASHES[0 if flavor == 'upstream' else 1]
+                old = manager.prepare_managed(str(view), digest, patch.PREVIOUS_RECONNECT_PATCHES)
+                manager.apply_managed(old, False)
+                for item in patch.prepare(root, manager):
+                    manager.apply_managed(item, False)
+                source = view.read_text()
+                start = source.index('client->setNotifyCallback(')
+                callback = source[start:source.index('client->init();', start)]
+                info_start = source.index('view->setMyInfo(info.my_node_num')
+                info = source[info_start:source.index('\n    } else {', info_start)]
+                once = source.index('void ViewController::runOnce(void)')
+                config = source.index('void ViewController::requestConfig(void)')
+                methods = ''.join(source[i:source.index('\n}', i)+2]+'\n' for i in (once, config))
+                fixture = r"""
+#include <cassert>
+#include <cstdint>
+#include <ctime>
+#include <functional>
+struct MeshtasticView {
+    enum State {eEnterProgrammingMode,eProgrammingMode,eBootScreenDone,eReady};
+    State getState() const {return eReady;}
+    void notifyConnected(const char*) {}
+    void notifyDisconnected(const char*) {}
+    void setMyInfo(uint32_t,int=0) {}
+};
+enum {meshtastic_ToRadio_want_config_id_tag};
+struct meshtastic_ToRadio {int which_payload_variant; uint32_t want_config_id;};
+struct IClientBase {
+    enum ConnectionStatus {eConnected,eDisconnected};
+    std::function<void(ConnectionStatus,const char*)> callback;
+    bool online=true,accept=true,drop=false;
+    unsigned requests=0;
+    void setNotifyCallback(decltype(callback) fn){callback=fn;}
+    bool isConnected(){return online;}
+    void connect(){}
+    void task_handler(){}
+    bool send(meshtastic_ToRadio packet){
+        assert(online && packet.want_config_id);
+        ++requests;
+        if(drop){
+            online=false;
+            callback(eDisconnected,"dropped inside send");
+        }
+        return accept;
+    }
+};
+uint32_t millis(){return 0;}
+struct ViewController {
+    MeshtasticView gui,*view=&gui;
+    IClientBase link,*client=&link;
+    bool configCompleted=true,messagesRestored=true,requestConfigRequired=false;
+    uint32_t myNodeNum=42;
+    time_t lastrun10=0,lastrun1=0;
+    void receive(){}
+    void restoreTextMessages(){}
+    void setConfigRequested(bool required){requestConfigRequired=required;}
+    void runOnce();
+    void requestConfig();
+    void onIdentity(uint32_t node){
+        struct {uint32_t my_node_num;int device_id;} info{node,0};
+""" + info + r"""
+    }
+    void init(){
+""" + callback + r"""
+    }
+};
+""" + methods + r"""
+int main(){
+    ViewController vc;
+    vc.init();
+    auto &link=vc.link;
+    link.callback(IClientBase::eConnected,"duplicate");
+    vc.runOnce();
+    assert(!link.requests);
+    link.online=false;
+    link.callback(IClientBase::eDisconnected,"lost");
+    vc.runOnce();
+    assert(!link.requests);
+    link.online=true;
+    link.callback(IClientBase::eConnected,"again");
+    vc.runOnce();
+    assert(link.requests==1);
+    link.callback(IClientBase::eConnected,"duplicate");
+    for(int i=0;i<100;i++)vc.runOnce();
+    assert(link.requests==1);
+    vc.onIdentity(43); // a valid MyInfo stops retries
+    vc.lastrun10-=11;
+    vc.runOnce();
+    assert(link.requests==1);
+
+    link.callback(IClientBase::eDisconnected,"lost");
+    link.callback(IClientBase::eConnected,"again");
+    link.accept=false;
+    vc.lastrun10-=9; // nearly due when this request is sent
+    for(int i=0;i<100;i++)vc.runOnce();
+    assert(link.requests==2);
+    vc.lastrun10-=2; // two seconds since sending, not eleven
+    vc.runOnce();
+    assert(link.requests==2);
+    link.accept=true;
+    vc.lastrun10-=11;
+    vc.runOnce();
+    assert(link.requests==3);
+    vc.onIdentity(44);
+    vc.lastrun10-=11;
+    vc.runOnce();
+    assert(link.requests==3);
+
+    link.callback(IClientBase::eDisconnected,"lost");
+    link.callback(IClientBase::eConnected,"again");
+    link.drop=true;
+    vc.runOnce();
+    assert(link.requests==4 && vc.requestConfigRequired);
+    link.drop=false;
+    link.online=true;
+    link.callback(IClientBase::eConnected,"again");
+    vc.runOnce();
+    assert(link.requests==5);
+    vc.onIdentity(UINT32_MAX);
+    vc.lastrun10-=11;
+    vc.runOnce();
+    assert(link.requests==6);
+    vc.onIdentity(45);
+    vc.onIdentity(0);
+    vc.lastrun10-=11;
+    vc.runOnce();
+    assert(vc.myNodeNum==45 && link.requests==6);
+}
+"""
+                binary = str(root/'reconnect')
+                subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-x','c++','-','-o',binary],
+                               text=True, input=fixture, check=True)
+                subprocess.run([binary], check=True)
+
     def test_actual_receive_and_journal(self):
         cxx = shutil.which('g++')
         if not cxx:

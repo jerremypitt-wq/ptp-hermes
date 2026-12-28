@@ -75,6 +75,7 @@ int main() {
 INTEGRATION_PRELUDE = r'''#include "horizon/HorizonGroupContacts.h"
 #include "horizon/HzWalletPresence.h"
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzWalletKeyExchange.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -117,6 +118,9 @@ public:
     HzWallet::RecipientDirectory walletRecipients;
     struct { bool requested=false; } poiRefresh;
     std::vector<int> poiRx_;
+    uint32_t lastReportedNode=0;
+    void cancelNetworkProbe() {}
+    void cancelRadioTools() {}
     void discardRadioCaches(bool networkChanged = true);
     uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
     bool walletDiscoveryRequested=false, advertisedWallet=false;

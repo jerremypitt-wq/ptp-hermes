@@ -22,6 +22,7 @@ def function(name):
 PRELUDE = r'''#include "PortduinoFS.h"
 #include "horizon/HorizonMap.h"
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzWalletKeyExchange.h"
 #include "horizon/HorizonFileParsing.h"
 #include "horizon/IHzRadioTx.h"
 #include "horizon/HorizonMeshtasticRx.h"
@@ -151,6 +152,8 @@ public:
     unsigned announcements = 0;
     void announceDossier(bool wallet) {assert(!wallet); ++announcements;}
     struct { void clear() {} } walletRecipients;
+    void cancelNetworkProbe() {}
+    void cancelRadioTools() {}
     void discardRadioCaches(bool networkChanged = true);
     uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
     bool walletDiscoveryRequested=false, advertisedWallet=false;
@@ -447,8 +450,16 @@ int main() {
         owner.updateChannelConfig(otherChannel);
         assert(!owner.poiRx_.empty() && !owner.poiRefresh.pending.empty());
         assert(owner.walletDiscoveryReplyAt==234 && owner.walletDiscoveryRequested);
+        // A failed NodeInfo publication must not carry over to a new key.
+        auto &keys=HzWallet::keyAnnouncement();
+        keys.request(0);
+        unsigned publishes=0;
+        keys.poll(10,[&](uint8_t){++publishes;return false;});
+        assert(publishes==1);
         channel.settings.psk.bytes[0]=2;
         owner.updateChannelConfig(channel);
+        keys.poll(5010,[&](uint8_t){++publishes;return true;});
+        assert(publishes==1);
         assert(!owner.walletDiscoveryReplyAt && !owner.walletDiscoveryRequested);
         assert(!owner.walletPresenceGate.pending());
         assert(!owner.lastWalletDiscoveryMs && !owner.advertisedWallet);

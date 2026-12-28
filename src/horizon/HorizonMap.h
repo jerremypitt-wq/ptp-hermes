@@ -45,11 +45,18 @@ struct GmPoiRefresh {
     // 50 points x 8 fragments x 1.7s = 680s before jitter or radio backpressure.
     // This is an upper bound, not a periodic transmission interval.
     static constexpr uint32_t kWindowMs = 15 * 60000;
+    static constexpr uint32_t kCooldownMs = 60000;
     bool requested = false, responded = false;
     uint32_t requestMs = 0, responseMs = 0, nextMs = 0;
     uint8_t requestCh = 0, responseCh = 0, failures = 0, part = 0;
     GmPoi current;
     std::vector<std::string> pending;
+    void expire(uint32_t now) {
+        // Retire stale flags before millis() wraps. An active batch has
+        // its own deadline in mapRefreshTick, independent of the cooldown.
+        if (requested && now - requestMs >= kWindowMs) requested = false;
+        if (responded && now - responseMs >= kCooldownMs) responded = false;
+    }
     bool receiving(uint32_t now, uint8_t ch) const {
         return requested && ch == requestCh && now - requestMs < kWindowMs;
     }

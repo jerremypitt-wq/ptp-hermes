@@ -364,6 +364,11 @@ int main() {
         assert(left==5); --left;
     }
     f.started(1,1862000);
+    // The router takes one snapshot for the whole queue. A concurrent
+    // driver start can be newer than that snapshot by the time due() runs.
+    const auto priorLeft=left;
+    auto race=f.due(1,1861999,false,8000,4,left);
+    assert(race.action==A::Wait && race.delay && left==priorLeft);
     auto d=f.due(1,1863000,false,8000,4,left);
     assert(d.action==A::Wait && d.delay==7000);
     assert(f.due(1,1870000,false,8000,4,left).action==A::Normal && left==4);
@@ -391,6 +396,9 @@ int main() {
     f.open(p.id,p.receiver,t);
     assert(f.admit(p,4,t)==R::Accepted);
     f.started(4,t+29000);
+    // Compare times straddling zero. A stale snapshot must not cancel a fresh probe.
+    assert(f.due(4,UINT32_MAX,false,8000,4,left).action==A::Wait);
+    assert(f.due(4,t+28999,false,8000,4,left).action==A::Wait);
     f.started(4,t+31000);
     assert(!f.expired(4,t+58999) && f.expired(4,t+59000));
     f.close(p.id);

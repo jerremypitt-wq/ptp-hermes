@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 VIEW = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding='utf-8')
 
 
-def method(name):
-    start = VIEW.index('void HorizonView::' + name + '(')
+def method(name, result='void'):
+    start = VIEW.index(result + ' HorizonView::' + name + '(')
     return VIEW[start:VIEW.index('\n}', start) + 2]
 
 
@@ -23,6 +23,333 @@ def check(source):
 
 
 class IdlePower(unittest.TestCase):
+    def test_mesh_deadlines_and_request_ownership(self):
+        route=VIEW.index('void HorizonView::handleResponse(uint32_t from, uint32_t id, const meshtastic_RouteDiscovery')
+        handle_route=VIEW[route:VIEW.index('\n}',route)+2]
+        ui=(ROOT / 'src/horizon/HorizonUI.cpp').read_text(encoding='utf-8')
+        clear=ui.index('void HorizonUI::clearScreen(')
+        leave=ui[ui.index('\n',ui.index('ILOG_INFO(',clear)):ui.index('    archiveList = nullptr;',clear)]
+        check(r"""
+#include "horizon/HorizonMap.h"
+#include <cassert>
+#include <set>
+#define ILOG_INFO(...) ((void)0)
+uint32_t clockMs=0;
+uint32_t millis(){return clockMs;}
+constexpr uint32_t kScanIntervalMs=2500, kTraceTimeoutMs=20000, kPoiRxTimeoutMs=120000;
+constexpr uint8_t kScanCount=8;
+struct meshtastic_RouteDiscovery {
+    uint32_t route[8]{},route_back[8]{};
+    uint8_t route_count=0,route_back_count=0;
+};
+struct ResponseHandler {
+    enum Kind { PositionRequest, TraceRouteRequest };
+    std::set<uint32_t> live;
+    uint32_t next=0;
+    bool full=false;
+    uint32_t addRequest(uint32_t,Kind,void*,void*){
+        if(full) return 0;
+        live.insert(++next);
+        return next;
+    }
+    void removeRequest(uint32_t id){assert(id && live.erase(id)==1);}
+};
+struct HorizonView {
+    ResponseHandler requests;
+    struct Store {
+        bool takeRewritePending(){return false;}
+        void flushDeliveryUpdates(){}
+        void setRewritePending(){}
+    } store;
+    struct Controller {
+        unsigned count=0;
+        void requestPosition(uint32_t,int,uint32_t id){assert(id);++count;}
+        void traceRoute(uint32_t,int,int,uint32_t id){assert(id);++count;}
+    } radio,*controller=&radio;
+    bool online=true, toolsDirty=false, scanRunning=false, scanGot=false, scanDirect=false;
+    bool traceRunning=false,traceFail=false,traceGot=false;
+    struct GmTraceResult {
+        uint32_t fwd[8]{},back[8]{};
+        uint8_t fwdN=0,backN=0;
+        bool valid=false;
+    } trace;
+    void handleResponse(uint32_t,uint32_t,const meshtastic_RouteDiscovery&);
+    uint32_t scanNode=0,scanReq=0,scanNextMs=0,traceNode=0,traceReq=0,traceStartMs=0;
+    uint32_t lastMsgRewriteMs=0,ackNow=0;
+    uint8_t scanWant=0,scanCount=0;
+    int32_t scanRssi=0;
+    float scanSnr=0;
+    GmPoiRefresh poiRefresh;
+    struct Rx{uint32_t t0;};
+    std::vector<Rx> poiRx_;
+    int nodeChannel(uint32_t){return 0;}
+    int nodeHopLimit(uint32_t){return 3;}
+    bool radioConnected()const{return online;}
+    void expirePendingTexts(uint32_t t){ackNow=t;}
+    void startScan(uint32_t);
+    void stopScan();
+    void startTrace(uint32_t);
+    void stopTrace();
+    void purgePoiRx(uint32_t);
+    void handlePositionResponse(uint32_t,uint32_t,int32_t,float,bool);
+    void cancelRadioTools();
+    uint32_t traceSecondsLeft() const;
+    void pollTools();
+};
+""" + '\n'.join(method(n) for n in ('cancelRadioTools', 'startScan', 'stopScan', 'startTrace', 'stopTrace',
+                                   'pollTools', 'handlePositionResponse', 'purgePoiRx')) + method('traceSecondsLeft', 'uint32_t') + handle_route + r"""
+struct HorizonUI {
+    enum class Screen {TOOL_SCAN,TOOL_ROUTE,CHAT,MAP};
+    HorizonView *view;
+    Screen current;
+    void leaveScreen(Screen s){
+        (void)s;
+""" + leave + r"""
+    }
+};
+int main(){
+    HorizonView v;
+    auto &ids=v.requests.live;
+    clockMs=0x80000010u;
+    v.startScan(17);
+    v.pollTools();
+    assert(v.scanCount==1 && ids.size()==1);
+    const auto old=v.scanReq;
+    v.startScan(17);
+    assert(ids.empty());
+    v.handlePositionResponse(17,0,-60,1,true);
+    assert(!v.scanGot);
+    clockMs=UINT32_MAX-3000;
+    v.startScan(17);
+    for(unsigned i=0; i<kScanCount; ++i){
+        v.pollTools();
+        assert(v.scanRunning && v.scanCount==i+1 && ids.size()==1 && ids.count(v.scanReq));
+        v.handlePositionResponse(17,old,-60,1,true);
+        v.handlePositionResponse(16,v.scanReq,-60,1,true);
+        assert(!v.scanGot);
+        clockMs+=2000;
+        v.pollTools();
+        assert(v.scanRunning && v.scanCount==i+1 && ids.size()==1);
+        if(i+1<kScanCount) clockMs+=500;
+    }
+    v.handlePositionResponse(17,v.scanReq,-71,2,true);
+    assert(v.scanGot && v.scanRssi==-71 && !v.scanRunning && ids.empty());
+    assert(v.radio.count==1+kScanCount);
+    v.startScan(18);
+    for(unsigned i=0;i<kScanCount;++i){v.pollTools();clockMs+=2500;}
+    const auto last=v.scanReq;
+    v.pollTools();
+    v.handlePositionResponse(18,last,-63,2,false);
+    assert(!v.scanRunning && !v.scanGot && ids.empty());
+    v.startScan(17);
+    v.pollTools();
+    clockMs=UINT32_MAX-5000;
+    v.startTrace(19);
+    v.startTrace(20);
+    assert(ids.size()==1 && ids.count(v.traceReq));
+    assert(v.traceSecondsLeft()==20);
+    clockMs+=19999;
+    assert(v.traceSecondsLeft()==1);
+    v.pollTools();
+    assert(v.traceRunning && v.ackNow==clockMs);
+    ++clockMs;
+    v.pollTools();
+    assert(!v.traceRunning && v.traceFail && ids.empty());
+    assert(v.traceSecondsLeft()==0);
+    v.startScan(17);
+    v.pollTools();
+    assert(ids.size()==1);
+    v.online=false;
+    v.pollTools();
+    assert(ids.empty() && !v.scanRunning);
+    v.online=true;
+    v.startTrace(20);
+    v.cancelRadioTools();
+    assert(ids.empty() && !v.traceRunning && v.traceFail);
+    v.startScan(17);
+    v.pollTools();
+    clockMs+=2500;
+    v.handlePositionResponse(17,v.scanReq,-63,2,false);
+    assert(!v.scanGot); // RX is dispatched before the next poll
+    HorizonUI ui{&v,HorizonUI::Screen::TOOL_SCAN};
+    ui.leaveScreen(HorizonUI::Screen::TOOL_SCAN);
+    assert(v.scanRunning);
+    ui.leaveScreen(HorizonUI::Screen::CHAT);
+    assert(!v.scanRunning && ids.empty());
+    v.startTrace(20);
+    ui.current=HorizonUI::Screen::TOOL_ROUTE;
+    ui.leaveScreen(HorizonUI::Screen::MAP);
+    assert(!v.traceRunning && ids.empty());
+    v.startTrace(20);
+    v.handleResponse(21,v.traceReq,{});
+    assert(v.traceRunning && !v.traceGot);
+    clockMs+=kTraceTimeoutMs;
+    v.handleResponse(20,v.traceReq,{});
+    assert(!v.traceGot);
+    v.pollTools();
+    assert(!v.traceRunning && v.traceFail && ids.empty());
+    v.startTrace(20);
+    clockMs+=kTraceTimeoutMs-1;
+    v.handleResponse(20,v.traceReq,{});
+    assert(!v.traceRunning && !v.traceFail && v.traceGot && ids.empty());
+    auto sent=v.radio.count;
+    v.online=false;
+    v.startScan(17);
+    v.pollTools();
+    v.startTrace(19);
+    assert(!v.scanRunning && !v.traceRunning && v.traceFail && ids.empty());
+    v.online=true;
+    v.requests.full=true;
+    v.startScan(17);
+    v.pollTools();
+    v.startTrace(19);
+    assert(!v.scanRunning && !v.traceRunning && v.traceFail && ids.empty() && v.radio.count==sent);
+
+    clockMs=UINT32_MAX-600;
+    auto &sync=v.poiRefresh;
+    sync.requested=sync.responded=true;
+    sync.requestMs=sync.responseMs=clockMs;
+    sync.pending.emplace_back("7-1");
+    v.poiRx_.push_back({clockMs});
+    clockMs+=59999;
+    v.pollTools();
+    assert(sync.responded && sync.receiving(clockMs,0) && v.poiRx_.size()==1);
+    ++clockMs;
+    v.pollTools();
+    assert(!sync.responded && !sync.pending.empty() && sync.receiving(clockMs,0));
+    clockMs+=60001;
+    v.pollTools();
+    assert(v.poiRx_.empty() && sync.receiving(clockMs,0));
+    clockMs=sync.requestMs+GmPoiRefresh::kWindowMs;
+    v.pollTools();
+    assert(!sync.requested && !sync.receiving(sync.requestMs+1,0));
+}
+""")
+
+    def test_owner_snapshot_retry_budget(self):
+        check(r"""
+#include "horizon/HzDossierBeaconGate.h"
+#include <cassert>
+#include <cstdio>
+#include <string>
+#define ILOG_WARN(...) do {if(false)std::printf(__VA_ARGS__);}while(0)
+uint32_t clockMs=UINT32_MAX-999u;
+uint32_t millis(){return clockMs;}
+struct HorizonConfig {
+    static HorizonConfig &instance(){static HorizonConfig c;return c;}
+    std::string meshLongName(int) const {return "Example";}
+    std::string meshShortName() const {return "Ex";}
+};
+namespace HorizonProfileRuntime {int characterGroupTag(){return 0;}}
+struct HzNodeInfo {bool hasContactName=false;std::string longName,shortName;};
+struct Radio {
+    unsigned commands=0;
+    bool configureOwnerNames(uint32_t,const char*,const char*){++commands;return true;}
+};
+struct HorizonView {
+    uint32_t ownNode=42;
+    Radio transport, *radioTx=&transport;
+    bool radioConnected(){return true;}
+    HzDossierBeaconGate ownerSyncGate;
+    unsigned ownerSyncAttempts=0,lookups=0;
+    HzNodeInfo info;
+    bool findNode(uint32_t, HzNodeInfo &out){++lookups;out=info;return info.hasContactName;}
+    void syncDossierOwner();
+    void flushDossierOwner(uint32_t);
+};
+""" + method('syncDossierOwner') + method('flushDossierOwner') + r"""
+int main(){
+    HorizonView v;
+    v.syncDossierOwner();
+    for(int n=1;n<6000;++n) v.flushDossierOwner(clockMs+=10);
+    std::fprintf(stderr,"missing owner lookups in 60s: %u\n",v.lookups);
+    assert(v.lookups==12 && !v.ownerSyncAttempts && v.ownerSyncGate.pending());
+    v.info.hasContactName=true;
+    v.flushDossierOwner(clockMs+=10);
+    assert(v.transport.commands==1 && v.ownerSyncGate.pending());
+    v.info.longName="Example";v.info.shortName="Ex";
+    v.flushDossierOwner(clockMs+=5000);
+    assert(!v.ownerSyncGate.pending() && v.transport.commands==1);
+    v.info.shortName="Old";
+    v.syncDossierOwner();
+    for(int n=0;n<10;++n) v.flushDossierOwner(clockMs+=5000);
+    assert(!v.ownerSyncGate.pending() && v.transport.commands==5);
+}
+""")
+
+    def test_repeated_radio_identity(self):
+        start=VIEW.index('#ifdef HORIZON_PACKET_LINK\nvoid HorizonView::setMyInfo(')
+        body=VIEW[start:VIEW.index('\n}',start)+2]
+        header=(ROOT / 'src/horizon/HorizonView.h').read_text(encoding='utf-8')
+        link=next(line for line in header.splitlines() if 'bool radioConnected(void) const' in line)
+        check(r"""
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#define HORIZON_PACKET_LINK
+#include "horizon/HzWalletKeyExchange.h"
+#include "horizon/HzDossierBeaconGate.h"
+#define ILOG_INFO(...) ((void)0)
+struct HorizonConfig {
+    uint32_t meshNode=0;
+    bool meshOwnerManaged=true;
+    unsigned saves=0;
+    void save(){++saves;}
+    static HorizonConfig &instance(){static HorizonConfig c;return c;}
+};
+struct HorizonView {
+    uint32_t ownNode=0,lastReportedNode=0;
+    bool nodesDirty=false,connected=true,channelsDirty=false,radioChKnown[8]={};
+    bool walletDiscoveryRequested=false,advertisedWallet=false;
+    uint32_t walletDiscoveryReplyAt=0,lastWalletDiscoveryMs=0;
+    struct {void clear(){}} walletRecipients,poiRx_;
+    struct {} poiRefresh;
+    HzDossierBeaconGate walletPresenceGate;
+    void cancelRadioTools(){++drops;}
+    void cancelNetworkProbe(){walletRequest={};}
+    void notifyDisconnected(const char*);
+    """ + link + r"""
+    struct {uint32_t peer=0;} walletRequest;
+    struct {bool clear(){return true;}} groupContacts;
+    struct {unsigned scans=0;void setMyNode(uint32_t){++scans;}} store;
+    unsigned announcements=0,owners=0,drops=0;
+    void setMyInfo(uint32_t);
+    void notifyConnected(const char*);
+    void syncDossierOwner(){++owners;}
+    void announceDossier(){++announcements;}
+    void discardRadioCaches(bool networkChanged=true);
+};
+""" + body + method('notifyConnected') + method('notifyDisconnected') + method('discardRadioCaches') + r"""
+int main(){
+    HorizonView v;
+    auto &cfg=HorizonConfig::instance();
+    v.setMyInfo(0);v.setMyInfo(UINT32_MAX);
+    assert(!v.store.scans);
+    for(unsigned i=0;i<30;++i){v.setMyInfo(42);v.notifyConnected("packet");}
+    std::fprintf(stderr,"identity x30: scans=%u announcements=%u\n",v.store.scans,v.announcements);
+    assert(v.store.scans==1 && v.announcements==1 && v.owners==1 && cfg.saves==1);
+    v.walletRequest.peer=50;
+    v.setMyInfo(43);
+    assert(v.drops==1 && v.store.scans==2 && !v.walletRequest.peer);
+    assert(v.announcements==2 && v.owners==2 && cfg.saves==2);
+    v.walletRequest.peer=55;
+    v.discardRadioCaches();
+    assert(!v.walletRequest.peer);
+    assert(v.radioConnected()); // key change may not bring another MyInfo
+    v.notifyDisconnected("lost");
+    v.notifyConnected("packet");
+    assert(!v.radioConnected()); // cached ownNode is not proof of identity
+    v.setMyInfo(43);
+    assert(v.radioConnected());
+    assert(v.announcements==3 && v.owners==3 && cfg.saves==2);
+    v.notifyDisconnected("lost");
+    v.setMyInfo(43);
+    assert(!v.radioConnected());
+    v.notifyConnected("packet");
+    assert(v.radioConnected() && v.announcements==4 && v.owners==4);
+}
+""")
+
     def test_clock_file_budget_and_fallback(self):
         check(r"""
 #include <cstdint>
@@ -141,6 +468,7 @@ int main(){
     def test_delayed_reply_coalesces_only_after_acceptance(self):
         check(r"""
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzWalletKeyExchange.h"
 #include "horizon/HzWalletPresence.h"
 #include <cassert>
 constexpr uint32_t kBeaconMinIntervalMs=5000;
@@ -180,6 +508,8 @@ struct HorizonView {
     bool radioConnected(){return true;}
     struct {void clear(){}} walletRecipients,poiRx_;
     struct {} poiRefresh;
+    void cancelNetworkProbe() {}
+    void cancelRadioTools() {}
     void discardRadioCaches(bool networkChanged = true);
     void flushWalletPresence(uint32_t);
 };

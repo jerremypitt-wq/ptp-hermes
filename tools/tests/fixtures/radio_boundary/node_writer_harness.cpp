@@ -6,6 +6,7 @@
 #include "horizon/HorizonGroupContacts.h"
 #include "horizon/HzWalletPresence.h"
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzWalletKeyExchange.h"
 #include "horizon/HorizonStore.h"
 #include "horizon/HzMemoryNodeCache.h"
 #include "horizon/HzNodeRetentionAdvisor.h"
@@ -79,6 +80,8 @@ public:
     HzWallet::RecipientDirectory walletRecipients;
     struct { bool requested=false; } poiRefresh;
     std::vector<int> poiRx_;
+    void cancelNetworkProbe() {}
+    void cancelRadioTools() {}
     void discardRadioCaches(bool networkChanged = true);
     uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
     bool walletDiscoveryRequested=false, advertisedWallet=false;

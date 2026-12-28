@@ -728,8 +728,7 @@ void HorizonUI::refreshRoute(void)
     if (current != Screen::TOOL_ROUTE || !routeStatus || !lv_obj_is_valid(routeStatus))
         return;
     if (view->traceRunning) {
-        uint32_t gone = lastTickMs >= view->traceStartMs ? (lastTickMs - view->traceStartMs) / 1000 : 0;
-        uint32_t left = gone >= 20 ? 0 : 20 - gone;
+        const uint32_t left = view->traceSecondsLeft();
         lv_label_set_text_fmt(routeStatus, "Опрос... %u с", (unsigned)left);
         return;
     }

@@ -176,7 +176,8 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     GmTraceResult trace;
     void startTrace(uint32_t node);
     void stopTrace(void);
-    void pollTools(uint32_t nowMs); // темп сканера + таймаут маршрута (из UI tick)
+    uint32_t traceSecondsLeft() const;
+    void pollTools(); // темп сканера + таймаут маршрута (из UI tick)
     bool takeToolsDirty(void);
 
     // --- Доступ для интерфейса ---
@@ -212,7 +213,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     // Жив ли радиомодуль: открытого UART мало (Serial-клиент считает себя
     // подключённым сразу после init), доказательство - пришедший my_info.
     // Без этого индикатор MESH врёт при мёртвой линии панель-радио.
-    bool radioConnected(void) const { return connected && ownNode != 0; }
+    bool radioConnected(void) const { return connected && ownNode != 0 && ownNode == lastReportedNode; }
     const char *requestWalletTransfer(uint32_t peer, uint64_t amount, const char *pin, const HzWallet::Comment &comment, bool &accepted);
     int myBattery(void) const { return measuredBattery >= 0 ? measuredBattery : (radioBatteryValid ? battery : -1); } // -1 - неизвестно
     void pollBattery(uint32_t nowMs);             // опрос делителя (из task_handler)
@@ -357,6 +358,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     bool timeStale = false; // восстановлено из файла: простой при выключении неизвестен
     void setActTime(uint32_t t); // обновить метку (штампует и millis)
     bool connected = false;
+    uint32_t lastReportedNode = 0; // MyInfo for this connection, independent of channel updates
     bool buzzerSilenced = false; // прошивочный зуммер уже гасили в этой загрузке
     bool ownerPushed = false;    // владельца уже толкали в радио в этой загрузке
     int battery = -1; // last known own-node radio estimate
@@ -401,6 +403,8 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     GmPoiRefresh poiRefresh;
     void mapRefreshTick(uint32_t nowMs);
     void mapQueueRefresh(uint8_t ch, uint32_t requester);
+    void cancelNetworkProbe();
+    void cancelRadioTools();
     void discardRadioCaches(bool networkChanged = true);
     // Сборка многочастевых точек из эфира (шапка - из первой пришедшей части).
     struct GmPoiRx {

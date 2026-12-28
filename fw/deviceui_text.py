@@ -107,6 +107,34 @@ VIEW_PATCHES += (
           '                horizonUiQueueStatus(q.free, q.maxlen);'),
 )
 
+PREVIOUS_RECONNECT_PATCHES = VIEW_PATCHES
+VIEW_PATCHES += (
+    patch('        myNodeNum = info.my_node_num;',
+          '        if (info.my_node_num && info.my_node_num != UINT32_MAX) myNodeNum = info.my_node_num;'),
+    patch('                view->notifyDisconnected(info);',
+          '''                view->notifyDisconnected(info);
+                // Wait for the new connection's MyInfo even after boot.
+                myNodeNum = 0;
+                setConfigRequested(true);'''),
+    patch('''            if (client->isConnected() && view->getState() == MeshtasticView::eBootScreenDone) {''',
+          '''            // A rejected request or missing reply after reconnect must
+            // not strand the radio. Reuse the existing ten-second check.
+            const auto hzState = view->getState();
+            if (client->isConnected() &&
+                (hzState == MeshtasticView::eBootScreenDone ||
+                 (!myNodeNum && hzState > MeshtasticView::eBootScreenDone &&
+                  hzState != MeshtasticView::eProgrammingMode && hzState != MeshtasticView::eEnterProgrammingMode))) {'''),
+    patch('''        client->send(
+            meshtastic_ToRadio{.which_payload_variant = meshtastic_ToRadio_want_config_id_tag, .want_config_id = configId++});
+        requestConfigRequired = false;''',
+          '''        // Measure the retry interval from this request, not the previous poll.
+        if (!myNodeNum) time(&lastrun10);
+        // send() may itself report a disconnect and re-arm the flag.
+        requestConfigRequired = false;
+        client->send(
+            meshtastic_ToRadio{.which_payload_variant = meshtastic_ToRadio_want_config_id_tag, .want_config_id = configId++});'''),
+)
+
 # Identical in device-ui f77bb70 and the pinned standalone fork 9ec70c8.
 # LogRotate::clear returns an error flag (true on failure).
 ROTATE_HASH = '21ee85a4017a68a08e1b5a025d44dbbe8bf5dc8af2cad2f0fc088221809d14de'
@@ -188,7 +216,9 @@ def prepare(root, manager, revert=False):
     for digest in VIEW_HASHES:
         try:
             item = manager.prepare_managed(view, digest, VIEW_PATCHES, revert=revert,
-                                           previous=(PREVIOUS_QUEUE_PATCHES, PREVIOUS_REPLAY_PATCHES, PREVIOUS_DIAGNOSTIC_PATCHES, PREVIOUS_VIEW_PATCHES))
+                                           previous=(PREVIOUS_RECONNECT_PATCHES, PREVIOUS_QUEUE_PATCHES,
+                                                     PREVIOUS_REPLAY_PATCHES, PREVIOUS_DIAGNOSTIC_PATCHES,
+                                                     PREVIOUS_VIEW_PATCHES))
             break
         except ValueError as exc:
             errors.append(str(exc))

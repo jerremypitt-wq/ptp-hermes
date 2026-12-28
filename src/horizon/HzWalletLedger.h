@@ -144,11 +144,18 @@ public:
     // No implicit zero-balance initialization is provided.
     bool load(const State &state) noexcept {
         if (!state.owner || !state.economy || state.balance > kMaxBalance) return false;
-        state_ = state; ready_ = true; fault_ = false; return true;
+        state_ = state;
+        pending_ = state_.hasPendingTransfers();
+        ready_ = true;
+        fault_ = false;
+        return true;
     }
     bool ready() const noexcept { return ready_ && !fault_; }
     void invalidate() noexcept { ready_ = false; }
     const State &state() const noexcept { return state_; }
+    // Derived only from the loaded or durably committed snapshot. Never
+    // use an idle hint to skip loading a faulted ledger or rebinding a node.
+    bool hasPendingTransfers() const noexcept { return pending_; }
     Result setRadioNode(uint32_t node) noexcept {
         if (!ready() || !state_.device || !node || node == UINT32_MAX) return Result::Invalid;
         if (state_.activeRadioNode() == node) return Result::Duplicate;
@@ -279,9 +286,11 @@ public:
         if (e.phase != Phase::Prepared) return Result::NotReady;
         State c = state_; c.entries[i].phase = Phase::Ready; return persist(std::move(c));
     }
-    // Receiver's atomic credit + committed/dedupe record. Duplicate COMMIT
-    // returns Duplicate and never adds money twice.
-    Result acceptPrepare(const TxId &id, uint32_t sender, uint64_t amount, const Comment &comment = {}) noexcept {
+    // A replay must get its terminal response even with new payments disabled.
+    // Return the archived record from this same checked lookup to the protocol.
+    Result acceptPrepare(const TxId &id, uint32_t sender, uint64_t amount, const Comment &comment = {},
+                         Entry *replay = nullptr, bool acceptNew = true) noexcept {
+        if (replay) *replay = {};
         if (!ready()) return Result::NotReady;
         if (!validId(id) || !sender || sender == state_.owner || !amount || amount > kMaxBalance || !validComment(comment))
             return Result::Invalid;
@@ -292,12 +301,16 @@ public:
         Entry archived{};
         const auto old = archivedEntry(id, archived);
         if (old == ArchiveRead::Fault) return Result::StorageUncertain;
-        if (old == ArchiveRead::Found)
+        if (old == ArchiveRead::Found) {
+            if (replay) *replay = archived;
             return archived.phase != Phase::Granted && match(archived, sender, state_.owner, amount) && archived.comment == comment
                 ? Result::Duplicate : Result::Conflict;
+        }
+        if (!acceptNew) return Result::NotReady;
         if (amount > incomingCapacity()) return Result::Overflow;
         return insert(Entry{id, sender, state_.owner, amount, Phase::Prepared, state_.economy, comment});
     }
+    // Credit and dedupe are one durable change. A duplicate cannot add money twice.
     Result acceptCommit(const TxId &id) noexcept {
         if (!ready()) return Result::NotReady;
         int i = find(id); if (i < 0) return Result::NotReady;
@@ -507,10 +520,12 @@ private:
             fault_ = true; return Result::StorageUncertain;
         }
         state_ = std::move(next);
+        pending_ = state_.hasPendingTransfers();
         return Result::Ok;
     }
     DurableState &store_;
     State state_{};
+    bool pending_ = false;
     bool ready_ = false;
     bool fault_ = false;
 };

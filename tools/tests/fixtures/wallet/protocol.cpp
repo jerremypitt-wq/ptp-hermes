@@ -1,6 +1,7 @@
 #include "horizon/HzWalletProtocol.h"
 #include "horizon/HzWalletStore.h"
 #include <assert.h>
+#include <cstdio>
 #include <string.h>
 using namespace HzWallet;
 struct MemSlots:WalletSlots{
@@ -27,7 +28,53 @@ struct MemSlots:WalletSlots{
 };
 static TxId tx(){TxId id{};id.bytes[0]=0xA7;id.bytes[15]=0x42;return id;}
 static WirePacket msg(Message t,uint32_t s,uint32_t r,uint64_t a=55){WirePacket p{};p.type=t;p.id=tx();p.sender=s;p.receiver=r;p.amount=a;return p;}
+static void singleArchivePass() {
+ struct Archive : DurableState {
+  mutable unsigned reads=0;
+  unsigned writes=0, fault=UINT32_MAX;
+  Write commit(const State &) noexcept override {++writes;return Write::Durable;}
+  ArchiveRead readArchive(uint32_t owner,uint32_t index,Entry &out) const noexcept override {
+   ++reads;
+   if (index==fault) return ArchiveRead::Fault;
+   TxId id{};id.bytes[0]=uint8_t(index+1);
+   out=Entry{id,100,owner,55,Phase::Settled};
+   return ArchiveRead::Found;
+  }
+ } files;
+ State s; s.owner=200; s.archived=128;
+ Ledger ledger(files);assert(ledger.load(s));
+ Protocol transport(ledger);ProtocolReply reply{};
+ auto p=msg(Message::Prepare,100,200);
+ // Unreadable records can hide a prior credit. Never acknowledge or reject a new transfer on uncertainty.
+ files.fault=73;
+ assert(transport.receive(p,100,200,reply)==ProtocolResult::StorageUncertain);
+ assert(!reply.send && files.writes==0);
+ files.fault=UINT32_MAX;
+ assert(transport.receive(p,100,200,reply,false)==ProtocolResult::LedgerRejected);
+ assert(reply.send && reply.packet.type==Message::Reject && !files.writes);
+ auto previous=p;
+ previous.id={};previous.id.bytes[0]=1;
+ for (bool enabled : {false,true}) {
+  assert(transport.receive(previous,100,200,reply,enabled)==ProtocolResult::Handled);
+  assert(reply.send && reply.packet.type==Message::Receipt && !files.writes);
+ }
+ previous.amount++;
+ assert(transport.receive(previous,100,200,reply)==ProtocolResult::WrongPeer && !reply.send);
+ files.reads=0;
+ assert(transport.receive(p,100,200,reply)==ProtocolResult::Handled);
+ assert(reply.send && reply.packet.type==Message::Ready && files.writes==1);
+ std::fprintf(stderr,"PREPARE: %u reads of %u archived records\n",files.reads,s.archived);
+ assert(files.reads==s.archived);
+ files.reads=0;
+ assert(transport.receive(p,100,200,reply,false)==ProtocolResult::Handled);
+ assert(reply.packet.type==Message::Ready && !files.reads && files.writes==1);
+ p.type=Message::Commit;
+ assert(transport.receive(p,100,200,reply)==ProtocolResult::Handled && ledger.state().balance==55);
+ assert(transport.receive(p,100,200,reply)==ProtocolResult::Handled && ledger.state().balance==55);
+ assert(reply.packet.type==Message::Receipt && !files.reads && files.writes==2);
+}
 int main(){
+ singleArchivePass();
  MemSlots sa,sb;WalletJournal ja(sa),jb(sb);JournalStateAdapter da(ja),db(jb);Ledger sender(da),receiver(db);
  assert(bootWallet(ja,0,sender)==BootResult::NoOwner);
  assert(bootWallet(ja,100,sender)==BootResult::Ready&&sender.state().balance==0);

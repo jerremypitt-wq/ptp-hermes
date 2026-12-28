@@ -95,6 +95,11 @@ class Flights {
                  uint8_t initial, uint8_t &left) {
         Guard guard(lock_);
         auto *s = find(packet);
+        // The router samples time before walking its queue. The radio can
+        // start TX after that snapshot but before we acquire lock_. Resample
+        // on the next pass before testing either probe expiry or ACK timeout.
+        if (s && s->starts && int32_t(now - s->last) < 0)
+            return {Action::Wait, 1};
         if (s && obsolete(*s, now)) return {Action::Retire, 0};
         if (queued) return {Action::Wait, 500};
         if (!s) return {};

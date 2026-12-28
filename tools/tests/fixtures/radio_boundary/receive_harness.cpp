@@ -262,6 +262,36 @@ int main()
         assert(calls == 1 && !recipient.walletRecipients.contains(99, 22, millis()));
         mail.poll(60003, publish);
         assert(calls == 2);
+        // A new request survives both a pending network reset and an expired
+        // request on the same slot. Neither can bypass the NodeInfo floor.
+        mail.request(cfg.generalCh);
+        mail.poll(60004, publish);
+        mail.forgetNetwork();
+        mail.request(cfg.generalCh);
+        mail.poll(60005, publish);
+        assert(calls == 2);
+        mail.poll(120003, publish);
+        assert(calls == 3);
+        mail.request(cfg.generalCh);
+        mail.poll(120004, publish);
+        mail.request(cfg.generalCh);
+        mail.poll(205004, publish);
+        assert(calls == 4);
+        mail.request(cfg.generalCh);
+        mail.forgetNetwork();
+        mail.poll(300000, publish);
+        assert(calls == 4);
+        // A fresh request in the last millisecond of the prior window
+        // survives until at least one rate-limited attempt is possible.
+        mail.request(cfg.generalCh);
+        auto fail = [](uint8_t) {return false;};
+        mail.poll(310000, fail);
+        mail.poll(390000, fail);
+        mail.request(cfg.generalCh);
+        mail.poll(394999, publish);
+        assert(calls == 4);
+        mail.poll(395000, publish);
+        assert(calls == 5);
         assert(recipient.onRadioPrivatePayload({99, UINT32_MAX, cfg.generalCh, bytes, sizeof(bytes), false}));
         assert(recipient.walletRecipients.contains(99, 22, millis()) && recipient.walletDiscoveryReplyAt);
         assert(recipient.onRadioPrivatePayload({98, UINT32_MAX, uint8_t(cfg.generalCh + 1), bytes, sizeof(bytes), false}));

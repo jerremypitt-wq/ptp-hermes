@@ -94,6 +94,11 @@ void buildShape(HorizonIcon::Id id, Shape &s)
         s.arc(0.56f, 0.50f, 0.30f, -32.f, 32.f, 0.06f); // волна 1
         s.arc(0.56f, 0.50f, 0.44f, -30.f, 30.f, 0.06f); // волна 2
         break;
+    case HorizonIcon::Refresh: // clockwise arrow, independent of the selected font
+        s.arc(0.50f, 0.50f, 0.35f, 25.f, 335.f, 0.105f, 24);
+        s.line(0.64f, 0.35f, 0.84f, 0.35f, 0.105f);
+        s.line(0.84f, 0.14f, 0.84f, 0.35f, 0.105f);
+        break;
     case HorizonIcon::FavoriteOutline:
     case HorizonIcon::FavoriteFilled:
     case HorizonIcon::SquadChat:

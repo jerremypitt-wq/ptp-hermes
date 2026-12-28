@@ -76,6 +76,7 @@ INTEGRATION_PRELUDE = r'''#include "horizon/HorizonTimeSync.h"
 #include "horizon/HorizonGroupContacts.h"
 #include "horizon/HzWalletPresence.h"
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzContactDiscovery.h"
 #include "horizon/HzWalletKeyExchange.h"
 #include <cassert>
 #include <cstdint>
@@ -125,6 +126,7 @@ public:
     void discardRadioCaches(bool networkChanged = true);
     uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
     bool walletDiscoveryRequested=false, advertisedWallet=false;
+    HzContactDiscovery contactDiscovery;
     HzDossierBeaconGate walletPresenceGate;
     meshtastic_Channel radioCh[c_max_channels] = {};
     bool radioChKnown[c_max_channels] = {};

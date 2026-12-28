@@ -121,6 +121,7 @@ class HorizonView : public IHzRadioRx
     bool handleTimeSync(const meshtastic_MeshPacket &);
     HzWallet::RecipientDirectory walletRecipients;
     uint32_t walletDiscoveryReplyAt = 0;
+    bool handleContactDiscovery(const HzRxPrivatePayload &) { return false; }
     bool onRadioPrivatePayload(const HzRxPrivatePayload &) override;
     bool handleWalletPayload(const HzRxPrivatePayload &) { return false; }
     void onRadioText(HzRxText &) override {}

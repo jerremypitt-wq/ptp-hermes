@@ -7,6 +7,7 @@
 #include "horizon/HorizonGroupContacts.h"
 #include "horizon/HzWalletPresence.h"
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzContactDiscovery.h"
 #include "horizon/HzWalletKeyExchange.h"
 #include "horizon/HorizonStore.h"
 #include "horizon/HzMemoryNodeCache.h"
@@ -87,6 +88,7 @@ public:
     void discardRadioCaches(bool networkChanged = true);
     uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
     bool walletDiscoveryRequested=false, advertisedWallet=false;
+    HzContactDiscovery contactDiscovery;
     HzDossierBeaconGate walletPresenceGate;
     HorizonStore store; // реальные методы dmConvo/findDmConvo, без ФС
     HorizonUI *ui = nullptr;
@@ -997,7 +999,10 @@ static void testOwnerAndReset()
     late.syncDossierOwner();
     assert(late.ownerSyncGate.pending());
     cfg.meshOwnerManaged=false;
+    late.contactDiscovery.requestResult(600,0,true);
+    late.contactDiscovery.schedule(700,0,42,7,2);
     late.cancelDossierOwner();
+    assert(!late.contactDiscovery.active());
     late.connected=true;
     late.addOrUpdateNode(late.ownNode,0,1,self);
     late.flushDossierOwner(5500);

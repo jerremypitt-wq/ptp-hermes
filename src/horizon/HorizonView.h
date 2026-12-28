@@ -15,6 +15,7 @@
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonGroupContacts.h"
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzContactDiscovery.h"
 #include "horizon/HzWalletPresence.h"
 #ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
 #include "horizon/HzPendingTextAuth.h"
@@ -266,6 +267,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     }
     // Подтверждение декодированным пакетом локального канала подразделения.
     void refreshGroupContacts(void);
+    const char *requestContactRefresh(); // nullptr when submitted to the radio
     bool isGroupContact(uint32_t node) const { return groupContacts.contains(node); }
 
     // Каналы радиомодуля
@@ -432,6 +434,12 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void walletRecoverTick(uint32_t nowMs); // восстановление незавершённых переводов по радио
     bool handleTimeSyncPayload(uint32_t from, const uint8_t *payload, size_t len); // GMT1
     uint32_t lastMsgRewriteMs = 0; // троттлинг перезаписи лога после ACK
+    HzContactDiscovery contactDiscovery;
+    bool contactChannelReady(uint8_t ch) const;
+    bool sendContactFrame(uint8_t ch, bool request);
+    bool handleContactDiscovery(const HzRxPrivatePayload &payload);
+    void contactDiscoveryTick(uint32_t nowMs);
+    void recordLiveContact(uint32_t from, uint8_t channel, const HzDossierIdentity::Beacon &beacon);
     HzDossierBeaconGate dossierBeaconGate;
     HzDossierBeaconGate ownerSyncGate;
     uint8_t ownerSyncAttempts = 0;

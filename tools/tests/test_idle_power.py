@@ -296,6 +296,7 @@ int main(){
 #define HORIZON_PACKET_LINK
 #include "horizon/HzWalletKeyExchange.h"
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzContactDiscovery.h"
 #define ILOG_INFO(...) ((void)0)
 struct HorizonConfig {
     uint32_t meshNode=0;
@@ -311,6 +312,7 @@ struct HorizonView {
     uint32_t walletDiscoveryReplyAt=0,lastWalletDiscoveryMs=0;
     struct {void clear(){}} walletRecipients,poiRx_;
     struct {} poiRefresh;
+    HzContactDiscovery contactDiscovery;
     HzDossierBeaconGate walletPresenceGate;
     void cancelRadioTools(){++drops;}
     void cancelNetworkProbe(){walletRequest={};}
@@ -533,6 +535,7 @@ int main(){
     def test_delayed_reply_coalesces_only_after_acceptance(self):
         check(r"""
 #include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzContactDiscovery.h"
 #include "horizon/HzWalletKeyExchange.h"
 #include "horizon/HzWalletPresence.h"
 #include <cassert>
@@ -569,6 +572,7 @@ struct HorizonView {
     bool advertisedWallet=false,walletDiscoveryRequested=false,gotLoRa=false;
     struct {uint8_t hop_limit=0;} lora;
     Radio radio, *radioTx=&radio;
+    HzContactDiscovery contactDiscovery;
     HzDossierBeaconGate walletPresenceGate;
     bool radioConnected(){return true;}
     struct {void clear(){}} walletRecipients,poiRx_;

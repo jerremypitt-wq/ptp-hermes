@@ -491,7 +491,9 @@ void HorizonUI::buildContacts(void)
     // на планшете кнопки и подписи крупнее, а список остаётся двухпанельным.
     const HorizonBoard::Metrics &m = HorizonBoard::ui();
     const int16_t filterButtonH = m.compact ? 28 : 38;
-    const int16_t filterH = W() < 400 ? (int16_t)(filterButtonH * 2 + 10) : (int16_t)(filterButtonH + 8);
+    // Include both horizontal gaps and padding. On the portrait 5" panel
+    // the four tablet-width tabs also need two rows.
+    const int16_t filterH = W() < (m.compact ? 400 : 520) ? (int16_t)(filterButtonH * 2 + 10) : (int16_t)(filterButtonH + 8);
     lv_obj_t *frow = lv_obj_create(scr);
     lv_obj_set_size(frow, lv_pct(100), filterH);
     lv_obj_set_pos(frow, 0, gStatusH() + gHeaderH());
@@ -557,7 +559,28 @@ void HorizonUI::buildContacts(void)
     contactsList = lv_obj_create(scr);
     HorizonTheme::styleList(contactsList);
     lv_obj_set_pos(contactsList, 0, top);
-    lv_obj_set_size(contactsList, listW, H() - top - 2);
+    // Reserve the bottom strip in the list pane only. The button must
+    // neither scroll with rows nor cover the last contact or the detail pane.
+    const int16_t refreshSize = m.compact ? 38 : 44;
+    lv_obj_set_size(contactsList, listW, H() - top - refreshSize - 2 * m.gap);
+    auto *refresh = lv_btn_create(scr);
+    HorizonTheme::styleButton(refresh, false);
+    // Keep the accent-coloured arrow visible while the button is held.
+    const lv_style_selector_t pressed = (lv_style_selector_t)LV_PART_MAIN | LV_STATE_PRESSED;
+    lv_obj_set_style_bg_color(refresh, gmColor(HorizonTheme::current().panel2), pressed);
+    lv_obj_set_style_border_width(refresh, 2, pressed);
+    lv_obj_set_size(refresh, refreshSize, refreshSize);
+    lv_obj_set_style_pad_all(refresh, 0, LV_PART_MAIN);
+    lv_obj_align(refresh, LV_ALIGN_BOTTOM_LEFT, m.gap, -m.gap);
+    auto *arrow = HorizonTheme::icon(refresh, HorizonIcon::Refresh, m.compact ? 24 : 28,
+                                    HorizonTheme::current().accent);
+    lv_obj_center(arrow);
+    lv_obj_add_event_cb(refresh, [](lv_event_t *event) {
+        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+        const char *error = self->view->requestContactRefresh();
+        self->toast(error ? error : "Поиск КПК запрошен");
+    }, LV_EVENT_CLICKED, this);
+
     lv_obj_set_flex_flow(contactsList, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(contactsList, 4, LV_PART_MAIN);
     if (m.twoPane) {
@@ -598,6 +621,7 @@ void HorizonUI::rebuildContactsList(void)
     if (current != Screen::CONTACTS || !contactsList || !lv_obj_is_valid(contactsList))
         return;
     const HorizonPalette &p = HorizonTheme::current();
+    const int32_t scroll = lv_obj_get_scroll_y(contactsList);
     lv_obj_clean(contactsList);
     addNodeStorageNotices(contactsList);
 
@@ -738,6 +762,8 @@ void HorizonUI::rebuildContactsList(void)
         lv_obj_set_user_data(b, (void *)(uintptr_t)r.id);
         lv_obj_add_event_cb(b, cbContact, LV_EVENT_CLICKED, this);
     }
+    // lv_obj_clean resets the offset. LVGL clamps it to the new content.
+    if (scroll > 0) lv_obj_scroll_to_y(contactsList, scroll, LV_ANIM_OFF);
 }
 
 void HorizonUI::cbFilter(lv_event_t *e)

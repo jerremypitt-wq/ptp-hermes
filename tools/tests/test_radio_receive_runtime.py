@@ -29,7 +29,7 @@ class ReceiveRuntime(unittest.TestCase):
             self.skipTest("g++ unavailable")
         names = ("HorizonView::packetReceived", "HorizonView::newMessage", "HorizonView::onRadioText",
                  "HorizonView::restoreMessage", "HorizonView::handleTimeSync", "HorizonView::onRadioPrivatePayload",
-                 "HorizonView::handleTimeSyncPayload", "HorizonView::handleDossierBeacon", "HorizonView::updatePosition",
+                 "HorizonView::handleTimeSyncPayload", "HorizonView::recordLiveContact", "HorizonView::handleDossierBeacon", "HorizonView::updatePosition",
                  "HorizonView::onRadioPosition", "HorizonView::onRadioMetrics",
                  "HorizonView::updateSignalStrength", "HorizonView::onRadioSignal", "HorizonView::updateHopsAway",
                  "HorizonView::onRadioHops", "HorizonView::updateLastHeard", "HorizonView::onRadioHeard")

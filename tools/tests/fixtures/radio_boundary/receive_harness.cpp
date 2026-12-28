@@ -202,6 +202,7 @@ public:
     void notePacketTools(const meshtastic_MeshPacket &) { ++packetsNoted; }
     int walletAnnouncements = 0;
     void announceDossier(bool includeWallet) { ++announcements; if (includeWallet) ++walletAnnouncements; }
+    void recordLiveContact(uint32_t, uint8_t, const HzDossierIdentity::Beacon &);
     void handleDossierBeacon(uint32_t from, uint8_t, const char *, bool canReply);
     void handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *, bool canNotify)
     { ++poi; eventFrom = from; eventTo = to; eventCh = ch; notify = canNotify; }
@@ -218,6 +219,7 @@ public:
     void onRadioText(HzRxText &) override;
     HzWallet::RecipientDirectory walletRecipients;
     uint32_t walletDiscoveryReplyAt = 0;
+    bool handleContactDiscovery(const HzRxPrivatePayload &) { return false; }
     bool onRadioPrivatePayload(const HzRxPrivatePayload &) override;
     bool handleWalletPayload(const HzRxPrivatePayload &p) {
         return p.size == 4 && p.bytes[0] == 1;

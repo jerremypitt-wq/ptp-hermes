@@ -150,6 +150,7 @@ enum Id : uint8_t {
     Home,            // возврат в главное меню
     FavoriteOutline,
     FavoriteFilled,
+    Refresh,
     Count
 };
 } // namespace HorizonIcon

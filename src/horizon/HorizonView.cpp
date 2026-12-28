@@ -325,6 +325,7 @@ void HorizonView::task_handler(void)
         HzWallet::runtime().open(ownNode);
     }
     walletRecoverTick(nowMs);
+    if (contactDiscovery.active()) contactDiscoveryTick(nowMs);
     if (!poiRefresh.pending.empty()) mapRefreshTick(nowMs);
 #if defined(HORIZON_PACKET_LINK) && (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50))
     HorizonUsbService::poll();
@@ -925,6 +926,7 @@ void HorizonView::notifyConnected(const char *info)
 void HorizonView::discardRadioCaches(bool networkChanged)
 {
     cancelRadioTools();
+    contactDiscovery = {};
     walletRecipients.clear();
     walletDiscoveryReplyAt = 0;
     lastWalletDiscoveryMs = 0;
@@ -1181,6 +1183,7 @@ void HorizonView::flushDossierBeacon(uint32_t nowMs)
     const HzTxResult result = sendChannelRaw(cfg.generalCh, buf);
     const bool accepted = result != HzTxResult::Rejected;
     dossierBeaconGate.noteAttempt(nowMs, accepted);
+    if (result == HzTxResult::Queued) contactDiscovery.covered();
     if (!accepted)
         ILOG_WARN("Horizon: dossier beacon rejected; retry after rate limit");
 }
@@ -1442,6 +1445,7 @@ void HorizonView::flushWalletPresence(uint32_t nowMs)
 
 bool HorizonView::onRadioPrivatePayload(const HzRxPrivatePayload &payload)
 {
+    if (handleContactDiscovery(payload)) return true;
     if (handleTimeSyncPayload(payload.from, payload.bytes, payload.size)) return true;
     uint64_t economy = 0;
     bool discovery = false;
@@ -1639,6 +1643,88 @@ bool HorizonView::handleTimeSyncPayload(uint32_t from, const uint8_t *payload, s
     return true;
 }
 
+bool HorizonView::contactChannelReady(uint8_t ch) const
+{
+    const auto *channel = ch < c_max_channels ? radioChannel(ch) : nullptr;
+    return channel && channel->has_settings && channel->role != meshtastic_Channel_Role_DISABLED;
+}
+
+bool HorizonView::sendContactFrame(uint8_t ch, bool request)
+{
+    uint8_t bytes[HzContactDiscovery::capacity];
+    const auto rank = HorizonProfileRuntime::characterRankKey();
+    const auto group = HorizonProfileRuntime::characterGroupKey();
+    const size_t n = HzContactDiscovery::encode(bytes, request, rank.c_str(), group.c_str(),
+                                                 HorizonConfig::instance().callsign);
+    const uint8_t hop = gotLoRa && lora.hop_limit ? lora.hop_limit : 3;
+    return n && radioTx->broadcastPrivatePayload(ch, hop, bytes, n);
+}
+
+const char *HorizonView::requestContactRefresh()
+{
+    if (!radioConnected() || !radioTx || !ownNode || ownNode == UINT32_MAX) return HZ_NO_LINK;
+    const auto ch = HorizonConfig::instance().generalCh;
+    if (!contactChannelReady(ch)) return "Общий канал недоступен";
+    if (gotLoRa && (!lora.tx_enabled || !lora.region)) return "Передача отключена";
+    const uint32_t now = millis();
+    if (contactDiscovery.cooling(now)) return "Повторите поиск позже";
+    if (HzWallet::queuePressure().defer(now)) return "Радио занято";
+    const bool accepted = sendContactFrame(ch, true);
+    contactDiscovery.requestResult(now, ch, accepted);
+    return accepted ? nullptr : "Запрос не отправлен";
+}
+
+bool HorizonView::handleContactDiscovery(const HzRxPrivatePayload &payload)
+{
+    if (!HzContactDiscovery::matches(payload.bytes, payload.size)) return false;
+    const uint8_t ch = HorizonConfig::instance().generalCh;
+    if (payload.to != UINT32_MAX || !payload.from || payload.from == UINT32_MAX || payload.from == ownNode ||
+        payload.channel != ch || !radioConnected() || !contactChannelReady(ch)) return true;
+
+    const bool request = payload.bytes[3] == 'Q';
+    const uint32_t now = millis();
+    if (!request && !contactDiscovery.listening(now, ch)) return true;
+    HzDossierIdentity::Beacon beacon;
+    if (!HzContactDiscovery::decode(payload.bytes, payload.size, beacon)) return true;
+    // Do not feed responses back into the ordinary greeting or time-sync logic.
+    recordLiveContact(payload.from, ch, beacon);
+    if (request && (!gotLoRa || (lora.tx_enabled && lora.region)) && !contactDiscovery.awaitingReply(now, ch))
+        contactDiscovery.schedule(now, ch, ownNode, payload.from, onlineCount());
+    return true;
+}
+
+void HorizonView::contactDiscoveryTick(uint32_t nowMs)
+{
+    const auto ch = HorizonConfig::instance().generalCh;
+    if (!contactDiscovery.due(nowMs, ch)) return;
+    if (!radioConnected() || !radioTx || !contactChannelReady(ch)) {
+        contactDiscovery = {};
+        return;
+    }
+    if (HzWallet::queuePressure().defer(nowMs)) return;
+    // One attempt per batch. A blocked radio must not acquire an unbounded retry queue.
+    if (gotLoRa && (!lora.tx_enabled || !lora.region)) {
+        contactDiscovery.covered();
+        return;
+    }
+    contactDiscovery.attempted(nowMs);
+    sendContactFrame(ch, false);
+}
+
+void HorizonView::recordLiveContact(uint32_t from, uint8_t channel, const HzDossierIdentity::Beacon &beacon)
+{
+    nodesDirty = true; // a callsign can arrive before the full radio record
+    store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime(), false);
+    // A live dossier may be the first message from a new panel. Do not
+    // wait for NodeInfo. Preserve an existing name, channel and radio keys.
+    HzRxNodeUpdate arrival;
+    arrival.node = from;
+    arrival.channel = channel;
+    arrival.mode = HzNodeUpdateMode::NoUserSnapshot;
+    arrival.onlyIfMissing = true;
+    onRadioNode(arrival);
+}
+
 void HorizonView::handleDossierBeacon(uint32_t from, uint8_t channel, const char *msg, bool canReply)
 {
     if (!from || from == UINT32_MAX || from == ownNode || !msg)
@@ -1655,8 +1741,6 @@ void HorizonView::handleDossierBeacon(uint32_t from, uint8_t channel, const char
         return;
     }
     const bool known = store.findDossier(from) != nullptr;
-    nodesDirty = true; // a callsign can arrive before the full radio record
-    store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime(), false);
     const uint32_t current = getActTime();
     if (HzTimeSync::inRange(beacon.epoch) && beacon.epoch > current &&
         (current <= 1000000 || timeStale)) {
@@ -1664,14 +1748,7 @@ void HorizonView::handleDossierBeacon(uint32_t from, uint8_t channel, const char
         timeStale = false;
         persistTime();
     }
-    // A live dossier may be the first message from a new panel. Do not
-    // wait for NodeInfo. Preserve an existing name, channel and radio keys.
-    HzRxNodeUpdate arrival;
-    arrival.node = from;
-    arrival.channel = channel;
-    arrival.mode = HzNodeUpdateMode::NoUserSnapshot;
-    arrival.onlyIfMissing = true;
-    onRadioNode(arrival);
+    recordLiveContact(from, channel, beacon);
     ILOG_DEBUG("Horizon: stable dossier %08x rankKey=%s groupKey=%s restored=0",
                (unsigned)from, beacon.rankId, beacon.groupId);
     const uint32_t mine = getActTime();
@@ -2309,6 +2386,7 @@ void HorizonView::sendDirectMessage(uint32_t peer, const char *text)
 
 void HorizonView::cancelDossierOwner(void)
 {
+    contactDiscovery = {}; // local reset also invalidates requests using the old identity
     ownerSyncGate = {};
     ownerSyncAttempts = 0;
     // Do not repopulate the radio with defaults if its factory snapshot

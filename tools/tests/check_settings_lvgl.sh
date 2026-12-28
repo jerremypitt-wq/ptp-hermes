@@ -60,4 +60,11 @@ if [ -n "${HORIZON_ICON_DUMP_DIR:-}" ]; then
   args+=("$HORIZON_ICON_DUMP_DIR")
 fi
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/theme-icons" "${args[@]}"
-echo 'Real LVGL theme/button/icon checks: PASS (2 families x 5 colors, 100 palette pairs, 18 icons, 4 sizes, ASan/UBSan)'
+echo 'Real LVGL theme/button/icon checks: PASS (2 families x 5 colors, 100 palette pairs, 4 sizes, ASan/UBSan)'
+python3 "$ROOT/tools/tests/make_contacts_lvgl.py" "$work/contacts.cpp"
+"${CXX:-g++}" -std=c++17 -O1 -g -fno-pie -no-pie -fsanitize=address,undefined \
+  -DHORIZON_PANEL_50 -DHORIZON_ICON_HOST_TOOL \
+  -DLV_CONF_PATH=\"$ROOT/tools/tests/fixtures/ui_layout/lv_conf.h\" -I "$work/lvgl" -I "$ROOT/src" \
+  "$work/contacts.cpp" "$ROOT/src/horizon/HorizonTheme.cpp" \
+  "$ROOT/src/horizon/HorizonIcon.cpp" "${font_objects[@]}" "$work/cmake/lib/liblvgl.a" -lm -o "$work/contacts"
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$work/contacts"

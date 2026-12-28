@@ -96,8 +96,8 @@ struct HzRxNodeUpdate {
     uint32_t lastHeard = 0; // 0: использовать текущее время приложения
     uint8_t channel = 0;
     HzNodeUpdateMode mode = HzNodeUpdateMode::UserSnapshot;
-    // Для синтетической заглушки: существующую запись не менять, только
-    // отметить живой приём часами приложения. Не относится к NoUserSnapshot.
+    // Для заглушки или первого живого досье. В существующей записи
+    // обновляется только время приёма, данные пользователя не затираются.
     bool onlyIfMissing = false;
     bool viaGateway = false;
     bool hasKey = false; // только NoUserSnapshot; для пользователя — publicKey

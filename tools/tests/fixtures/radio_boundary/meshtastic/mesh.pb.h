@@ -7,7 +7,7 @@ constexpr size_t meshtastic_Constants_DATA_PAYLOAD_LEN = 233;
 #define meshtastic_MeshPacket_decoded_tag 4
 #define meshtastic_MeshPacket_encrypted_tag 5
 #define meshtastic_MeshPacket_pki_encrypted_tag 17
-enum meshtastic_PortNum { meshtastic_PortNum_TEXT_MESSAGE_APP = 1, meshtastic_PortNum_PRIVATE_APP = 256 };
+enum meshtastic_PortNum { meshtastic_PortNum_TEXT_MESSAGE_APP = 1, meshtastic_PortNum_POSITION_APP = 3, meshtastic_PortNum_PRIVATE_APP = 256 };
 enum meshtastic_HardwareModel { meshtastic_HardwareModel_UNSET = 0, TestHardware = 1, TestHardwareMax = 255 };
 enum meshtastic_Config_DeviceConfig_Role {
     meshtastic_Config_DeviceConfig_Role_CLIENT = 0, TestRole = 1, TestRoleThree = 3, TestRoleUnknown = 15

@@ -58,7 +58,7 @@ public:
     static bool setTwoPane(){return twoPane;}
     void setNavBuild(); void setNavSelect(SetSel,bool=true); void settingsOpen(SetSel);
     void addSetBackRow(); lv_obj_t *setBody(bool reserveFooter=false);
-    static void cbSetNav(lv_event_t *); static void cbSetExit(lv_event_t *){} static void cbSetBack(lv_event_t *){}
+    static void cbSetNav(lv_event_t *);
     Screen screenFor(SetSel);
     void openSetScreen(SetSel sel,const char *,const char *){
         lv_obj_clean(scr);setNav=setPane=setContent=setBackRow=setApplyBtn=nullptr;

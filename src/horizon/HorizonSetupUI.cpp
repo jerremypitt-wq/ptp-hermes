@@ -672,10 +672,16 @@ void HorizonUI::updateWalletRecipients()
             options += suffix;
         }
     }
-    if (walletPeers == peers && options == lv_dropdown_get_options(walletRecipient)) return;
     const auto index = lv_dropdown_get_selected(walletRecipient);
     const uint32_t selected = walletContact ? walletContact :
         (index && index <= walletPeers.size() ? walletPeers[index - 1] : 0);
+    // If the selected wallet expires, another visible wallet must not
+    // suppress discovery. A returned peer still requires manual selection.
+    if (!walletContact && selected)
+        walletMissingPeer = std::find(peers.begin(), peers.end(), selected) == peers.end() ? selected : 0;
+    if (walletMissingPeer && std::find(peers.begin(), peers.end(), walletMissingPeer) != peers.end())
+        walletMissingPeer = 0;
+    if (walletPeers == peers && options == lv_dropdown_get_options(walletRecipient)) return;
     walletPeers = std::move(peers);
     lv_dropdown_set_options(walletRecipient, options.c_str());
     const auto replacement = std::find(walletPeers.begin(), walletPeers.end(), selected);
@@ -693,6 +699,7 @@ void HorizonUI::buildWalletTransfer(uint32_t contact)
     }
     auto *body = walletScreenBody(Screen::WALLET_SEND, "Отправить");
     walletContact = contact;
+    walletMissingPeer = 0;
     walletBody = body;
     walletPeers.clear();
     walletRecipient = lv_dropdown_create(body);
@@ -1289,21 +1296,6 @@ void HorizonUI::addSetBackRow(void)
 {
     // Возврат — только в шапке; не дублировать его внутри раздела.
 
-}
-
-void HorizonUI::cbSetBack(lv_event_t *e)
-{
-    HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
-    self->setNavPrev();
-}
-
-// Открыть раздел. На планшете раздел живёт в правой панели: тело
-// пересобирается, левое меню и шапка остаются, экран не пересоздаётся.
-void HorizonUI::cbSetExit(lv_event_t *e)
-{
-    HorizonUI *self = (HorizonUI *)lv_event_get_user_data(e);
-    // Из настроек - в главное меню, как было/стало на 3.5".
-    self->showMenu();
 }
 
 // Экран, на котором живёт раздел в однопанельном режиме (3.5"). На планшете
@@ -2675,14 +2667,6 @@ void HorizonUI::cbSetApplyBattery(lv_event_t *e)
     self->showMaster();
 }
 
-void HorizonUI::cbRebootNow(lv_event_t *e)
-{
-    (void)e;
-#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
-    ESP.restart();
-#endif
-}
-
 // ---------------- настройки: PIN ----------------
 
 void HorizonUI::buildSetPin(void)
@@ -3059,6 +3043,7 @@ bool HorizonUI::wipeLocalData(bool full)
             toast("Данные очищены. Настройки и PIN не сброшены");
         return false;
     }
+    view->cancelDossierOwner();
     DisplayDriver *dd = view->getDisplayDriver();
     if (dd) {
         dd->setBrightness(HorizonConfig::instance().brightness);

@@ -1,3 +1,4 @@
+#include "horizon/HzNodeActivity.h"
 // Настоящие методы HorizonView вставляются тестом между каркасом и main.
 // Нет реального контроллера, файловой системы, шифрования или радио.
 #include "horizon/HzWalletPresence.h"
@@ -178,6 +179,7 @@ public:
     IHzNodeWriter *nodeWriter = &nodeStore;
     FakeGroups groupContacts;
     HzPendingTextAuth pendingTextAuth;
+    uint32_t clockPositionNode=0;
     uint32_t ownNode = 7, now = kTimeSyncMinEpoch, curtime = 321;
     int battery = -1;
     bool radioBatteryValid = false;
@@ -191,6 +193,7 @@ public:
     uint32_t eventFrom = 0, eventTo = 0;
     uint8_t eventCh = 0;
     uint32_t getActTime() const { return now; }
+    HzNodeActivity nodeActivity() const {return {now, 900};}
     void setActTime(uint32_t t) { now = t; }
     void setManualTime(uint32_t t) { now = t; ++timeSets; }
     void persistTime() { ++persisted; }
@@ -199,7 +202,7 @@ public:
     void notePacketTools(const meshtastic_MeshPacket &) { ++packetsNoted; }
     int walletAnnouncements = 0;
     void announceDossier(bool includeWallet) { ++announcements; if (includeWallet) ++walletAnnouncements; }
-    void handleDossierBeacon(uint32_t from, const char *, bool canReply);
+    void handleDossierBeacon(uint32_t from, uint8_t, const char *, bool canReply);
     void handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *, bool canNotify)
     { ++poi; eventFrom = from; eventTo = to; eventCh = ch; notify = canNotify; }
     void handlePoiDelete(uint32_t from, uint32_t to, uint8_t, const char *, bool canNotify)
@@ -219,7 +222,15 @@ public:
     bool handleWalletPayload(const HzRxPrivatePayload &p) {
         return p.size == 4 && p.bytes[0] == 1;
     }
-    HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &) override { return HzNodeWriteResult::Unavailable; }
+    unsigned admissions=0;
+    uint8_t heardChannel=0xff;
+    HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &update) override {
+        assert(update.onlyIfMissing && update.mode==HzNodeUpdateMode::NoUserSnapshot);
+        ++admissions;
+        heardChannel=update.channel;
+        nodeStore.entries[update.node].lastHeard=getActTime();
+        return HzNodeWriteResult::Inserted;
+    }
     void onRadioNodeRemoved(uint32_t) override {}
     void onRadioPosition(const HzRxPosition &) override;
     void onRadioMetrics(const HzRxDeviceMetrics &) override;
@@ -345,13 +356,27 @@ int main()
         HorizonView cold;
         cold.now = 0;
         cold.timeStale = true;
-        uint32_t when = 1700000000;
-        const char *beacon = "GM:DOSSIER2:rank.1:group.hermes.2:1700000000:Old";
+        auto invalid=packet;
+        invalid.rx_time=UINT32_MAX;
+        cold.packetReceived(invalid);
+        assert(!cold.now && !cold.persisted);
+        uint32_t when = 1800000000;
+        const char *beacon = "GM:DOSSIER2:rank.1:group.hermes.2:1800000000:Old";
         cold.newMessage(42, all, 1, beacon, when, true);
-        assert(cold.store.findDossier(42) && cold.store.lastRestored);
+        assert(cold.store.findDossier(42) && cold.store.lastRestored && !cold.admissions);
+        HorizonView first;
+        first.newMessage(42, all, 3, beacon, when, false);
+        assert(first.admissions==1 && first.heardChannel==3 && first.nodeStore.entries.count(42));
+        first.newMessage(42, all, 3, "GM:DOSSIER2:rank.1:bad/name:1800000000:X", when, false);
+        first.newMessage(UINT32_MAX, all, 3, beacon, when, false);
+        assert(first.admissions==1);
         assert(!cold.now && cold.timeStale && !cold.persisted && !cold.announcements);
+        cold.newMessage(42, all, 1, "GM:DOSSIER2:rank.1:group.hermes.2:4294967295:Old", when, false);
+        assert(!cold.now && !cold.persisted);
+        cold.nodeStore.entries[42]={};
         cold.newMessage(42, all, 1, beacon, when, false);
-        assert(cold.now == 1700000000 && !cold.timeStale && cold.persisted == 1);
+        assert(cold.nodeStore.entries[42].lastHeard==1800000000);
+        assert(cold.now == 1800000000 && !cold.timeStale && cold.persisted == 1);
     }
     // Stable-key service frames are consumed on broadcast and DM; replay is silent.
     timestamp = 44;

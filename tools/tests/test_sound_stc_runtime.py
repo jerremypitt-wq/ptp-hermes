@@ -59,6 +59,7 @@ MAIN=r'''
 #include <Wire.h>
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonSound.h"
+#include "horizon/HorizonBacklight.h"
 #include "horizon/HorizonStc.h"
 #include "horizon/HorizonRtc.h"
 #include "horizon/HorizonFuel.h"
@@ -94,7 +95,7 @@ int main(){
 #else
  assert(lgfx::i2c::reads==readsBefore); // Stock board does not probe imaginary fuel hardware.
 #endif
- stc.amp(false);assert(Wire.commands.back()==249);
+ stc.disableAmplifier();assert(Wire.commands.back()==249);
  stc.buzzer(false);assert(Wire.commands.back()==247);
  assert(lgfx::i2c::lastFrequency==100000 && lgfx::i2c::initCalls==inits);
  assert(rtc.begin());
@@ -176,7 +177,7 @@ int main(){
  sound.stop();Wire.fail=false;sound.play(HorizonSound::DIRECT);
  stc.tick(clockMs+=55);
  assert(Wire.commands.back()==246);
- sound.stop();stc.beep(50);stc.tick(clockMs+=50);
+ sound.stop();stc.tick(clockMs+=50);
  assert(Wire.commands.back()==247);
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
  stc.setBrightness(173);assert(stc.backlight(false));clockMs=UINT32_MAX-28;
@@ -198,10 +199,18 @@ int main(){
  assert(!stc.needsTick() && Wire.commands.size()==step+3);
  Wire.fail=false;
 #endif
+ // The amplifier must still be disabled after a missed boot command.
+ Wire.fail=true;clockMs=UINT32_MAX-19;
+ stc.disableAmplifier();Wire.fail=false;
+ const auto ampBefore=Wire.commands.size();
+ stc.tick(clockMs+49);assert(Wire.commands.size()==ampBefore);
+ stc.tick(clockMs+=50);
+ assert(Wire.commands.size()==ampBefore+1 && Wire.commands.back()==249);
+ stc.tick(clockMs+=5000);assert(Wire.commands.size()==ampBefore+1 && !stc.needsTick());
  stc.setAutoFamily(0);Wire.fail=true;assert(!stc.begin());Wire.fail=false;
  sound.init();assert(!gpioCalls && !tones); // A bus failure is NOT V1.0.
  assert(stc.needsTick());
- stc.beep(500); // no controller yet, keep pending OFF
+ stc.buzzer(true); // no controller yet, keep pending OFF
  stc.tick(clockMs+=50);
  assert(!stc.needsTick() && stc.present() && Wire.commands.back()==247);
  Wire.fail=true;assert(!stc.begin());sound.init();
@@ -210,6 +219,50 @@ int main(){
  Wire.fail=false;
  assert(stc.backlight(false) && stc.present() && Wire.commands.back()==245);
  assert(Wire.commands.at(Wire.commands.size()-2)==247);
+ // A late ACK must not replace the configured brightness with 255.
+ Wire.fail=true;assert(!stc.begin());stc.setBrightness(97);Wire.fail=false;
+ assert(stc.begin() && stc.brightness()==97);
+ // One recovery probe per deadline for all boot commands. If the screen
+ // goes to sleep, retry OFF commands only, never stale brightness.
+ Wire.fail=true;assert(!stc.begin());stc.setBrightness(132);stc.disableAmplifier();sound.init();
+ const auto probes=lgfx::i2c::writes;
+ for(unsigned i=0;i<40;i++)stc.tick(clockMs+=100);
+ assert(!stc.needsTick() && lgfx::i2c::writes==probes+3);
+ Wire.fail=false;
+ auto prior=Wire.commands.size();
+ assert(stc.backlight(false));
+ assert(Wire.commands.size()==prior+3 && Wire.commands.back()==245);
+ assert((Wire.commands[prior]==247 && Wire.commands[prior+1]==249) ||
+        (Wire.commands[prior]==249 && Wire.commands[prior+1]==247));
+ stc.tick(clockMs+=5000);assert(Wire.commands.size()==prior+3);
+ assert(stc.backlight(true));
+ for(int i=0;i<8 && stc.needsTick();++i)stc.tick(clockMs+=100);
+ assert(!stc.needsTick());
+ Wire.fail=true;stc.disableAmplifier();stc.buzzer(false);Wire.fail=false;
+ stc.buzzer(true);prior=Wire.commands.size();
+ stc.tick(clockMs+=50);
+ assert(Wire.commands.size()==prior+1 && Wire.commands.back()==249);
+ stc.buzzer(false);
+ // No screen timeout. A brightness command can be the first recovery I/O.
+ stc.buzzer(true);
+ Wire.fail=true;stc.buzzer(false);stc.disableAmplifier();
+ for(unsigned i=0;i<5;++i)stc.tick(clockMs+=900);
+ assert(!stc.needsTick());
+ Wire.fail=false;prior=Wire.commands.size();
+ stc.setBrightness(137);
+ assert(Wire.commands.size()==prior+3 && Wire.commands[prior+1]==249 && Wire.commands.back()==247);
+ // No cached software-dimming command may hide a lost bus.
+ Wire.fail=true;assert(!stc.begin());stc.setBrightness(135);Wire.fail=false;
+ stc.tick(clockMs+=50);
+ assert(stc.present() && !stc.needsTick() && stc.brightness()==135);
+ assert(Wire.commands.back()==(horizonQuietBacklight()?0:(255-135)*244/255));
+ // A confirmed touch reset does not need a second enable command.
+ Wire.commands.clear();assert(stc.begin());assert(stc.touchResetCycle(1));
+ unsigned enables=0;for(auto cmd:Wire.commands)enables+=cmd==250;
+ assert(enables==1);
+ stc.setAutoFamily(3);Wire.commands.clear();
+ assert(!stc.begin());stc.disableAmplifier();stc.buzzer(false);assert(stc.touchResetCycle(1));
+ assert(Wire.commands.empty() && !stc.needsTick());
  stc.setAutoFamily(1);Wire.fail=true;assert(!stc.begin());Wire.fail=false;
  assert(stc.backlight(false) && Wire.commands.back()==0x05);
  assert(stc.backlight(true) && Wire.commands.back()!=0x05);

@@ -72,7 +72,8 @@ int main() {
 
 # Compile the actual receive/configuration methods with small Meshtastic doubles.
 # This tests their behavior, not just the presence of calls in source text.
-INTEGRATION_PRELUDE = r'''#include "horizon/HorizonGroupContacts.h"
+INTEGRATION_PRELUDE = r'''#include "horizon/HorizonTimeSync.h"
+#include "horizon/HorizonGroupContacts.h"
 #include "horizon/HzWalletPresence.h"
 #include "horizon/HzDossierBeaconGate.h"
 #include "horizon/HzWalletKeyExchange.h"
@@ -137,7 +138,7 @@ public:
     std::vector<GmNodeStats> nodeStats_;
     uint32_t statsTotal_ = 0;
     bool connected = true, nodesDirty = false, channelsDirty = false, toolsDirty = false, timeStale = false;
-    uint32_t ownNode = 42;
+    uint32_t ownNode = 42, clockPositionNode = 0;
     bool radioConnected() const { return connected && ownNode != 0; }
     uint32_t getActTime() const { return 0; }
     void setActTime(uint32_t) {}

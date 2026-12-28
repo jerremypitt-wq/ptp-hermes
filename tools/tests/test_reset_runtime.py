@@ -52,7 +52,9 @@ struct HorizonConfig {
     int brightness = 0, timeoutSec = 0;
 };
 struct DisplayDriver { void setBrightness(int){} void setScreenTimeout(int){} };
+unsigned cancellations=0;
 struct View {
+    void cancelDossierOwner(){ ++cancellations; }
     bool radioConnected(){ return connected; }
     bool canClearHistory(){ return ready; }
     View& getStore(){ return *this; }
@@ -137,8 +139,9 @@ int main(){
     dossierOk=true; commitOk=false;
     run(2); assert(dossiers==2 && !factory && cfg.orientation==1);
     assert(ui.status=="Данные очищены. Настройки и PIN не сброшены");
+    assert(!cancellations);
     commitOk=true;
-    run(2); assert(dossiers==3 && factory==1 && cfg.orientation==0);
+    run(2); assert(cancellations==1); assert(dossiers==3 && factory==1 && cfg.orientation==0);
     for(orientationDefault=0;orientationDefault<=1;++orientationDefault){
         for(int old=0;old<=1;++old){
             cfg.orientation = old;

@@ -130,10 +130,6 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
         }
     }
 
-    // Устройство спит по нашему таймауту? Драйвер спрашивает это у панели,
-    // чтобы не зависеть от LVGL-состояния (охранник сна живёт в UI).
-    bool asleep(void) const { return horizonPanelAsleep(); }
-
     // Яркость. У 3.5" - штатный Light_PWM. У 5"/7" Light нет (подсветкой
     // владеет STC), поэтому базовый метод трогать бессмысленно: сообщаем
     // яркость в STC и запоминаем её для возврата из сна.
@@ -287,11 +283,6 @@ int16_t horizonPanelHeight(void)
 bool horizonPanelReady(void)
 {
     return gPanelReady;
-}
-
-bool horizonPanelIsSpi(void)
-{
-    return HORIZON_PANEL_RGB == 0;
 }
 
 void horizonPanelSetBrightness(uint8_t level)

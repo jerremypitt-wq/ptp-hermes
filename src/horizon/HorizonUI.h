@@ -11,6 +11,7 @@
 #include "lvgl.h"
 #include "horizon/HzWalletLedger.h"
 #include "horizon/HzArchivePage.h"
+#include "horizon/HzNodeActivity.h"
 #include <functional>
 #include <stdint.h>
 #include <string>
@@ -170,8 +171,6 @@ class HorizonUI
     void buildLanguageControl(lv_obj_t *body);
     void setNavBuild(void);            // построить левое меню (один раз на экран)
     static void cbSetNav(lv_event_t *e);
-    static void cbSetBack(lv_event_t *e);
-    static void cbSetExit(lv_event_t *e);
     void setNavSelect(SetSel sel, bool restyle = true); // подсветить пункт
     void setNavPrev(void);             // шаг назад по разделам
     lv_obj_t *setBody(bool reserveFooter = false); // тело раздела; 3.5" резервирует место под нижнюю кнопку
@@ -223,6 +222,18 @@ class HorizonUI
     uint32_t mapPickPeer = 0;  // выбранный получатель (форма точки)
     void buildContacts(void);
     void rebuildContactsList(void);
+    struct ContactRow {
+        uint32_t id, lh;
+        bool fav;
+        bool signal = false;
+        float snr = 0;
+        lv_obj_t *timeLabel = nullptr;
+    };
+    std::vector<ContactRow> contactRows;
+    HzContactRefresh rowTextRefresh, cardRefresh;
+    lv_obj_t *cardHeard = nullptr;
+    lv_obj_t *cardSnr = nullptr;
+    void refreshContactTimes(const HzNodeActivity &activity, bool changed);
     void showContactCard(uint32_t node);
     void buildContactCard(void);
     void buildContactCardInto(lv_obj_t *parent, uint32_t node); // карточка в панель или на экран
@@ -248,6 +259,7 @@ class HorizonUI
     uint32_t walletSearchAt = 0;
     uint32_t walletListMs = 0;
     uint32_t walletContact = 0;
+    uint32_t walletMissingPeer = 0; // discovery only, never a transfer target
     void buildWalletSettings();
     void buildWalletDetail(const HzWallet::Entry &entry);
     void setUserPin(std::function<void()> onSaved);
@@ -466,7 +478,7 @@ class HorizonUI
 
     // --- Утилиты ---
     void formatSender(uint32_t node, char *out, size_t cap); // «позывной, ранг» или имя узла
-    static void fmtLastHeard(HorizonView *v, uint32_t lh, char *out, size_t cap);
+    static void fmtLastHeard(uint32_t ref, uint32_t lh, char *out, size_t cap);
     uint32_t visibleUnread(void);
 
     // tick-состояние
@@ -484,6 +496,7 @@ class HorizonUI
     bool dmCacheNoticeShown = false;
     bool radioSaveNoticeShown = false;     // ошибки базы/записи радио за текущую загрузку
     uint32_t lastContactsMs = 0;
+    HzContactRefresh contactsRefresh;
     uint32_t lastDetectorMs = 0;
     uint32_t chatRevShown = 0; // ревизия открытого диалога, отрисованная в списке
     uint32_t openRevShown = 0; // ревизия личек, отрисованная в открытых чатах
@@ -528,7 +541,6 @@ class HorizonUI
     static void cbThemeChanged(lv_event_t *e);
     static void cbFilter(lv_event_t *e);
     static void cbClearChats(lv_event_t *e);
-    static void cbRebootNow(lv_event_t *e);
     static void cbTimeStep(lv_event_t *e);
     static void cbTimeApply(lv_event_t *e);
     static void cbSoundToggle(lv_event_t *e);

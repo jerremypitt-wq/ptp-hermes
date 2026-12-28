@@ -27,7 +27,9 @@ def harness():
     # are taken verbatim. The surrounding View/controller are host doubles.
     receive = VIEW[VIEW.index("void HorizonView::addOrUpdateNode("):VIEW.index("void HorizonView::syncGroupContacts(")]
     removal = VIEW[VIEW.index("void HorizonView::removeNode("):VIEW.index("void HorizonView::newMessage(")]
-    methods = "\n".join((receive, removal, function("HorizonView::applyOwnerFromDossier"),
+    methods = "\n".join((receive, removal, function("HorizonView::cancelDossierOwner"),
+                          function("HorizonView::syncDossierOwner"),
+                          function("HorizonView::flushDossierOwner"),
                           function("HorizonView::pushOwnerFromDossier"), function("HorizonView::resetNodeDb"),
                           function("HorizonView::discardRadioCaches"), function("HorizonView::factoryResetNode")))
     template = (FIXTURES / "node_writer_harness.cpp").read_text(encoding="utf-8")

@@ -38,7 +38,6 @@ bool horizonPanelReady(void);
 
 // Только для 3.5" (SPI, поворот панели): на экране карты временно альбомная
 // ориентация. На 5"/7" карта рисуется в текущей ориентации и поворот не нужен.
-bool horizonPanelIsSpi(void);
 void horizonSetMapLandscape(DisplayDriver *driver, bool enabled);
 
 #endif // HORIZON_UI

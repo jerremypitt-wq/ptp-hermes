@@ -51,7 +51,7 @@ struct HorizonUI {
     Screen current=Screen::WALLET_SEND;
     View *view=nullptr;
     Dropdown *walletRecipient=nullptr;
-    uint32_t walletContact=0,walletSearchAt=0,walletListMs=0;
+    uint32_t walletMissingPeer=0,walletContact=0,walletSearchAt=0,walletListMs=0;
     uint8_t walletSearchTries=0;
     bool walletWasAsleep=false;
     std::vector<uint32_t> walletPeers;
@@ -75,6 +75,24 @@ int main() {
     Dropdown d;
     View v;
     ui.view=&v; ui.walletRecipient=&d;
+    {
+        HorizonUI form; Dropdown menu; View radio;
+        form.view=&radio; form.walletRecipient=&menu;
+        radio.peers={42,43}; form.updateWalletRecipients();
+        menu.index=2;
+        radio.peers={42};
+        form.pollWalletDiscovery(1100);
+        // Losing the selected peer is a reason for bounded discovery even
+        // if another wallet remains. Never select a replacement on our own.
+        assert(menu.index==0 && radio.queries==1);
+        for(unsigned t=2;t<=120;++t)form.pollWalletDiscovery(1000*t);
+        assert(radio.queries==3 && !menu.index);
+        radio.peers={43,42};form.pollWalletDiscovery(121000);
+        assert(!menu.index && !form.walletMissingPeer && radio.queries==3);
+        menu.index=1;radio.peers={42};form.pollWalletDiscovery(122000);
+        menu.index=1;form.pollWalletDiscovery(123000);
+        assert(!form.walletMissingPeer && form.walletPeers[menu.index-1]==42);
+    }
     ui.walletContact=43; v.peers={42,43,44};
     ui.updateWalletRecipients();
     assert(ui.walletPeers==std::vector<uint32_t>{43} && d.index==1);
@@ -93,7 +111,8 @@ int main() {
     assert(d.index==1 && ui.walletPeers[0]==43);
     ui.walletContact=0;
     ui.updateWalletRecipients(); assert(d.index==2);
-    v.peers={44}; ui.updateWalletRecipients(); assert(!d.index);
+    v.peers={44}; ui.updateWalletRecipients(); assert(!d.index && ui.walletMissingPeer==43);
+    d.index=1; ui.updateWalletRecipients(); assert(!ui.walletMissingPeer);
     sleeping=true; ui.pollWalletDiscovery(200000);
     sleeping=false; ui.current=Screen::LOCK; ui.pollWalletDiscovery(201000);
     ui.returnHome(); assert(ui.current==Screen::LOCK && v.queries==3);

@@ -8,6 +8,11 @@
 // протокол HzMesh. Сам формат GMT1 не обеспечивает аутентификацию отправителя;
 // доверие и защита от повторов должны обеспечиваться транспортом.
 namespace HzTimeSync {
+// Same existing network window for master time, POSITION, rx_time and dossier.
+constexpr uint32_t minEpoch = 1704067200u; // 2024-01-01 UTC
+constexpr uint32_t maxEpoch = 2082758400u; // 2036-01-01 UTC, exclusive
+constexpr bool inRange(uint64_t t) { return t >= minEpoch && t < maxEpoch; }
+
 constexpr size_t kSize = 8;
 constexpr char kMagic[] = "GMT1";
 

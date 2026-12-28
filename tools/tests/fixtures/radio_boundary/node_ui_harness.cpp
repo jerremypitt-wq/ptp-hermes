@@ -1,5 +1,6 @@
 // Реальные методы вида и отбор контактов вставляются хост-тестом ниже.
 #include "horizon/IHzNodeSource.h"
+#include "horizon/HzNodeActivity.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -10,9 +11,9 @@
 #include <vector>
 
 static time_t fakeEpoch = 2000000;
-static time_t fakeTime(time_t *out) { if (out) *out = fakeEpoch; return fakeEpoch; }
+static unsigned clockReads=0;
+static time_t fakeTime(time_t *out) { ++clockReads; if (out) *out = fakeEpoch; return fakeEpoch; }
 #define time fakeTime
-constexpr uint32_t secs_until_offline = 900;
 
 struct HorizonDossierInfo { char callsign[32]{}; };
 struct FakeStore {
@@ -23,8 +24,10 @@ struct FakeStore {
     }
 };
 struct FakeSource : IHzNodeSource {
+    mutable unsigned lookups=0;
     std::map<uint32_t, HzNodeInfo> entries;
     bool findNode(uint32_t id, HzNodeInfo &out) const override {
+        ++lookups;
         auto it = entries.find(id);
         if (it == entries.end()) { out = HzNodeInfo{}; return false; }
         out = it->second; return true;
@@ -44,6 +47,7 @@ public:
     const IHzNodeSource *nodeSource = nullptr;
     uint32_t ownNode = 1, actTime = 0;
     FakeStore store;
+    FakeStore &getStore(){return store;}
     bool gotLoRa = false;
     struct { uint32_t hop_limit = 0; } lora;
     std::set<uint32_t> group;
@@ -54,8 +58,7 @@ public:
     const char *nodeLongName(uint32_t) const;
     const char *nodeShortName(uint32_t) const;
     const char *displayName(uint32_t) const;
-    bool isNodeHeardWithin(uint32_t, uint32_t) const;
-    bool isNodeOnline(uint32_t) const;
+    HzNodeActivity nodeActivity() const;
     uint32_t onlineCount() const;
     uint32_t nodeCount() const;
     uint8_t nodeChannel(uint32_t) const;
@@ -65,11 +68,11 @@ struct Row { uint32_t id, lh; bool fav; };
 class HorizonUI {
 public:
     HorizonView *view = nullptr;
+    HzContactRefresh contactsRefresh;
     uint8_t contactsFilter = 0;
     unsigned favoriteCount = 0;
     std::vector<Row> filtered() {
         favoriteCount = 0;
-        static const uint32_t kContactFreshSec = 10 * 60;
         std::vector<Row> rows;
         HorizonConfig &cfg = HorizonConfig::instance();
         // @CONTACT_LOOP@
@@ -101,7 +104,7 @@ int main()
     source.entries[1] = node(1, fakeEpoch - 1, true, true, "Self");
     source.entries[2] = node(2, fakeEpoch - 10, true, true, "Alpha", "A");
     source.entries[3] = node(3, fakeEpoch - 5, false, false, "synthetic");
-    source.entries[4] = node(4, fakeEpoch - 1000, true, true, "Old");
+    source.entries[4] = node(4, fakeEpoch - 1300, true, true, "Old");
     source.entries[5] = node(5, fakeEpoch - 2000, true, true, "Old non-favorite");
     source.entries[6] = node(6, fakeEpoch - 550, true, false, "", "FAV");
     source.entries[7] = node(7, fakeEpoch + 1, true, true, "Future");
@@ -112,8 +115,42 @@ int main()
     HorizonConfig::instance().favorites = {1, 4, 6, 999};
     HorizonUI ui; ui.view = &view;
 
+    {
+        FakeSource busy;
+        HorizonView dashboard;
+        dashboard.nodeSource=&busy;
+        for(uint32_t n=2; n<=251; ++n) busy.entries[n]=node(n,fakeEpoch-1,true,true,"peer");
+        clockReads=0;
+        for(int i=0;i<60;++i)assert(dashboard.onlineCount()==250);
+        std::fprintf(stderr,"250 nodes x 60: lookups=%u clock=%u\n",busy.lookups,clockReads);
+        assert(!busy.lookups && clockReads<=60);
+        // Both received snapshots and new packets remain fresh when game time moves.
+        dashboard.actTime=fakeEpoch+3600;
+        assert(dashboard.onlineCount()==250 && dashboard.nodeActivity().now==fakeEpoch);
+        dashboard.actTime=fakeEpoch-3600;
+        assert(dashboard.onlineCount()==250 && dashboard.nodeActivity().now==fakeEpoch);
+    }
+    {
+        FakeSource justJoined;
+        HorizonView a;
+        a.nodeSource=&justJoined;
+        HorizonUI list;
+        list.view=&a;
+        justJoined.entries[42]=node(42,fakeEpoch,true,false,"Meshtastic 002a");
+        expect(list.filtered(),{});
+        std::strcpy(a.store.entries[42].callsign,"Beta");
+        expect(list.filtered(),{42}); // valid dossier precedes radio model
+        justJoined.entries[42].lastHeard=0;
+        expect(list.filtered(),{}); // history alone is not presence
+        justJoined.entries[42]=node(42,fakeEpoch,true,true,"Beta");
+        list.contactsFilter=1;
+        fakeEpoch+=901; // next regular announcement can still be queued
+        expect(list.filtered(),{42});
+        fakeEpoch-=901;
+    }
+    clockReads=0;
     // Список строится по настоящему коду UI: избранные первыми, остальные
-    // только с именем, моделью и активностью за 10 минут; далее фильтры.
+    // с данными радио или позывным и активностью за 20 минут; далее фильтры.
     expect(ui.filtered(), {6, 4, 2});
     ui.contactsFilter = 1; expect(ui.filtered(), {6, 2});
     ui.contactsFilter = 2; expect(ui.filtered(), {4, 2});
@@ -123,8 +160,9 @@ int main()
     HorizonConfig::instance().favorites.clear();
     expect(ui.filtered(), {});
     assert(ui.favoriteCount == 0);
-    assert(view.nodeCount() == 8 && view.onlineCount() == 4); // узлы 2,3,6,8
-    assert(!view.isNodeHeardWithin(7, 600)); // отметка в будущем не считается свежей
+    assert(view.nodeCount() == 8 && view.onlineCount() == 4);
+    assert(!source.lookups && clockReads<=6); // узлы 2,3,6,8
+    assert(!view.nodeActivity().heardWithin(source.entries[7].lastHeard,600)); // отметка в будущем не считается свежей
     assert(std::strcmp(view.nodeLongName(2), "Alpha") == 0);
     assert(std::strcmp(view.nodeShortName(2), "A") == 0);
     assert(std::strcmp(view.nodeLongName(3), "?") == 0);
@@ -139,10 +177,44 @@ int main()
     view.lora.hop_limit = 0;
     assert(view.nodeHopLimit(123) == 3);
 
+    // Age changes independently from membership, including a card kept
+    // open long after the contact leaves the fresh list.
+    for(const uint32_t age: {0u,89u,90u,119u,120u,3599u,3600u,86399u,86400u}) {
+        HzContactRefresh text;
+        const uint32_t heard=2000000;
+        text.reset(heard+age);
+        text.watchText(heard);
+        uint32_t unit=age<3600?60:age<86400?3600:86400;
+        const auto boundary=heard+(age<90?90:(age/unit+1)*unit);
+        assert(!text.due(boundary-1) && text.due(boundary));
+    }
+    // A list remains open in radio silence. Future, twenty-minute boundary,
+    // expiration, favorite retention and a backward time correction.
+    ui.contactsFilter=1;
+    const auto base=fakeEpoch; fakeEpoch=0;
+    view.actTime=base;
+    expect(ui.filtered(),{2});
+    assert(!ui.contactsRefresh.due(view.actTime));
+    ++view.actTime;
+    assert(ui.contactsRefresh.due(view.actTime));
+    expect(ui.filtered(),{7,2});
+    view.actTime=base+1189;
+    assert(!ui.contactsRefresh.due(view.actTime));
+    assert(ui.contactsRefresh.due(++view.actTime));
+    expect(ui.filtered(),{7});
+    assert(ui.contactsRefresh.due(base));
+    ui.contactsFilter=3;
+    HorizonConfig::instance().favorites={7};
+    expect(ui.filtered(),{7});
+    assert(!ui.contactsRefresh.due(base+1200));
+    assert(ui.contactsRefresh.due(base+1201));
+    view.actTime=base+1201;
+    expect(ui.filtered(),{7});
+    assert(!ui.contactsRefresh.due(base+1202));
     fakeEpoch = 0; view.actTime = 0;
-    assert(view.isNodeHeardWithin(4, 1)); // прежний fallback при невыставленных часах
+    assert(view.nodeActivity().heardWithin(source.entries[4].lastHeard,1)); // прежний fallback при невыставленных часах
     source.entries[4].lastHeard = 0;
-    assert(!view.isNodeHeardWithin(4, 1));
+    assert(!view.nodeActivity().heardWithin(source.entries[4].lastHeard,1));
     view.nodeSource = nullptr;
     HzNodeInfo out; out.id = 123;
     assert(!view.findNode(2, out) && out.id == 0 && view.nodeCount() == 0 && view.onlineCount() == 0);

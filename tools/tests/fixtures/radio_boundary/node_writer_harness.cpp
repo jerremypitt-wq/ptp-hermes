@@ -1,3 +1,4 @@
+#include "horizon/HzNodeActivity.h"
 // Методы HorizonView подставляются непосредственно из исходника. Исполняются
 // настоящий адаптер и (в matrix) обе настоящие реализации NodeStore; радио,
 // контроллер, файловая система и железо здесь не участвуют.
@@ -21,6 +22,7 @@
 #define ILOG_WARN(...) ((void)0)
 #define HZ_NO_LINK "no link"
 
+static uint32_t millis() { return 100; }
 struct HorizonConfig {
     bool meshOwnerManaged = false;
     std::vector<uint32_t> favorites;
@@ -97,6 +99,7 @@ public:
     bool nodeAdmissionBlocked() const { return nodeAdmissionBlocked_; }
     bool radioConnected() const { return connected && ownNode != 0; }
     uint32_t getActTime() const { return now; }
+    HzNodeActivity nodeActivity() const {return {now, 900};}
     bool findNode(uint32_t id, HzNodeInfo &out) const {
         if (nodeSource) return nodeSource->findNode(id, out);
         out = HzNodeInfo{}; return false;
@@ -130,7 +133,11 @@ public:
 #ifndef HORIZON_PACKET_LINK
     bool hasKnownNodeForPacket(uint32_t) const;
 #endif
-    bool applyOwnerFromDossier(void);
+    HzDossierBeaconGate ownerSyncGate;
+    uint8_t ownerSyncAttempts=0;
+    void cancelDossierOwner();
+    void syncDossierOwner();
+    void flushDossierOwner(uint32_t);
     void pushOwnerFromDossier();
     void resetNodeDb();
     bool factoryResetNode();
@@ -457,7 +464,9 @@ static void testAutomaticOwnerViewFailClosed()
     assert(view.onRadioNode(own) == HzNodeWriteResult::Inserted);
     assert(!view.ownerPushed && noAuto.manualCalls == 0);
     assert(noAuto.tryAutoOwnerNames(7, "Name", "N") == HzAutoOwnerState::NotReady && noAuto.manualCalls == 0);
-    view.applyOwnerFromDossier(); // ручной выбор остаётся отдельным действием
+    HorizonConfig::instance().meshOwnerManaged=true;
+    view.syncDossierOwner(); // explicit dossier provisioning remains separate
+    HorizonConfig::instance().meshOwnerManaged=false;
     assert(noAuto.manualCalls == 1);
 
     ChangingAutoRadio changed;
@@ -555,14 +564,14 @@ static void testUserAndObservations()
            v.adapter.textCalls == 2);
     v.nodeStore.updateLastHeard(42, 0);
     v.updateNode(42, 255, u);
-    assert(v.nodeStore.find(42)->lastHeard == v.curtime && v.nodeStore.find(42)->viaMqtt);
+    assert(v.nodeStore.find(42)->lastHeard == v.now && v.nodeStore.find(42)->viaMqtt);
 
     // Полный снимок в старом API передаёт viaMqtt=false и заданное время.
     v.addOrUpdateNode(42, 5, 700, u);
     r = v.nodeStore.find(42);
     assert(r->channel == 5 && r->lastHeard == 700 && !r->viaMqtt);
     v.addOrUpdateNode(42, 6, 0, u);
-    assert(v.nodeStore.find(42)->lastHeard == v.curtime && v.nodeStore.find(42)->channel == 6);
+    assert(v.nodeStore.find(42)->lastHeard == v.now && v.nodeStore.find(42)->channel == 6);
 
     meshtastic_User synthetic = user("Meshtastic 002a");
     synthetic.hw_model = meshtastic_HardwareModel_UNSET;
@@ -578,9 +587,19 @@ static void testUserAndObservations()
            HzNodeWriteResult::Unchanged);
     assert(v.nodeStore.find(42)->hasKey && v.nodeStore.find(42)->lastHeard == v.now &&
            std::strcmp(v.nodeStore.find(42)->user.long_name, "Alpha") == 0);
+    HzRxNodeUpdate first;
+    first.onlyIfMissing=true; first.mode=HzNodeUpdateMode::NoUserSnapshot;
+    first.node=42;first.channel=1;
+    assert(v.onRadioNode(first)==HzNodeWriteResult::Unchanged);
+    assert(v.nodeStore.find(42)->hasKey && v.nodeStore.find(42)->channel==6 &&
+           !strcmp(v.nodeStore.find(42)->user.long_name,"Alpha"));
+    first.node=92;
+    assert(v.onRadioNode(first)==HzNodeWriteResult::Inserted);
+    assert(v.nodeStore.find(92)->lastHeard==v.now && v.nodeStore.find(92)->channel==1);
+    v.removeNode(92);
     v.addOrUpdateNode(91, 255, 0, synthetic);
     r = v.nodeStore.find(91);
-    assert(r && r->hasUser && r->channel == 0 && r->lastHeard == v.curtime);
+    assert(r && r->hasUser && r->channel == 0 && r->lastHeard == v.now);
     // Даже данные без NUL ограничены длиной исходных полей и назначения.
     meshtastic_User unterminated{};
     std::memset(unterminated.id, 'I', sizeof(unterminated.id));
@@ -666,6 +685,8 @@ static void testUserAndObservations()
     v.updateLastHeard(42);
     assert(v.nodesDirty && v.nodeStore.find(42)->lastHeard == v.now);
     v.now = 0; v.curtime = 321;
+    v.addOrUpdateNode(91, 2, 0, u);
+    assert(v.nodeStore.find(91)->lastHeard == v.curtime);
     v.onRadioHeard(42);
     assert(v.nodeStore.find(42)->lastHeard == 321);
     v.nodesDirty = false;
@@ -957,15 +978,34 @@ static void testOwnerAndReset()
     assert(!offlineUnknown.ownerPushed && offlineUnknown.adapter.ownerCalls == 0 && offlineUi.toasts == 1);
 
     HorizonView missing;
-    missing.applyOwnerFromDossier();
-    assert(missing.adapter.ownerCalls == 1 && missing.adapter.owner.hw_model == meshtastic_HardwareModel_UNSET &&
-           !missing.adapter.owner.is_licensed && !missing.nodeStore.find(missing.ownNode));
+    cfg.meshOwnerManaged=true;
+    missing.syncDossierOwner();
+    assert(!missing.adapter.ownerCalls && missing.ownerSyncGate.pending() &&
+           !missing.nodeStore.find(missing.ownNode));
     missing.addOrUpdateNode(88, 0, 1, HorizonView::unknown, false, false);
     missing.resetNodeDb(); // собственной записи нет: новая заглушка не создаётся
     assert(missing.nodeStore.size() == 0 && missing.adapter.resetCalls == 1);
     HorizonUI ui; missing.ui = &ui; missing.connected = false;
-    missing.applyOwnerFromDossier();
-    assert(ui.toasts == 1 && missing.adapter.ownerCalls == 1);
+    missing.syncDossierOwner();
+    assert(!ui.toasts && !missing.adapter.ownerCalls && missing.ownerSyncGate.pending());
+    missing.connected=true;
+    missing.addOrUpdateNode(missing.ownNode,0,1,self);
+    missing.flushDossierOwner(5100);
+    assert(missing.adapter.ownerCalls==1 && missing.adapter.owner.hw_model==self.hw_model);
+    HorizonView late;
+    late.connected=false;
+    late.syncDossierOwner();
+    assert(late.ownerSyncGate.pending());
+    cfg.meshOwnerManaged=false;
+    late.cancelDossierOwner();
+    late.connected=true;
+    late.addOrUpdateNode(late.ownNode,0,1,self);
+    late.flushDossierOwner(5500);
+    assert(!late.adapter.ownerCalls && !late.ownerSyncGate.pending());
+    cfg.meshOwnerManaged=true;
+    late.syncDossierOwner();
+    assert(late.adapter.ownerCalls==1);
+    cfg.meshOwnerManaged=false;
 
     v.addOrUpdateNode(22, 1, 10, user("peer"));
     v.addOrUpdateNode(23, 1, 11, HorizonView::unknown, false, true);
@@ -1028,9 +1068,10 @@ static void testOwnerAndReset()
     assert(!v.nodeStore.find(22) && v.adapter.resetCalls == 2);
     assert(resetCfg.saves==2);
     assert(resetUi.lastToast == "Сброс запрошен. Выполнение не подтверждено.");
-    v.connected = false; v.ui = &ui; v.nodesDirty = false;
+    HorizonUI disconnectedUi;
+    v.connected = false; v.ui = &disconnectedUi; v.nodesDirty = false;
     v.resetNodeDb();
-    assert(ui.toasts == 2 && ui.lastToast == "no link" && v.adapter.resetCalls == 2 && !v.nodesDirty &&
+    assert(disconnectedUi.toasts == 1 && disconnectedUi.lastToast == "no link" && v.adapter.resetCalls == 2 && !v.nodesDirty &&
            v.nodeStore.size() == 1);
 }
 

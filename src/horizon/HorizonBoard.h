@@ -73,7 +73,6 @@ const char *profileName(void); // «CrowPanel Advance 7.0"» для «О при�
 const Metrics &uiFor(int16_t w, int16_t h);
 // Метрики текущего дисплея (кэшируются после первого вызова).
 const Metrics &ui(void);
-void resetCache(void);
 
 // Поднять общую I2C-шину платы (SDA15/SCL16) до STC/RTC/тача/топливомера.
 // Возвращает false, если шина не поднялась.

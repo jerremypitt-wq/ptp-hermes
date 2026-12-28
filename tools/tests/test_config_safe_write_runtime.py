@@ -345,7 +345,7 @@ int main() {
 
         view_h = (ROOT / 'src/horizon/HorizonView.h').read_text(encoding='utf-8')
         view_cpp = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding='utf-8')
-        self.assertIn('bool applyOwnerFromDossier(void);', view_h)
+        self.assertIn('void syncDossierOwner(void);', view_h)
         self.assertIn('void flushDossierBeacon(uint32_t nowMs);', view_h)
         self.assertIn('if (dossierBeaconGate.pending())', view_cpp)
         self.assertIn('dossierBeaconGate.noteAttempt(nowMs, accepted);', view_cpp)

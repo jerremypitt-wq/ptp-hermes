@@ -31,9 +31,6 @@ class HorizonRtc
     uint32_t getEpoch(void) const;
     bool setEpoch(uint32_t epoch);
 
-    // Тик: писать время в чип не чаще periodMs (по умолчанию 15 с).
-    void tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs = 15000);
-
   private:
     HorizonRtc() = default;
     bool readRegs(uint8_t reg, uint8_t *buf, uint8_t len) const;
@@ -41,8 +38,6 @@ class HorizonRtc
 
     bool found = false;
     bool vl = false;
-    uint32_t lastWriteMs = 0;
-    uint32_t lastWritten = 0;
 
     HorizonRtc(const HorizonRtc &) = delete;
     HorizonRtc &operator=(const HorizonRtc &) = delete;

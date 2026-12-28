@@ -396,6 +396,7 @@ void HorizonUI::refreshDetector(void)
         uint32_t lh;
     };
     std::vector<Row> rows;
+    const auto activity = view->nodeActivity();
     view->forEachNode([&](const HzNodeInfo &node) {
         if (node.id == view->getMyNodeNum())
             return;
@@ -420,7 +421,7 @@ void HorizonUI::refreshDetector(void)
     for (auto &r : rows) {
         HzNodeInfo rec;
         const bool haveRec = view->findNode(r.id, rec);
-        bool online = view->isNodeOnline(r.id);
+        const bool online = activity.online(r.lh);
 
         lv_obj_t *row = lv_obj_create(detList);
         HorizonTheme::stylePanel(row);
@@ -463,7 +464,7 @@ void HorizonUI::refreshDetector(void)
         char sub[96];
         if (haveRec && rec.lastHeard != 0) {
             char lh[24];
-            fmtLastHeard(view, rec.lastHeard, lh, sizeof(lh));
+            fmtLastHeard(activity.now, r.lh, lh, sizeof(lh));
             gsnprintf(sub, sizeof(sub), "RSSI %d · SNR %.1f · %s", (int)rec.rssi, (double)rec.snr, lh);
         } else {
             gsnprintf(sub, sizeof(sub), "не слышно");
@@ -491,20 +492,13 @@ void HorizonUI::buildToolPick(void)
         uint32_t lh;
     };
     std::vector<Row> rows;
+    const auto activity = view->nodeActivity();
     view->forEachNode([&](const HzNodeInfo &node) {
         if (node.id == view->getMyNodeNum())
             return;
         rows.push_back({node.id, node.lastHeard});
     });
-    for (size_t i = 0; i < rows.size(); i++) {
-        for (size_t j = i + 1; j < rows.size(); j++) {
-            if (rows[j].lh > rows[i].lh) {
-                Row t = rows[i];
-                rows[i] = rows[j];
-                rows[j] = t;
-            }
-        }
-    }
+    std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.lh > b.lh; });
 
     if (rows.empty()) {
         lv_obj_t *e = lv_label_create(body);
@@ -516,7 +510,7 @@ void HorizonUI::buildToolPick(void)
     }
 
     for (auto &r : rows) {
-        bool online = view->isNodeOnline(r.id);
+        const bool online = activity.online(r.lh);
         lv_obj_t *b = lv_btn_create(body);
         HorizonTheme::styleButton(b, false);
         lv_obj_set_width(b, lv_pct(100));
@@ -553,9 +547,7 @@ void HorizonUI::buildToolPick(void)
         lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
 
         char lh[24];
-        HzNodeInfo rec;
-        const bool haveRec = view->findNode(r.id, rec);
-        fmtLastHeard(view, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
+        fmtLastHeard(activity.now, r.lh, lh, sizeof(lh));
         char sub[64];
         gsnprintf(sub, sizeof(sub), "!%04x · %s", (unsigned)(r.id & 0xFFFF), lh);
         lv_obj_t *sl = lv_label_create(col);

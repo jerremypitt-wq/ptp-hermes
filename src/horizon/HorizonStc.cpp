@@ -19,7 +19,6 @@ constexpr uint8_t k13Min = 244;     // минимальная яркость
 constexpr uint8_t k13Off = 245;     // подсветка выключена
 constexpr uint8_t k13BuzzOn = 246;
 constexpr uint8_t k13BuzzOff = 247;
-constexpr uint8_t k13AmpOn = 248;
 constexpr uint8_t k13AmpOff = 249;
 constexpr uint8_t k13Touch = 250;
 // V1.1: уровень 0x10 - максимум, 0x05 - выключено.
@@ -27,7 +26,6 @@ constexpr uint8_t k11Max = 0x10;
 constexpr uint8_t k11Off = 0x05;
 constexpr uint8_t k11BuzzOn = 0x15;
 constexpr uint8_t k11BuzzOff = 0x16;
-constexpr uint8_t k11AmpOn = 0x17;
 constexpr uint8_t k11AmpOff = 0x18;
 // Линия сброса тача на 5"/7" (Elecrow: pinMode(1, OUTPUT) в ресет-цикле).
 constexpr uint8_t kTouchResetPin = 1;
@@ -59,6 +57,10 @@ bool HorizonStc::sendBrightness(uint8_t cmd)
     // Only cache confirmed writes; sleep, family changes and begin invalidate it.
     if (horizonQuietBacklight() && lastBriCommand == cmd) return true;
     const bool ok = send(cmd);
+    // Only a real write confirms recovery. Do not retry for cached slider
+    // events or duplicate scheduled attempts on the same tick.
+    if (ok && ((ampOff.pending && !ampOff.left) || (buzzOff.pending && !buzzOff.left)))
+        retryAudioOff(true);
     // A timeout may mean a lost ACK. A subsequent ON must not be suppressed.
     lastBriCommand = ok ? cmd : 255;
     return ok;
@@ -72,49 +74,24 @@ void HorizonStc::setAutoFamily(uint8_t mode)
 
 bool HorizonStc::begin(void)
 {
-    // Шину уже поднял общий lgfx-backend, тач/RTC живут там же.
+    // An ACK identifies the address, never the command set. Only an
+    // explicit legacy setting may redirect audio to GPIO8.
+    fam = autoFam == 3 ? FAMILY_GPIO : (autoFam == 1 ? FAMILY_11 : FAMILY_13);
     lastBriCommand = 255;
     enabled = true;
-    rampLevel = offRetries = 0;
-    timedBeep = offUnconfirmed = false;
-    found = i2cAck(kAddr);
-    if (!found) {
-        // No ACK cannot identify the board revision. Never switch a V1.3
-        // panel to GPIO8 audio just because its shared bus failed. Legacy
-        // V1.0 GPIO mode requires an explicit stcFamily=3 configuration.
-        fam = (autoFam == 3) ? FAMILY_GPIO : (autoFam == 1 ? FAMILY_11 : FAMILY_13);
-        ILOG_WARN("Horizon: STC no ACK at 0x%02X; bus failure or board without STC (revision unknown)", kAddr);
+    rampLevel = 0;
+    found = false;
+    if (fam == FAMILY_GPIO) {
+        ampOff = buzzOff = brightnessRetry = {};
         return false;
     }
-    // Ручное переопределение из настроек (stcFamily) — раньше автоугадывания:
-    // промах семейства = «команда 0» на чужой шкале, т.е. чёрный экран.
-    if (autoFam != AUTO) {
-        fam = (autoFam == 1) ? FAMILY_11 : (autoFam == 2) ? FAMILY_13 : FAMILY_GPIO;
-        if (fam == FAMILY_GPIO) {
-            ILOG_INFO("Horizon: STC отключён в настройках (V1.0, зуммер на GPIO8)");
-            return false;
-        }
-        ILOG_INFO("Horizon: семейство STC задано вручную (stcFamily=%u)", (unsigned)autoFam);
-        if (fam == FAMILY_13)
-            sendBrightness(k13Max);
-        else
-            sendBrightness(k11Max);
-        lastBri = 255;
-        return true;
-    }
-    // ACK подтверждает адрес, но не версию протокола. AUTO использует
-    // V1.2+/V1.3; V1.1 выбирается явной настройкой, без слепого перебора.
-    ILOG_INFO("Horizon: STC8H1K28 найден (0x%02X), семейство команд V1.%s", kAddr,
-              fam == FAMILY_13 ? "2+/3+" : "1");
-    // Максимум яркости - первым делом: иначе панель остаётся тёмной.
-    if (fam == FAMILY_13) {
-        sendBrightness(k13Max);
-        send(k13Touch); // разрешить тач (на некоторых ревизиях глушится)
-    } else {
-        sendBrightness(k11Max);
-    }
-    lastBri = 255;
-    return true;
+    found = i2cAck(kAddr);
+    if (!found)
+        ILOG_WARN("Horizon: STC no ACK at 0x%02X", kAddr);
+    // Initial default is 255. A second boot probe must preserve the value
+    // already selected by the display driver.
+    setBrightness(lastBri);
+    return found;
 }
 
 bool HorizonStc::touchResetCycle(uint8_t tries)
@@ -123,8 +100,11 @@ bool HorizonStc::touchResetCycle(uint8_t tries)
     // Только планшет: у 3.5" тач сбрасывается своим пином RST=48 и в STC
     // команды 250 нет.
     for (uint8_t i = 0; i < tries; i++) {
-        if (i2cAck(kAddr)) {
-            send(k13Touch); // 250: «тач активен» (на V1.1-прошивках STC байт игнорируется)
+        // This is the only touch-enable path. Do not send STC commands
+        // in GPIO mode or treat an earlier failed probe as permanent.
+        if (fam == FAMILY_13) {
+            if (!found) found = i2cAck(kAddr);
+            if (found) send(k13Touch);
         }
         // Импульс на линии сброса тача. GPIO1 у 5"/7" больше ничем не занят
         // (RGB-панель сидит на 3,7,9..21,38..48), поэтому пин берём напрямую.
@@ -146,27 +126,6 @@ bool HorizonStc::touchResetCycle(uint8_t tries)
     (void)tries;
     return true; // 3.5": тач сбрасывается пином RST, цикл не нужен
 #endif
-}
-
-void HorizonStc::setFamily(Family f)
-{
-    lastBriCommand = 255;
-    rampLevel = 0;
-    fam = f;
-    if (fam == FAMILY_GPIO) {
-        offRetries = 0;
-        timedBeep = offUnconfirmed = false;
-    }
-    if (found && fam != FAMILY_GPIO && enabled) {
-        // Пере-инициализация после смены семейства: поднять подсветку.
-        if (fam == FAMILY_13) {
-            sendBrightness(k13Max);
-            send(k13Touch);
-        } else {
-            sendBrightness(k11Max);
-        }
-        applyBrightness(lastBri);
-    }
 }
 
 bool HorizonStc::applyBrightness(uint8_t value255)
@@ -203,7 +162,10 @@ void HorizonStc::setBrightness(uint8_t percent255)
 {
     rampLevel = 0;
     lastBri = percent255;
-    if (enabled) applyBrightness(percent255);
+    if (!enabled) return;
+    if (!found && fam != FAMILY_GPIO && brightnessRetry.pending && !brightnessRetry.left)
+        found = i2cAck(kAddr);
+    brightnessRetry.start(applyBrightness(percent255));
 }
 
 bool HorizonStc::backlight(bool on)
@@ -211,15 +173,13 @@ bool HorizonStc::backlight(bool on)
     // Keep user brightness independent of temporary power state.
     rampLevel = 0;
     enabled = false;
+    brightnessRetry = {}; // panel sleep/wake has its own retry budget
     // A missing ACK at boot may have been transient. Do not rerun begin(),
     // which would light the panel at maximum brightness during sleep.
     if (!found && fam != FAMILY_GPIO) found = i2cAck(kAddr);
     // A reset may leave the STC sounding while its bus is unavailable.
     // After bounded retries, piggyback one more OFF on explicit panel I/O.
-    if (found && offUnconfirmed && send(fam == FAMILY_13 ? k13BuzzOff : k11BuzzOff)) {
-        offRetries = 0;
-        offUnconfirmed = false;
-    }
+    if (found) retryAudioOff();
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
     // Only the hardware PWM variant. Don't block input or radio during wake.
     if (on && found && fam == FAMILY_13 && lastBri > 32) {
@@ -236,47 +196,64 @@ bool HorizonStc::backlight(bool on)
     return true;
 }
 
-void HorizonStc::buzzer(bool on)
+void HorizonStc::Retry::start(bool ok)
 {
-    if (on && !found) return; // a missed tone cannot supersede a pending OFF
-    // A stale OFF retry must not truncate a new tone.
-    timedBeep = false;
-    offRetries = 0;
-    offUnconfirmed = false;
-    if (fam == FAMILY_GPIO) return;
-    const bool ok = send(fam == FAMILY_13 ? (on ? k13BuzzOn : k13BuzzOff)
-                                          : (on ? k11BuzzOn : k11BuzzOff));
-    if (!on && !ok) {
-        offUnconfirmed = true;
-        offRetries = 3;
-        beepUntil = millis() + 50u;
+    recoveryTried = false;
+    pending = !ok;
+    left = ok ? 0 : 3;
+    if (!ok) next = millis() + 50u;
+}
+
+void HorizonStc::Retry::finish(bool ok, uint32_t now)
+{
+    if (ok) {
+        *this = {};
+    } else if (left) {
+        --left;
+        next = now + (left == 2 ? 200u : 800u);
     }
 }
 
-void HorizonStc::beep(uint16_t ms)
+void HorizonStc::disableAmplifier()
 {
-    if (!found || fam == FAMILY_GPIO) return;
-    buzzer(true);
-    timedBeep = true;
-    beepUntil = millis() + ms;
+    if (fam == FAMILY_GPIO) return;
+    ampOff.start(send(fam == FAMILY_13 ? k13AmpOff : k11AmpOff));
+    if (ampOff.pending) lastBriCommand = 255;
+}
+
+void HorizonStc::buzzer(bool on)
+{
+    if (fam == FAMILY_GPIO) return;
+    if (!on) {
+        buzzOff.start(send(fam == FAMILY_13 ? k13BuzzOff : k11BuzzOff));
+        if (buzzOff.pending) lastBriCommand = 255;
+    } else if (send(fam == FAMILY_13 ? k13BuzzOn : k11BuzzOn)) {
+        buzzOff = {};
+    }
+}
+
+void HorizonStc::retryAudioOff(bool recovered)
+{
+    // One extra chance on explicit panel I/O after exhausting the timed
+    // retries. Do not restart the background budget on a persistent fault.
+    const auto attempt = [this, recovered](Retry &off, uint8_t cmd) {
+        if (!off.pending || (recovered && (off.left || off.recoveryTried))) return;
+        off.recoveryTried = true;
+        if (send(cmd)) off = {};
+    };
+    attempt(ampOff, fam == FAMILY_13 ? k13AmpOff : k11AmpOff);
+    attempt(buzzOff, fam == FAMILY_13 ? k13BuzzOff : k11BuzzOff);
 }
 
 void HorizonStc::tick(uint32_t nowMs)
 {
-    if ((timedBeep || offRetries) && int32_t(nowMs - beepUntil) >= 0) {
-        if (timedBeep) {
-            buzzer(false);
-        } else {
-            if (!found) found = i2cAck(kAddr);
-            if (send(fam == FAMILY_13 ? k13BuzzOff : k11BuzzOff)) {
-                offUnconfirmed = false;
-                offRetries = 0;
-            } else {
-                --offRetries;
-                beepUntil = nowMs + (offRetries == 2 ? 200u : 800u);
-            }
-        }
-    }
+    const bool ampDue = ampOff.due(nowMs);
+    const bool buzzDue = buzzOff.due(nowMs);
+    const bool brightnessDue = brightnessRetry.due(nowMs);
+    if (!found && (ampDue || buzzDue || brightnessDue)) found = i2cAck(kAddr);
+    if (ampDue) ampOff.finish(send(fam == FAMILY_13 ? k13AmpOff : k11AmpOff), nowMs);
+    if (brightnessDue) brightnessRetry.finish(applyBrightness(lastBri), nowMs);
+    if (buzzDue) buzzOff.finish(send(fam == FAMILY_13 ? k13BuzzOff : k11BuzzOff), nowMs);
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
     if (rampLevel && int32_t(nowMs - rampAt) >= 0) {
         // At most one step per tick. OFF and manual brightness cancel the ramp.
@@ -291,16 +268,6 @@ void HorizonStc::tick(uint32_t nowMs)
         }
     }
 #endif
-}
-
-void HorizonStc::amp(bool on)
-{
-    if (!found || fam == FAMILY_GPIO)
-        return;
-    if (fam == FAMILY_13)
-        send(on ? k13AmpOn : k13AmpOff);
-    else
-        send(on ? k11AmpOn : k11AmpOff);
 }
 
 #endif // HORIZON_UI

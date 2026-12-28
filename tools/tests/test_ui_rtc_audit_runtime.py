@@ -80,7 +80,7 @@ int main(){
         shared_bus_init = view[bus_start:bus_end]
         self.assertIn('HorizonRtc::instance().begin();', shared_bus_init)
         self.assertIn('HorizonFuel::instance().begin();', shared_bus_init)
-        self.assertRegex(view, r'#if HORIZON_PANEL_RGB\s+HorizonStc::instance\(\).amp\(false\);\s+#endif')
+        self.assertRegex(view, r'#if HORIZON_PANEL_RGB\s+HorizonStc::instance\(\)\.disableAmplifier\(\);\s+#endif')
 
     def test_actual_calendar_bcd_and_full_node_ids(self):
         rtc = (ROOT / 'src/horizon/HorizonRtc.cpp').read_text()

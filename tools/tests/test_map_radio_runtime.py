@@ -131,7 +131,7 @@ public:
     int dossierBeacons = 0;
     uint32_t lastDossierFrom = 0;
     bool lastDossierCanReply = false;
-    void handleDossierBeacon(uint32_t from, const char *, bool canReply) {
+    void handleDossierBeacon(uint32_t from, uint8_t, const char *, bool canReply) {
         ++dossierBeacons; lastDossierFrom = from; lastDossierCanReply = canReply;
     }
     void newMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t &, bool restore = false);

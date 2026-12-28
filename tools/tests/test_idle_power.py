@@ -237,6 +237,7 @@ uint32_t clockMs=UINT32_MAX-999u;
 uint32_t millis(){return clockMs;}
 struct HorizonConfig {
     static HorizonConfig &instance(){static HorizonConfig c;return c;}
+    bool meshOwnerManaged=true;
     std::string meshLongName(int) const {return "Example";}
     std::string meshShortName() const {return "Ex";}
 };
@@ -274,6 +275,12 @@ int main(){
     v.syncDossierOwner();
     for(int n=0;n<10;++n) v.flushDossierOwner(clockMs+=5000);
     assert(!v.ownerSyncGate.pending() && v.transport.commands==5);
+    v.syncDossierOwner();
+    const auto commands=v.transport.commands;
+    HorizonConfig::instance().meshOwnerManaged=false; // reset while waiting for confirmation
+    v.ownNode=0; v.radioTx=nullptr;
+    v.flushDossierOwner(++clockMs);
+    assert(v.transport.commands==commands && !v.ownerSyncGate.pending());
 }
 """)
 
@@ -355,31 +362,47 @@ int main(){
 #include <cstdint>
 #include <cassert>
 #define ILOG_ERROR(...) ((void)0)
+#define ILOG_INFO(...) ((void)0)
+#include "horizon/HorizonTimeSync.h"
+using time_t=int64_t;
+time_t osEpoch=0;
+time_t time(time_t *out){*out=osEpoch;return osEpoch;}
 uint32_t tick=UINT32_MAX-40000, epoch=1800000000;
 uint32_t millis(){return tick;}
 struct HorizonConfig {
-    unsigned writes=0; bool ok=true;
+    unsigned writes=0,loads=0; bool ok=true;
+    uint32_t savedEpoch=1750000000, savedMs=10;
+    void loadTime(){++loads;}
     static HorizonConfig &instance(){static HorizonConfig c;return c;}
     bool saveTime(uint32_t t, uint32_t m){assert(t==epoch && m==tick); ++writes;return ok;}
 };
 struct HorizonRtc {
     bool online=true; int drift=0; unsigned sets=0;
     static HorizonRtc &instance(){static HorizonRtc r;return r;}
-    bool present(){return online;}
-    uint32_t getEpoch(){return online ? epoch+drift : 0;}
+    bool present() const {return online;}
+    bool voltageLow() const {return false;}
+    uint32_t getEpoch() const {return online ? epoch+drift : 0;}
     void setEpoch(uint32_t t){assert(t==epoch); ++sets;}
 };
 struct HorizonView {
     bool timeStale=false,clockBackupValid=false;
     uint32_t lastClockBackupMs=0;
-    uint32_t getActTime(){return epoch;}
+    uint32_t actTime=0,actTimeMs=0,clockPositionNode=0,restamped=0,ownNode=42;
+    void onRadioHeard(uint32_t from){restamped=from;}
+    uint32_t getActTime() const;
+    void setActTime(uint32_t);
+    void updateTime(uint32_t);
+    void setManualTime(uint32_t);
     void persistTime(bool periodic=false);
+    void restoreTime();
 };
-""" + method('persistTime') + r"""
+""" + method('restoreTime') + method('getActTime','uint32_t') + method('setActTime') + method('updateTime') + method('setManualTime') + method('persistTime') + r"""
 int main(){
     HorizonView view;
     auto &rtc=HorizonRtc::instance();
     auto &fs=HorizonConfig::instance();
+    view.restoreTime();
+    assert(view.getActTime()==epoch && !view.timeStale && !fs.loads);
     auto step=[&](){tick+=15000;epoch+=15;view.persistTime(true);};
     for(int i=0;i<240;++i){rtc.drift=i%3-1;step();}
     assert(fs.writes==12 && rtc.sets==0);
@@ -391,7 +414,49 @@ int main(){
     assert(fs.writes==17 && rtc.sets==2);
     view.timeStale=false;fs.ok=false;view.persistTime();
     fs.ok=true;step();assert(fs.writes==19 && rtc.sets==3);
-    epoch=0;view.persistTime();assert(fs.writes==19);
+    view.setActTime(0);
+    view.persistTime();assert(fs.writes==19);
+    // Previous boot millis() and current boot millis() have unrelated origins.
+    tick=5010;rtc.online=false;
+    view.restoreTime();
+    assert(view.getActTime()==fs.savedEpoch && view.timeStale && fs.loads==1);
+    osEpoch=fs.savedEpoch-30;
+    view.updateTime(fs.savedEpoch-10);
+    assert(view.timeStale && view.getActTime()==fs.savedEpoch && fs.writes==19);
+    HorizonView cold;
+    osEpoch=946684800; // default 2000, not a radio time fix
+    cold.updateTime(UINT32_MAX);
+    cold.updateTime(946684800);
+    assert(!cold.getActTime() && fs.writes==19);
+    epoch=fs.savedEpoch+100;
+    osEpoch=0;
+    view.clockPositionNode=77;
+    view.updateTime(epoch);
+    assert(view.restamped==77);
+    assert(!view.timeStale && fs.writes==20);
+    // Ordinary position traffic must not rewind a manually set game clock
+    // or keep resetting its subsecond anchor.
+    rtc.online=true;
+    epoch-=10000;
+    view.setManualTime(epoch);
+    osEpoch=epoch-500;
+    tick+=555;
+    view.updateTime(epoch+300);
+    tick+=445; ++epoch;
+    assert(view.getActTime()==epoch);
+    osEpoch=epoch+300;
+    view.updateTime(epoch+400);
+    assert(view.getActTime()==epoch && fs.writes==21);
+    // More than two full 32-bit periods with nonintegral tick intervals.
+    const auto base=epoch;
+    const auto sets=rtc.sets;
+    for(uint64_t ms=15007;ms<9000000000ULL;ms+=15007){
+        tick+=15007;
+        epoch=base+ms/1000;
+        assert(view.getActTime()==epoch);
+        view.persistTime(true);
+    }
+    assert(rtc.sets==sets && view.getActTime()==epoch);
 }
 """)
 

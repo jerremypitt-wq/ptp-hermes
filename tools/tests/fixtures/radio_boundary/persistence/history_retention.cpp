@@ -1,3 +1,4 @@
+#include "horizon/HzNodeActivity.h"
 // Настоящий HorizonStore и Meshtastic-адаптер на host; две настоящие
 // реализации NodeStore проверяются в pinned matrix. FS, LogMessage и
 // ViewController — doubles. Это НЕ проверка флеша, радио или шифрования.
@@ -74,8 +75,9 @@ class HorizonView : public MeshtasticView, public IHzRadioRx {
     bool msgsDirty = false, nodesDirty = false, nodeAdmissionBlocked_ = false;
     bool findNode(uint32_t id, HzNodeInfo &out) const { return nodeSource && nodeSource->findNode(id, out); }
     uint32_t getActTime() const { return now; }
+    HzNodeActivity nodeActivity() const {return {now, 900};}
     void pushOwnerFromDossier() {}
-    void handleDossierBeacon(uint32_t, const char *, bool) { assert(false); }
+    void handleDossierBeacon(uint32_t, uint8_t, const char *, bool) { assert(false); }
     void handlePoiDelete(uint32_t, uint32_t, uint8_t, const char *, bool) { assert(false); }
     void handlePoiBeacon(uint32_t, uint32_t, uint8_t, const char *, bool) { assert(false); }
     void newMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t &, bool restore = false);

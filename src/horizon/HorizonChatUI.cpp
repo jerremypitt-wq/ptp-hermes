@@ -601,37 +601,36 @@ void HorizonUI::rebuildContactsList(void)
     lv_obj_clean(contactsList);
     addNodeStorageNotices(contactsList);
 
-    struct Row {
-        uint32_t id;
-        uint32_t lh;
-        bool fav;
-    };
-    // В контактах - только живые: настоящее имя (не синтетика «Meshtastic ****»)
-    // и активность за последние 10 минут. Избранное - всегда, даже молчуны.
-    // Сырые/старые узлы смотрят в детекторе, история - в открытых чатах.
-    static const uint32_t kContactFreshSec = 10 * 60;
-    std::vector<Row> rows;
+    using Row = ContactRow;
+    // A real callsign can precede the hardware model in NodeInfo.
+    // The dossier itself does not prove presence or payment eligibility.
+    auto &rows = contactRows;
+    rows.clear();
     HorizonConfig &cfg = HorizonConfig::instance();
     unsigned favoriteCount = 0;
     if (contactsFilter == 2)
         view->refreshGroupContacts();
+    const auto activity = view->nodeActivity();
+    contactsRefresh.reset(activity.now);
     view->forEachNode([&](const HzNodeInfo &node) {
         if (node.id == view->getMyNodeNum())
             return;
         bool fav = cfg.isFavorite(node.id);
         if (fav) ++favoriteCount;
-        if (!fav) {
-            if (!node.hasContactName)
-                return; // заглушка без настоящего имени
-            if (!view->isNodeHeardWithin(node.id, kContactFreshSec))
-                return; // молчит дольше 10 минут
-        }
-        if (contactsFilter == 1 && !view->isNodeHeardWithin(node.id, kContactFreshSec))
-            return;
         if (contactsFilter == 2 && !view->isGroupContact(node.id))
             return;
         if (contactsFilter == 3 && !fav)
             return;
+        const bool online = activity.online(node.lastHeard);
+        if ((!fav || contactsFilter == 1) && !online) {
+            if (node.lastHeard > activity.now) contactsRefresh.watch(node.lastHeard, activity.onlineWindow);
+            return;
+        }
+        if (!fav && !node.hasContactName) {
+            const auto *identity = view->getStore().findDossier(node.id);
+            if (!identity || !identity->callsign[0]) return;
+        }
+        contactsRefresh.watch(node.lastHeard, activity.onlineWindow);
         rows.push_back({node.id, node.lastHeard, fav});
     });
     // избранное сверху, дальше свежие сверху
@@ -641,6 +640,7 @@ void HorizonUI::rebuildContactsList(void)
         return a.lh > b.lh;
     });
 
+    rowTextRefresh.reset(activity.now);
     if (contactsFavLabel && lv_obj_is_valid(contactsFavLabel))
         lv_label_set_text_fmt(contactsFavLabel, "Избранные (%u)", favoriteCount);
 
@@ -659,7 +659,7 @@ void HorizonUI::rebuildContactsList(void)
     for (auto &r : rows) {
         HzNodeInfo rec;
         const bool haveRec = view->findNode(r.id, rec);
-        bool online = view->isNodeOnline(r.id);
+        const bool online = activity.online(r.lh);
 
         lv_obj_t *b = lv_btn_create(contactsList);
         // Подсветка выбранного: в двухпанельном режиме список - это ещё и
@@ -701,12 +701,13 @@ void HorizonUI::rebuildContactsList(void)
 
         char sub[72];
         char lh[24];
-        fmtLastHeard(view, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
-        if (haveRec && rec.hasSignal)
-            gsnprintf(sub, sizeof(sub), "%s · SNR %.1f", lh, rec.snr);
-        else
-            gsnprintf(sub, sizeof(sub), "%s", lh);
+        fmtLastHeard(activity.now, r.lh, lh, sizeof(lh));
+        r.signal = haveRec && rec.hasSignal;
+        if (r.signal) r.snr = rec.snr;
+        rowTextRefresh.watchText(r.lh);
+        gsnprintf(sub, sizeof(sub), r.signal ? "%s · SNR %.1f" : "%s", lh, r.snr);
         lv_obj_t *sb = lv_label_create(col);
+        r.timeLabel = sb;
         lv_label_set_text(sb, sub);
         lv_obj_set_style_text_font(sb, HorizonTheme::fontSmall(), LV_PART_MAIN);
         lv_obj_set_style_text_color(sb, gmColor(p.textDim), LV_PART_MAIN);
@@ -805,10 +806,11 @@ void HorizonUI::buildContactCard(void)
     clearScreen(Screen::CONTACT_CARD);
     HzNodeInfo rec;
     const bool haveRec = view->findNode(cardNode, rec);
-    const bool online = view->isNodeOnline(cardNode);
+    const auto activity = view->nodeActivity();
+    const bool online = haveRec && activity.online(rec.lastHeard);
     char sub[48];
     char lh[24];
-    fmtLastHeard(view, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
+    fmtLastHeard(activity.now, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
     gsnprintf(sub, sizeof(sub), "0x%08X · %s", (unsigned)cardNode, online ? "в сети" : lh);
     addStatusBar(scr);
     addNavHeader(scr, view->displayName(cardNode), sub);
@@ -827,12 +829,13 @@ void HorizonUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
     HzNodeInfo rec;
     const bool haveRec = view->findNode(id, rec);
     const HorizonDossierInfo *d = view->getStore().findDossier(id);
-    bool online = view->isNodeOnline(id);
-
-    char sub[48];
-    char lh[24];
-    fmtLastHeard(view, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
-    gsnprintf(sub, sizeof(sub), "0x%08X · %s", (unsigned)id, online ? "в сети" : lh);
+    const auto activity = view->nodeActivity();
+    const uint32_t heard = haveRec ? rec.lastHeard : 0;
+    cardRefresh.reset(activity.now);
+    cardRefresh.watchText(heard);
+    if (!cardInline) cardRefresh.watch(heard, activity.onlineWindow);
+    char lh[32];
+    fmtLastHeard(activity.now, heard, lh, sizeof(lh));
 
     // Два режима одной карточки:
     //  - панель планшета (cardInline): отступ сверху 0 (статусбар и шапку
@@ -977,6 +980,8 @@ void HorizonUI::buildContactCardInto(lv_obj_t *parent, uint32_t node)
         lv_label_set_text(k, f.k);
         lv_obj_set_style_text_color(k, gmColor(p.textDim), LV_PART_MAIN);
         lv_obj_t *v = lv_label_create(row);
+        if (&f == &fields[4]) cardHeard = v;
+        if (&f == &fields[5]) cardSnr = v;
         lv_label_set_text(v, f.v);
         lv_obj_set_width(v, lv_pct(62));
         lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);

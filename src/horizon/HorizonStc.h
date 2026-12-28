@@ -51,24 +51,23 @@ class HorizonStc
     // и дёргает GPIO1 (pinMode(1,OUTPUT) -> LOW -> 120 мс -> INPUT -> 100 мс).
     // Без этого GT911 после холодного старта не отвечает - экран светится,
     // а тач «мёртвый». Порядок нельзя менять: сначала 250 (разрешение работы
-    // тача в STC), потом импульс на линии и сканирование без перезапуска общей шины.
+    // тача в FAMILY_13), потом импульс и сканирование без перезапуска шины.
+    // В FAMILY_11 и GPIO отправку 250 пропускаем.
     // Возвращает true, если 0x5D найдётся на шине.
     bool touchResetCycle(uint8_t tries = 5);
 
-    // Инициализация: проверяет ACK на 0x30 и поднимает подсветку. ACK не
+    // Инициализация проверяет ACK на 0x30 и применяет целевую яркость. ACK не
     // определяет семейство: AUTO использует V1.2+/V1.3, override — настройку.
     // Если 0x30 молчит, не считаем это определением ревизии. GPIO8
     // разрешён только явным legacy stcFamily=3 (см. HorizonSound).
-    // Возвращает false, если сопроцессор не отвечает вообще (тогда включаем
-    // режим «без STC»: подсветка остаётся той, что поднял загрузчик, а
-    // яркость в настройках работает как программное затемнение).
+    // При отсутствии ACK остаёмся на выбранном протоколе. Режим
+    // без STC допустим только при явном выборе stcFamily=3.
     bool begin(void);
     // Предпочтение из настроек (HorizonConfig::stcFamily): 0 - авто,
     // 1 - FAMILY_11, 2 - FAMILY_13, 3 - FAMILY_GPIO. Вызывать ДО begin().
     void setAutoFamily(uint8_t mode);
     bool present(void) const { return found; }
     Family family(void) const { return fam; }
-    void setFamily(Family f);
 
     // Яркость 0..255 -> шкала STC. 0 = выключить подсветку.
     void setBrightness(uint8_t percent255);
@@ -80,14 +79,21 @@ class HorizonStc
     // Пассивный пьезо-зуммер за STC: включаем/выключаем, длительность
     // выдерживает вызывающий (tone() тут недоступен - пина нет).
     void buzzer(bool on);
-    void beep(uint16_t ms);
     void tick(uint32_t nowMs);
-    bool needsTick() const { return timedBeep || offRetries || rampLevel; }
-
-    // Усилитель NS4168 на плате (J15) - для будущего голосового канала.
-    void amp(bool on);
+    bool needsTick() const { return buzzOff.left || ampOff.left || brightnessRetry.left || rampLevel; }
+    void disableAmplifier();
 
   private:
+    // Independent deadlines. A new tone cancels only its own pending OFF.
+    struct Retry {
+        uint32_t next = 0;
+        uint8_t left = 0;
+        bool pending = false, recoveryTried = false;
+        bool due(uint32_t now) const { return left && int32_t(now - next) >= 0; }
+        void start(bool ok);
+        void finish(bool ok, uint32_t now);
+    };
+    void retryAudioOff(bool recovered = false);
     HorizonStc() = default;
     bool send(uint8_t cmd);
     bool sendBrightness(uint8_t cmd);
@@ -101,10 +107,7 @@ class HorizonStc
     bool enabled = true;
     uint8_t lastBri = 255;
     uint8_t lastBriCommand = 255; // unknown, not a valid brightness command
-    uint32_t beepUntil = 0;
-    bool timedBeep = false;
-    bool offUnconfirmed = false;
-    uint8_t offRetries = 0;
+    Retry buzzOff, ampOff, brightnessRetry;
     uint8_t rampLevel = 0;
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
     uint8_t rampFailures = 0;

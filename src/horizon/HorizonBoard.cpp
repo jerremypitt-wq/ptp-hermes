@@ -156,12 +156,6 @@ const Metrics &ui(void)
     return uiFor(w, h);
 }
 
-void resetCache(void)
-{
-    cachedW = -1;
-    cachedH = -1;
-}
-
 bool beginI2C(void)
 {
     // На всех Advance 3.5/5/7 RTC BM8563 подключён к SDA15/SCL16 (0x51).

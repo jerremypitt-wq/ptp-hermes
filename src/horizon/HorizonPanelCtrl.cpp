@@ -32,29 +32,9 @@ int16_t height(void)
     return horizonPanelHeight();
 }
 
-bool ready(void)
-{
-    return horizonPanelReady();
-}
-
-void setBrightness(uint8_t level)
-{
-    horizonPanelSetBrightness(level);
-}
-
-uint8_t brightness(void)
-{
-    return horizonPanelBrightness();
-}
-
 void backlight(bool on)
 {
     horizonPanelBacklight(on);
-}
-
-bool backlightOn(void)
-{
-    return horizonPanelBacklightOn();
 }
 
 } // namespace HorizonPanelCtrl

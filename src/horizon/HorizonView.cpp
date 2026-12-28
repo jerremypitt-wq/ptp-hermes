@@ -86,11 +86,11 @@ constexpr size_t kLegacyDossierPrefixLen = sizeof("GM:DOSSIER:") - 1;
 constexpr const char *kDossierBeaconPrefix = HzDossierIdentity::kPrefix;
 constexpr size_t kDossierBeaconPrefixLen = HzDossierIdentity::kPrefixSize;
 constexpr uint32_t kBeaconMinIntervalMs = HzPeriodicAnnouncements::minIntervalMs;
+static_assert(HzPeriodicAnnouncements::intervalMs < (HzNodeActivity::lastOnlineSecond + 1) * 1000u,
+              "contact window must cover a full announcement period");
 static_assert(HzPeriodicAnnouncements::intervalMs < HzWallet::kPresenceLifetimeMs, "wallet refresh before expiry");
 // Синхронизация времени от мастера: PRIVATE_APP с GMT1 (см. HorizonTimeSync.h).
 // Штатные клиенты PRIVATE_APP молча игнорируют - эфир не засоряем.
-constexpr uint32_t kTimeSyncMinEpoch = 1704067200; // 2024-01-01 UTC
-constexpr uint32_t kTimeSyncMaxEpoch = 2082758400; // 2036-01-01 UTC
 // Точки карты (см. docs/MAP.md раздел 2): широковещательный текст в канале,
 // который ПТП перехватывают и не показывают.
 // GM:POI:<id>|<total>|<idx>|<type>|<name>|<x>|<y>|<sender>|<chunk>
@@ -234,7 +234,7 @@ void HorizonView::init(IClientBase *client)
     if (boardI2cReady && HORIZON_PANEL_RGB) {
         // The display startup already discovered STC. Do not send another
         // maximum-brightness/touch-enable cycle during view initialization.
-        if (!HorizonStc::instance().present())
+        if (!HorizonStc::instance().present() && HorizonStc::instance().family() != HorizonStc::FAMILY_GPIO)
             HorizonStc::instance().begin();
     } else if (HORIZON_PANEL_RGB) {
         ILOG_ERROR("Horizon: shared I2C unavailable; board peripherals not initialized");
@@ -242,7 +242,7 @@ void HorizonView::init(IClientBase *client)
     // Put the board in its requested quiet state BEFORE optional probes.
     // An absent fuel gauge must not precede the safety-related OFF commands.
 #if HORIZON_PANEL_RGB
-    HorizonStc::instance().amp(false);
+    HorizonStc::instance().disableAmplifier();
 #endif
     HorizonSound::instance().init();
     if (boardI2cReady) {
@@ -253,32 +253,7 @@ void HorizonView::init(IClientBase *client)
     // ронять часы в нули). Mesh-синхронизация позже уточнит через updateTime.
     uptime.load();
     if (uptime.persistenceBlocked) ILOG_WARN("HZTIME unreadable counter, writes blocked");
-    HorizonConfig::instance().loadTime();
-    // RTC точнее файла настроек: у него своя батарейка и счёт идёт всё время,
-    // пока плата выключена. Если часы валидны - берём их и НЕ помечаем время
-    // неточным (сеть всё равно уточнит, но «~» в статусбаре уже не врёт).
-    const auto &rtc = HorizonRtc::instance();
-    const uint32_t rtcEpoch = rtc.present() && !rtc.voltageLow() ? rtc.getEpoch() : 0;
-    if (rtcEpoch > 1000000) {
-        setActTime(rtcEpoch);
-        timeStale = false;
-        ILOG_INFO("Horizon: time from RTC %u", (unsigned)getActTime());
-    } else {
-        HorizonConfig &tcfg = HorizonConfig::instance();
-        if (tcfg.savedEpoch > 1000000) {
-            uint32_t now = millis();
-            // Дельту засчитываем только вперёд и не больше 2 суток: после
-            // перезагрузки millis сбрасывается - тогда время просто «стоит».
-            uint32_t dt = 0;
-            if (now >= tcfg.savedMs && now - tcfg.savedMs < 172800000UL)
-                dt = (now - tcfg.savedMs) / 1000;
-            setActTime(tcfg.savedEpoch + dt);
-            // Время «стоит» с момента выключения: без батарейки RTC узнать простой
-            // нельзя. Помечаем неточным - первое же время из сети (вперёд) уточнит.
-            timeStale = true;
-            ILOG_INFO("Horizon: time restored %u (+%us) STALE", (unsigned)tcfg.savedEpoch, (unsigned)dt);
-        }
-    }
+    restoreTime();
     // Свой номер - ещё до реставра истории: свои исходящие сразу лягут
     // по собеседникам, а не в «чат с собой» (0 на первом запуске - не беда,
     // лог тогда пуст, а setMyNode позже всё равно переразложит).
@@ -480,8 +455,11 @@ HzNodeWriteResult HorizonView::onRadioNode(const HzRxNodeUpdate &update)
         onRadioHeard(update.node);
         return HzNodeWriteResult::Unchanged;
     }
+    // A snapshot without a timestamp must use the same clock as onRadioHeard.
+    const uint32_t ref = nodeActivity().now;
+    const uint32_t now = ref ? ref : static_cast<uint32_t>(curtime);
     const HzNodeWriteResult result = nodeWriter->upsertNode(
-        update, ownNode, static_cast<uint32_t>(curtime), &groupContacts, [](void *context, uint32_t node) {
+        update, ownNode, now, &groupContacts, [](void *context, uint32_t node) {
             static_cast<HorizonGroupContacts *>(context)->remove(node);
         });
     if (result == HzNodeWriteResult::Inserted || result == HzNodeWriteResult::Updated ||
@@ -574,10 +552,9 @@ void HorizonView::updateLastHeard(uint32_t nodeNum)
 
 void HorizonView::onRadioHeard(uint32_t node)
 {
-    // Живой пакет: штамповать в домене часов панели, иначе при выставленных
-    // часах все узлы вечно «офлайн» (смешались бы секунды с эпохи и с загрузки).
-    uint32_t now = getActTime();
-    if (now < 1000000)
+    // Use the same time base for live receptions and radio snapshots.
+    uint32_t now = nodeActivity().now;
+    if (!now)
         now = (uint32_t)curtime;
     if (nodeWriter)
         nodeWriter->updateLastHeard(node, now);
@@ -644,6 +621,9 @@ void HorizonView::refreshGroupContacts(void)
 void HorizonView::packetReceived(const meshtastic_MeshPacket &p)
 {
     consumedPrivate_ = false;
+    // ViewController stamps lastHeard before delivering position.time.
+    clockPositionNode = p.which_payload_variant == meshtastic_MeshPacket_decoded_tag &&
+                        p.decoded.portnum == meshtastic_PortNum_POSITION_APP ? p.from : 0;
 #ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
     // ViewController вызывает текстовый callback синхронно после этого метода.
     // Связываем доверие только с тем же payload-буфером и тем же пакетом.
@@ -683,7 +663,8 @@ void HorizonView::packetReceived(const meshtastic_MeshPacket &p)
     // Синхронизация часов от сети: часы не шли вообще - принять любое валидное
     // время; восстановлены из файла - принять первое время, идущее вперёд.
     // Назад часы по сети не переводим никогда.
-    if (p.rx_time > 1000000 && p.rx_time > getActTime() && (getActTime() < 1000000 || timeStale)) {
+    const uint32_t current = getActTime();
+    if (HzTimeSync::inRange(p.rx_time) && p.rx_time > current && (current <= 1000000 || timeStale)) {
         setActTime(p.rx_time);
         timeStale = false;
         persistTime();
@@ -737,7 +718,7 @@ void HorizonView::onRadioText(HzRxText &message)
     // Stable-key envelope is the only accepted dossier protocol. The retired
     // numeric envelope is explicitly consumed and dropped, never shown as chat.
     if (!strncmp(msg, kDossierBeaconPrefix, kDossierBeaconPrefixLen)) {
-        handleDossierBeacon(from, msg, !restore);
+        handleDossierBeacon(from, ch, msg, !restore);
         return;
     }
     if (!strncmp(msg, kLegacyDossierPrefix, kLegacyDossierPrefixLen))
@@ -840,12 +821,38 @@ void HorizonView::updateLoRaConfig(const meshtastic_Config_LoRaConfig &cfg)
     gotLoRa = true;
 }
 
+void HorizonView::restoreTime()
+{
+    const auto &rtc = HorizonRtc::instance();
+    const uint32_t chip = rtc.present() && !rtc.voltageLow() ? rtc.getEpoch() : 0;
+    if (chip >= HzTimeSync::minEpoch) {
+        setActTime(chip);
+        timeStale = false;
+        ILOG_INFO("Horizon: time from RTC %u", (unsigned)chip);
+        return;
+    }
+    auto &config = HorizonConfig::instance();
+    config.loadTime();
+    if (config.savedEpoch >= HzTimeSync::minEpoch && config.savedEpoch < 4102444800u) {
+        // The stored millis() belongs to another boot. It cannot measure
+        // time without power or be subtracted from the current uptime.
+        setActTime(config.savedEpoch);
+        timeStale = true;
+        ILOG_INFO("Horizon: time restored %u STALE", (unsigned)config.savedEpoch);
+    }
+}
+
 void HorizonView::persistTime(bool periodic)
 {
-    const uint32_t now = getActTime();
-    if (now <= 1000000)
-        return;
+    if (actTime <= 1000000) return;
+    // Rebase before the fast return, even on a healthy RTC. Otherwise the
+    // displayed clock loses 2^32 ms and can overwrite the correct RTC.
+    // Move by whole seconds only so fractional ticks are never discarded.
     const uint32_t ms = millis();
+    const uint32_t elapsed = uint32_t(ms - actTimeMs) / 1000u;
+    actTimeMs += elapsed * 1000u;
+    actTime += elapsed;
+    const uint32_t now = actTime;
     auto &rtc = HorizonRtc::instance();
     // The running RTC is the primary clock across resets. Only stretch the
     // fallback file interval while a fresh, valid read agrees with the UI.
@@ -888,18 +895,21 @@ void HorizonView::setActTime(uint32_t t)
 
 void HorizonView::updateTime(uint32_t timeVal)
 {
+    // A routine position packet may bootstrap an unset or stale clock.
+    // Only explicit manual/master time changes may replace a running clock.
+    const uint32_t peer = clockPositionNode;
+    clockPositionNode = 0;
+    const uint32_t current = getActTime();
+    if (current > 1000000 && !timeStale) return;
     time_t local;
     time(&local);
-    if (local > 1000000) {
-        setActTime((uint32_t)local);
-        timeStale = false;
-    } else if (timeVal > getActTime()) {
-        setActTime(timeVal);
-        if (timeStale) {
-            timeStale = false;
-            persistTime();
-        }
-    }
+    if (local > 0 && HzTimeSync::inRange(uint64_t(local)) && uint32_t(local) > current)
+        timeVal = uint32_t(local);
+    if (!HzTimeSync::inRange(timeVal) || timeVal <= current) return;
+    setActTime(timeVal);
+    if (peer && peer != ownNode && peer != UINT32_MAX) onRadioHeard(peer);
+    timeStale = false;
+    persistTime();
 }
 
 void HorizonView::notifyConnected(const char *info)
@@ -1010,29 +1020,23 @@ const char *HorizonView::displayName(uint32_t nodeNum) const
     return fb[fi];
 }
 
-bool HorizonView::isNodeHeardWithin(uint32_t nodeNum, uint32_t windowSec) const
+HzNodeActivity HorizonView::nodeActivity() const
 {
-    HzNodeInfo node;
-    if (!findNode(nodeNum, node) || node.lastHeard == 0)
-        return false;
-    time_t now;
-    time(&now);
-    uint32_t ref = now > 1000000 ? (uint32_t)now : getActTime();
-    if (ref < 1000000)
-        ref = node.lastHeard;
-    return (ref - node.lastHeard) <= windowSec;
-}
-
-bool HorizonView::isNodeOnline(uint32_t nodeNum) const
-{
-    return isNodeHeardWithin(nodeNum, secs_until_offline);
+    // Mesh snapshots use the OS epoch. Changing game time must not
+    // invalidate their last_heard or shift new arrivals by the same offset.
+    time_t local;
+    time(&local);
+    uint32_t ref = local > 1000000 && uint64_t(local) < UINT32_MAX ? uint32_t(local) : getActTime();
+    if (ref <= 1000000 || ref == UINT32_MAX) ref = 0;
+    return {ref, HzNodeActivity::lastOnlineSecond};
 }
 
 uint32_t HorizonView::onlineCount(void) const
 {
     uint32_t n = 0;
+    const auto activity = nodeActivity();
     forEachNode([&](const HzNodeInfo &node) {
-        if (node.id != ownNode && isNodeOnline(node.id))
+        if (node.id != ownNode && activity.online(node.lastHeard))
             n++;
     });
     return n;
@@ -1619,7 +1623,7 @@ bool HorizonView::handleTimeSyncPayload(uint32_t from, const uint8_t *payload, s
         return false;
     if (from == ownNode)
         return true; // своё эхо (релей вернул) - часы уже такие
-    if (ep < kTimeSyncMinEpoch || ep >= kTimeSyncMaxEpoch) {
+    if (!HzTimeSync::inRange(ep)) {
         ILOG_INFO("Horizon: time sync out of range %u", (unsigned)ep);
         return true;
     }
@@ -1635,9 +1639,9 @@ bool HorizonView::handleTimeSyncPayload(uint32_t from, const uint8_t *payload, s
     return true;
 }
 
-void HorizonView::handleDossierBeacon(uint32_t from, const char *msg, bool canReply)
+void HorizonView::handleDossierBeacon(uint32_t from, uint8_t channel, const char *msg, bool canReply)
 {
-    if (from == 0 || from == ownNode || !msg)
+    if (!from || from == UINT32_MAX || from == ownNode || !msg)
         return;
 
     HzDossierIdentity::Beacon beacon;
@@ -1651,13 +1655,23 @@ void HorizonView::handleDossierBeacon(uint32_t from, const char *msg, bool canRe
         return;
     }
     const bool known = store.findDossier(from) != nullptr;
+    nodesDirty = true; // a callsign can arrive before the full radio record
     store.upsertDossierStable(from, beacon.callsign, beacon.rankId, beacon.groupId, getActTime(), false);
-    if (beacon.epoch > 1000000 && beacon.epoch > getActTime() &&
-        (getActTime() < 1000000 || timeStale)) {
+    const uint32_t current = getActTime();
+    if (HzTimeSync::inRange(beacon.epoch) && beacon.epoch > current &&
+        (current <= 1000000 || timeStale)) {
         setActTime(beacon.epoch);
         timeStale = false;
         persistTime();
     }
+    // A live dossier may be the first message from a new panel. Do not
+    // wait for NodeInfo. Preserve an existing name, channel and radio keys.
+    HzRxNodeUpdate arrival;
+    arrival.node = from;
+    arrival.channel = channel;
+    arrival.mode = HzNodeUpdateMode::NoUserSnapshot;
+    arrival.onlyIfMissing = true;
+    onRadioNode(arrival);
     ILOG_DEBUG("Horizon: stable dossier %08x rankKey=%s groupKey=%s restored=0",
                (unsigned)from, beacon.rankId, beacon.groupId);
     const uint32_t mine = getActTime();
@@ -2293,6 +2307,15 @@ void HorizonView::sendDirectMessage(uint32_t peer, const char *text)
     msgsDirty = true;
 }
 
+void HorizonView::cancelDossierOwner(void)
+{
+    ownerSyncGate = {};
+    ownerSyncAttempts = 0;
+    // Do not repopulate the radio with defaults if its factory snapshot
+    // arrives after a local reset. Explicit provisioning still works.
+    ownerPushed = true;
+}
+
 void HorizonView::syncDossierOwner(void)
 {
     ownerSyncAttempts = 0;
@@ -2303,6 +2326,13 @@ void HorizonView::syncDossierOwner(void)
 void HorizonView::flushDossierOwner(uint32_t nowMs)
 {
     constexpr uint32_t retryMs = 5000;
+    const auto &cfg = HorizonConfig::instance();
+    if (!cfg.meshOwnerManaged) {
+        // Settings may have been reset while awaiting the local snapshot.
+        ownerSyncGate = {};
+        ownerSyncAttempts = 0;
+        return;
+    }
     if (!ownerSyncGate.due(nowMs, retryMs) || !ownNode || !radioConnected() || !radioTx)
         return;
     HzNodeInfo local;
@@ -2312,7 +2342,6 @@ void HorizonView::flushDossierOwner(uint32_t nowMs)
         ownerSyncGate.noteAttempt(nowMs, false);
         return;
     }
-    const auto &cfg = HorizonConfig::instance();
     const auto longName = cfg.meshLongName(HorizonProfileRuntime::characterGroupTag());
     const auto shortName = cfg.meshShortName();
     const bool alreadyCurrent = longName == local.longName && shortName == local.shortName;
@@ -2321,29 +2350,11 @@ void HorizonView::flushDossierOwner(uint32_t nowMs)
         return;
     }
     const bool queued = radioTx->configureOwnerNames(ownNode, longName.c_str(), shortName.c_str());
+    (void)queued; // Logging may be compiled out.
     // Bound attempts even if a backend never refreshes its local snapshot.
     if (++ownerSyncAttempts >= 4)
         ILOG_WARN("Horizon: mesh owner update not confirmed (last queued=%u)", unsigned(queued));
     ownerSyncGate.noteAttempt(nowMs, ownerSyncAttempts >= 4);
-}
-
-bool HorizonView::applyOwnerFromDossier(void)
-{
-    if (!radioConnected() || !radioTx) {
-        if (ui)
-            ui->toast(HZ_NO_LINK);
-        return false;
-    }
-    HorizonConfig &cfg = HorizonConfig::instance();
-    std::string ln = cfg.meshLongName(HorizonProfileRuntime::characterGroupTag());
-    std::string sn = cfg.meshShortName();
-    ILOG_INFO("Horizon: set owner '%.39s' / '%.4s'", ln.c_str(), sn.c_str());
-    // true — только принятие нижним API, не подтверждение применения.
-    // При set_owner встроенный Meshtastic сам планирует перезапуск.
-    const bool accepted = radioTx->configureOwnerNames(ownNode, ln.c_str(), sn.c_str());
-    if (!accepted)
-        ILOG_WARN("Horizon: set owner request rejected");
-    return accepted;
 }
 
 bool HorizonView::applyChannelSettings(uint8_t idx, const char *name, uint8_t simpleKey)

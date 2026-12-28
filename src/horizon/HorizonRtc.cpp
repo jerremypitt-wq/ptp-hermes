@@ -173,22 +173,7 @@ bool HorizonRtc::setEpoch(uint32_t epoch)
     if (!writeRegs(kRegSec, r, 7))
         return false;
     vl = false;
-    lastWritten = epoch;
     return true;
-}
-
-void HorizonRtc::tick(uint32_t nowMs, uint32_t epoch, uint32_t periodMs)
-{
-    if (!found || epoch == 0)
-        return;
-    if (lastWritten != 0 && epoch == lastWritten)
-        return; // ничего не изменилось
-    if (lastWriteMs != 0 && (uint32_t)(nowMs - lastWriteMs) < periodMs)
-        return;
-    lastWriteMs = nowMs;
-    if (setEpoch(epoch)) {
-        lastWriteMs = nowMs;
-    }
 }
 
 #endif // HORIZON_UI

@@ -114,6 +114,8 @@ void HorizonUI::clearScreen(Screen s)
     chatSub = nullptr;
     chatSendBtn = nullptr;
     contactsList = nullptr;
+    std::vector<ContactRow>().swap(contactRows);
+    cardHeard = cardSnr = nullptr;
     contactsFavLabel = nullptr;
     contactPane = nullptr;
     editName = editCall = editRank = editGroup = nullptr;
@@ -1218,8 +1220,8 @@ void HorizonUI::cbKbdLong(lv_event_t *e)
 
 // ---------------- охранник сна ----------------
 //
-// Гасим только подсветку: LVGL продолжает считать себя бодрым, а выдачу тача
-// во сне перекрывает драйвер панели (HorizonWakeGate в HorizonDisplay.cpp).
+// После подтверждённого гашения драйвер приостанавливает отрисовку LVGL.
+// Опрос касаний остаётся активным через HorizonWakeGate в HorizonDisplay.cpp.
 // Так первое касание не нажимает кнопку под погашенным экраном - его просто
 // не видит ни один виджет. Пробуждение - одиночный короткий тап.
 
@@ -1878,13 +1880,13 @@ void HorizonUI::pollWalletDiscovery(uint32_t now)
         walletListMs = now;
         updateWalletRecipients();
     }
-    if (!walletPeers.empty()) {
+    if (!walletPeers.empty() && !walletMissingPeer) {
         walletSearchTries = 0;
         walletSearchAt = now;
         return;
     }
-    // Only an empty transfer form needs discovery after a wake.
-    // Opening the form still requests fresh peers even with cached entries.
+    // Only search while the form is visible and the list is empty or
+    // the previously selected peer is missing. Both share the retry cap.
     if (due) {
         view->announceWalletPresence(true);
         ++walletSearchTries;
@@ -2060,8 +2062,11 @@ void HorizonUI::tick(void)
         // троттлингом обновление тут же съедалось бы общим тиком.
         const bool nodesChanged = current != Screen::TOOL_DETECTOR && view->takeNodesDirty();
         const bool channelsChanged = view->takeChannelsDirty();
-        if (nodesChanged || channelsChanged) {
-            if (current == Screen::CONTACTS) {
+        if (current == Screen::CONTACTS || current == Screen::CONTACT_CARD) {
+            const auto activity = view->nodeActivity();
+            const bool changed = nodesChanged || channelsChanged;
+            const bool aged = contactsRefresh.due(activity.now);
+            if (current == Screen::CONTACTS && (changed || aged)) {
                 // Если лимит перерисовки ещё не прошёл или палец на строке,
                 // не теряем изменение: повторим в следующем медленном тике.
                 // Иначе новый подтверждённый контакт может не появиться вовсе.
@@ -2072,8 +2077,7 @@ void HorizonUI::tick(void)
                     view->pokeNodesDirty();
                 }
             }
-            // В личном чате постоянное предупреждение о непроверенной защите
-            // не заменяется подписью контакта при обновлениях базы узлов.
+            refreshContactTimes(activity, changed);
         }
     }
 }
@@ -2120,16 +2124,47 @@ void HorizonUI::fmtDate(uint32_t t, char *out, size_t cap)
     gsnprintf(out, cap, "%02d.%02d.%04d", tmv.tm_mday, tmv.tm_mon + 1, tmv.tm_year + 1900);
 }
 
-void HorizonUI::fmtLastHeard(HorizonView *v, uint32_t lh, char *out, size_t cap)
+void HorizonUI::refreshContactTimes(const HzNodeActivity &activity, bool changed)
+{
+    char age[32];
+    if (current == Screen::CONTACTS && rowTextRefresh.due(activity.now)) {
+        const auto previous = rowTextRefresh.listedAt;
+        rowTextRefresh.reset(activity.now);
+        for (const auto &row : contactRows) {
+            rowTextRefresh.watchText(row.lh);
+            HzContactRefresh text;
+            text.reset(previous);
+            text.watchText(row.lh);
+            if (!text.due(activity.now)) continue;
+            fmtLastHeard(activity.now, row.lh, age, sizeof(age));
+            setStatusText(row.timeLabel, row.signal ? "%s · SNR %.1f" : "%s", age, row.snr);
+        }
+    }
+    if (!cardHeard || (!changed && !cardRefresh.due(activity.now))) return;
+    HzNodeInfo info;
+    const bool present = view->findNode(cardNode, info);
+    const uint32_t heard = present ? info.lastHeard : 0;
+    cardRefresh.reset(activity.now);
+    cardRefresh.watchText(heard);
+    fmtLastHeard(activity.now, heard, age, sizeof(age));
+    setStatusText(cardHeard, "%s", age);
+    if (present && info.hasSignal) setStatusText(cardSnr, "%.1f", info.snr);
+    else setStatusText(cardSnr, "—");
+    if (current == Screen::CONTACT_CARD && chatSub) {
+        cardRefresh.watch(heard, activity.onlineWindow);
+        setStatusText(chatSub, "0x%08X · %s", unsigned(cardNode), activity.online(heard) ? gmTr("в сети") : age);
+    }
+}
+
+void HorizonUI::fmtLastHeard(uint32_t ref, uint32_t lh, char *out, size_t cap)
 {
     if (lh == 0) {
         gsnprintf(out, cap, "не слышно");
         return;
     }
-    time_t now;
-    time(&now);
-    uint32_t ref = now > 1000000 ? (uint32_t)now : v->getActTime();
-    if (ref < lh || ref - lh < 90) {
+    if (ref < lh) {
+        gsnprintf(out, cap, "нет даты");
+    } else if (ref - lh < 90) {
         gsnprintf(out, cap, "сейчас");
     } else if (ref - lh < 3600) {
         gsnprintf(out, cap, "%u мин назад", (unsigned)((ref - lh) / 60));

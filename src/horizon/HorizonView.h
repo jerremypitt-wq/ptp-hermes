@@ -25,6 +25,7 @@
 #include "horizon/HorizonStorageFault.h"
 #endif
 #include "horizon/IHzNodeSource.h"
+#include "horizon/HzNodeActivity.h"
 #include "horizon/HzWalletWire.h"
 #include "horizon/HzWalletRetry.h"
 #include "horizon/HzWalletUXPolicy.h"
@@ -237,8 +238,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     // Единое отображаемое имя узла везде в интерфейсе: позывной из досье,
     // иначе длинное имя, иначе короткое, иначе «!abcd».
     const char *displayName(uint32_t nodeNum) const;
-    bool isNodeOnline(uint32_t nodeNum) const;
-    bool isNodeHeardWithin(uint32_t nodeNum, uint32_t windowSec) const; // слышали не раньше windowSec назад
+    HzNodeActivity nodeActivity() const;
     uint32_t onlineCount(void) const;
     uint32_t nodeCount(void) const;
     // Во время этой загрузки хотя бы одну новую запись не удалось добавить
@@ -303,7 +303,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     bool mapDeletePoint(const char *id);    // стереть локально + разослать (shared)
     void sendDirectMessage(uint32_t peer, const char *text);
     void broadcastTimeSync(void); // Мастер: разослать время сети (PRIVATE_APP)
-    bool applyOwnerFromDossier(void);
+    void cancelDossierOwner(void);
     void syncDossierOwner(void);
     bool isWalletRecipient(uint32_t node) const;
     std::vector<uint32_t> walletRecipientNodes(void) const;
@@ -355,7 +355,9 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     bool clockBackupValid = false;
     uint32_t actTime = 0;   // последняя известная метка (epoch, UTC)
     uint32_t actTimeMs = 0; // millis() в момент установки метки
+    uint32_t clockPositionNode = 0;
     bool timeStale = false; // восстановлено из файла: простой при выключении неизвестен
+    void restoreTime();
     void setActTime(uint32_t t); // обновить метку (штампует и millis)
     bool connected = false;
     uint32_t lastReportedNode = 0; // MyInfo for this connection, independent of channel updates
@@ -396,7 +398,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void handleTextDelivery(uint32_t from, uint32_t id, const meshtastic_Routing &routing);
 
     // Разобрать стабильный маяк досье (canReply=false для восстановленных из истории)
-    void handleDossierBeacon(uint32_t from, const char *msg, bool canReply);
+    void handleDossierBeacon(uint32_t from, uint8_t channel, const char *msg, bool canReply);
     void flushDossierBeacon(uint32_t nowMs);
     // --- Карта: точки (см. docs/MAP.md) ---
     GmMapStore mapStore;

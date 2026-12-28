@@ -393,7 +393,7 @@ def wallet_paths(log):
 
 _WAKE_START = re.compile(r"(?:^|\s)Horizon RGB backlight (wake|sleep) begin: brightness=([0-9]{1,3}) "
                          r"heap=([0-9]{1,10}) psram=([0-9]{1,10})$")
-_WAKE_END = re.compile(r"(?:^|\s)Horizon RGB backlight (wake|sleep) end: ([0-9]{1,10}) ms$")
+_WAKE_END = re.compile(r"(?:^|\s)Horizon RGB backlight (wake|sleep) (end|failed): ([0-9]{1,10}) ms$")
 
 
 def backlight_summary(log):
@@ -417,10 +417,13 @@ def backlight_summary(log):
             stats["min_psram"] = min(stats["min_psram"], psram)
         end = _WAKE_END.search(line)
         if end:
-            if pending == end[1] and int(end[2]) <= 0xffffffff:
+            if pending == end[1] and int(end[3]) <= 0xffffffff:
                 stats = groups[pending]
-                stats["completed"] += 1
-                stats["max_ms"] = max(stats.get("max_ms", 0), int(end[2]))
+                if end[2] == "failed":
+                    stats["failed"] = stats.get("failed", 0) + 1
+                else:
+                    stats["completed"] += 1
+                    stats["max_ms"] = max(stats.get("max_ms", 0), int(end[3]))
             pending = None
     return groups
 
@@ -451,7 +454,10 @@ def anonymous_summary(info, log):
         rows.append(f"{name} RGB · пар {stats['completed']} из {stats['started']}, "
                     f"максимум мс {stats.get('max_ms', 'нет данных')}, "
                     f"минимум heap {stats['min_heap']}, PSRAM {stats['min_psram']}")
-        if stats['completed'] < stats['started']:
+        failures = stats.get("failed", 0)
+        if failures:
+            rows.append(f"{name} RGB · команд подсветки без подтверждения — {failures}.")
+        if stats['completed'] + failures < stats['started']:
             rows.append("Есть начало без конца. Возможен обрыв журнала. Проверь исходную запись.")
     radio = radio_counts(log)
     if any(radio.values()):

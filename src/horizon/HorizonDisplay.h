@@ -26,6 +26,10 @@ void horizonPanelBacklight(bool on);
 // панели из потока LVGL: пока true, ни одно касание не уходит в LVGL -
 // иначе палец, которым будят экран, успевает нажать невидимую кнопку.
 bool horizonPanelAsleep(void);
+// The touch driver only requests a wake. Service it from the UI task
+// after checking the original inactivity deadline.
+bool horizonPanelWakePending(void);
+bool horizonPanelService(uint32_t now, bool timeoutDisabled);
 bool horizonPanelBacklightOn(void);
 // Логический размер панели, как его видит драйвер (для HorizonPanelCtrl).
 int16_t horizonPanelWidth(void);

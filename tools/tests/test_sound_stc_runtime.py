@@ -158,8 +158,28 @@ int main(){
  sound.stop();assert(!sound.busy());
 #if HORIZON_PANEL_RGB
  assert(Wire.commands.back()==247 && !tones);
+ cfg.silent=false;clockMs=UINT32_MAX-30;
+ sound.play(HorizonSound::MESSAGE);Wire.fail=true;sound.stop();
+ auto stopped=Wire.commands.size();
+ assert(!sound.busy());
+ for(unsigned i=0;i<50;i++) stc.tick(clockMs+i);
+ assert(Wire.commands.size()==stopped);
+ Wire.fail=false;stc.tick(clockMs+=50);
+ assert(Wire.commands.size()==stopped+1 && Wire.commands.back()==247);
+ Wire.fail=true;sound.stop();stopped=Wire.commands.size();
+ for(int i=0;i<100;i++) stc.tick(clockMs+=50);
+ assert(Wire.commands.size()==stopped+3);
+ sound.stop();Wire.fail=false;sound.play(HorizonSound::DIRECT);
+ stc.tick(clockMs+=55);
+ assert(Wire.commands.back()==246);
+ sound.stop();stc.beep(50);stc.tick(clockMs+=50);
+ assert(Wire.commands.back()==247);
  stc.setAutoFamily(0);Wire.fail=true;assert(!stc.begin());Wire.fail=false;
  sound.init();assert(!gpioCalls && !tones); // A bus failure is NOT V1.0.
+ assert(stc.backlight(false) && stc.present() && Wire.commands.back()==245);
+ stc.setAutoFamily(1);Wire.fail=true;assert(!stc.begin());Wire.fail=false;
+ assert(stc.backlight(false) && Wire.commands.back()==0x05);
+ assert(stc.backlight(true) && Wire.commands.back()!=0x05);
 
 #else
  assert(tones && offCalls);

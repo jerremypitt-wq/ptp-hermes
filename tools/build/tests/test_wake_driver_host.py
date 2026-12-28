@@ -157,12 +157,14 @@ read_cb_t read_callback = nullptr;
 void *read_user_data = nullptr;
 uint32_t tick_now = 0, inactive_ms = 0;
 int activity_count = 0, physical_level = -1, timer_period = 0;
+bool rejectWrite=false, confirmedOff=false;
 FakeWire Wire;
 void lv_refr_now(lv_display_t *display) {
     assert(display == lv_display_get_default() && !paused && enabled==1);
     assert(refreshCallback==lv_display_refr_timer && horizonPanelAsleep());
 #if HORIZON_PANEL_RGB
-    assert(Wire.commands.back()==245);
+    // When OFF lost its ACK the LED state may be unknown.
+    assert(confirmedOff || Wire.commands.back()==245);
 #else
     assert(physical_level==0);
 #endif
@@ -173,7 +175,8 @@ bool begin(){return true;}
 bool probe(uint8_t){return true;}
 bool write(uint8_t,const uint8_t *data,size_t size){
     for(size_t i=0;i<size;++i)Wire.commands.push_back(data[i]);
-    return true;
+    if (!rejectWrite && size && data[0]<=245) confirmedOff=(data[0]==245);
+    return !rejectWrite;
 }
 }
 bool horizonIsPortrait() { return false; }
@@ -226,7 +229,13 @@ int main() {
     // Brief solitary tap: wait for stable release and wake without a click.
     read(520, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(585, 0); assert(data.state == LV_INDEV_STATE_RELEASED && activity_count == 0);
+    inactive_ms=60000;
     read(630, 0);
+    // A tap may only queue wake. Preserve the original inactivity for the PIN check.
+    assert(horizonPanelAsleep() && !activity_count && !redraws && inactive_ms==60000);
+    assert(horizonPanelWakePending() && horizonPanelService(tick_now, false));
+    horizonPanelBacklight(true);
+    assert(!horizonPanelWakePending() && !inactive_ms);
     assert(!horizonPanelAsleep() && horizonPanelBacklightOn() && activity_count == 1);
     assert(data.state == LV_INDEV_STATE_RELEASED && horizonPanelBrightness() == 133);
 #if HORIZON_PANEL_RGB
@@ -249,6 +258,58 @@ int main() {
     read(850, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(870, 0); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(900, 1); assert(data.state == LV_INDEV_STATE_PRESSED);
+    read(920, 0);
+    horizonPanelBacklight(false);
+    const auto savedWrites=Wire.commands.size();
+    horizonPanelSetBrightness(90);
+    driver->setBrightness(100);
+    assert(horizonPanelAsleep() && horizonPanelBrightness()==100);
+    assert(Wire.commands.size()==savedWrites);
+#if !HORIZON_PANEL_RGB
+    assert(!physical_level);
+    horizonPanelBacklight(true);
+    assert(physical_level==100);
+#else
+    horizonPanelBacklight(true);
+    assert(HorizonStc::instance().brightness()==100);
+    // Lost OFF acknowledgement: keep the PIN drawable. Retry across clock wrap.
+    tick_now=UINT32_MAX-100;
+    rejectWrite=true;
+    horizonPanelBacklight(false);
+    assert(horizonPanelAsleep() && !paused && enabled==1);
+    const auto atFailure=Wire.commands.size();
+    for(unsigned n=0;n<100;n++) assert(!horizonPanelService(tick_now+n,false));
+    assert(Wire.commands.size()==atFailure);
+    rejectWrite=false;
+    tick_now+=200;
+    assert(!horizonPanelService(tick_now,false));
+    assert(Wire.commands.size()==atFailure+1 && Wire.commands.back()==245);
+    assert(paused && !enabled);
+    // A failed ON must not let blind touches activate widgets.
+    rejectWrite=true;
+    int previousActivity=activity_count;
+    horizonPanelBacklight(true);
+    assert(horizonPanelAsleep() && activity_count==previousActivity && confirmedOff);
+    read(140,1); assert(data.state==LV_INDEV_STATE_RELEASED);
+    read(150,0);
+    rejectWrite=false;
+    tick_now=350;
+    assert(horizonPanelService(tick_now,false));
+    horizonPanelBacklight(true);
+    assert(!horizonPanelAsleep() && !paused && enabled==1);
+    assert(activity_count==previousActivity+1);
+    // Persistent fault: one attempt plus three retries, no hot loop.
+    rejectWrite=true;
+    const auto fault=Wire.commands.size();
+    horizonPanelBacklight(false);
+    for(int i=0;i<200;i++) {tick_now+=200;assert(!horizonPanelService(tick_now,false));}
+    assert(Wire.commands.size()==fault+4);
+    // OFF may have reached the LEDs despite a missing ACK. Force ON.
+    rejectWrite=false;
+    assert(horizonPanelService(tick_now,true));
+    horizonPanelBacklight(true);
+    assert(Wire.commands.size()==fault+5 && !horizonPanelAsleep());
+#endif
 }
 '''
 

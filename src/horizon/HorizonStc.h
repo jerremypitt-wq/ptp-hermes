@@ -75,13 +75,14 @@ class HorizonStc
     uint8_t brightness(void) const { return lastBri; }
 
     // Подсветка физически (экран «спит», но прибор продолжает жить).
-    void backlight(bool on);
+    bool backlight(bool on);
 
     // Пассивный пьезо-зуммер за STC: включаем/выключаем, длительность
     // выдерживает вызывающий (tone() тут недоступен - пина нет).
     void buzzer(bool on);
     void beep(uint16_t ms);
-    void tick(uint32_t nowMs); // гасит зуммер по времени (из task_handler)
+    void tick(uint32_t nowMs);
+    bool needsTick() const { return timedBeep || offRetries; }
 
     // Усилитель NS4168 на плате (J15) - для будущего голосового канала.
     void amp(bool on);
@@ -90,17 +91,19 @@ class HorizonStc
     HorizonStc() = default;
     bool send(uint8_t cmd);
     bool sendBrightness(uint8_t cmd);
-    void applyBrightness(uint8_t value255);
+    bool applyBrightness(uint8_t value255);
 
     bool found = false;
     Family fam = FAMILY_13;
     // Режим из настроек: AUTO — V1.2+/V1.3 по умолчанию (ACK не определяет протокол).
     static constexpr uint8_t AUTO = 0;
     uint8_t autoFam = AUTO;
+    bool enabled = true;
     uint8_t lastBri = 255;
     uint8_t lastBriCommand = 255; // unknown, not a valid brightness command
     uint32_t beepUntil = 0;
-    bool buzzOn = false;
+    bool timedBeep = false;
+    uint8_t offRetries = 0;
 
     HorizonStc(const HorizonStc &) = delete;
     HorizonStc &operator=(const HorizonStc &) = delete;

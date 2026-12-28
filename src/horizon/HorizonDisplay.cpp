@@ -82,6 +82,14 @@ const char *profileTag(void)
 bool gPanelReady = false;
 uint8_t gBrightness = 255;
 bool gBacklightOn = true;
+bool gWakeTap = false;
+bool gRefreshPaused = false;
+#if HORIZON_PANEL_RGB
+enum class Retry : uint8_t { None, Sleep, Wake };
+Retry gRetry = Retry::None;
+uint8_t gFailures = 0;
+uint32_t gNextTry = 0;
+#endif
 
 } // namespace
 
@@ -132,12 +140,7 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
 
     void setBrightness(uint8_t level) override
     {
-#if HORIZON_PANEL_RGB
         horizonPanelSetBrightness(level);
-#else
-        LGFXDriver<HorizonPanel>::setBrightness(level);
-        gBrightness = level;
-#endif
     }
 
     // Штатный таймаут отключён - пустая реализация, чтобы device-ui не гасил
@@ -186,11 +189,8 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
             }
             if (self->wakeGate.sample(lv_tick_get(), count, count ? points[0].x : 0,
                                       count ? points[0].y : 0)) {
-                horizonPanelBacklight(true); // будит подсветку; экран рисует UI
-                // Счётчик простоя LVGL не видел касаний во сне - сбрасываем
-                // его сами, иначе следующий тик UI тут же погасит подсветку
-                // обратно по тому же таймауту.
-                lv_display_trigger_activity(self->getDisplay());
+                gWakeTap = true;
+                self->wakeGate.reset(); // another tap may be needed after a bus error
             }
             data->state = LV_INDEV_STATE_RELEASED;
             data->point = self->lastTouch;
@@ -301,14 +301,14 @@ void horizonPanelSetBrightness(uint8_t level)
 #if HORIZON_PANEL_RGB
     // 5"/7": единственный путь к подсветке - STC8H1K28 по I2C.
     HorizonStc::instance().setBrightness(level);
-    if (changed && gPanelReady && horizonQuietBacklight()) {
+    if (changed && gPanelReady && gBacklightOn && horizonQuietBacklight()) {
         lv_obj_invalidate(lv_screen_active());
         lv_obj_invalidate(lv_layer_top());
         lv_obj_invalidate(lv_layer_sys());
     }
 #else
     (void)changed;
-    gDriver->LGFXDriver<HorizonPanel>::setBrightness(level);
+    if (gBacklightOn) gDriver->LGFXDriver<HorizonPanel>::setBrightness(level);
 #endif
 }
 
@@ -321,31 +321,82 @@ uint8_t horizonPanelBrightness(void)
 // «яркость больше нуля»: при гашении по таймауту мы НЕ обнуляем выбранную
 // пользователем яркость, иначе после пробуждения экран вставал бы на 200
 // вместо настроенного значения.
+bool horizonPanelWakePending(void)
+{
+    return gWakeTap;
+}
+
+// A tap supersedes any pending OFF retry. After three retries wait for
+// explicit user input rather than continuously driving a failed bus.
+bool horizonPanelService(uint32_t now, bool timeoutDisabled)
+{
+    if (!horizonPanelAsleep()) return false;
+    if (gWakeTap) {
+        gWakeTap = false;
+#if HORIZON_PANEL_RGB
+        gFailures = 0;
+#endif
+        return true;
+    }
+#if HORIZON_PANEL_RGB
+    if (timeoutDisabled && gRetry != Retry::Wake) return true;
+    if (gRetry == Retry::None || gFailures > 3 || int32_t(now - gNextTry) < 0) return false;
+    if (gRetry == Retry::Wake) return true;
+    horizonPanelBacklight(false);
+    return false;
+#else
+    (void)now;
+    return timeoutDisabled;
+#endif
+}
+
 void horizonPanelBacklight(bool on)
 {
-    const bool transition = gBacklightOn != on;
-    if (transition && gPanelReady)
-        horizonDisplayRefresh(lv_display_get_default(), on);
+    gWakeTap = false;
+    if (on == gBacklightOn && (on || gRefreshPaused)) return;
 #if defined(HORIZON_LOG_RGB_WAKE)
     const uint32_t started = millis();
-    if (transition)
-        ILOG_INFO("Horizon RGB backlight %s begin: brightness=%u heap=%lu psram=%lu",
-                  on ? "wake" : "sleep", unsigned(gBrightness),
-                  (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                  (unsigned long)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    ILOG_INFO("Horizon RGB backlight %s begin: brightness=%u heap=%lu psram=%lu",
+              on ? "wake" : "sleep", unsigned(gBrightness),
+              (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+              (unsigned long)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
 #endif
-    gBacklightOn = on;
+    // Gate input while the result is unknown. Keep rendering the PIN screen
+    // if OFF was not confirmed, since the backlight may still be on.
+    gBacklightOn = false;
+    if (on && gPanelReady) {
+        if (gRefreshPaused) horizonDisplayRefresh(lv_display_get_default(), true);
+        else lv_refr_now(lv_display_get_default());
+        gRefreshPaused = false;
+    }
 #if HORIZON_PANEL_RGB
-    HorizonStc::instance().backlight(on);
+    const bool ok = HorizonStc::instance().backlight(on);
 #if defined(HORIZON_LOG_RGB_WAKE)
-    if (transition)
-        ILOG_INFO("Horizon RGB backlight %s end: %lu ms", on ? "wake" : "sleep",
-                  (unsigned long)(millis() - started));
+    ILOG_INFO("Horizon RGB backlight %s %s: %lu ms", on ? "wake" : "sleep",
+              ok ? "end" : "failed", (unsigned long)(millis() - started));
 #endif
+    if (!ok) {
+        const Retry target = on ? Retry::Wake : Retry::Sleep;
+        if (gRetry != target) gFailures = 0;
+        gRetry = target;
+        if (gFailures < 4) ++gFailures;
+        gNextTry = lv_tick_get() + (100u << (2u * (gFailures - 1)));
+        return;
+    }
+    gRetry = Retry::None;
+    gFailures = 0;
 #else
     if (gDriver)
         gDriver->LGFXDriver<HorizonPanel>::setBrightness(on ? (gBrightness ? gBrightness : 200) : 0);
 #endif
+    gBacklightOn = on;
+    if (!gPanelReady) return;
+    if (on) {
+        lv_display_trigger_activity(lv_display_get_default());
+    } else {
+        horizonDisplayRefresh(lv_display_get_default(), false);
+        gRefreshPaused = true;
+    }
 }
 
 bool horizonPanelBacklightOn(void)

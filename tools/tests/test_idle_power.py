@@ -212,7 +212,8 @@ struct HorizonConfig {
 enum class Screen {MENU,LOCK};
 Screen current=Screen::MENU;
 unsigned checks=0, fingers=0, sleeps=0;
-bool dark=false, held=false;
+bool dark=false, held=false, tap=false;
+bool horizonPanelService(uint32_t, bool disabled){return tap || disabled;}
 uint32_t lastTouchMs=0, elapsed=10000;
 bool horizonPanelAsleep(){return dark;}
 int lv_display_get_default(){return 1;}
@@ -220,7 +221,7 @@ uint32_t lv_display_get_inactive_time(int){++checks;return elapsed;}
 bool fingerDown(){++fingers;return held;}
 void showLock(){current=Screen::LOCK;}
 void showSleepGuard(){++sleeps;dark=true;}
-void hideSleepGuard(){dark=false;}
+void hideSleepGuard(){assert(!tap || current==Screen::LOCK);dark=false;tap=false;elapsed=0;}
 void run(uint32_t now){
 """ + ui[start:ui.index('    // Keep ACK', start)] + r"""
 }
@@ -235,7 +236,13 @@ int main(){
     cfg.timeoutSec=0;run(60400);assert(!dark && current==Screen::LOCK);
     current=Screen::MENU;held=true;run(62000);
     held=false;run(62200);assert(current==Screen::MENU);
-    run(122000);assert(current==Screen::LOCK);
+    elapsed=60000;run(122000);assert(current==Screen::LOCK);
+    // Wake on the lock deadline, before the next periodic tick.
+    current=Screen::MENU;cfg.timeoutSec=10;dark=true;
+    elapsed=59999;lastTouchMs=UINT32_MAX-59950;
+    run(48);assert(current==Screen::MENU && dark);
+    elapsed=60000;tap=true;run(49);
+    assert(current==Screen::LOCK && !dark && !tap);
 }
 """)
 

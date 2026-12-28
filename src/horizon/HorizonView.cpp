@@ -312,6 +312,10 @@ void HorizonView::task_handler(void)
         ILOG_INFO("HZSTART link ms=%u", (unsigned)millis());
     }
     HorizonSound::instance().tick();
+#if HORIZON_PANEL_RGB
+    auto &stc = HorizonStc::instance();
+    if (stc.needsTick()) stc.tick(millis());
+#endif
 #if defined(HORIZON_PACKET_LINK) && (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50))
     if (const auto seconds = HorizonUsbService::profileRestartSeconds()) {
         if (ui) ui->showProfileRestart(seconds);

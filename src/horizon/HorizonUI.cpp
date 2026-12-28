@@ -1836,8 +1836,7 @@ void HorizonUI::onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *te
 
 void HorizonUI::pollWalletDiscovery(uint32_t now)
 {
-    // Touch can wake the panel directly in the display driver. Observe the
-    // transition here, outside the input callback, including an open form.
+    // Observe the completed wake outside the input callback, including an open form.
     if (horizonPanelAsleep()) {
         walletWasAsleep = true;
         return;
@@ -1878,7 +1877,7 @@ void HorizonUI::tick(void)
         (void)first;
     }
     if (current == Screen::PROFILE_RESTART) return;
-    const bool waking = refreshAfterSleep && !horizonPanelAsleep();
+    const bool waking = horizonPanelWakePending() || (refreshAfterSleep && !horizonPanelAsleep());
     if (current == Screen::DM_ARCHIVE && archiveList && !horizonPanelAsleep()) pollArchive();
     uint32_t now = nowMs();
     const uint32_t gap = now - lastTickMs;
@@ -1941,14 +1940,14 @@ void HorizonUI::tick(void)
             if (HorizonSecurity::shouldLock(idleConfig.lockEnabled, idleConfig.lockTimeoutSec,
                                             sinceHeld < inactive ? sinceHeld : inactive, pressed)) {
                 showLock();
-                return;
+                if (!asleep) return;
             }
         }
         if (checkSleep && inactive >= uint32_t(idleConfig.timeoutSec) * 1000u)
             showSleepGuard();
     }
-    // Only a validated touch or disabling the timeout may wake the panel.
-    if (asleep && !idleConfig.timeoutSec)
+    // Check the deadline before rendering a wake frame and resetting inactivity.
+    if (asleep && horizonPanelService(now, !idleConfig.timeoutSec))
         hideSleepGuard();
 
     // Keep ACK persistence, tool deadlines and clock saves independent of

@@ -610,6 +610,19 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertIn("обрыв журнала", report)
         self.assertNotIn("secret", report)
 
+    def test_backlight_retries_distinct_from_truncated_log(self):
+        from service_center.usb_diagnostics import anonymous_summary, backlight_summary
+        start = "Horizon RGB backlight sleep begin: brightness=70 heap=60000 psram=7000000"
+        fail = "Horizon RGB backlight sleep failed: 34 ms"
+        end = "Horizon RGB backlight sleep end: 2 ms"
+        log = "\n".join([start, fail, fail, start, end])
+        self.assertEqual(backlight_summary(log)["sleep"], dict(started=2, completed=1, failed=1,
+                                                               max_ms=2, min_heap=60000, min_psram=7000000))
+        report = anonymous_summary({}, log)
+        self.assertIn("без подтверждения — 1", report)
+        self.assertNotIn("обрыв журнала", report)
+        self.assertIn("обрыв журнала", anonymous_summary({}, start+"\nHZBOOT t=8\n"+fail))
+
     def test_crash_digest_cannot_come_from_later_boot(self):
         import hashlib
         import tempfile

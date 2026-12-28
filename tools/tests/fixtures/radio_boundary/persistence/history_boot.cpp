@@ -80,5 +80,28 @@ int main() {
     PortduinoFS.failRenames.clear();
     assert(dir.flushRestoredDossiers() && File::replacements==2 && dir.findDossier(1)->updated==25);
     dir.upsertDossierStable(1,"New","rank.a","group.a",27);
-    assert(File::replacements==3 && dir.findDossier(1)->updated==27);
+    assert(dir.findDossier(1)->updated==27);
+    const auto baseline=File::replacements;
+    // One simulated hour with four peers announcing four times each.
+    for(unsigned i=1;i<=4;++i)
+        for(unsigned node=1;node<=4;++node)
+            dir.upsertDossierStable(node,node==1?"New":"Peer","rank.a","group.a",900*i);
+    std::printf("unchanged live replacements=%zu\n",File::replacements-baseline);
+    assert(baseline==2 && File::replacements==baseline && dir.findDossier(4)->updated==3600);
+    assert(dir.flushRestoredDossiers() && File::replacements==baseline);
+    dir.upsertDossierStable(2,"Peer","rank.b","group.a",3600);
+    assert(File::replacements==baseline+1);
+    HorizonStore again;
+    again.loadDossier();
+    assert(again.findDossier(1)->updated==3600);
+    assert(std::string(again.findDossier(2)->rankId)=="rank.b");
+    PortduinoFS.failRenames.insert("/horizon.dos.tmp");
+    dir.upsertDossierStable(2,"Peer","rank.b","group.b",3601);
+    PortduinoFS.failRenames.clear();
+    dir.upsertDossierStable(2,"Peer","rank.b","group.b",3602);
+    assert(File::replacements==baseline+2);
+    HorizonStore recovered;
+    recovered.loadDossier();
+    assert(std::string(recovered.findDossier(2)->groupId)=="group.b");
+    assert(recovered.findDossier(2)->updated==3602);
 }

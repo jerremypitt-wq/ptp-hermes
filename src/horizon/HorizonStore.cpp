@@ -1002,11 +1002,16 @@ void HorizonStore::upsertDossierStable(uint32_t node, const char *callsign, cons
     if (!node || !callsign || !*callsign || !stableDossierKey(rankId) || !stableDossierKey(groupId))
         return;
     HorizonDossierInfo &d = dossierDir[node];
-    // Replayed beacons are historical, not a new sighting. Preserve the
-    // actual last-seen time and avoid rewriting the entire directory.
-    if (restored && d.hasStableKeys && !strcmp(d.callsign, callsign) &&
-        !strcmp(d.rankId, rankId) && !strcmp(d.groupId, groupId))
+    // updated is an eviction hint. Keep live recency in RAM and include
+    // it in the next real directory change. Retry any failed save.
+    if (d.hasStableKeys && !strcmp(d.callsign, callsign) &&
+        !strcmp(d.rankId, rankId) && !strcmp(d.groupId, groupId)) {
+        if (restored) return;
+        d.updated = now;
+        if (dossierDirty && !saveDossier())
+            ILOG_ERROR("Horizon: dossier save failed");
         return;
+    }
     HorizonStrings::copyUtf8(d.callsign, sizeof(d.callsign), callsign);
     strncpy(d.rankId, rankId, sizeof(d.rankId) - 1);
     d.rankId[sizeof(d.rankId) - 1] = '\0';

@@ -149,6 +149,7 @@ HARNESS = r'''#include "graphics/driver/LGFXDriver.h"
 #include "Wire.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonDisplay.h"
+#include "horizon/HorizonActivity.h"
 #include "horizon/HorizonStc.h"
 #include "horizon/HorizonBacklight.h"
 #include <cassert>
@@ -221,6 +222,7 @@ int main() {
     lv_timer_resume(&refreshTimer); // a layout event may resume it
     refreshCallback(&refreshTimer);
     assert(paused && !redraws);
+    const auto initial = horizonActivity();
     // A grip never reaches LVGL and cannot reset inactivity.
     read(100, 2); assert(data.state == LV_INDEV_STATE_RELEASED);
     read(130, 1); assert(data.state == LV_INDEV_STATE_RELEASED);
@@ -236,6 +238,7 @@ int main() {
     assert(horizonPanelWakePending() && horizonPanelService(tick_now, false));
     horizonPanelBacklight(true);
     assert(!horizonPanelWakePending() && !inactive_ms);
+    assert(horizonActivity().sleepTouch-initial.sleepTouch==7 && horizonActivity().wakes-initial.wakes==1);
     assert(!horizonPanelAsleep() && horizonPanelBacklightOn() && activity_count == 1);
     assert(data.state == LV_INDEV_STATE_RELEASED && horizonPanelBrightness() == 133);
 #if HORIZON_PANEL_RGB

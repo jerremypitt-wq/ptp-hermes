@@ -88,7 +88,6 @@ struct meshtastic_Channel {
     int index=0, role=meshtastic_Channel_Role_PRIMARY;
     bool has_settings=true;
     struct {
-        bool use_aead=false;
         unsigned id=0;
         char name[12]{};
         struct { size_t size=0; uint8_t bytes[32]{}; } psk;
@@ -152,7 +151,7 @@ public:
     unsigned announcements = 0;
     void announceDossier(bool wallet) {assert(!wallet); ++announcements;}
     struct { void clear() {} } walletRecipients;
-    void discardRadioCaches();
+    void discardRadioCaches(bool networkChanged = true);
     uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
     bool walletDiscoveryRequested=false, advertisedWallet=false;
     HzDossierBeaconGate walletPresenceGate;

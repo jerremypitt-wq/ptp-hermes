@@ -92,6 +92,7 @@ void HorizonUI::clearScreen(Screen s)
         toastBtn = nullptr;
         toastLabel = nullptr;
     }
+    sleepToast[0] = '\0';
     toastHasTarget = false;
     toastMapId[0] = '\0';
     toastMapDirect = false;
@@ -519,12 +520,21 @@ void HorizonUI::toast(const char *fmt, ...)
 {
     if (current == Screen::LOCK)
         return; // никакое асинхронное уведомление не раскрывает данные за PIN
-    char buf[220];
+    // Service callbacks can arrive while LVGL refresh is suspended. Keep
+    // only the latest formatted message and its original expiry.
+    const bool asleep = horizonPanelAsleep();
+    char visible[sizeof(sleepToast)];
+    auto &buf = asleep ? sleepToast : visible;
     va_list ap;
     va_start(ap, fmt);
     gvsnprintf(buf, sizeof(buf), fmt, ap); // перевести формат до подстановки данных
     va_end(ap);
+    toastUntil = nowMs() + 2300;
+    if (!asleep) showToastText(buf);
+}
 
+void HorizonUI::showToastText(const char *buf)
+{
     if (!toastBtn || !lv_obj_is_valid(toastBtn)) {
         toastBtn = lv_btn_create(lv_layer_top());
         HorizonTheme::styleButton(toastBtn, true);
@@ -548,7 +558,6 @@ void HorizonUI::toast(const char *fmt, ...)
     (lv_label_set_text)(toastLabel, buf); // не переводить подставленный текст повторно
     lv_obj_remove_flag(toastBtn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(toastBtn);
-    toastUntil = nowMs() + 2300;
 }
 
 bool HorizonUI::fingerDown(void)
@@ -1218,6 +1227,8 @@ void HorizonUI::showSleepGuard(void)
     // Экран гасим физически (подсветка через STC на 5"/7", Light_PWM на 3.5"),
     // а не только перехватываем нажатие: в поле важно не жечь батарею и не
     // светить позицию.
+    if (toastBtn && lv_obj_is_valid(toastBtn))
+        lv_obj_add_flag(toastBtn, LV_OBJ_FLAG_HIDDEN);
     HorizonPanelCtrl::backlight(false);
     walletWasAsleep = horizonPanelAsleep();
     refreshAfterSleep = walletWasAsleep;
@@ -1227,6 +1238,12 @@ void HorizonUI::hideSleepGuard(void)
 {
     if (horizonPanelAsleep())
         HorizonPanelCtrl::backlight(true);
+    if (!horizonPanelAsleep() && sleepToast[0]) {
+        const uint32_t remaining = toastUntil - nowMs();
+        if (current != Screen::LOCK && remaining && remaining <= 2300u)
+            showToastText(sleepToast);
+        sleepToast[0] = '\0';
+    }
 }
 
 // ---------------- заставка ----------------

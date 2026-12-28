@@ -144,6 +144,7 @@ int main(){
 #include "horizon/HzWalletPresence.h"
 #include <cassert>
 constexpr uint32_t kBeaconMinIntervalMs=5000;
+#include "horizon/HorizonActivity.h"
 struct HorizonConfig {
     bool walletEnabled=true,walletAcceptPayments=true;
     uint8_t generalCh=1;
@@ -162,11 +163,11 @@ struct Pressure {bool busy=false;bool defer(uint32_t){return busy;}};
 Pressure &queuePressure(){static Pressure p;return p;}
 }
 struct Radio {
-    unsigned sends=0;bool accept=false;
+    unsigned sends=0;bool accept=false;uint64_t expected=22;
     bool broadcastPrivatePayload(uint8_t ch,uint8_t hops,const uint8_t *bytes,size_t len){
         uint64_t economy;bool discovery;
         assert(ch==1 && hops==3 && HzWallet::decodePresence(bytes,len,economy,discovery));
-        assert(economy==22 && !discovery);
+        assert(economy==expected && !discovery);
         ++sends;return accept;
     }
 };
@@ -177,9 +178,12 @@ struct HorizonView {
     Radio radio, *radioTx=&radio;
     HzDossierBeaconGate walletPresenceGate;
     bool radioConnected(){return true;}
+    struct {void clear(){}} walletRecipients,poiRx_;
+    struct {} poiRefresh;
+    void discardRadioCaches(bool networkChanged = true);
     void flushWalletPresence(uint32_t);
 };
-""" + method('flushWalletPresence') + r"""
+""" + method('discardRadioCaches') + method('flushWalletPresence') + r"""
 int main(){
     HorizonView v;
     v.walletPresenceGate.request();
@@ -193,7 +197,19 @@ int main(){
     v.flushWalletPresence(5199);assert(v.radio.sends==1);
     v.flushWalletPresence(5200);
     assert(v.radio.sends==2 && !v.walletDiscoveryReplyAt && !v.walletPresenceGate.pending());
-    v.flushWalletPresence(12000);assert(v.radio.sends==2);
+    v.flushWalletPresence(12000);assert(v.radio.sends==2 && horizonActivity().presenceAccepted==1);
+    // Disabled receiving. A queued withdrawal must survive local NodeDB reset.
+    HorizonConfig::instance().walletAcceptPayments=false;
+    v.walletPresenceGate.request();
+    v.walletPresenceGate.requestForNetwork();
+    v.radio.expected=0;
+    HzWallet::queuePressure().busy=true;
+    v.flushWalletPresence(12100);
+    v.discardRadioCaches(false);
+    HzWallet::queuePressure().busy=false;
+    v.flushWalletPresence(12200);
+    assert(v.radio.sends==3 && !v.advertisedWallet && !v.walletPresenceGate.pending());
+    v.flushWalletPresence(19000);assert(v.radio.sends==3);
 }
 """)
 
@@ -328,11 +344,66 @@ int main(){
 }
 """)
 
+    def test_service_toasts_wait_for_valid_wake_only(self):
+        ui = (ROOT / 'src/horizon/HorizonUI.cpp').read_text(encoding='utf-8')
+        def extract(name):
+            start = ui.index('void HorizonUI::' + name + '(')
+            return ui[start:ui.index('\n}', start) + 2]
+        check(r"""
+#include <cassert>
+#include <cstdint>
+#include <cstdarg>
+#include <cstdio>
+#include <string>
+#define gvsnprintf vsnprintf
+enum class Screen { LOCK, MENU };
+bool dark=false, bus=true;
+bool horizonPanelAsleep(){return dark;}
+namespace HorizonPanelCtrl {void backlight(bool on){dark=!on || !bus;}}
+uint32_t t=0;
+uint32_t nowMs(){return t;}
+bool lv_obj_is_valid(int){return true;}
+enum { LV_OBJ_FLAG_HIDDEN };
+bool hidden=false;
+void lv_obj_add_flag(int,int){hidden=true;}
+struct HorizonUI {
+    Screen current=Screen::MENU;
+    bool walletWasAsleep=false, refreshAfterSleep=false;
+    int toastBtn=1, paints=0;
+    char sleepToast[220]{};
+    uint32_t toastUntil=0;
+    std::string last;
+    void toast(const char*,...);
+    void showSleepGuard();
+    void hideSleepGuard();
+    void showToastText(const char *text){++paints;last=text;hidden=false;}
+};
+""" + extract('toast') + extract('showSleepGuard') + extract('hideSleepGuard') + r"""
+int main(){
+    HorizonUI ui;
+    ui.toast("awake");assert(ui.paints==1);
+    ui.showSleepGuard();assert(hidden && dark);
+    t=UINT32_MAX-900;
+    for(int i=1;i<=20;i++)ui.toast("event %d",i);
+    auto expiry=ui.toastUntil;
+    bus=false;t+=1000;
+    ui.hideSleepGuard();assert(dark && ui.paints==1);
+    bus=true;t+=100;
+    ui.hideSleepGuard();
+    assert(!dark && ui.paints==2 && ui.last=="event 20" && ui.toastUntil==expiry);
+    ui.showSleepGuard();ui.toast("expired");t+=2300;
+    ui.hideSleepGuard();assert(ui.paints==2 && hidden);
+    ui.showSleepGuard();ui.toast("private");ui.current=Screen::LOCK;
+    ui.hideSleepGuard();assert(ui.paints==2 && !ui.sleepToast[0]);
+}
+""")
+
     def test_tft_cadence(self):
         glue = (ROOT / 'fw/tftSetup_horizon.cpp').read_text(encoding='utf-8')
         start = glue.index('static void hz_tft_task_handler')
         check(r"""
 #include <cassert>
+#include "horizon/HorizonActivity.h"
 using TickType_t=unsigned;
 unsigned hz=1000;
 bool sleeping=false, playing=false;
@@ -362,7 +433,7 @@ int main(){
     playing=true;assert(run()==5);
     hz=100;assert(run()==1);
     playing=false;assert(run()==1);
-    assert(calls==6);
+    assert(calls==6 && horizonActivity().loops==6 && horizonActivity().sleepLoops==5);
 }
 """)
 

@@ -39,6 +39,9 @@ _SNAPSHOT = re.compile(
 _ELF = re.compile(r"HZSC/1 ELF run=([0-9a-f]{8}) ELF file SHA256: ([0-9a-f]{64})")
 _UPTIME = re.compile(r"HZSC/1 UPTIME run=([0-9a-f]{8}) seconds=(\d{1,10}) i2c=(\d{1,10}) "
                      r"failed=([01]) blocked=([01])", re.ASCII)
+_ACTIVITY = re.compile(
+    r"HZSC/1 IDLE run=([0-9a-f]{8}) t=(\d{1,10}) loops=(\d{1,10}) sleep=(\d{1,10}) touch=(\d{1,10}) "
+    r"wake=(\d{1,10}) bat=(\d{1,10}) clock=(\d{1,10}) dir=(\d{1,10}) same=(\d{1,10}) presence=(\d{1,10})", re.ASCII)
 _BATTERY = re.compile(
     r"HZSC/1 BAT run=([0-9a-f]{8}) state=([0-3]) session=(\d{1,10}) last=(\d{1,10}) "
     r"discharge=(\d{1,10}) pause=(\d{1,10}) unknown=(\d{1,10}) recovered=(\d{1,10}) "
@@ -80,6 +83,27 @@ def _runtime_snapshot(line, run):
     return values if max(values) <= 0xffffffff else None
 
 
+def _activity_snapshot(line, run, tick):
+    match = _ACTIVITY.fullmatch(line)
+    if not match or match[1] != run or match[2] != tick:
+        return None
+    values = tuple(map(int, match.groups()[1:]))
+    return values if max(values) <= 0xffffffff else None
+
+
+def _activity_summary(first, last):
+    delta = tuple((b - a) & 0xffffffff for a, b in zip(first, last))
+    # Unsigned wrap is expected for long runs. Don't extrapolate short
+    # captures to an hour or mix samples across boot/capture boundaries.
+    interval = 0 < delta[0] < 0x80000000
+    label = f"за {delta[0]} мс" if interval else "с запуска"
+    _, loops, sleep, touch, wake, bat, clock, directory, same, presence = delta if interval else last
+    return (f"Фоновая работа {label} · вызовов UI {loops} · со спящим экраном {sleep} · "
+            f"опросов тача во сне {touch} · пробуждений экрана {wake} · опросов батареи {bat}\n"
+            f"Сохранений часов {clock} · справочника {directory} · досье без изменений {same} · "
+            f"объявлений кошелька принято в очередь {presence}")
+
+
 def _battery_snapshot(line, run):
     match = _BATTERY.fullmatch(line)
     if not match or match[1] != run:
@@ -108,7 +132,8 @@ def diagnostic_overview(log):
     runs = {}
     batteries = {}
     runtimes = {}
-    active_run = None
+    activities = {}
+    active_run = activity_tick = first_activity = None
     totals = Counter()
     screens = Counter()
     times = Counter()
@@ -116,7 +141,14 @@ def diagnostic_overview(log):
     for raw in log.splitlines():
         line = clean_line(raw)
         if boot_boundary(line):
-            active_run = None
+            active_run = activity_tick = first_activity = None
+        if line.startswith("HZSC/1 IDLE "):
+            sample = _activity_snapshot(line, active_run, activity_tick)
+            if sample:
+                first_activity = first_activity or sample
+                activities[active_run] = (first_activity, sample)
+                activity_tick = None
+            continue
         if line.startswith("HZSC/1 UPTIME "):
             sample = _runtime_snapshot(line, active_run)
             if sample:
@@ -129,12 +161,14 @@ def diagnostic_overview(log):
             continue
         snap = _SNAPSHOT.fullmatch(line)
         if snap:
-            active_run = None
+            if snap[1] != active_run:
+                first_activity = None
+            active_run = activity_tick = None
             run, tick, panel, version, reset, screen, gap, radio, cfg, heap, low, psram, lost, cut = snap.groups()
             values = tuple(map(int, (tick, gap, heap, low, psram, lost, cut)))
             if max(values) > 0xffffffff:
                 continue
-            active_run = run
+            active_run, activity_tick = run, tick
             if run not in runs:
                 runs[run] = (int(lost), int(cut), "")
             first_lost, first_cut, _ = runs[run]
@@ -177,6 +211,8 @@ def diagnostic_overview(log):
                         f"ошибок чтения I²C {i2c}{warning}")
         elif run in batteries:
             rows.append(_battery_summary(batteries[run]))
+        if run in activities:
+            rows.append(_activity_summary(*activities[run]))
     if not runs:
         rows.append("Нет снимков состояния оболочки. Для них нужна прошивка с HZSC/1 DIAG.")
     rows.append(f"Интервалы UI от 1 с · {totals['gaps']} · разрывы захвата · {totals['lost']}")
@@ -483,12 +519,14 @@ class UsbLogMonitor(threading.Thread):
         self.uart_hint = self.uart_service = uart_service
         self.stopped = threading.Event()
         self.run_id = None
+        self.activity_tick = None
         self.uart_lines = 0
         self.previous_lines = self.previous_lost = self.previous_cut = 0
         self.batch_logs = False
 
     def _snapshot(self, snap):
         # The bridge ID is a hint. A complete DIAG identifies the panel on this port.
+        self.activity_tick = snap[2]
         self.uart_service = snap[3] == "50"
         self.batch_logs = self.uart_service and tuple(map(int, snap[4].split("."))) >= (2, 11, 23)
         lost, cut = int(snap["lost"]), int(snap[14])
@@ -519,6 +557,10 @@ class UsbLogMonitor(threading.Thread):
         elf = None if log_frame else _ELF.fullmatch(line)
         if snap:
             self._snapshot(snap)
+        elif not log_frame and line.startswith("HZSC/1 IDLE "):
+            if _activity_snapshot(line, self.run_id, self.activity_tick) is None:
+                return
+            self.activity_tick = None
         elif not log_frame and line.startswith("HZSC/1 UPTIME "):
             if _runtime_snapshot(line, self.run_id) is None:
                 return

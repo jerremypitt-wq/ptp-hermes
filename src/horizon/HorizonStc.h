@@ -103,6 +103,7 @@ class HorizonStc
     uint8_t lastBriCommand = 255; // unknown, not a valid brightness command
     uint32_t beepUntil = 0;
     bool timedBeep = false;
+    bool offUnconfirmed = false;
     uint8_t offRetries = 0;
     uint8_t rampLevel = 0;
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)

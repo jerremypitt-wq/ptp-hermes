@@ -76,7 +76,7 @@ bool HorizonStc::begin(void)
     lastBriCommand = 255;
     enabled = true;
     rampLevel = offRetries = 0;
-    timedBeep = false;
+    timedBeep = offUnconfirmed = false;
     found = i2cAck(kAddr);
     if (!found) {
         // No ACK cannot identify the board revision. Never switch a V1.3
@@ -153,6 +153,10 @@ void HorizonStc::setFamily(Family f)
     lastBriCommand = 255;
     rampLevel = 0;
     fam = f;
+    if (fam == FAMILY_GPIO) {
+        offRetries = 0;
+        timedBeep = offUnconfirmed = false;
+    }
     if (found && fam != FAMILY_GPIO && enabled) {
         // Пере-инициализация после смены семейства: поднять подсветку.
         if (fam == FAMILY_13) {
@@ -210,6 +214,12 @@ bool HorizonStc::backlight(bool on)
     // A missing ACK at boot may have been transient. Do not rerun begin(),
     // which would light the panel at maximum brightness during sleep.
     if (!found && fam != FAMILY_GPIO) found = i2cAck(kAddr);
+    // A reset may leave the STC sounding while its bus is unavailable.
+    // After bounded retries, piggyback one more OFF on explicit panel I/O.
+    if (found && offUnconfirmed && send(fam == FAMILY_13 ? k13BuzzOff : k11BuzzOff)) {
+        offRetries = 0;
+        offUnconfirmed = false;
+    }
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)
     // Only the hardware PWM variant. Don't block input or radio during wake.
     if (on && found && fam == FAMILY_13 && lastBri > 32) {
@@ -228,13 +238,16 @@ bool HorizonStc::backlight(bool on)
 
 void HorizonStc::buzzer(bool on)
 {
+    if (on && !found) return; // a missed tone cannot supersede a pending OFF
     // A stale OFF retry must not truncate a new tone.
     timedBeep = false;
     offRetries = 0;
-    if (!found || fam == FAMILY_GPIO) return;
+    offUnconfirmed = false;
+    if (fam == FAMILY_GPIO) return;
     const bool ok = send(fam == FAMILY_13 ? (on ? k13BuzzOn : k13BuzzOff)
                                           : (on ? k11BuzzOn : k11BuzzOff));
     if (!on && !ok) {
+        offUnconfirmed = true;
         offRetries = 3;
         beepUntil = millis() + 50u;
     }
@@ -242,8 +255,9 @@ void HorizonStc::buzzer(bool on)
 
 void HorizonStc::beep(uint16_t ms)
 {
+    if (!found || fam == FAMILY_GPIO) return;
     buzzer(true);
-    timedBeep = found && fam != FAMILY_GPIO;
+    timedBeep = true;
     beepUntil = millis() + ms;
 }
 
@@ -252,11 +266,15 @@ void HorizonStc::tick(uint32_t nowMs)
     if ((timedBeep || offRetries) && int32_t(nowMs - beepUntil) >= 0) {
         if (timedBeep) {
             buzzer(false);
-        } else if (send(fam == FAMILY_13 ? k13BuzzOff : k11BuzzOff)) {
-            offRetries = 0;
         } else {
-            --offRetries;
-            beepUntil = nowMs + (offRetries == 2 ? 200u : 800u);
+            if (!found) found = i2cAck(kAddr);
+            if (send(fam == FAMILY_13 ? k13BuzzOff : k11BuzzOff)) {
+                offUnconfirmed = false;
+                offRetries = 0;
+            } else {
+                --offRetries;
+                beepUntil = nowMs + (offRetries == 2 ? 200u : 800u);
+            }
         }
     }
 #if defined(HORIZON_PANEL_50) && defined(HORIZON_STC_PWM_DIMMING)

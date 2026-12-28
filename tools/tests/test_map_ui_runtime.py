@@ -217,7 +217,7 @@ class MapUiRuntime(unittest.TestCase):
         toast = function(CORE_UI, "HorizonUI::toast")
         self.assertIn("current == Screen::LOCK", toast)
         self.assertIn("gvsnprintf(buf, sizeof(buf), fmt, ap)", toast)
-        self.assertIn("(lv_label_set_text)(toastLabel, buf)", toast)
+        self.assertIn("(lv_label_set_text)(toastLabel, buf)", function(CORE_UI, "HorizonUI::showToastText"))
         self.assertIn("current == Screen::LOCK", function(CORE_UI, "HorizonUI::onMessage"))
 
 

@@ -5,6 +5,7 @@
 #include "horizon/HzWalletDecimal.h"
 #include "horizon/HzWalletKeyExchange.h"
 #include "horizon/HorizonView.h"
+#include "horizon/HorizonActivity.h"
 #include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HzDossierProfileMap.h"
 #ifdef HORIZON_ENABLE_MESHTASTIC_AUTH_CONTEXT
@@ -360,6 +361,7 @@ void HorizonView::pollBattery(uint32_t nowMs)
 {
     if (batteryProbed && nowMs - lastBatteryMs < 30000)
         return; // чаще раза в 30 с батарею не дёргаем
+    ++horizonActivity().batteryPolls;
     batteryProbed = true;
     lastBatteryMs = nowMs;
     // MAX17048 (J13 на 3.5", опционально на RGB) имеет приоритет над делителем.
@@ -801,8 +803,11 @@ void HorizonView::updateChannelConfig(const meshtastic_Channel &ch)
         const bool inherited = radioChKnown[general] && shared.has_settings &&
                                shared.role == meshtastic_Channel_Role_SECONDARY && !shared.settings.psk.size &&
                                (old.role == meshtastic_Channel_Role_PRIMARY || ch.role == meshtastic_Channel_Role_PRIMARY);
-        const bool identityChanged = roleChanged || keyChanged || (ch.has_settings &&
-                                     (a.id != b.id || a.use_aead != b.use_aead || strncmp(a.name, b.name, sizeof(a.name))));
+        bool identityChanged = roleChanged || keyChanged ||
+                               (ch.has_settings && (a.id != b.id || strncmp(a.name, b.name, sizeof(a.name))));
+#ifdef meshtastic_ChannelSettings_use_aead_tag
+        identityChanged |= old.has_settings && ch.has_settings && a.use_aead != b.use_aead;
+#endif
         if ((ch.index == general && identityChanged) || (inherited && (roleChanged || keyChanged)))
             discardRadioCaches();
     }
@@ -906,13 +911,14 @@ void HorizonView::notifyConnected(const char *info)
     announceDossier(); // представиться сети (с rate-limit внутри)
 }
 
-void HorizonView::discardRadioCaches()
+void HorizonView::discardRadioCaches(bool networkChanged)
 {
     walletRecipients.clear();
     walletDiscoveryReplyAt = 0;
     lastWalletDiscoveryMs = 0;
     walletDiscoveryRequested = false;
-    advertisedWallet = false;
+    // A local reset still owes the same peers a pending withdrawal.
+    if (networkChanged) advertisedWallet = false;
     walletPresenceGate.forgetNetwork();
     poiRefresh = {};
     poiRx_.clear();
@@ -1401,6 +1407,7 @@ void HorizonView::flushWalletPresence(uint32_t nowMs)
     const bool accepted = radioTx->broadcastPrivatePayload(cfg.generalCh, hopLimit, bytes, sizeof(bytes));
     walletPresenceGate.noteAttempt(nowMs, accepted);
     if (accepted) {
+        ++horizonActivity().presenceAccepted;
         // A presence broadcast already answers any discovery received
         // before it. A rejected packet must leave the delayed reply intact.
         walletDiscoveryReplyAt = 0;
@@ -2494,7 +2501,7 @@ void HorizonView::resetNodeDb(void)
     for (uint32_t n : drop)
         if (!nodeWriter->removeNode(n)) removedAll = false;
     groupContacts.clear();
-    discardRadioCaches();
+    discardRadioCaches(false);
     nodesDirty = true;
     if (!removedAll) {
         if (ui) ui->toast("Не все узлы удалены. Повторите сброс");

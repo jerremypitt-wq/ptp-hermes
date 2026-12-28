@@ -34,6 +34,7 @@
 #ifdef HORIZON_UI
 
 #include "horizon/HorizonDisplay.h"
+#include "horizon/HorizonActivity.h"
 #include "horizon/HorizonDisplayRefresh.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonStc.h"
@@ -180,6 +181,7 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
             count = self->tft->getTouch(points, 5); // координаты уже с поворотом
         }
         if (horizonPanelAsleep()) {
+            ++horizonActivity().sleepTouch;
             // Касание во сне до LVGL не доходит: ни одно нажатие не должно
             // обновить его таймер активности (иначе подсветка включится
             // «сама» и первое касание нажмёт кнопку под ним).
@@ -392,6 +394,7 @@ void horizonPanelBacklight(bool on)
     gBacklightOn = on;
     if (!gPanelReady) return;
     if (on) {
+        ++horizonActivity().wakes;
         lv_display_trigger_activity(lv_display_get_default());
     } else {
         horizonDisplayRefresh(lv_display_get_default(), false);

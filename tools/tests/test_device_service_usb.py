@@ -474,6 +474,44 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertIn("получено 0", snapshot("00000001",12))
         self.assertNotIn("нет строк", snapshot("00000001",12))
 
+    def test_activity_bounds_wrap_and_boot(self):
+        from service_center.usb_diagnostics import UsbLogMonitor, diagnostic_overview
+        events = []
+        reader = UsbLogMonitor("COM12", lambda *e: events.append(e), uart_service=True)
+        diag = ("HZSC/1 DIAG run=0000abcd t=4294966296 panel=50 version=2.11.28 reset=1 screen=10 gap=501 "
+                "radio=1 config=0 heap=80 min=70 psram=99 lost=2 cut=1")
+        frame = ("HZSC/1 IDLE run=0000abcd t=4294966296 loops=4294967294 sleep=26 touch=9 wake=2 bat=1 "
+                 "clock=1 dir=3 same=15 presence=1")
+        reader._record(frame)
+        self.assertEqual(events, [])
+        reader._record(diag)
+        for invalid in (frame.replace('abcd','0001'),frame + ' pin=1234',frame.replace('bat=1','bat=4294967296'),
+                        frame.replace('t=4294966296','t=1'), frame[:-1], 'HZSC/1 LOG ' + frame):
+            reader._record(invalid)
+        reader._record(frame)
+        later = diag.replace('4294966296','9000')
+        after = ("HZSC/1 IDLE run=0000abcd t=9000 loops=40 sleep=66 touch=38 wake=3 bat=2 "
+                 "clock=1 dir=3 same=18 presence=2")
+        reader._record(later)
+        reader._record(after)
+        log = "".join(v for k, v in events if k == "usb_log")
+        self.assertEqual(log.count("HZSC/1 IDLE "), 2)
+        self.assertNotIn("1234", log)
+        info = diagnostic_overview(log)
+        self.assertIn("за 10000 мс", info)
+        self.assertIn("вызовов UI 42", info)
+        self.assertIn("со спящим экраном 40", info)
+        self.assertIn("опросов тача во сне 29", info)
+        self.assertIn("без изменений 3", info)
+        self.assertNotIn("Фоновая работа", diagnostic_overview(diag))
+        self.assertNotIn("Фоновая работа", diagnostic_overview(diag+"\n"+after))
+        for boundary in ("HZBOOT reset", "HZCAP gap disconnected", "ESP-ROM:boot"):
+            separate = diagnostic_overview("\n".join((diag,frame,boundary,later,after)))
+            self.assertNotIn("за 10000 мс", separate)
+            self.assertIn("вызовов UI 40", separate)
+        self.assertNotIn("за 10000 мс", diagnostic_overview("\n".join((diag,frame,later.replace("abcd","0001"),
+                                                                       after.replace("abcd","0001")))))
+
     def test_diagnostic_battery_only_accepts_valid_frames_for_current_run(self):
         from service_center.usb_diagnostics import UsbLogMonitor, diagnostic_overview
         events = []

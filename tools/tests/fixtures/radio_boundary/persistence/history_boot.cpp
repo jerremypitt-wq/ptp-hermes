@@ -1,5 +1,6 @@
 #include "PortduinoFS.h"
 #include "horizon/HorizonStore.h"
+#include "horizon/HorizonActivity.h"
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -81,6 +82,7 @@ int main() {
     assert(dir.flushRestoredDossiers() && File::replacements==2 && dir.findDossier(1)->updated==25);
     dir.upsertDossierStable(1,"New","rank.a","group.a",27);
     assert(dir.findDossier(1)->updated==27);
+    const auto initial=horizonActivity();
     const auto baseline=File::replacements;
     // One simulated hour with four peers announcing four times each.
     for(unsigned i=1;i<=4;++i)
@@ -91,6 +93,7 @@ int main() {
     assert(dir.flushRestoredDossiers() && File::replacements==baseline);
     dir.upsertDossierStable(2,"Peer","rank.b","group.a",3600);
     assert(File::replacements==baseline+1);
+    assert(horizonActivity().directoryWrites-initial.directoryWrites==1 && horizonActivity().unchanged-initial.unchanged==16);
     HorizonStore again;
     again.loadDossier();
     assert(again.findDossier(1)->updated==3600);

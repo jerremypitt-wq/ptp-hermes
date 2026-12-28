@@ -79,7 +79,7 @@ public:
     HzWallet::RecipientDirectory walletRecipients;
     struct { bool requested=false; } poiRefresh;
     std::vector<int> poiRx_;
-    void discardRadioCaches();
+    void discardRadioCaches(bool networkChanged = true);
     uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
     bool walletDiscoveryRequested=false, advertisedWallet=false;
     HzDossierBeaconGate walletPresenceGate;
@@ -1001,13 +1001,13 @@ static void testOwnerAndReset()
     resetCfg.saveOk=true;
     v.poiRefresh.requested=true;
     v.poiRx_.push_back(42);
-    v.walletDiscoveryReplyAt=99;
+    v.walletDiscoveryReplyAt=99;v.advertisedWallet=true;
     v.adapter.blockedNode=22;
     v.resetNodeDb();
     assert(v.nodeStore.find(22) && !v.nodeStore.find(23) && v.nodeStore.find(v.ownNode));
     assert(!v.walletRecipients.contains(22, 7, 101) && !v.walletRecipients.contains(999, 7, 101));
     assert(!v.adapter.resetCalls && v.nodesDirty && resetCfg.favorites.empty());
-    assert(!v.poiRefresh.requested && v.poiRx_.empty() && !v.walletDiscoveryReplyAt);
+    assert(!v.poiRefresh.requested && v.poiRx_.empty() && !v.walletDiscoveryReplyAt && v.advertisedWallet);
     assert(resetUi.lastToast == "Не все узлы удалены. Повторите сброс");
     v.adapter.blockedNode=0;
     v.resetNodeDb();

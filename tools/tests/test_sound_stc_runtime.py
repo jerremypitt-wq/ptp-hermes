@@ -200,7 +200,16 @@ int main(){
 #endif
  stc.setAutoFamily(0);Wire.fail=true;assert(!stc.begin());Wire.fail=false;
  sound.init();assert(!gpioCalls && !tones); // A bus failure is NOT V1.0.
+ assert(stc.needsTick());
+ stc.beep(500); // no controller yet, keep pending OFF
+ stc.tick(clockMs+=50);
+ assert(!stc.needsTick() && stc.present() && Wire.commands.back()==247);
+ Wire.fail=true;assert(!stc.begin());sound.init();
+ for(int i=0;i<10;++i)stc.tick(clockMs+=900);
+ assert(!stc.needsTick() && !stc.present());
+ Wire.fail=false;
  assert(stc.backlight(false) && stc.present() && Wire.commands.back()==245);
+ assert(Wire.commands.at(Wire.commands.size()-2)==247);
  stc.setAutoFamily(1);Wire.fail=true;assert(!stc.begin());Wire.fail=false;
  assert(stc.backlight(false) && Wire.commands.back()==0x05);
  assert(stc.backlight(true) && Wire.commands.back()!=0x05);

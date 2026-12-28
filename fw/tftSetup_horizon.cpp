@@ -26,6 +26,7 @@
 #include "comms/PacketServer.h"
 #include "graphics/DeviceScreen.h" // только тип для глобала deviceScreen
 #include "horizon/HorizonView.h"
+#include "horizon/HorizonActivity.h"
 #include "horizon/HorizonDisplay.h"
 #include "horizon/HorizonSound.h"
 #include "horizon/HorizonUsbService.h"
@@ -45,7 +46,11 @@ static void hz_tft_task_handler(void *param)
         HorizonView::instance().task_handler();
         // Keep servicing PacketAPI, USB and the 20 ms touch timer. Never
         // round down to a zero-delay spin on a slower FreeRTOS tick.
-        const bool idle = horizonPanelAsleep() && !HorizonSound::instance().busy() && !HorizonUsbService::recentInput();
+        const bool asleep = horizonPanelAsleep();
+        auto &activity = horizonActivity();
+        ++activity.loops;
+        if (asleep) ++activity.sleepLoops;
+        const bool idle = asleep && !HorizonSound::instance().busy() && !HorizonUsbService::recentInput();
         const TickType_t ticks = pdMS_TO_TICKS(idle ? 10u : 5u);
         vTaskDelay(ticks ? ticks : 1);
     }

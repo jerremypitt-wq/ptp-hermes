@@ -271,6 +271,7 @@ int main() {
 
 POLL_HARNESS = r'''
 #include "LittleFS.h"
+#include "horizon/HorizonActivity.h"
 #include "horizon/HorizonBattery.h"
 #include "horizon/HorizonBatteryStats.h"
 #include "horizon/HorizonFuel.h"
@@ -325,12 +326,14 @@ int main() {
     // percent while the raw gauge moves by one LSB per poll.
     auto replay = [](int start, int step) {
         HorizonView view;
+        const auto polls=horizonActivity().batteryPolls;
         samples = 0;
         for (int i = 0; i <= 20; ++i) {
             soc = start + i * step;
             view.pollBattery(30000 * i);
             view.pollBattery(30000 * i + 29999);
         }
+        assert(horizonActivity().batteryPolls-polls==21);
         assert(samples == 21 && view.myBattery() == start / 256);
         assert(view.uptime.seconds(600000)==600);
         GmDeviceRuntime reboot;

@@ -5,6 +5,7 @@
 #include "horizon/HzWalletDecimal.h"
 #include "horizon/HorizonBrand.h"
 #include "horizon/HorizonConfig.h"
+#include "horizon/HorizonActivity.h"
 #include "horizon/HorizonCheckedTextFile.h"
 #include "horizon/HorizonFileParsing.h"
 #include "horizon/HorizonLang.h"
@@ -642,6 +643,7 @@ bool HorizonConfig::saveTime(uint32_t epoch, uint32_t ms) const
         ILOG_ERROR("Horizon: time save failed; original retained");
         return false;
     }
+    ++horizonActivity().clockWrites;
     return true;
 }
 

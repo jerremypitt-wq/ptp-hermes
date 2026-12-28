@@ -13,6 +13,7 @@ from test_persisted_files_runtime import FS_STUB
 HARNESS = r'''
 #include "PortduinoFS.h"
 #include "horizon/HorizonConfig.h"
+#include "horizon/HorizonActivity.h"
 #include "horizon/HorizonProfileRuntime.h"
 #include <cassert>
 #include <cstring>
@@ -232,9 +233,11 @@ int main() {
     auto before=*PortduinoFS.files.at("/horizon.cfg");
     strcpy(cfg.callsign,"name\nlockEnabled=0");assert(!cfg.save());
     assert(*PortduinoFS.files.at("/horizon.cfg")==before);
+    const auto clockWrites=horizonActivity().clockWrites;
     assert(cfg.saveTime(1700000000,123));before=*PortduinoFS.files.at("/horizon.time");
     PortduinoFS.writeLimits["/horizon.time.tmp"]=3;
     assert(!cfg.saveTime(1800000000,321));assert(*PortduinoFS.files.at("/horizon.time")==before);
+    assert(horizonActivity().clockWrites==clockWrites+1);
     cfg.loadTime();assert(cfg.savedEpoch==1700000000 && cfg.savedMs==123);
 }
 '''

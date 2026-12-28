@@ -401,7 +401,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     GmPoiRefresh poiRefresh;
     void mapRefreshTick(uint32_t nowMs);
     void mapQueueRefresh(uint8_t ch, uint32_t requester);
-    void discardRadioCaches();
+    void discardRadioCaches(bool networkChanged = true);
     // Сборка многочастевых точек из эфира (шапка - из первой пришедшей части).
     struct GmPoiRx {
         uint32_t from = 0;

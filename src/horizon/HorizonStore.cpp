@@ -3,6 +3,7 @@
 #ifdef HORIZON_UI
 
 #include "horizon/HorizonStore.h"
+#include "horizon/HorizonActivity.h"
 #include "horizon/HorizonStrings.h"
 #include "horizon/HzDossierProfileMap.h"
 #include "util/ILog.h" // счётчик загрузки сообщений в лог
@@ -1008,6 +1009,7 @@ void HorizonStore::upsertDossierStable(uint32_t node, const char *callsign, cons
         !strcmp(d.rankId, rankId) && !strcmp(d.groupId, groupId)) {
         if (restored) return;
         d.updated = now;
+        if (!dossierDirty) ++horizonActivity().unchanged;
         if (dossierDirty && !saveDossier())
             ILOG_ERROR("Horizon: dossier save failed");
         return;
@@ -1085,6 +1087,7 @@ bool HorizonStore::saveDossier(void)
         }
     }
     if (msgFs.rename(kDosTemp, kDosPath)) {
+        ++horizonActivity().directoryWrites;
         dossierDirty = false;
         return true;
     }

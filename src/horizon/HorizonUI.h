@@ -399,6 +399,8 @@ class HorizonUI
     lv_obj_t *toastBtn = nullptr;
     lv_obj_t *toastLabel = nullptr;
     uint32_t toastUntil = 0;
+    char sleepToast[220]{};
+    void showToastText(const char *buf);
     bool toastIsChannel = true;
     char toastMapId[28] = ""; // тост-переход на точку карты
     bool toastMapDirect = false;

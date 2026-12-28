@@ -2,6 +2,7 @@
 #ifdef HORIZON_UI
 
 #include "horizon/HorizonUsbService.h"
+#include "horizon/HorizonActivity.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonStrings.h"
 #include "horizon/HzDossierProfileMap.h"
@@ -713,6 +714,7 @@ void sendDeviceSettings()
 void diagnosticSnapshot()
 {
     static const uint32_t run = esp_random();
+    const uint32_t tick = millis();
     uint32_t lost = 0, cut = 0;
 #ifdef HORIZON_PANEL_50
     uartLog.losses(lost, cut);
@@ -722,7 +724,7 @@ void diagnosticSnapshot()
     const int size = snprintf(response, sizeof(response),
         "HZSC/1 DIAG run=%08x t=%u panel=%s version=%s reset=%u screen=%u gap=%u radio=%u config=%u "
         "heap=%u min=%u psram=%u lost=%u cut=%u\n",
-        (unsigned)run, (unsigned)millis(), servicePanel, serviceVersion, (unsigned)esp_reset_reason(),
+        (unsigned)run, (unsigned)tick, servicePanel, serviceVersion, (unsigned)esp_reset_reason(),
         ui ? ui->diagnosticScreen() : 255u, ui ? (unsigned)ui->diagnosticMaxGap() : 0u,
         (unsigned)(serviceView && serviceView->radioConnected()), (unsigned)!HorizonConfig::instance().loadFailed(),
         (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getFreePsram(),
@@ -746,6 +748,13 @@ void diagnosticSnapshot()
             unsigned(run), unsigned(timer.seconds(millis())), unsigned(HorizonFuel::instance().readErrors()),
             unsigned(timer.saveFailed), unsigned(timer.persistenceBlocked));
         if (length > 0 && static_cast<size_t>(length) < sizeof(response)) writeLine(response);
+        const auto &c = horizonActivity();
+        const int n = snprintf(response, sizeof(response),
+            "HZSC/1 IDLE run=%08x t=%u loops=%u sleep=%u touch=%u wake=%u bat=%u clock=%u dir=%u same=%u presence=%u\n",
+            unsigned(run), unsigned(tick), unsigned(c.loops), unsigned(c.sleepLoops), unsigned(c.sleepTouch),
+            unsigned(c.wakes), unsigned(c.batteryPolls), unsigned(c.clockWrites), unsigned(c.directoryWrites),
+            unsigned(c.unchanged), unsigned(c.presenceAccepted));
+        if (n > 0 && static_cast<size_t>(n) < sizeof(response)) writeLine(response);
     }
 }
 #endif

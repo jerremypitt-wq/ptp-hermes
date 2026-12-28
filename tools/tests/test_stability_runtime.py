@@ -152,6 +152,7 @@ int main() {
 #include <string>
 #define HORIZON_PANEL_50
 #include "horizon/HorizonBatteryStats.h"
+#include "horizon/HorizonActivity.h"
 struct HorizonFuel {
  static HorizonFuel instance(){return {};}
  unsigned readErrors() const {return 3;}
@@ -203,6 +204,7 @@ int main(){
  assert(out.find("HZSC/1 DIAG run=0000abcd t=2345 panel=50 version=2.11.13 reset=1 screen=10 gap=501 radio=1 config=0 heap=80 min=70 psram=99 lost=2 cut=1\n")==0);
  assert(out.find("HZSC/1 ELF run=0000abcd ELF file SHA256: ab")!=std::string::npos);
  assert(out.find("HZSC/1 UPTIME run=0000abcd seconds=1800 i2c=3 failed=0 blocked=0\n")!=std::string::npos);
+ assert(out.find("HZSC/1 IDLE run=0000abcd t=2345 loops=0 sleep=0 touch=0 wake=0 bat=0 clock=0 dir=0 same=0 presence=0\n")!=std::string::npos);
  assert(out.find("HZSC/1 BAT")==std::string::npos);
  out.clear();
  serviceView=nullptr;

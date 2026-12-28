@@ -117,7 +117,7 @@ public:
     HzWallet::RecipientDirectory walletRecipients;
     struct { bool requested=false; } poiRefresh;
     std::vector<int> poiRx_;
-    void discardRadioCaches();
+    void discardRadioCaches(bool networkChanged = true);
     uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
     bool walletDiscoveryRequested=false, advertisedWallet=false;
     HzDossierBeaconGate walletPresenceGate;
@@ -180,6 +180,9 @@ int main() {
     primary.settings.psk.bytes[0] = 2; view.updateChannelConfig(primary);
     assert(!view.groupContacts.contains(101)); // inherited key changed
     p.from = 101; view.packetReceived(p); assert(view.groupContacts.contains(101));
+    view.walletDiscoveryReplyAt=98;
+    primary.settings.use_aead=true; view.updateChannelConfig(primary);
+    assert(!view.walletDiscoveryReplyAt);
     group.settings.use_aead = true; view.updateChannelConfig(group);
     assert(!view.groupContacts.contains(101));
     view.packetReceived(p); assert(view.groupContacts.contains(101));

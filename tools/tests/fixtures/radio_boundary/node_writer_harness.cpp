@@ -23,7 +23,6 @@
 #define ILOG_WARN(...) ((void)0)
 #define HZ_NO_LINK "no link"
 
-static uint32_t millis() { return 100; }
 struct HorizonConfig {
     bool meshOwnerManaged = false;
     std::vector<uint32_t> favorites;
@@ -70,6 +69,9 @@ struct RecordingController : GmMeshtasticController {
 
 class HorizonView : public IHzRadioRx {
 public:
+    // Keep the test clock local to the extracted methods. Arduino.h can
+    // already supply a global millis() in the pinned-header build.
+    static uint32_t millis() { return 100; }
     enum eRole { roleThree = 3, unknown = 15 };
     RecordingController adapter;
     // Только тестовый доступ к базе внутри контроллера: реальные методы

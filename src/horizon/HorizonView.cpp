@@ -2,6 +2,10 @@
 // ПТК «Горизонт» - реализация вида.
 #ifdef HORIZON_UI
 
+#if defined(ARDUINO_ARCH_ESP32) && __has_include(<mbedtls/sha256.h>)
+#include <mbedtls/sha256.h>
+#define HORIZON_MAP_CHANNEL_DIGEST 1
+#endif
 #include "horizon/HzWalletDecimal.h"
 #include "horizon/HzWalletKeyExchange.h"
 #include "horizon/HorizonView.h"
@@ -326,7 +330,7 @@ void HorizonView::task_handler(void)
     }
     walletRecoverTick(nowMs);
     if (contactDiscovery.active()) contactDiscoveryTick(nowMs);
-    if (!poiRefresh.pending.empty()) mapRefreshTick(nowMs);
+    if (!poiRefresh.wants.empty() || !poiRefresh.pending.empty()) mapRefreshTick(nowMs);
 #if defined(HORIZON_PACKET_LINK) && (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50))
     HorizonUsbService::poll();
 #endif
@@ -1770,13 +1774,13 @@ bool HorizonView::mapAllocId(char *out, size_t cap)
     if (!node || !out || cap < 16)
         return false;
     HorizonConfig &cfg = HorizonConfig::instance();
-    for (int i = 0; i < 100; i++) {
+    for (size_t i = 0; i <= GmMapStore::kMaxRemovals+GmMapStore::kMaxShared+GmMapStore::kMaxPriv; i++) {
         cfg.poiSeq++;
         if (cfg.poiSeq == 0)
             cfg.poiSeq = 1; // 0 не выдаём (оборот u16)
         snprintf(out, cap, "%u-%u", (unsigned)node, (unsigned)cfg.poiSeq);
         // Счётчик мог сброситься (вайп конфига) - занятые ID пропускаем.
-        if (!mapStore.find(out)) {
+        if (!mapStore.find(out) && !mapStore.reserved(out)) {
             if (!cfg.save()) {
                 out[0] = 0;
                 return false;
@@ -1787,74 +1791,322 @@ bool HorizonView::mapAllocId(char *out, size_t cap)
     return false; // всё занято (не должно случиться: пулы маленькие)
 }
 
+uint32_t HorizonView::mapScope(uint8_t ch) const
+{
+    // Local namespace for a public channel, never sent or used for authorization.
+    // The slot is checked separately. Do not copy any radio secrets to CSV.
+    if (ch>=c_max_channels || !radioChKnown[ch] || !radioCh[ch].has_settings) return 0;
+    const auto &s=radioCh[ch].settings;
+    uint32_t scope=s.id;
+    for (size_t i=0;i<sizeof(s.name) && s.name[i];++i)
+        scope=(scope ^ uint8_t(s.name[i]))*16777619u;
+#ifdef HORIZON_MAP_CHANNEL_DIGEST
+    // A slot/name may be reused with a different key. Store only a local
+    // namespace discriminator, never the key or its full digest.
+    const auto *key=&s.psk;
+    if (!key->size && radioCh[ch].role==meshtastic_Channel_Role_SECONDARY) {
+        for (unsigned i=0;i<c_max_channels;++i)
+            if (radioChKnown[i] && radioCh[i].has_settings && radioCh[i].role==meshtastic_Channel_Role_PRIMARY) {
+                key=&radioCh[i].settings.psk;
+                break;
+            }
+    }
+    if (key->size && key->size<=sizeof(key->bytes)) {
+        uint8_t digest[32];
+        if (mbedtls_sha256(key->bytes,key->size,digest,0)==0)
+            for (unsigned i=0;i<4;++i) scope=(scope^digest[i])*16777619u;
+    }
+#endif
+    return scope;
+}
+
+bool HorizonView::mapChannelReady(uint8_t ch) const
+{
+    if (ch>=c_max_channels || !radioChKnown[ch] || !radioCh[ch].has_settings ||
+        radioCh[ch].role==meshtastic_Channel_Role_DISABLED) return false;
+    if (radioCh[ch].role!=meshtastic_Channel_Role_SECONDARY || radioCh[ch].settings.psk.size) return true;
+    // Do not bind an inherited secondary until its primary is known.
+    for (unsigned i=0;i<c_max_channels;++i)
+        if (radioChKnown[i] && radioCh[i].has_settings && radioCh[i].role==meshtastic_Channel_Role_PRIMARY) return true;
+    return false;
+}
+
+bool HorizonView::mapTxReady(uint8_t ch) const
+{
+    return ownNode && ownNode!=UINT32_MAX && radioConnected() && mapChannelReady(ch) &&
+           (!gotLoRa || (lora.tx_enabled && lora.region));
+}
+
+bool HorizonView::mapCanPublish() const
+{
+    return HorizonConfig::instance().hasRankPermission(HorizonProfileRuntime::characterPermissionRank(),
+                                                        HorizonConfig::kPermPoiEditAny);
+}
+
+bool HorizonView::mapPeerCan(uint32_t from, uint8_t permission) const
+{
+    const auto *d=store.findDossier(from);
+    return d && d->hasStableKeys &&
+           HorizonConfig::instance().hasRankPermission(HorizonProfileRuntime::permissionRankForKey(d->rankId),permission);
+}
+
+bool HorizonView::mapCommitLocal(GmPoi &p, bool own)
+{
+    const auto &cfg=HorizonConfig::instance();
+    const auto ch=cfg.generalCh;
+    const auto *old=mapStore.find(p.id);
+    const auto scope=mapScope(ch);
+    if (old && old->scope && old->scope!=mapScope(old->ch)) return false;
+    p.groupOnly=p.shared && !p.dmPeer && p.ch!=ch;
+    if (((old && old->isGlobal(ch)) || p.isGlobal(ch)) && !mapChannelReady(ch)) return false;
+    if (p.isGlobal(ch)) {
+        const auto actor=ownNode ? ownNode : cfg.meshNode;
+        if (!actor || actor==UINT32_MAX || mapStore.retired(p.id,ch,scope)) return false;
+        if (old && old->sameContent(p)) { p=*old; return true; }
+        if (old && old->revision>=UINT32_MAX-1) return false;
+        p.revision=old ? old->revision+1 : 1;
+        p.editor=actor;
+        p.scope=scope;
+    } else {
+        p.revision=p.editor=p.scope=0;
+        if (old && old->isGlobal(ch)) {
+            // Moving to a private destination ends the public ID permanently.
+            if (!own || !mapAllocId(p.id,sizeof(p.id))) return false;
+            return mapStore.retireGlobal(old->id,ch,scope,&p);
+        }
+    }
+    return mapStore.commitPoint(p,own);
+}
+
 bool HorizonView::mapRequestRefresh()
 {
-    const auto now = millis();
-    const uint8_t ch = HorizonConfig::instance().generalCh;
-    auto &sync = poiRefresh;
-    if (!ownNode || !radioConnected() || ch > 7 || mapStore.sharedCount() >= GmMapStore::kMaxShared ||
+    const auto now=millis();
+    const uint8_t ch=HorizonConfig::instance().generalCh;
+    auto &sync=poiRefresh;
+    if (!mapTxReady(ch) ||
         HzWallet::queuePressure().defer(now) ||
-        (sync.receiving(now, ch) && now - sync.requestMs < GmPoiRefresh::kCooldownMs) ||
-        sendChannelRaw(ch, "GM:POI:SYNC1") == HzTxResult::Rejected)
-        return false;
-    sync.requested = true;
-    sync.requestMs = now;
-    sync.requestCh = ch;
+        (sync.receiving(now,ch) && now-sync.requestMs<GmPoiRefresh::kCooldownMs)) return false;
+    char frame[221]="GM:POI:SYNC2:";
+    GmPoiSummary(mapStore,ch,mapScope(ch)).encode(frame+strlen(frame));
+    if (sendChannelRaw(ch,frame)==HzTxResult::Rejected) return false;
+    sync.requested=true;
+    sync.requestMs=now;
+    sync.requestCh=ch;
+    sync.wants.clear();
     return true;
 }
 
-void HorizonView::mapQueueRefresh(uint8_t ch, uint32_t requester)
+bool HorizonView::mapPublishChanges()
 {
-    const auto &cfg = HorizonConfig::instance();
-    const auto now = millis();
-    auto &sync = poiRefresh;
-    if (!ownNode || ch != cfg.generalCh || ch > 7 || !radioConnected() || !sync.pending.empty() ||
-        (sync.responded && sync.responseCh == ch && now - sync.responseMs < GmPoiRefresh::kCooldownMs))
+    const auto now=millis();
+    const uint8_t ch=HorizonConfig::instance().generalCh;
+    auto &sync=poiRefresh;
+    if (!mapTxReady(ch) || !mapCanPublish() || HzWallet::queuePressure().defer(now) ||
+        !sync.pending.empty() || (sync.offering && now-sync.offerMs<GmPoiRefresh::kCooldownMs)) return false;
+    char frame[221]="GM:POI:PUSH2:";
+    GmPoiSummary(mapStore,ch,mapScope(ch)).encode(frame+strlen(frame));
+    announceDossier(false);
+    if (sendChannelRaw(ch,frame)==HzTxResult::Rejected) return false;
+    sync.offering=true;
+    sync.offerMs=now;
+    sync.responseCh=ch;
+    sync.servedMask=0;
+    return true;
+}
+
+void HorizonView::mapSyncControl(uint32_t from, uint8_t ch, const char *control)
+{
+    const auto &cfg=HorizonConfig::instance();
+    if (!ownNode || ch!=cfg.generalCh || !mapChannelReady(ch) || !radioConnected() || from==UINT32_MAX) return;
+    auto &sync=poiRefresh;
+    const auto now=millis();
+    const uint32_t scope=mapScope(ch);
+    if (!strncmp(control,"DEL2:",5)) {
+        // An explicit ID is mandatory even if the point is missing locally.
+        const char *id=control+5;
+        if (!gmPoiIdOk(id) || !gmPoiAuthorNode(id) ||
+            (from!=gmPoiAuthorNode(id) && !mapPeerCan(from,HorizonConfig::kPermPoiDeleteAny))) return;
+        if (mapStore.retired(id,ch,scope)) {
+            // Another authorized responder has covered this exact deletion.
+            for (auto it=sync.pending.begin();it!=sync.pending.end();++it)
+                if (!it->empty() && (*it)[0]=='!' && !strcmp(it->c_str()+1,id)) {
+                    sync.pending.erase(it);
+                    break;
+                }
+            return;
+        }
+        if (!sync.receiving(now,ch)) return;
+        const auto *p=mapStore.find(id);
+        if (p && !p->isGlobal(ch)) return;
+        const bool changed=p!=nullptr;
+        if (!mapStore.retireGlobal(id,ch,scope)) {
+            if (ui) ui->toast("Не удалось сохранить точку");
+        } else if (changed && ui) ui->mapOnNetUpdate();
         return;
-    // Pop from the back, own points first. Never relay a DM, a group, or a baked point.
-    if (cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(), HorizonConfig::kPermPoiEditAny)) {
-        // The requester never accepts a relayed copy of its own point.
-        for (const auto &p : mapStore.net())
-            if (p.isGlobal(ch) && gmPoiAuthorNode(p.id) != requester && sync.pending.size() < GmMapStore::kMaxShared)
-                sync.pending.emplace_back(p.id);
-        if (!sync.pending.empty()) announceDossier(false);
     }
-    for (const auto &p : mapStore.my())
-        if (p.isGlobal(ch) && gmPoiAuthorNode(p.id) == ownNode && sync.pending.size() < GmMapStore::kMaxShared)
-            sync.pending.emplace_back(p.id);
-    // An empty response must not block a different requester for a minute.
+    if (!mapTxReady(ch)) return;
+    if (!strncmp(control,"GET2:",5)) {
+        uint32_t target=0, mask=0;
+        if (strlen(control)!=20 || control[13]!=':' ||
+            !HorizonFileParsing::parseUnsigned(control+5,control+13,16,target) ||
+            !HorizonFileParsing::parseUnsigned(control+14,control+20,16,mask) || !mask) return;
+        if (target==ownNode && sync.offering && sync.responseCh==ch &&
+            now-sync.offerMs<GmPoiRefresh::kWindowMs && mapCanPublish()) {
+            const uint32_t additional=mask & ~sync.servedMask;
+            if (additional) mapQueueRefresh(ch,from,additional,true);
+        } else if (sync.receiving(now,ch)) {
+            for (auto &want:sync.wants)
+                if (want.publisher==target) want.mask &= ~mask;
+        }
+        return;
+    }
+    const bool offer=!strncmp(control,"PUSH2:",6);
+    if (!offer && strncmp(control,"SYNC2:",6)) return;
+    if (offer && !mapPeerCan(from,HorizonConfig::kPermPoiEditAny)) return;
+    uint32_t mask=0;
+    if (!GmPoiSummary(mapStore,ch,scope).difference(control+6,offer,mask) || !mask) return;
+    if (!offer) { mapQueueRefresh(ch,from,mask,false); return; }
+    for (auto &want:sync.wants) {
+        if (want.publisher!=from) continue;
+        want.mask|=mask;
+        return;
+    }
+    if (sync.wants.size()>=4) {
+        if (ui) ui->toast("Сверка точек не завершена");
+        return;
+    }
+    sync.requested=true;
+    sync.requestMs=now;
+    sync.requestCh=ch;
+    const auto due=now+1200u+((ownNode*2654435761u)^from)%9000u;
+    sync.wants.push_back({from,mask,due,now,0});
+}
+
+void HorizonView::mapQueueRefresh(uint8_t ch, uint32_t requester, uint32_t mask, bool publishing)
+{
+    const auto &cfg=HorizonConfig::instance();
+    const auto now=millis();
+    auto &sync=poiRefresh;
+    const bool merge=!sync.pending.empty() && sync.responseCh==ch;
+    if (ch!=cfg.generalCh || !mapTxReady(ch) || (!sync.pending.empty() && !merge)) return;
+    // Requests from multiple listeners may differ. Add the missing groups
+    // without rewinding a packet already in flight or extending the deadline.
+    if (!publishing) {
+        if (!merge && (!sync.responded || sync.responseCh!=ch || now-sync.responseMs>=GmPoiRefresh::kCooldownMs))
+            sync.answeredMask=0;
+        mask &= ~sync.answeredMask;
+    }
+    if (merge) mask &= ~(sync.answeredMask | (sync.publishing ? sync.servedMask : 0));
+    if (!mask) return;
+    const auto scope=mapScope(ch);
+    const bool editor=mapCanPublish();
+    const bool canDelete=cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(),HorizonConfig::kPermPoiDeleteAny);
+    bool relay=false;
+    // Pop from the back. Append the removals last so a full map can make room.
+    auto addPoint=[&](const GmPoi &p,bool mine) {
+        if (!p.isGlobal(ch) || !(GmPoiSummary::bit(p.id)&mask) || (p.scope && p.scope!=scope)) return;
+        const auto author=gmPoiAuthorNode(p.id);
+        if (mine ? author!=ownNode : (!editor || (author==requester && !p.revision && !publishing))) return;
+        if (!mine) relay=true;
+        if (merge) sync.pending.insert(sync.pending.begin(),p.id);
+        else sync.pending.emplace_back(p.id);
+    };
+    if (editor) for (const auto &p:mapStore.net()) addPoint(p,false);
+    for (const auto &p:mapStore.my()) addPoint(p,true);
+    for (const auto &d:mapStore.removals()) {
+        if (d.ch!=ch || d.scope!=scope || !(mask&GmPoiSummary::bit(d.id,true))) continue;
+        if (gmPoiAuthorNode(d.id)!=ownNode) {
+            if (!canDelete) continue;
+            relay=true;
+        }
+        auto where=sync.pending.end();
+        if (sync.part && where!=sync.pending.begin()) --where;
+        sync.pending.insert(where,std::string("!")+d.id);
+    }
     if (sync.pending.empty()) return;
-    sync.responded = true;
-    sync.responseMs = now;
-    sync.responseCh = ch;
-    sync.nextMs = now + 1200 + (ownNode % 23) * 170;
-    sync.part = sync.failures = 0;
+    if (publishing) sync.servedMask|=mask;
+    else sync.answeredMask|=mask;
+    if (merge) {
+        sync.publishing |= publishing;
+        return;
+    }
+    if (publishing) sync.answeredMask=0;
+    if (relay && !publishing) announceDossier(false);
+    sync.publishing=publishing;
+    sync.responded=true;
+    sync.responseMs=now;
+    sync.responseCh=ch;
+    sync.nextMs=now+1200+(ownNode%23)*170;
+    sync.part=sync.failures=0;
 }
 
 void HorizonView::mapRefreshTick(uint32_t nowMs)
 {
-    auto &sync = poiRefresh;
-    if (sync.pending.empty() || int32_t(nowMs - sync.nextMs) < 0) return;
-    sync.nextMs = nowMs + 1700; // at most one fragment per slot, including retries
-    if (!radioConnected() || !ownNode || sync.responseCh != HorizonConfig::instance().generalCh ||
-        nowMs - sync.responseMs >= GmPoiRefresh::kWindowMs) {
+    auto &sync=poiRefresh;
+    const auto &cfg=HorizonConfig::instance();
+    if (!mapTxReady(cfg.generalCh)) {
+        sync={};
+        return;
+    }
+    for (auto it=sync.wants.begin();it!=sync.wants.end();) {
+        if (!it->mask || !sync.receiving(nowMs,cfg.generalCh) || nowMs-it->start>=20000) {
+            if (ui && it->mask) ui->toast("Сверка точек не завершена");
+            it=sync.wants.erase(it);
+            continue;
+        }
+        if (int32_t(nowMs-it->next)<0) { ++it; continue; }
+        if (!mapPeerCan(it->publisher,HorizonConfig::kPermPoiEditAny)) {
+            if (ui && it->mask) ui->toast("Сверка точек не завершена");
+            it=sync.wants.erase(it);
+            continue;
+        }
+        if (HzWallet::queuePressure().defer(nowMs)) { it->next=nowMs+500; return; }
+        char frame[48];
+        snprintf(frame,sizeof(frame),"GM:POI:GET2:%08x:%06x",unsigned(it->publisher),unsigned(it->mask));
+        const bool rejected=sendChannelRaw(sync.requestCh,frame)==HzTxResult::Rejected;
+        if (rejected && ++it->attempts<3) {
+            it->next=nowMs+1700;
+        } else {
+            if (rejected && ui) ui->toast("Сверка точек не завершена");
+            sync.wants.erase(it);
+        }
+        sync.nextMs=nowMs+1700;
+        for (auto &want:sync.wants)
+            if (int32_t(want.next-sync.nextMs)<0) want.next=sync.nextMs;
+        return;
+    }
+    if (sync.pending.empty() || int32_t(nowMs-sync.nextMs)<0) return;
+    sync.nextMs=nowMs+1700;
+    if (sync.responseCh!=cfg.generalCh || nowMs-sync.responseMs>=GmPoiRefresh::kWindowMs ||
+        (sync.publishing && !mapCanPublish())) {
         sync.pending.clear();
-        sync.current = {};
+        sync.current={};
         return;
     }
     if (HzWallet::queuePressure().defer(nowMs)) return;
-    const auto *p = mapStore.find(sync.pending.back().c_str());
-    if (p && p->isGlobal(sync.responseCh) && (!sync.part || p->sameContent(sync.current))) {
-        if (!sync.part) sync.current = *p;
-        if (!mapSendPoint(sync.current, 0xFFFFFFFFu, &sync.part)) {
-            if (++sync.failures < 3) return;
-        } else if (sync.part) {
-            sync.failures = 0;
-            return;
+    const auto &id=sync.pending.back();
+    bool blocked=false;
+    if (id[0]=='!') {
+        if (mapStore.retired(id.c_str()+1,sync.responseCh,mapScope(sync.responseCh)) &&
+            (gmPoiAuthorNode(id.c_str()+1)==ownNode ||
+             cfg.hasRankPermission(HorizonProfileRuntime::characterPermissionRank(),HorizonConfig::kPermPoiDeleteAny))) {
+            char frame[52];
+            snprintf(frame,sizeof(frame),"GM:POI:DEL2:%s",id.c_str()+1);
+            blocked=sendChannelRaw(sync.responseCh,frame)==HzTxResult::Rejected;
+        }
+    } else {
+        const auto *p=mapStore.find(id.c_str());
+        if (p && p->isGlobal(sync.responseCh) && (!p->scope || p->scope==mapScope(sync.responseCh)) &&
+            (!sync.part || (p->sameContent(sync.current) && p->revision==sync.current.revision && p->editor==sync.current.editor))) {
+            if (!sync.part) sync.current=*p;
+            blocked=!mapSendPoint(sync.current,UINT32_MAX,&sync.part);
+            if (!blocked && sync.part) { sync.failures=0; return; }
         }
     }
-    sync.part = sync.failures = 0;
-    sync.current = {};
+    if (blocked && ++sync.failures<3) return;
+    if (blocked && ui && sync.publishing) ui->toast("Сверка точек не завершена");
+    sync.part=sync.failures=0;
+    sync.current={};
     sync.pending.pop_back();
 }
 
@@ -1864,6 +2116,7 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to, uint8_t *refreshPart
         return false;
     const HorizonConfig &cfg = HorizonConfig::instance();
     const uint8_t ch = p.ch > 7 ? cfg.generalCh : p.ch;
+    if (p.groupOnly && to==UINT32_MAX && ch==cfg.generalCh) return false;
     if (refreshPart && (to != 0xFFFFFFFFu || !p.isGlobal(cfg.generalCh))) return false;
     if (gmPoiAuthorNode(p.id) != ownNode && (to != 0xFFFFFFFFu || !p.isGlobal(cfg.generalCh))) return false;
     // Права игровых званий задаются в профиле. Это игровые ограничения интерфейса,
@@ -1900,8 +2153,15 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to, uint8_t *refreshPart
         snprintf(extension, sizeof(extension), "%u|%s|", (unsigned)p.tab, vertices);
     } else if (p.tab)
         snprintf(extension, sizeof(extension), "%u|", (unsigned)p.tab);
+    char tag[28]={};
+    if (p.revision && to==UINT32_MAX && p.isGlobal(cfg.generalCh)) {
+        if (!p.editor || (p.scope && p.scope!=mapScope(ch))) return false;
+        // A live edit must name its radio sender. This is a role check only.
+        // On refresh, keep the editor ID for deterministic conflict ordering.
+        snprintf(tag,sizeof(tag),"%s!%x.%x:",refreshPart ? "~" : "",unsigned(p.revision),unsigned(p.editor));
+    } else if (refreshPart) strcpy(tag,"~");
     char head[256];
-    int headLen = snprintf(head, sizeof(head), "%s%s%s|1|1|%u|%s|%u|%u|%s|%s", prefix, refreshPart ? "~" : "", p.id,
+    int headLen = snprintf(head, sizeof(head), "%s%s%s|1|1|%u|%s|%u|%u|%s|%s", prefix, tag, p.id,
                            p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), extension);
     if (headLen < 0 || headLen > 216)
         return false;
@@ -1939,7 +2199,7 @@ bool HorizonView::mapSendPoint(const GmPoi &p, uint32_t to, uint8_t *refreshPart
         chunk[cl] = '\0';
         char buf[256];
         int written = snprintf(buf, sizeof(buf), "%s%s%s|%u|%u|%u|%s|%u|%u|%s|%s%s", prefix,
-                               refreshPart ? "~" : "", p.id, total, i + 1,
+                               tag, p.id, total, i + 1,
                                p.type, p.name.c_str(), p.x, p.y, p.sender.c_str(), extension, chunk);
         if (written < 0 || written > 220) return false;
         if (to == 0xFFFFFFFFu) {
@@ -2041,10 +2301,23 @@ bool HorizonView::mapDeletePoint(const char *id)
             ui->toast("Недостаточно прав для удаления общей точки");
         return false;
     }
-    mapStore.removeEverywhere(id);
+    char savedId[28];
+    strcpy(savedId,p->id);
+    id=savedId;
+    const bool movedGroup=p->groupOnly && ch==HorizonConfig::instance().generalCh;
+    if (p->isGlobal(HorizonConfig::instance().generalCh)) {
+        if (!mapChannelReady(ch)) {
+            if (ui) ui->toast("Общий канал недоступен");
+            return false;
+        }
+        if (!mapStore.retireGlobal(id,ch,mapScope(ch))) {
+            if (ui) ui->toast("Не удалось сохранить точку");
+            return false;
+        }
+    } else if (!mapStore.removeEverywhere(id)) return false;
     // Личная копия чужой точки живёт только у меня: в эфир про её удаление
     // сообщать некому и незачем.
-    if (imported || !shared)
+    if (imported || !shared || movedGroup)
         return true;
     if (peer)
         mapSendDeleteDm(id, peer); // best-effort: офлайн - только локально
@@ -2055,12 +2328,16 @@ bool HorizonView::mapDeletePoint(const char *id)
 
 void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const char *msg, bool canNotify)
 {
-    if (from == 0 || from == ownNode || !msg ||
+    if (from == 0 || from == UINT32_MAX || from == ownNode || !msg ||
         (to != 0xFFFFFFFFu && (!ownNode || to != ownNode)))
         return;
     if (ch > 7) return;
     if (!strcmp(msg, "GM:POI:SYNC1")) {
         if (canNotify && to == 0xFFFFFFFFu) mapQueueRefresh(ch, from);
+        return;
+    }
+    if (!strncmp(msg,kPoiPrefix,kPoiPrefixLen) && msg[kPoiPrefixLen]>='A' && msg[kPoiPrefixLen]<='Z') {
+        if (canNotify && to==UINT32_MAX) mapSyncControl(from,ch,msg+kPoiPrefixLen);
         return;
     }
     const bool v2 = !strncmp(msg, kPoi2Prefix, kPoi2PrefixLen);
@@ -2070,6 +2347,16 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
     const char *p = msg + (polygon ? kAreaPrefixLen : (v2 ? kPoi2PrefixLen : kPoiPrefixLen));
     const bool refresh = *p == '~';
     if (refresh) ++p;
+    uint32_t revision=0, editor=0;
+    if (*p=='!') {
+        const char *dot=strchr(++p,'.');
+        const char *end=dot ? strchr(dot+1,':') : nullptr;
+        if (!canNotify || to!=UINT32_MAX || ch!=HorizonConfig::instance().generalCh || !end ||
+            !HorizonFileParsing::parseUnsigned(p,dot,16,revision) || !revision || revision==UINT32_MAX ||
+            !HorizonFileParsing::parseUnsigned(dot+1,end,16,editor) || !editor || editor==UINT32_MAX ||
+            (!refresh && editor!=from)) return;
+        p=end+1;
+    }
     const char *sep = strchr(p, '|');
     if (!sep || sep == p || (size_t)(sep - p) > 27)
         return;
@@ -2082,6 +2369,12 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
     const auto &cfg = HorizonConfig::instance();
     const GmPoi *known = mapStore.find(id);
     if (!author || (refresh && (!canNotify || to != 0xFFFFFFFFu || ch != cfg.generalCh))) return;
+    const bool global=to==UINT32_MAX && ch==cfg.generalCh;
+    const auto scope=global ? mapScope(ch) : 0;
+    if (global && (!mapChannelReady(ch) || mapStore.retired(id,ch,scope) ||
+                   (known && (known->groupOnly || (known->scope && known->scope!=scope))))) return;
+    if (global && known && (known->revision>revision ||
+        (revision && known->revision==revision && known->editor>editor))) return;
     if (from != author) {
         // A third party must have a known role in this profile. Never trust
         // a rank, sender label, or permission supplied by a point packet.
@@ -2132,10 +2425,13 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         strchr(name, '\n') || strchr(name, '\r'))
         return;
     if (refresh) {
-        if (!known && mapStore.sharedCount() >= GmMapStore::kMaxShared) return;
+        if (!known && mapStore.sharedCount() >= GmMapStore::kMaxShared) {
+            if (idx==1 && ui && poiRefresh.receiving(millis(),ch)) ui->toast("Нет места для точек");
+            return;
+        }
         // Only a valid first fragment may suppress an unsent copy. If two
         // senders started simultaneously neither may abandon a partial point.
-        if (known && idx == 1) {
+        if (known && idx == 1 && revision==known->revision && editor==known->editor) {
             auto &queue = poiRefresh.pending;
             for (auto it = queue.begin(); it != queue.end(); ++it) {
                 if (*it != id) continue;
@@ -2149,8 +2445,10 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
                 break;
             }
         }
-        if (known || !poiRefresh.receiving(millis(), ch)) return; // gap fill only
+        if (!poiRefresh.receiving(millis(),ch)) return;
+        if (known && (!revision || (revision==known->revision && editor==known->editor))) return;
     }
+    if (known && revision && known->revision==revision && known->editor==editor) return;
     // Точку неизвестного этажа сохраняем с её ID, но не показываем на
     // другой карте: она станет доступна, если позднее установить этот этаж.
     // Личная доставка = пакет адресован лично мне. У личной копии свой ID,
@@ -2159,7 +2457,7 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
     purgePoiRx(millis());
     GmPoiRx *rx = nullptr;
     for (GmPoiRx &r : poiRx_) {
-        if (r.from == from && r.refresh == refresh && r.ch == ch && !strcmp(r.id, id) && r.direct == direct) {
+        if (r.from == from && r.refresh == refresh && r.ch == ch && r.head.revision==revision && r.head.editor==editor && !strcmp(r.id, id) && r.direct == direct) {
             rx = &r;
             break;
         }
@@ -2177,6 +2475,9 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         nr.t0 = millis();
         nr.ch = ch > 7 ? 0 : ch;
         nr.direct = direct;
+        nr.head.revision=revision;
+        nr.head.editor=editor;
+        nr.head.scope=scope;
         nr.head.type = (uint8_t)type;
         nr.head.tab = (uint8_t)tab;
         nr.head.area = area;
@@ -2185,6 +2486,7 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
         nr.head.y = (uint16_t)y;
         nr.head.sender.assign(sender, (size_t)(s6 - sender));
         nr.head.shared = true;
+        nr.head.groupOnly = !global && !direct;
         nr.head.ch = nr.ch;
         poiRx_.push_back(nr);
         rx = &poiRx_.back();
@@ -2248,7 +2550,7 @@ void HorizonView::handlePoiBeacon(uint32_t from, uint32_t to, uint8_t ch, const 
             ILOG_INFO("Horizon: POI '%s' dropped (pool full)", id);
             return; // молча: тост на каждый чужой маяк - спам
         }
-        if (known && known->sameContent(poi)) return;
+        if (known && known->sameContent(poi) && known->revision==revision && known->editor==editor) return;
         if (known && from != author) poi.sender = known->sender;
         if (!mapStore.commitPoint(poi, mapStore.isMine(id))) {
             if (canNotify && ui) ui->toast("Не удалось сохранить точку");
@@ -2308,11 +2610,13 @@ void HorizonView::handlePoiDelete(uint32_t from, uint32_t to, uint8_t ch, const 
         return;
 
     const GmPoi *existing = mapStore.find(id);
-    if (!existing)
-        return;
-    if (!canNotify || !existing->shared || existing->dmPeer || existing->sourceId[0]) return;
+    if (!canNotify || from==UINT32_MAX || (existing && (!existing->shared || existing->dmPeer || existing->sourceId[0]))) return;
     const auto &cfg = HorizonConfig::instance();
-    const uint8_t target = existing->ch == 0xFF ? cfg.generalCh : existing->ch;
+    // The delete can overtake a multi-part creation. Preserve a valid
+    // deletion even when the receiving panel has no complete record yet.
+    if (!existing && (!gmPoiAuthorNode(id) || ch!=cfg.generalCh)) return;
+    if (ch==cfg.generalCh && (!mapChannelReady(ch) || (existing && existing->groupOnly))) return;
+    const uint8_t target = !existing || existing->ch == 0xFF ? cfg.generalCh : existing->ch;
     if (ch != target || ch > 7) return;
     bool authorized = gmPoiAuthorNode(id) == from;
     if (!authorized && ch == cfg.generalCh) {
@@ -2328,7 +2632,13 @@ void HorizonView::handlePoiDelete(uint32_t from, uint32_t to, uint8_t ch, const 
         return;
     }
 
-    mapStore.removeEverywhere(id);
+    if (!existing || existing->isGlobal(cfg.generalCh)) {
+        if (mapStore.retired(id,ch,mapScope(ch))) return;
+        if (!mapStore.retireGlobal(id,ch,mapScope(ch))) {
+            if (ui) ui->toast("Не удалось сохранить точку");
+            return;
+        }
+    } else if (!mapStore.removeEverywhere(id)) return;
     ILOG_INFO("Horizon: POI '%s' deleted by %08x (rank %u)",
               id, (unsigned)from, (unsigned)claimedRank);
     if (canNotify && ui)
@@ -2338,9 +2648,10 @@ void HorizonView::handlePoiDelete(uint32_t from, uint32_t to, uint8_t ch, const 
 void HorizonView::purgePoiRx(uint32_t now)
 {
     for (auto it = poiRx_.begin(); it != poiRx_.end();) {
-        if (now - it->t0 > kPoiRxTimeoutMs)
+        if (now - it->t0 > kPoiRxTimeoutMs) {
+            if (it->refresh && ui && !mapStore.reserved(it->id)) ui->toast("Сверка точек не завершена");
             it = poiRx_.erase(it);
-        else
+        } else
             ++it;
     }
 }

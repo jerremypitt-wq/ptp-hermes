@@ -78,6 +78,7 @@ struct HorizonView {
     uint32_t getMyNodeNum() const { return node; }
     uint8_t mapDmChannel(uint32_t) const { return 2; }
     bool mapAllocId(char *id, size_t cap) { snprintf(id, cap, "%u-%u", node, ++seq); return true; }
+    bool mapCommitLocal(GmPoi &p, bool own) { return map.commitPoint(p,own); }
     bool mapSendPoint(const GmPoi &p) { ++broadcasts; last = p; return true; }
     bool mapSendPointDm(const GmPoi &p, uint32_t) { ++direct; last = p; return true; }
     bool mapSendDelete(const char *, uint8_t) { ++deletes; return true; }

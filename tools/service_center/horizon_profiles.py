@@ -191,7 +191,7 @@ ACCESS_PERMISSION_BITS = {
 ACCESS_PERMISSION_LABELS = {
     "chat.announcements.send": "Отправлять сообщения в канал объявлений",
     "map.poi.publish.global": "Создавать общие точки на карте",
-    "map.poi.edit.any": "Редактировать любые общие точки",
+    "map.poi.edit.any": "Править общие точки и рассылать изменения",
     "map.poi.delete.any": "Удалять любые общие точки",
 }
 

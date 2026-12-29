@@ -103,14 +103,15 @@ struct HorizonChannelInfo {
 struct FakeStore {
     HorizonChannelInfo channels[c_max_channels];
     int messages = 0;
-    uint32_t master=0;
+    uint32_t master=0, secondMaster=0;
     HorizonDossierInfo dossier;
-    const HorizonDossierInfo *findDossier(uint32_t node) {return node==master ? &dossier : nullptr;}
+    const HorizonDossierInfo *findDossier(uint32_t node) const {return (node==master || (secondMaster && node==secondMaster)) ? &dossier : nullptr;}
     void addMessage(uint32_t, uint32_t, uint8_t, uint32_t, const char *, bool, uint8_t, uint32_t, bool) { ++messages; }
 };
 struct FakeUI {
     int messages = 0, points = 0, changes = 0;
-    void toast(const char *) {}
+    unsigned partial=0;
+    void toast(const char *s) {if (!strcmp(s,"Сверка точек не завершена")) ++partial;}
     void mapOnNetUpdate() { ++changes; }
     void onMapPoint(const char *, const char *) { ++points; }
     void onMessage(uint32_t, uint32_t, uint8_t, const char *, uint32_t) { ++messages; }
@@ -161,12 +162,25 @@ public:
     HzContactDiscovery contactDiscovery;
     HzDossierBeaconGate walletPresenceGate;
     meshtastic_Channel radioCh[c_max_channels];
-    bool radioChKnown[c_max_channels]{}, channelsDirty=false;
+    bool radioChKnown[c_max_channels]{true}, channelsDirty=false;
     void syncGroupContacts() {}
     void updateChannelConfig(const meshtastic_Channel &);
     bool mapRequestRefresh();
+    bool mapCanPublish() const;
+    bool mapPublishChanges();
+    bool mapCommitLocal(GmPoi &,bool);
+    bool mapDeletePoint(const char *);
+    bool mapSendDelete(const char *, uint8_t);
+    bool mapSendDeleteDm(const char *,uint32_t){return false;}
+    uint32_t mapScope(uint8_t) const;
+    bool mapTxReady(uint8_t) const;
+    bool mapChannelReady(uint8_t) const;
+    bool mapPeerCan(uint32_t,uint8_t) const;
+    void mapSyncControl(uint32_t,uint8_t,const char *);
+    bool gotLoRa=false;
+    struct { bool tx_enabled=true; unsigned region=1; } lora;
     void mapRefreshTick(uint32_t);
-    void mapQueueRefresh(uint8_t, uint32_t);
+    void mapQueueRefresh(uint8_t, uint32_t, uint32_t=0xffffff, bool=false);
     struct GmPoiRx {
         uint32_t from = 0;
         bool refresh = false;
@@ -428,8 +442,10 @@ int main() {
         assert(restored.net().size()==50 && restored.find("7-50")->sameContent(item));
         const auto frames=owner.sent.size();
         assert(frames==400);
-        assert(!guest.mapRequestRefresh() && guest.sent.size()==1);
-        assert(!owner.mapRequestRefresh() && owner.sent.size()==frames);
+        assert(guest.mapRequestRefresh() && guest.sent.size()==2);
+        owner.handlePoiBeacon(8,0xffffffffu,0,guest.sent.back().c_str(),true);
+        assert(owner.poiRefresh.pending.empty()); // identical, including a full pool
+        assert(owner.mapRequestRefresh() && owner.sent.size()==frames+1);
         // No delayed work or fragment mixing after reset / network change.
         owner.handlePoiBeacon(8,0xffffffffu,0,guest.sent.front().c_str(),true);
         assert(!owner.poiRefresh.pending.empty());
@@ -443,6 +459,7 @@ int main() {
         meshtastic_Channel channel;
         channel.settings.psk.size=1;
         channel.settings.psk.bytes[0]=1;
+        owner.radioChKnown[0]=false;
         owner.updateChannelConfig(channel);
         owner.updateChannelConfig(channel);
         auto otherChannel=channel;
@@ -469,7 +486,232 @@ int main() {
         assert(owner.poiRx_.empty() && owner.poiRefresh.pending.empty());
         assert(!guest.poiRefresh.receiving(clockMs,0));
         owner.mapRefreshTick(clockMs+=60000);
-        assert(owner.sent.size()==frames);
+        assert(owner.sent.size()==frames+1);
+    }
+    {
+        PortduinoFS = {};
+        auto &cfg=HorizonConfig::instance();
+        HorizonView master, late;
+        master.ownNode=42;late.ownNode=60;
+        GmPoi item;
+        strcpy(item.id,"42-1");item.sender="A";item.name="Alpha";
+        assert(master.mapCommitLocal(item,true));
+        assert(item.revision==1 && item.editor==42);
+        assert(late.mapStore.upsertNet(item)); // other panel, no shared file
+        for(unsigned i=2;i<=50;++i){
+            GmPoi filler=item;snprintf(filler.id,sizeof(filler.id),"42-%u",i);
+            assert(late.mapStore.addMy(filler));
+        }
+        assert(late.mapRequestRefresh()); // no free slot until the delete is processed
+        PortduinoFS.failRename.insert("/gmmap/my.tmp");
+        assert(!master.mapDeletePoint(item.id) && master.mapStore.find(item.id) && master.sent.empty());
+        PortduinoFS.failRename.clear();
+        assert(master.mapDeletePoint(item.id) && !master.mapStore.find(item.id));
+        GmMapStore reboot;
+        reboot.loadAll();
+        assert(reboot.retired(item.id,0,0) && !reboot.find(item.id));
+        cfg.poiSeq=0;
+        char fresh[28];
+        assert(master.mapAllocId(fresh,sizeof(fresh)) && strcmp(fresh,item.id));
+        master.sent.clear();
+        strcpy(item.id,"42-51");item.name="New";
+        assert(master.mapCommitLocal(item,true));
+        master.handlePoiBeacon(60,UINT32_MAX,0,late.sent.front().c_str(),true);
+        for(unsigned n=0;n<10;++n) master.mapRefreshTick(clockMs+=6000);
+        assert(master.sent.size()==2 && master.sent.front().find("DEL2:")!=std::string::npos);
+        auto &del=master.sent.front();
+        PortduinoFS={}; // switch the file double to the receiving panel
+        late.handlePoiBeacon(88,UINT32_MAX,0,del.c_str(),true); // unauthorized third party
+        late.handlePoiBeacon(42,UINT32_MAX,1,del.c_str(),true);
+        late.handlePoiBeacon(42,UINT32_MAX,0,del.c_str(),false);
+        assert(late.mapStore.find("42-1"));
+        for(auto &msg:master.sent) late.handlePoiBeacon(42,UINT32_MAX,0,msg.c_str(),true);
+        assert(!late.mapStore.find("42-1") && late.mapStore.find("42-51"));
+        auto writes=PortduinoFS.opens["/gmmap/my.tmp"]+PortduinoFS.opens["/gmmap/net.tmp"];
+        late.handlePoiBeacon(42,UINT32_MAX,0,"GM:POI:42-1|1|1|0|Old|0|0|X|Old",true);
+        for(auto &msg:master.sent) late.handlePoiBeacon(42,UINT32_MAX,0,msg.c_str(),true);
+        assert(!late.mapStore.find("42-1") && writes==PortduinoFS.opens["/gmmap/my.tmp"]+PortduinoFS.opens["/gmmap/net.tmp"]);
+        auto stale=master.sent.back();
+        master.sent.clear();late.sent.clear();clockMs+=65000;
+        item.name="Changed";item.comment=std::string(145,'q');
+        assert(master.mapCommitLocal(item,true) && item.revision==2);
+        cfg.rank=2;
+        assert(!master.mapCanPublish() && !master.mapPublishChanges() && master.sent.empty());
+        cfg.rank=3;
+        assert(master.mapCanPublish() && master.mapPublishChanges() && !master.mapPublishChanges());
+        assert(master.sent.size()==1);
+        auto offer=master.sent.back();
+        late.handlePoiBeacon(42,UINT32_MAX,0,offer.c_str(),true);
+        assert(late.poiRefresh.wants.empty());
+        late.store.master=42;
+        late.handlePoiBeacon(42,UINT32_MAX,0,offer.c_str(),true);
+        assert(!late.poiRefresh.wants.empty());
+        late.mapRefreshTick(clockMs+=15000);
+        assert(late.sent.size()==1);
+        master.sent.clear();
+        for(int i=0;i<5;++i)master.handlePoiBeacon(60,UINT32_MAX,0,late.sent.front().c_str(),true);
+        for(int i=0;i<10;++i)master.mapRefreshTick(clockMs+=6000);
+        assert(master.sent.size()==2);
+        late.handlePoiBeacon(42,UINT32_MAX,0,master.sent[1].c_str(),true);
+        assert(late.mapStore.find(item.id)->name=="New");
+        late.handlePoiBeacon(42,UINT32_MAX,0,master.sent[0].c_str(),true);
+        late.handlePoiBeacon(42,UINT32_MAX,0,stale.c_str(),true);
+        assert(late.mapStore.find(item.id)->name=="Changed" && late.mapStore.find(item.id)->revision==2);
+        GmMapStore restored;restored.loadAll();
+        assert(restored.retired("42-1",0,0) && restored.find("42-51")->revision==2);
+    }
+    {
+        // Deletion by another master while the author is away. Losing edit
+        // or delete rights before transmission must not leak the operation.
+        PortduinoFS={};
+        HorizonView editor,author;
+        auto &cfg=HorizonConfig::instance();
+        editor.ownNode=43;author.ownNode=42;author.store.master=43;
+        GmPoi point;
+        strcpy(point.id,"42-9");point.name="test";point.sender="A";
+        assert(author.mapCommitLocal(point,true));
+        assert(editor.mapStore.upsertNet(point));
+        cfg.rankPermissions[3]=7;
+        assert(!editor.mapDeletePoint(point.id));
+        cfg.rankPermissions[3]=15;
+        assert(editor.mapDeletePoint(point.id));
+        editor.sent.clear();
+        assert(author.mapRequestRefresh());
+        editor.handlePoiBeacon(42,UINT32_MAX,0,author.sent.back().c_str(),true);
+        editor.mapRefreshTick(clockMs+=6000);
+        assert(editor.sent.size()==1);
+        const auto &del=editor.sent.back();
+        cfg.rankPermissions[3]=7;
+        author.handlePoiBeacon(43,UINT32_MAX,0,del.c_str(),true);
+        assert(author.mapStore.find(point.id));
+        cfg.rankPermissions[3]=15;
+        author.handlePoiBeacon(43,UINT32_MAX,0,del.c_str(),true);
+        assert(!author.mapStore.find(point.id) && author.mapStore.retired(point.id,0,0));
+        HorizonView moved;moved.ownNode=42;
+        strcpy(point.id,"42-10");
+        assert(moved.mapCommitLocal(point,true));
+        point.shared=false;
+        assert(moved.mapCommitLocal(point,true));
+        assert(strcmp(point.id,"42-10") && moved.mapStore.retired("42-10",0,0));
+        assert(moved.mapStore.find(point.id) && !moved.mapStore.find(point.id)->shared);
+        point.shared=true;
+        assert(moved.mapCommitLocal(point,true) && point.revision==1);
+        moved.radioChKnown[0]=true;
+        moved.radioCh[0].role=meshtastic_Channel_Role_DISABLED;
+        assert(!moved.mapRequestRefresh() && !moved.mapPublishChanges());
+    }
+    {
+        // Two clients request disjoint changes during one response batch.
+        PortduinoFS={};
+        HorizonView owner,a,b; owner.ownNode=7;a.ownNode=8;b.ownNode=9;
+        GmPoi item;item.name="A";item.sender="B";
+        strcpy(item.id,"7-11");
+        assert(owner.mapCommitLocal(item,true) && a.mapStore.upsertNet(item));
+        strcpy(item.id,"7-12");
+        assert(owner.mapCommitLocal(item,true) && b.mapStore.upsertNet(item));
+        assert(a.mapRequestRefresh() && b.mapRequestRefresh());
+        owner.handlePoiBeacon(8,UINT32_MAX,0,a.sent[0].c_str(),true);
+        assert(owner.poiRefresh.pending.size()==1);
+        for(int i=0;i<5;i++)owner.handlePoiBeacon(9,UINT32_MAX,0,b.sent[0].c_str(),true);
+        assert(owner.poiRefresh.pending.size()==2);
+        for(int n=0;n<5;n++)owner.mapRefreshTick(clockMs+=6000);
+        assert(owner.sent.size()==2);
+        for(auto &msg:owner.sent){
+            a.handlePoiBeacon(7,UINT32_MAX,0,msg.c_str(),true);
+            b.handlePoiBeacon(7,UINT32_MAX,0,msg.c_str(),true);
+        }
+        assert(a.mapStore.net().size()==2 && b.mapStore.net().size()==2);
+    }
+    {
+        PortduinoFS={};
+        HorizonView rx;rx.ownNode=9;
+        const char *first="GM:POI:!1.7:7-1|2|1|0|Base|1|1|A|one";
+        const char *last="GM:POI:!1.7:7-1|2|2|0|Base|1|1|A|two";
+        rx.handlePoiBeacon(7,UINT32_MAX,0,first,true);
+        assert(rx.poiRx_.size()==1);
+        rx.handlePoiDelete(8,UINT32_MAX,0,"GM:POID:7-1|8|3",true);
+        assert(!rx.mapStore.reserved("7-1"));
+        rx.handlePoiDelete(7,UINT32_MAX,0,"GM:POID:7-1|7|0",true);
+        rx.handlePoiBeacon(7,UINT32_MAX,0,last,true);
+        assert(!rx.mapStore.find("7-1") && rx.mapStore.reserved("7-1"));
+        HorizonView v;v.ownNode=7;
+        GmPoi x;strcpy(x.id,"7-10");x.name="Test";x.sender="A";
+        v.radioChKnown[0]=false;
+        assert(!v.mapCommitLocal(x,true) && !v.mapRequestRefresh());
+        v.radioChKnown[0]=true;
+        assert(v.mapCommitLocal(x,true));
+        v.radioChKnown[0]=false;
+        assert(!v.mapDeletePoint(x.id) && v.mapStore.find(x.id));
+        v.radioChKnown[0]=true;
+        strcpy(x.id,"7-11");assert(v.mapCommitLocal(x,true));
+        assert(v.mapPublishChanges());
+        v.mapQueueRefresh(0,8,GmPoiSummary::bit("7-10"),false);
+        v.mapQueueRefresh(0,9,GmPoiSummary::bit("7-11"),true);
+        assert(v.poiRefresh.pending.size()==2);
+    }
+    {
+        PortduinoFS={};
+        HorizonView owner;owner.ownNode=7;
+        GmPoi group;strcpy(group.id,"7-2");group.name="S";group.sender="A";group.ch=1;
+        assert(owner.mapCommitLocal(group,true));
+        GmMapStore restored;restored.loadAll();
+        assert(!restored.find(group.id)->isGlobal(1)); // reassigning the slot cannot expose the group
+        for(int i=1;i<=128;++i){
+            std::string id="7-"+std::to_string(10+i);
+            assert(owner.mapStore.retireGlobal(id.c_str(),0,0));
+        }
+        assert(!owner.mapStore.retireGlobal("7-999",0,0));
+        restored.loadAll();
+        assert(restored.removals().size()==128 && restored.retired("7-11",0,0));
+        HorizonConfig::instance().poiSeq=65535;
+        char fresh[28];assert(owner.mapAllocId(fresh,sizeof(fresh)) && !strcmp(fresh,"7-1"));
+        GmPoi end;strcpy(end.id,"7-3");end.name="A";end.sender="B";end.revision=UINT32_MAX-1;end.editor=7;
+        assert(owner.mapStore.addMy(end));
+        end.name="C";
+        assert(!owner.mapCommitLocal(end,true) && owner.mapStore.find("7-3")->name=="A");
+    }
+    {
+        PortduinoFS={};
+        HorizonView a,b,client;
+        a.ownNode=7;b.ownNode=8;client.ownNode=9;client.store.master=7;client.store.secondMaster=8;
+        assert(a.mapStore.retireGlobal("7-1",0,0));
+        assert(b.mapStore.retireGlobal("8-2",0,0));
+        assert(a.mapPublishChanges() && b.mapPublishChanges());
+        client.handlePoiBeacon(7,UINT32_MAX,0,a.sent[0].c_str(),true);
+        client.handlePoiBeacon(8,UINT32_MAX,0,b.sent[0].c_str(),true);
+        assert(client.poiRefresh.wants.size()==2);
+        for(int n=0;n<8;++n) client.mapRefreshTick(clockMs+=2000);
+        assert(client.sent.size()==2);
+        for(auto &msg:client.sent){
+            a.handlePoiBeacon(9,UINT32_MAX,0,msg.c_str(),true);
+            b.handlePoiBeacon(9,UINT32_MAX,0,msg.c_str(),true);
+        }
+        a.mapRefreshTick(clockMs+=6000);b.mapRefreshTick(clockMs);
+        client.handlePoiBeacon(7,UINT32_MAX,0,a.sent.back().c_str(),true);
+        client.handlePoiBeacon(8,UINT32_MAX,0,b.sent.back().c_str(),true);
+        assert(client.mapStore.retired("7-1",0,0) && client.mapStore.retired("8-2",0,0));
+    }
+    {
+        PortduinoFS={};
+        HorizonView master,client;
+        master.ownNode=7;client.ownNode=8;client.store.master=7;
+        assert(master.mapStore.retireGlobal("7-8",0,0));
+        assert(master.mapPublishChanges());
+        FakeUI notice;
+        client.ui=&notice;
+        client.handlePoiBeacon(7,UINT32_MAX,0,master.sent.back().c_str(),true);
+        client.rejectBroadcast=true;
+        client.mapRefreshTick(clockMs+=11000);
+        assert(client.poiRefresh.wants.size()==1 && client.poiRefresh.wants[0].attempts==1);
+        client.mapRefreshTick(clockMs+=2000);
+        client.mapRefreshTick(clockMs+=2000);
+        assert(client.poiRefresh.wants.empty() && notice.partial==1);
+        HorizonView relay;relay.ownNode=42;relay.store.master=7;
+        assert(relay.mapStore.retireGlobal("7-8",0,0));
+        relay.mapQueueRefresh(0,8);
+        assert(relay.poiRefresh.pending.size()==1);
+        relay.handlePoiBeacon(7,UINT32_MAX,0,"GM:POI:DEL2:7-8",true);
+        assert(relay.poiRefresh.pending.empty());
     }
     // No partial send if the whole UTF-8 comment cannot fit within 8 parts.
     tx.sent.clear(); p.tab = 77; p.name.clear(); p.sender.clear(); p.comment.clear();
@@ -486,7 +728,10 @@ class MapRadioRuntime(unittest.TestCase):
         if not cxx:
             self.skipTest("g++ not installed")
         methods = [function(name) for name in ("HorizonView::mapAllocId", "HorizonView::mapSendPoint",
-                    "HorizonView::mapRequestRefresh", "HorizonView::discardRadioCaches", "HorizonView::updateChannelConfig",
+                    "HorizonView::mapRequestRefresh","HorizonView::mapCanPublish","HorizonView::mapPublishChanges",
+                    "HorizonView::mapScope","HorizonView::mapChannelReady","HorizonView::mapTxReady","HorizonView::mapCommitLocal","HorizonView::mapPeerCan",
+                    "HorizonView::mapSendDelete","HorizonView::mapDeletePoint","HorizonView::mapSyncControl",
+                    "HorizonView::discardRadioCaches", "HorizonView::updateChannelConfig",
                     "HorizonView::mapQueueRefresh", "HorizonView::mapRefreshTick",
                     "HorizonView::purgePoiRx", "HorizonView::handlePoiBeacon", "HorizonView::handlePoiDelete",
                     "HorizonView::newMessage", "HorizonView::onRadioText")]

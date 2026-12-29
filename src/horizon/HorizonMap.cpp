@@ -51,7 +51,7 @@ bool parseU(const char *s, uint32_t &out)
 
 // mode: 0 - запечённые (7/8 полей), 1 - свои (9/10/11/12),
 // 2 - принятые (8/9). Для площади после ID вкладки следует A1 с вершинами 2–6.
-bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
+bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode, std::vector<GmPoiRemoval> &removed)
 {
     File f = mapFs.open(path, "r");
     if (!f)
@@ -66,6 +66,34 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
         }
         if (!line[0])
             continue;
+        GmPoi p;
+        if (mode && !strncmp(line, "!D2|", 4)) {
+            char *fields[4];
+            uint32_t scope=0, channel=0;
+            if (splitFields(line, fields, 4) != 4 || !gmPoiIdOk(fields[1]) || !gmPoiAuthorNode(fields[1]) ||
+                !parseU(fields[2],channel) || channel>7 || !parseU(fields[3],scope) ||
+                removed.size() >= GmMapStore::kMaxRemovals) { ++bad; continue; }
+            GmPoiRemoval d;
+            strcpy(d.id, fields[1]);
+            d.ch=uint8_t(channel);
+            d.scope=scope;
+            d.own=mode==1;
+            removed.push_back(d);
+            continue;
+        }
+        // Strip the optional trailer before parsing the old variable-length row.
+        char *trailer = strrchr(line, '|');
+        if (mode && trailer && !strcmp(trailer,"|G2")) {
+            *trailer=0;
+            p.groupOnly=true;
+        } else if (mode && trailer && !strncmp(trailer, "|V2:", 4)) {
+            char *rev=trailer+4, *editor=strchr(rev,':');
+            char *scope=editor ? strchr(editor+1,':') : nullptr;
+            if (!editor || !scope) { ++bad; continue; }
+            *trailer=*editor=*scope=0;
+            if (!parseU(rev,p.revision) || !p.revision || !parseU(editor+1,p.editor) || !p.editor ||
+                !parseU(scope+1,p.scope)) { ++bad; continue; }
+        }
         char *fld[13] = {nullptr};
         size_t nf = splitFields(line, fld, want + 1);
         const char *area = nf == want+1 ? fld[--nf] : nullptr;
@@ -98,7 +126,6 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
             bad++;
             continue;
         }
-        GmPoi p;
         p.tab = (uint8_t)tab;
         if (area && (strncmp(area, "A1:", 3) || !p.area.parse(area+3, area+strlen(area), x, y))) {
             ++bad;
@@ -124,7 +151,7 @@ bool loadCsv(const char *path, std::vector<GmPoi> &out, int mode)
     return true;
 }
 
-bool saveCsv(const char *path, const std::vector<GmPoi> &v, int mode)
+bool saveCsv(const char *path, const std::vector<GmPoi> &v, int mode, const std::vector<GmPoiRemoval> &removed)
 {
     // Never truncate a working map to store an edit. Bound RAM to one CSV row.
     const char *tmp = mode == 1 ? "/gmmap/my.tmp" : "/gmmap/net.tmp";
@@ -153,11 +180,20 @@ bool saveCsv(const char *path, const std::vector<GmPoi> &v, int mode)
             if (!p.area.encode(coordinates, sizeof(coordinates), p.x, p.y)) ok = false;
             else append("|A1:%s", coordinates);
         }
+        if (p.groupOnly) append("|G2");
+        else if (p.revision) append("|V2:%u:%u:%u", unsigned(p.revision), unsigned(p.editor), unsigned(p.scope));
         if (!ok || f.printf("%s\n", line) != n + 1) {
             ok = false;
             break;
         }
         expected += n + 1;
+    }
+    for (const auto &d : removed) {
+        if (!ok || (mode == 1) != d.own) continue;
+        char line[64];
+        const int n=snprintf(line,sizeof(line),"!D2|%s|%u|%u\n", d.id,unsigned(d.ch),unsigned(d.scope));
+        if (n<=0 || size_t(n)>=sizeof(line) || f.printf("%s",line)!=size_t(n)) ok=false;
+        else expected+=size_t(n);
     }
     f.close();
     if (!ok) return false;
@@ -246,9 +282,10 @@ void GmMapStore::loadAll(void)
     my_.clear();
     del_.clear();
     directDismissed_.clear();
-    loadCsv(kBakedPath, baked_, 0);
-    loadCsv(kMyPath, my_, 1);
-    loadCsv(kNetPath, net_, 2);
+    removed_.clear();
+    loadCsv(kBakedPath, baked_, 0, removed_);
+    loadCsv(kMyPath, my_, 1, removed_);
+    loadCsv(kNetPath, net_, 2, removed_);
     File f = mapFs.open(kDelPath, "r");
     if (f) {
         char line[48];
@@ -274,12 +311,12 @@ void GmMapStore::loadAll(void)
 
 bool GmMapStore::saveMy(void)
 {
-    return saveCsv(kMyPath, my_, 1);
+    return saveCsv(kMyPath, my_, 1, removed_);
 }
 
 bool GmMapStore::saveNet(void)
 {
-    return saveCsv(kNetPath, net_, 2);
+    return saveCsv(kNetPath, net_, 2, removed_);
 }
 
 bool GmMapStore::commitPoint(const GmPoi &value, bool own)
@@ -287,7 +324,8 @@ bool GmMapStore::commitPoint(const GmPoi &value, bool own)
     auto &pool = own ? my_ : net_;
     for (auto &point : pool) {
         if (strcmp(point.id, value.id)) continue;
-        if (point.sameContent(value)) return true;
+        if (point.sameContent(value) && point.revision == value.revision && point.editor == value.editor &&
+            point.scope == value.scope && point.groupOnly == value.groupOnly) return true;
         GmPoi original = std::move(point);
         point = value;
         if (own ? saveMy() : saveNet()) return true;
@@ -299,6 +337,52 @@ bool GmMapStore::commitPoint(const GmPoi &value, bool own)
     pool.push_back(value);
     if (own ? saveMy() : saveNet()) return true;
     pool.pop_back();
+    return false;
+}
+
+bool GmMapStore::reserved(const char *id) const
+{
+    for (const auto &d : removed_) if (!strcmp(id,d.id)) return true;
+    return false;
+}
+
+bool GmMapStore::retired(const char *id, uint8_t ch, uint32_t scope) const
+{
+    for (const auto &d : removed_)
+        if (d.ch == ch && d.scope == scope && !strcmp(id,d.id)) return true;
+    return false;
+}
+
+bool GmMapStore::retireGlobal(const char *id, uint8_t ch, uint32_t scope, const GmPoi *replacement)
+{
+    if (!gmPoiIdOk(id) || !gmPoiAuthorNode(id) || ch > 7) return false;
+    if (retired(id,ch,scope)) return !replacement;
+    const auto *old=find(id);
+    if (removed_.size()>=kMaxRemovals || (old && (!old->isGlobal(ch) || (old->scope && old->scope!=scope))))
+        return false;
+    GmPoiRemoval d;
+    strcpy(d.id,id);
+    d.ch=ch;
+    d.scope=scope;
+    d.own=isMine(id);
+    if (replacement && (!d.own || replacement->isGlobal(ch) || find(replacement->id))) return false;
+    auto &pool=d.own ? my_ : net_;
+    size_t index=0;
+    while (index<pool.size() && strcmp(pool[index].id,id)) ++index;
+    GmPoi original;
+    if (old) {
+        if (index==pool.size()) return false;
+        original=std::move(pool[index]);
+        if (replacement) pool[index]=*replacement;
+        else pool.erase(pool.begin()+index);
+    }
+    removed_.push_back(d);
+    if (d.own ? saveMy() : saveNet()) return true;
+    removed_.pop_back();
+    if (old) {
+        if (replacement) pool[index]=std::move(original);
+        else pool.insert(pool.begin()+index,std::move(original));
+    }
     return false;
 }
 
@@ -393,7 +477,7 @@ const GmPoi *GmMapStore::find(const char *id) const
 
 bool GmPoi::isGlobal(uint8_t generalCh) const
 {
-    return shared && ch <= 7 && ch == generalCh && !dmPeer && !sourceId[0] && gmPoiAuthorNode(id) != 0;
+    return shared && !groupOnly && ch <= 7 && ch == generalCh && !dmPeer && !sourceId[0] && gmPoiAuthorNode(id) != 0;
 }
 
 bool GmPoi::sameContent(const GmPoi &other) const
@@ -607,6 +691,67 @@ bool gmPoiIdOk(const char *id)
             (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-';
         if (!ok || n >= 27)
             return false;
+    }
+    return true;
+}
+
+namespace {
+uint32_t poiHash(const char *text, uint32_t hash=2166136261u)
+{
+    while (*text) hash=(hash^uint8_t(*text++))*16777619u;
+    return hash;
+}
+uint32_t poiMix(uint32_t hash,uint32_t value)
+{
+    hash=(hash ^ value)*16777619u;
+    return hash ^ (hash>>16);
+}
+}
+
+uint32_t GmPoiSummary::bit(const char *id, bool deletion)
+{
+    const uint32_t key=poiHash(id);
+    return 1u << (deletion ? live+key%(count-live) : key%live);
+}
+
+GmPoiSummary::GmPoiSummary(const GmMapStore &store, uint8_t ch, uint32_t scope)
+{
+    // Content is included for imported (unversioned) records as well. A
+    // checksum only reduces airtime. It is never a credential or a delete.
+    for (const auto *pool : {&store.my(), &store.net()}) {
+        for (const auto &p : *pool) {
+            if (!p.isGlobal(ch) || (p.scope && p.scope!=scope)) continue;
+            const auto key=poiHash(p.id);
+            uint32_t h=poiMix(poiMix(key,p.revision),p.editor);
+            h=poiMix(h,(uint32_t(p.tab)<<8)|p.type);
+            h=poiMix(h,(uint32_t(p.x)<<16)|p.y);
+            h=poiHash(p.name.c_str(),h);
+            h=poiHash(p.comment.c_str(),poiMix(h,p.name.size()));
+            for (unsigned i=0;i<p.area.count;++i)
+                h=poiMix(h,(uint32_t(p.area.v[i].x)<<16)|p.area.v[i].y);
+            sums[key%live]+=h|1u;
+        }
+    }
+    for (const auto &d : store.removals()) {
+        if (d.ch!=ch || d.scope!=scope) continue;
+        const auto key=poiHash(d.id);
+        sums[live+key%(count-live)]+=poiMix(key,0xded2u)|1u;
+    }
+}
+
+void GmPoiSummary::encode(char *dst) const
+{
+    for (unsigned i=0;i<count;++i) snprintf(dst+8*i,9,"%08x",unsigned(sums[i]));
+}
+
+bool GmPoiSummary::difference(const char *wire, bool incomingOffer, uint32_t &mask) const
+{
+    if (strlen(wire)!=count*8) return false;
+    mask=0;
+    for (unsigned i=0;i<count;++i) {
+        uint32_t other=0;
+        if (!HorizonFileParsing::parseUnsigned(wire+i*8,wire+i*8+8,16,other)) return false;
+        if (sums[i]!=other && (incomingOffer ? other : sums[i])) mask|=1u<<i;
     }
     return true;
 }

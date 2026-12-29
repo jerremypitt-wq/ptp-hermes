@@ -27,7 +27,25 @@ struct HorizonConvo { unsigned unread; };
 struct Identity { char callsign[24]; };
 bool HorizonConfig::isFavorite(uint32_t) const {return false;}
 #define gsnprintf snprintf
+#include "horizon/HorizonMap.h"
+bool GmMapStore::isTombstoned(const char *) const {return false;}
+size_t GmMapStore::sharedCount() const {return 50;}
+struct GmMapUi {
+    bool filterOpen=false, fType[5]={}, fShared=true, fPriv=true;
+    int viewH=h, tab=0;
+    lv_obj_t *filterPanel=nullptr, *filterRows[7]={};
+};
+bool pointTypeEnabled(GmMapStore &,int){return true;}
+const char *pointLabel(GmMapStore &,int){return "Объект";}
 struct View {
+    GmMapStore points;
+    unsigned queries=0, pushes=0;
+    bool master=false;
+    GmMapStore &getMapStore(){return points;}
+    bool radioConnected(){return true;}
+    bool mapCanPublish(){return master;}
+    bool mapRequestRefresh(){++queries;return true;}
+    bool mapPublishChanges(){++pushes;return true;}
     unsigned count=16;
     void refreshGroupContacts(){}
     HzNodeActivity nodeActivity() const { return {2000000,1199}; }
@@ -51,6 +69,11 @@ struct View {
 };
 struct HorizonUI {
     View fake, *view=&fake;
+    GmMapUi mapStorage, *mapUi=&mapStorage;
+    void sectionLabel(lv_obj_t *obj,const char *label){lv_label_set_text(lv_label_create(obj),label);}
+    void mapBuildFilterPanel();
+    static void cbMapFilterRow(lv_event_t*){}
+    static void cbMapFilterReset(lv_event_t*){}
     lv_obj_t *scr=lv_screen_active(), *contactsList=nullptr, *contactsFavLabel=nullptr, *contactPane=nullptr;
     unsigned contactsFilter=2, cardNode=42;
     bool mapPickMode=false,cardInline=false;
@@ -133,6 +156,38 @@ int main(){
             lv_obj_send_event(refresh,LV_EVENT_CLICKED,nullptr);
             assert(ui.fake.requests==2 && ui.last=="Радио занято");
             if(ui.contactPane)assert(lv_obj_get_x(ui.contactPane)>button.x2 && lv_obj_get_height(ui.contactPane)>lv_obj_get_height(ui.contactsList));
+            lv_obj_clean(ui.scr);
+            // Use the panel's real font family only at its supported resolutions.
+            if (bool(HORIZON_PANEL_RGB)==(std::max(w,h)==800)) for(bool master:{false,true}){
+                ui.fake.master=master;
+                ui.mapBuildFilterPanel();
+                auto *panel=ui.mapUi->filterPanel;
+                lv_obj_update_layout(ui.scr);
+                lv_obj_scroll_to_view(lv_obj_get_child(panel,-1),LV_ANIM_OFF);
+                lv_obj_update_layout(ui.scr);
+                int found=0;
+                for(unsigned i=0;i<lv_obj_get_child_count(panel);++i){
+                    auto *b=lv_obj_get_child(panel,i);
+                    if(!lv_obj_check_type(b,&lv_button_class))continue;
+                    auto *l=lv_obj_get_child(b,0);
+                    std::string text=lv_label_get_text(l);
+                    const bool publish=text=="Разослать изменения";
+                    if(!publish && text!="Обновить точки")continue;
+                    assert(!publish || master);
+                    assert(i+((master&&!publish)?2:1)==lv_obj_get_child_count(panel));
+                    assert(lv_obj_get_height(b)>=30 && lv_obj_get_height(b)<=38);
+                    lv_area_t a{},label{},clip{};
+                    lv_obj_get_coords(b,&a);lv_obj_get_coords(l,&label);lv_obj_get_coords(panel,&clip);
+                    if(master) std::fprintf(stderr,"filter %dx%d theme %d: %s %dx%d, label %dx%d\n",
+                        w,h,n,text.c_str(),a.x2-a.x1+1,a.y2-a.y1+1,label.x2-label.x1+1,label.y2-label.y1+1);
+                    assert(label.x1>a.x1 && label.x2<a.x2 && label.y1>a.y1 && label.y2<a.y2);
+                    assert(a.y1>=clip.y1 && a.y2<=clip.y2 && a.x1>=clip.x1 && a.x2<=clip.x2);
+                    assert(clip.y2<h && clip.x2<w);
+                    lv_obj_send_event(b,LV_EVENT_CLICKED,nullptr);
+                    ++found;
+                }
+                assert(found==(master?2:1) && ui.fake.queries==(master?2u:1u) && ui.fake.pushes==unsigned(master));
+            }
             if(!n)std::printf("%dx%d list bottom=%d button=(%d,%d)..(%d,%d) icon=%d\n",w,h,list.y2,button.x1,button.y1,button.x2,button.y2,s);
         }
         lv_display_delete(display);

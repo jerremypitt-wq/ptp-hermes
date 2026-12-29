@@ -296,6 +296,9 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     GmMapStore &getMapStore(void) { return mapStore; }
     bool mapAllocId(char *out, size_t cap); // новый ID <node>-<seq> (false = нет своего номера)
     bool mapRequestRefresh();
+    bool mapCanPublish() const;
+    bool mapPublishChanges();
+    bool mapCommitLocal(GmPoi &p, bool own);
     bool mapSendPoint(const GmPoi &p, uint32_t to = 0xFFFFFFFFu, uint8_t *refreshPart = nullptr); // точка (to = узел для лички)
     bool mapSendPointDm(const GmPoi &p, uint32_t peer); // точка в личку (канал подставит сам)
     uint8_t mapDmChannel(uint32_t peer) const { return nodeChannel(peer); }
@@ -406,7 +409,12 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     GmMapStore mapStore;
     GmPoiRefresh poiRefresh;
     void mapRefreshTick(uint32_t nowMs);
-    void mapQueueRefresh(uint8_t ch, uint32_t requester);
+    uint32_t mapScope(uint8_t ch) const;
+    bool mapTxReady(uint8_t ch) const;
+    bool mapChannelReady(uint8_t ch) const;
+    bool mapPeerCan(uint32_t from, uint8_t permission) const;
+    void mapSyncControl(uint32_t from,uint8_t ch,const char *control);
+    void mapQueueRefresh(uint8_t ch, uint32_t requester, uint32_t mask=0xffffff, bool publishing=false);
     void cancelNetworkProbe();
     void cancelRadioTools();
     void discardRadioCaches(bool networkChanged = true);

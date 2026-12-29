@@ -80,7 +80,9 @@ struct HorizonView {
     int32_t scanRssi=0;
     float scanSnr=0;
     GmPoiRefresh poiRefresh;
-    struct Rx{uint32_t t0;};
+    struct Rx{uint32_t t0;bool refresh=false;char id[28]={};};
+    struct Alerts {unsigned partial=0;void toast(const char*){++partial;}} alerts,*ui=&alerts;
+    struct Points {bool reserved(const char *) const{return false;}} mapStore;
     std::vector<Rx> poiRx_;
     int nodeChannel(uint32_t){return 0;}
     int nodeHopLimit(uint32_t){return 3;}
@@ -219,7 +221,10 @@ int main(){
     assert(!sync.responded && !sync.pending.empty() && sync.receiving(clockMs,0));
     clockMs+=60001;
     v.pollTools();
-    assert(v.poiRx_.empty() && sync.receiving(clockMs,0));
+    assert(v.poiRx_.empty() && sync.receiving(clockMs,0) && v.alerts.partial==0);
+    v.poiRx_.push_back({clockMs-120001,true,"7-1"});
+    v.purgePoiRx(clockMs);
+    assert(v.poiRx_.empty() && v.alerts.partial==1);
     clockMs=sync.requestMs+GmPoiRefresh::kWindowMs;
     v.pollTools();
     assert(!sync.requested && !sync.receiving(sync.requestMs+1,0));

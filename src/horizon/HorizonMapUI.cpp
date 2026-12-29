@@ -1733,7 +1733,7 @@ void HorizonUI::mapSaveForm(void)
             showMap();
             return;
         }
-        if (!st.commitPoint(edited, editingMine)) {
+        if (!view->mapCommitLocal(edited, editingMine)) {
             toast("Не удалось сохранить точку");
             return;
         }
@@ -1742,7 +1742,7 @@ void HorizonUI::mapSaveForm(void)
             if (oldPeer)
                 view->mapSendDeleteDm(e->id, oldPeer); // убрать DM-копию у пира
             else
-                view->mapSendDelete(e->id, oldCh); // убрать копии из эфира
+                view->mapSendDelete(m->formEditId, oldCh); // убрать копии из эфира
         }
         if (shared) {
             if (!sendShared(*e))
@@ -1774,7 +1774,7 @@ void HorizonUI::mapSaveForm(void)
     p.shared = shared;
     p.ch = ch;
     p.dmPeer = peer;
-    if (!st.commitPoint(p, true)) {
+    if (!view->mapCommitLocal(p, true)) {
         toast("Не удалось сохранить точку");
         return;
     }
@@ -2021,20 +2021,6 @@ void HorizonUI::mapBuildFilterPanel(void)
     lv_label_set_text(t, "Фильтры");
     lv_obj_set_style_text_font(t, HorizonTheme::fontMedium(), LV_PART_MAIN);
     lv_obj_set_width(t, lv_pct(100));
-    lv_obj_t *sync = lv_btn_create(panel);
-    HorizonTheme::styleButton(sync, false);
-    lv_obj_set_size(sync, lv_pct(100), 40);
-    lv_obj_t *syncLabel = lv_label_create(sync);
-    lv_label_set_text(syncLabel, "Обновить точки");
-    lv_obj_set_style_text_font(syncLabel, HorizonTheme::fontNormal(), LV_PART_MAIN);
-    lv_obj_center(syncLabel);
-    lv_obj_add_event_cb(sync, [](lv_event_t *event) {
-        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
-        if (!self->view->radioConnected()) self->toast("Нет связи");
-        else if (self->view->getMapStore().sharedCount() >= GmMapStore::kMaxShared)
-            self->toast("Нет места для точек");
-        else self->toast(self->view->mapRequestRefresh() ? "Запрошены общие точки" : "Повторите запрос позже");
-    }, LV_EVENT_CLICKED, this);
     sectionLabel(panel, "По типу");
 
     for (int i = 0; i < 7; i++) {
@@ -2063,12 +2049,38 @@ void HorizonUI::mapBuildFilterPanel(void)
     lv_obj_t *rst = lv_btn_create(panel);
     HorizonTheme::styleButton(rst, true);
     lv_obj_set_width(rst, lv_pct(100));
-    lv_obj_set_height(rst, 40);
+    lv_obj_set_height(rst, 34);
     lv_obj_t *rl = lv_label_create(rst);
     lv_label_set_text(rl, "Сбросить все");
     lv_obj_set_style_text_font(rl, HorizonTheme::fontNormal(), LV_PART_MAIN);
     lv_obj_center(rl);
     lv_obj_add_event_cb(rst, cbMapFilterReset, LV_EVENT_CLICKED, this);
+
+    // These actions belong to the scrolling list. Never reserve a blank
+    // row or install a publish callback when the current role cannot send.
+    auto action = [&](const char *title, lv_event_cb_t callback) {
+        auto *button = lv_btn_create(panel);
+        HorizonTheme::styleButton(button, false);
+        lv_obj_set_size(button, lv_pct(100), pm.compact ? 32 : 36);
+        lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN);
+        auto *label = lv_label_create(button);
+        lv_obj_set_style_text_font(label, pm.compact ? HorizonTheme::fontSmall() : HorizonTheme::fontNormal(), LV_PART_MAIN);
+        lv_label_set_text(label, title);
+        lv_obj_center(label);
+        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, this);
+    };
+    action("Обновить точки", [](lv_event_t *event) {
+        auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+        if (!self->view->radioConnected()) self->toast("Нет связи");
+        else self->toast(self->view->mapRequestRefresh() ? "Запрошены общие точки" : "Повторите запрос позже");
+    });
+    if (view->mapCanPublish()) {
+        action("Разослать изменения", [](lv_event_t *event) {
+            auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
+            if (!self->view->radioConnected()) self->toast("Нет связи");
+            else self->toast(self->view->mapPublishChanges() ? "Начата сверка точек" : "Повторите запрос позже");
+        });
+    }
 
     m->filterPanel = panel;
     m->filterOpen = true;

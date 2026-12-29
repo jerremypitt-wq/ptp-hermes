@@ -21,6 +21,7 @@ enum GmPoiType : uint8_t {
 // Одна точка. x/y - тысячные доли (0..1000), см. docs/MAP.md §1.1.
 struct GmPoi {
     char id[28] = "";
+    uint32_t revision = 0, editor = 0, scope = 0; // zero for the legacy CSV format
     uint8_t type = 0;
     uint8_t tab = 0; // постоянный ID карты/этажа; 0 = прежняя одиночная карта
     std::string name;
@@ -30,6 +31,7 @@ struct GmPoi {
     std::string sender;
     std::string comment;
     bool shared = true;
+    bool groupOnly = false; // keep group points out of sync after reassigning a channel slot
     uint8_t ch = 0;       // канал, куда слалась точка (для удаления)
     uint32_t dmPeer = 0;  // получатель-узел (0 = всем в канал)
     // Личная копия чужой точки (пришла мне лично): здесь лежит исходный ID.
@@ -42,13 +44,19 @@ struct GmPoi {
 
 // One bounded, on-demand exchange. No timers or radio traffic in idle mode.
 struct GmPoiRefresh {
-    // 50 points x 8 fragments x 1.7s = 680s before jitter or radio backpressure.
+    // 50 x 8 fragments plus up to 128 deletions at 1.7s, with headroom for backpressure.
     // This is an upper bound, not a periodic transmission interval.
-    static constexpr uint32_t kWindowMs = 15 * 60000;
+    static constexpr uint32_t kWindowMs = 20 * 60000;
     static constexpr uint32_t kCooldownMs = 60000;
     bool requested = false, responded = false;
     uint32_t requestMs = 0, responseMs = 0, nextMs = 0;
     uint8_t requestCh = 0, responseCh = 0, failures = 0, part = 0;
+    // A master offers a summary. Only listeners missing data ask for it.
+    struct Want { uint32_t publisher, mask, next, start; uint8_t attempts; };
+    std::vector<Want> wants; // one per simultaneous publisher, capped at four
+    uint32_t offerMs=0, servedMask=0;
+    uint32_t answeredMask=0;
+    bool offering=false, publishing=false;
     GmPoi current;
     std::vector<std::string> pending;
     void expire(uint32_t now) {
@@ -56,10 +64,19 @@ struct GmPoiRefresh {
         // its own deadline in mapRefreshTick, independent of the cooldown.
         if (requested && now - requestMs >= kWindowMs) requested = false;
         if (responded && now - responseMs >= kCooldownMs) responded = false;
+        if (offering && now - offerMs >= kWindowMs) offering = false;
+        if (!requested && !wants.empty()) wants.clear();
     }
     bool receiving(uint32_t now, uint8_t ch) const {
         return requested && ch == requestCh && now - requestMs < kWindowMs;
     }
+};
+
+struct GmPoiRemoval {
+    char id[28] = {};
+    uint32_t scope = 0;
+    uint8_t ch = 0;
+    bool own = false; // keep the deletion in the same atomic file as the point
 };
 
 struct GmMapTab {
@@ -88,6 +105,11 @@ class GmMapStore
     bool saveMy(void);
     bool saveNet(void);
     bool commitPoint(const GmPoi &value, bool own); // restore RAM if the file replacement failed
+    static constexpr size_t kMaxRemovals = 128;
+    const std::vector<GmPoiRemoval> &removals() const { return removed_; }
+    bool retired(const char *id, uint8_t ch, uint32_t scope) const;
+    bool reserved(const char *id) const;
+    bool retireGlobal(const char *id, uint8_t ch, uint32_t scope, const GmPoi *replacement=nullptr);
     void saveDel(void);
     void saveDirectDismissed(void); // личные копии, удалённые локально
 
@@ -123,11 +145,24 @@ class GmMapStore
     std::vector<GmPoi> baked_;
     std::vector<GmPoi> net_;
     std::vector<GmPoi> my_;
+    std::vector<GmPoiRemoval> removed_;
     std::vector<std::string> del_;
     std::vector<std::string> directDismissed_;
 
     GmMapStore(const GmMapStore &) = delete;
     GmMapStore &operator=(const GmMapStore &) = delete;
+};
+
+// Order-independent summaries fit one 220-byte frame. A mismatch requests
+// the bucket, never authorizes removal. Each received record is checked again.
+struct GmPoiSummary {
+    static constexpr unsigned count=24;
+    uint32_t sums[count]={};
+    static constexpr unsigned live=16; // remaining 8 groups cover only terminal deletions
+    static uint32_t bit(const char *id, bool deletion=false);
+    GmPoiSummary(const GmMapStore &store, uint8_t ch, uint32_t scope);
+    void encode(char *dst) const;
+    bool difference(const char *wire, bool incomingOffer, uint32_t &mask) const;
 };
 
 // --- Протокол и формат (docs/MAP.md раздел 2) ---

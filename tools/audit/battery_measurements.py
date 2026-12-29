@@ -16,7 +16,7 @@ def measure(stream, max_gap_ms):
         raise ValueError("Expected time_ms,current_ma,voltage_mv")
     limit = Decimal(str(max_gap_ms))
     count = 0
-    area = peak = longest = Decimal(0)
+    area = energy = peak = longest = Decimal(0)
     minimum = Decimal("Infinity")
     for row in rows:
         try:
@@ -25,6 +25,10 @@ def measure(stream, max_gap_ms):
             raise ValueError(f"Expected three numbers at line {rows.line_num}") from None
         if not all(v.is_finite() and isfinite(v) for v in (stamp, current, voltage)) or stamp < 0 or current < 0 or voltage <= 0:
             raise ValueError(f"Invalid BAT discharge reading at line {rows.line_num}")
+        # mA * mV = µW. Integrate simultaneous pairs, including voltage sag.
+        power = current * voltage
+        if not isfinite(power):
+            raise ValueError("Measurement overflow")
         if not count:
             start = stamp
         else:
@@ -33,9 +37,10 @@ def measure(stream, max_gap_ms):
                 raise ValueError(f"Timestamp order or sampling gap at line {rows.line_num}")
             longest = max(longest, gap)
             area += (previous_current + current) * gap / 2
-            if not isfinite(area):
+            energy += (previous_power + power) * gap / 2
+            if not isfinite(area) or not isfinite(energy):
                 raise ValueError("Measurement overflow")
-        previous, previous_current = stamp, current
+        previous, previous_current, previous_power = stamp, current, power
         peak = max(peak, current)
         minimum = min(minimum, voltage)
         count += 1
@@ -44,6 +49,7 @@ def measure(stream, max_gap_ms):
     duration = previous - start
     return dict(samples=count, duration_ms=float(duration), max_gap_ms=float(longest),
                 mean_ma=float(area / duration), charge_mah=float(area / 3600000),
+                energy_mwh=float(energy / 3600000000),
                 peak_ma=float(peak), min_mv=float(minimum))
 
 
@@ -55,6 +61,7 @@ def compare(before, after, error_ma):
     reduction = Decimal(str(before["mean_ma"])) - Decimal(str(after["mean_ma"]))
     # Worst-case opposite errors, one absolute bound per recording.
     return dict(reduction_ma=float(reduction), reduction_mah=before["charge_mah"] - after["charge_mah"],
+                reduction_mwh=before["energy_mwh"] - after["energy_mwh"],
                 above_error_bound=None if error_ma is None else reduction > 2 * Decimal(str(error_ma)))
 
 

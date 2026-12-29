@@ -11,11 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 def run_cpp(code):
     with tempfile.TemporaryDirectory() as tmp:
         exe = str(Path(tmp)/"screen")
-        flags = ["-std=c++17", "-Wall", "-Wextra", "-Werror", "-Wformat-security", "-I", str(ROOT/"src")]
+        flags = ["-std=c++17", "-pthread", "-Wall", "-Wextra", "-Werror", "-Wformat-security", "-I", str(ROOT/"src")]
         if os.environ.get("HORIZON_DISPLAY_SANITIZE"):
             flags += ["-g", "-no-pie", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
         subprocess.run(["g++", *flags, "-x", "c++", "-", "-o", exe], input=code, text=True, check=True)
-        subprocess.run([exe], check=True)
+        subprocess.run([exe], check=True, timeout=45)
 
 
 class Display35(unittest.TestCase):
@@ -25,24 +25,27 @@ class Display35(unittest.TestCase):
 #include <stdint.h>
 #include <vector>
 struct lv_obj_t {lv_obj_t *parent=nullptr;std::vector<lv_obj_t*> children;};
-lv_obj_t root,bar,clockLabel,field,keypad,other;
+lv_obj_t root,bar,clockLabel,body,field,keypad,other;
 lv_obj_t *lv_screen_active(){return &root;}
 lv_obj_t *lv_obj_get_parent(lv_obj_t *o){return o->parent;}
 lv_obj_t *lv_obj_get_child(lv_obj_t *o,int n){return o->children.at(n);}
 unsigned lv_obj_get_child_count(lv_obj_t *o){return o->children.size();}
 int lv_obj_get_scroll_y(lv_obj_t *){return 0;}
 int lv_obj_get_scroll_x(lv_obj_t *){return 0;}
+void lv_obj_clean(lv_obj_t *o){assert(o==&body);o->children.clear();}
 void lv_obj_delete(lv_obj_t *o){assert(o && o!=&bar && o==root.children.back());root.children.pop_back();}
 #include "horizon/HzKeepStatus.h"
 int main(){
-    root.children={&bar,&field,&keypad};
+    root.children={&bar,&body,&keypad};body.children={&field};
     bar.parent=&root;clockLabel.parent=&bar;
-    assert(!hzKeepStatus(&other,&clockLabel));
-    assert(!hzKeepStatus(&root,nullptr));
-    assert(!hzKeepStatus(&root,&bar));
-    assert(root.children.size()==3);
-    assert(hzKeepStatus(&root,&clockLabel));
-    assert(root.children.size()==1 && root.children.front()==&bar);
+    assert(!hzKeepStatus(&other,&clockLabel,&body));
+    assert(!hzKeepStatus(&root,nullptr,&body));
+    assert(!hzKeepStatus(&root,&bar,&body));
+    assert(!hzKeepStatus(&root,&clockLabel,&keypad));
+    assert(!hzKeepStatus(&root,&clockLabel,nullptr));
+    assert(root.children.size()==3 && body.children.size()==1);
+    assert(hzKeepStatus(&root,&clockLabel,&body));
+    assert(root.children.size()==2 && root.children.front()==&bar && body.children.empty());
 }
 """)
 
@@ -82,6 +85,9 @@ int main(){
     assert(hzDisplay35().boosted() && hzDisplay35().expired(60100));
 }
 """)
+
+    def test_worker_and_ui_concurrently(self):
+        run_cpp((ROOT/"tools/tests/fixtures/ui_layout/display35_worker.cpp").read_text())
 
     def test_two_draw_buffers_and_serialized_driver(self):
         run_cpp(r"""

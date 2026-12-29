@@ -107,6 +107,11 @@ class HorizonUI
     HorizonView *view = nullptr;
     Screen current = Screen::BOOT;
     lv_obj_t *scr = nullptr;
+    // Only menu and communication screens use a separately clipped body.
+    lv_obj_t *pageRoot();
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    lv_obj_t *pageBody = nullptr;
+#endif
 
     // Геометрия
     int16_t W(void);

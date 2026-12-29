@@ -2,6 +2,7 @@
 // radio and list data, so a click cannot use any real hardware.
 #include "horizon/HorizonBoard.h"
 #include "horizon/HorizonTheme.h"
+#include "horizon/HzPageBody.h"
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonProfileRuntime.h"
 #include "horizon/IHzNodeSource.h"
@@ -80,7 +81,11 @@ struct HorizonUI {
     std::string last;
     void toast(const char *msg){last=msg;}
     void clearScreen(Screen){lv_obj_clean(scr);HorizonTheme::styleScreen(scr);}
-    void addStatusBar(lv_obj_t*){}
+    lv_obj_t *body = nullptr;
+    lv_obj_t *pageRoot(){return body ? body : scr;}
+    void addStatusBar(lv_obj_t*){
+        if (HorizonBoard::ui().compact) body = hzMakePageBody(scr, gStatusH(), H());
+    }
     void addNavHeader(lv_obj_t*,const char*,const char*){}
     const char *profileSectionTitle(const char*,const char *name){return name;}
     static void cbFilter(lv_event_t*){}
@@ -119,7 +124,7 @@ int main(){
                 if(tab.y2>controls.y2)std::fprintf(stderr,"%dx%d tab %u bottom=%d filter bottom=%d\n",w,h,k,tab.y2,controls.y2);
                 assert(tab.y2<=controls.y2 && tab.x2<w && tab.y2<list.y1);
             }
-            auto *refresh=lv_obj_get_child_by_type(ui.scr,0,&lv_button_class);
+            auto *refresh=lv_obj_get_child_by_type(ui.pageRoot(),0,&lv_button_class);
             assert(refresh && lv_obj_has_flag(refresh,LV_OBJ_FLAG_CLICKABLE));
             lv_obj_get_coords(refresh,&button);
             assert(button.x1>=0 && button.x1<=10 && button.y2<h && h-button.y2<=10);

@@ -4,6 +4,7 @@
 #include "horizon/HorizonDisplayRefresh.h"
 
 #include "horizon/HzKeepStatus.h"
+#include "horizon/HzPageBody.h"
 #include "horizon/HzDisplay35.h"
 #include <cstdio>
 #include <cstring>
@@ -37,17 +38,22 @@ void statusTransition(int width, int height)
         lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
         return obj;
     };
-    auto *timeLabel = lv_label_create(box(scr, 0, 26, 0x213547));
+    constexpr int statusHeight = 22; // HorizonBoard compact metrics
+    auto *timeLabel = lv_label_create(box(scr, 0, statusHeight, 0x213547));
     lv_label_set_text(timeLabel, "12:00");
-    box(scr, 26, height - 26, 0x113355);
+    auto *page = hzMakePageBody(scr, statusHeight, height);
+    box(page, statusHeight, height - statusHeight, 0x113355);
     lv_refr_now(disp);
     uint32_t kept = 0, full = 0;
     for (unsigned i = 0; i < 12; ++i) {
         areaPixels = 0;
-        assert(hzKeepStatus(scr, timeLabel));
-        auto *body = box(scr, 26, height - 26, i % 2 ? 0xab0000 : 0x003355);
+        assert(hzKeepStatus(scr, timeLabel, page));
+        auto *body = box(page, statusHeight, height - statusHeight, i % 2 ? 0xab0000 : 0x003355);
         lv_label_set_text(lv_label_create(body), i % 2 ? "Contacts" : "Menu");
         lv_refr_now(disp);
+        lv_area_t coords;
+        lv_obj_get_coords(body, &coords);
+        assert(coords.x1 == 0 && coords.y1 == statusHeight && coords.y2 == height - 1 && coords.x2 == width - 1);
         kept += areaPixels;
         memcpy(retainedImage, panelImage, sizeof(panelImage));
         areaPixels = 0;
@@ -58,6 +64,16 @@ void statusTransition(int width, int height)
     }
     printf("Status %dx%d: %u pixels retained path vs %u full (%u transitions)\n",width,height,kept,full,12u);
     assert(kept && kept < full);
+    assert(kept == uint32_t(width * (height - statusHeight) * 12));
+    assert(hzKeepStatus(scr, timeLabel, page));
+    lv_label_set_text(timeLabel, "12:01");
+    box(page, statusHeight, height - statusHeight, 0x111111);
+    lv_refr_now(disp);
+    assert(memcmp(panelImage, retainedImage, sizeof(uint16_t) * width * statusHeight));
+    memcpy(retainedImage, panelImage, sizeof(panelImage));
+    lv_obj_invalidate(scr);
+    lv_refr_now(disp);
+    assert(!memcmp(panelImage, retainedImage, sizeof(panelImage)));
     lv_display_delete(disp);
 }
 }

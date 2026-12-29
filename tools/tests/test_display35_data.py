@@ -44,16 +44,6 @@ class Compare(unittest.TestCase):
             self.assertIn("fast", commands)
             self.assertIsNone(commands[-1])
 
-    def test_bat(self):
-        with tempfile.TemporaryDirectory() as directory:
-            trace = Path(directory)/"bat.csv"
-            trace.write_text("s,mA,V\n0,100,4\n1,200,4\n3,100,4\n")
-            self.assertEqual(display35.battery(trace), (3,150,0.5))
-            for bad in ("0,2,3\n0,5,4", "1,nan,4\n2,1,4", "1,-2,4\n2,1,4", "1,2,4"):
-                trace.write_text("s,mA,V\n"+bad)
-                with self.assertRaises(ValueError):
-                    display35.battery(trace)
-
 
 if __name__ == "__main__":
     unittest.main()

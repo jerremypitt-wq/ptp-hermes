@@ -104,7 +104,7 @@ void HorizonUI::buildChat(void)
     }
 
     addStatusBar(scr);
-    addNavHeader(scr, title, sub);
+    addNavHeader(pageRoot(), title, sub);
     if (!chatIsChannel && chatSub)
         lv_obj_set_style_text_color(chatSub, gmColor(HorizonTheme::current().text), LV_PART_MAIN);
 
@@ -116,7 +116,7 @@ void HorizonUI::buildChat(void)
 
     const int16_t cx = chatPaneX();
     const int16_t cw = W() - cx;
-    chatList = lv_obj_create(scr);
+    chatList = lv_obj_create(pageRoot());
     HorizonTheme::styleList(chatList);
     lv_obj_set_pos(chatList, cx, top);
     lv_obj_set_size(chatList, cw, H() - top - gInputH() - 4);
@@ -124,7 +124,7 @@ void HorizonUI::buildChat(void)
     lv_obj_set_style_pad_row(chatList, 4, LV_PART_MAIN);
 
     // Строка ввода
-    lv_obj_t *bar = lv_obj_create(scr);
+    lv_obj_t *bar = lv_obj_create(pageRoot());
     HorizonTheme::styleHeader(bar);
     lv_obj_set_size(bar, cw, gInputH());
     lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, cx, 0);
@@ -485,7 +485,7 @@ void HorizonUI::buildContacts(void)
 {
     clearScreen(Screen::CONTACTS);
     addStatusBar(scr);
-    addNavHeader(scr, profileSectionTitle("contacts", "Контакты"), mapPickMode ? "Кому отправить точку" : nullptr);
+    addNavHeader(pageRoot(), profileSectionTitle("contacts", "Контакты"), mapPickMode ? "Кому отправить точку" : nullptr);
 
     // Четыре фильтра: в узком портрете они переносятся на вторую строку,
     // на планшете кнопки и подписи крупнее, а список остаётся двухпанельным.
@@ -494,7 +494,7 @@ void HorizonUI::buildContacts(void)
     // Include both horizontal gaps and padding. On the portrait 5" panel
     // the four tablet-width tabs also need two rows.
     const int16_t filterH = W() < (m.compact ? 400 : 520) ? (int16_t)(filterButtonH * 2 + 10) : (int16_t)(filterButtonH + 8);
-    lv_obj_t *frow = lv_obj_create(scr);
+    lv_obj_t *frow = lv_obj_create(pageRoot());
     lv_obj_set_size(frow, lv_pct(100), filterH);
     lv_obj_set_pos(frow, 0, gStatusH() + gHeaderH());
     lv_obj_set_style_bg_opa(frow, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -556,14 +556,14 @@ void HorizonUI::buildContacts(void)
     // выбранного. На 3.5" одна панель на всю ширину, карточка - отдельным
     // экраном (как раньше): два столбца там физически не читаются.
     const int16_t listW = m.twoPane ? m.paneSplit + 74 : W(); // additional 10 mm on the 5-inch panel
-    contactsList = lv_obj_create(scr);
+    contactsList = lv_obj_create(pageRoot());
     HorizonTheme::styleList(contactsList);
     lv_obj_set_pos(contactsList, 0, top);
     // Reserve the bottom strip in the list pane only. The button must
     // neither scroll with rows nor cover the last contact or the detail pane.
     const int16_t refreshSize = m.compact ? 38 : 44;
     lv_obj_set_size(contactsList, listW, H() - top - refreshSize - 2 * m.gap);
-    auto *refresh = lv_btn_create(scr);
+    auto *refresh = lv_btn_create(pageRoot());
     HorizonTheme::styleButton(refresh, false);
     // Keep the accent-coloured arrow visible while the button is held.
     const lv_style_selector_t pressed = (lv_style_selector_t)LV_PART_MAIN | LV_STATE_PRESSED;
@@ -839,8 +839,8 @@ void HorizonUI::buildContactCard(void)
     fmtLastHeard(activity.now, haveRec ? rec.lastHeard : 0, lh, sizeof(lh));
     gsnprintf(sub, sizeof(sub), "0x%08X · %s", (unsigned)cardNode, online ? "в сети" : lh);
     addStatusBar(scr);
-    addNavHeader(scr, view->displayName(cardNode), sub);
-    buildContactCardInto(scr, cardNode);
+    addNavHeader(pageRoot(), view->displayName(cardNode), sub);
+    buildContactCardInto(pageRoot(), cardNode);
 }
 
 // Построитель карточки без создания экрана: одна и та же карточка живёт
@@ -1106,7 +1106,7 @@ void HorizonUI::buildOpenChats(void)
     clearScreen(Screen::OPENCHATS);
     const HorizonPalette &p = HorizonTheme::current();
     addStatusBar(scr);
-    addNavHeader(scr, profileSectionTitle("chats.open", "Открытые чаты"), "История личных сообщений");
+    addNavHeader(pageRoot(), profileSectionTitle("chats.open", "Открытые чаты"), "История личных сообщений");
 
     HorizonStore &st = view->getStore();
     auto dms = st.dmList();
@@ -1114,7 +1114,7 @@ void HorizonUI::buildOpenChats(void)
 
     int16_t top = gStatusH() + gHeaderH() + 2;
     const int16_t bottomBar = 52;
-    lv_obj_t *browse = lv_btn_create(scr);
+    lv_obj_t *browse = lv_btn_create(pageRoot());
     HorizonTheme::styleButton(browse, false);
     lv_obj_set_size(browse, W() - 80, 40);
     lv_obj_align(browse, LV_ALIGN_BOTTOM_RIGHT, -8, -8);
@@ -1125,7 +1125,7 @@ void HorizonUI::buildOpenChats(void)
     lv_obj_add_event_cb(browse, [](lv_event_t *event) {
         static_cast<HorizonUI *>(lv_event_get_user_data(event))->openArchive(0);
     }, LV_EVENT_CLICKED, this);
-    lv_obj_t *list = lv_obj_create(scr);
+    lv_obj_t *list = lv_obj_create(pageRoot());
     HorizonTheme::styleList(list);
     lv_obj_set_pos(list, 0, top);
     lv_obj_set_size(list, lv_pct(100), H() - top - bottomBar);
@@ -1203,7 +1203,7 @@ void HorizonUI::buildOpenChats(void)
     }
 
     // Кнопка очистки личек: маленькая корзина слева внизу.
-    lv_obj_t *clr = lv_btn_create(scr);
+    lv_obj_t *clr = lv_btn_create(pageRoot());
     HorizonTheme::styleDangerButton(clr);
     lv_obj_set_size(clr, 52, 40);
     lv_obj_align(clr, LV_ALIGN_BOTTOM_LEFT, 8, -8);
@@ -1223,9 +1223,9 @@ void HorizonUI::openArchive(uint32_t peer, uint32_t cursor, bool reverse)
     addStatusBar(scr);
     char title[80] = {};
     if (peer) formatSender(peer, title, sizeof(title));
-    addNavHeader(scr, peer ? title : "Архив личных сообщений", peer ? "Сначала новые" : "По номеру узла");
+    addNavHeader(pageRoot(), peer ? title : "Архив личных сообщений", peer ? "Сначала новые" : "По номеру узла");
     int16_t top = gStatusH() + gHeaderH() + 2;
-    archiveList = lv_obj_create(scr);
+    archiveList = lv_obj_create(pageRoot());
     HorizonTheme::styleList(archiveList);
     lv_obj_set_pos(archiveList, 0, top);
     lv_obj_set_size(archiveList, lv_pct(100), H() - top - 52);
@@ -1290,7 +1290,7 @@ void HorizonUI::pollArchive()
         }, LV_EVENT_CLICKED, this);
     }
     auto control = [&](const char *name, lv_align_t align, int x, lv_event_cb_t action) {
-        auto *button = lv_btn_create(scr);
+        auto *button = lv_btn_create(pageRoot());
         HorizonTheme::styleButton(button, false);
         lv_obj_set_size(button, (W() - 32) / 3, 40);
         lv_obj_align(button, align, x, -6);

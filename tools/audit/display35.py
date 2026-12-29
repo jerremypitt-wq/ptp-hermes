@@ -1,4 +1,4 @@
-"""CrowPanel Advance 3.5: record complete tap transitions or compare two BAT traces."""
+"""CrowPanel Advance 3.5: record complete tap transitions over USB."""
 import argparse
 import csv
 import math
@@ -49,34 +49,6 @@ class Samples:
             self.rows.append(row)
             return True
         return False
-
-
-def battery(path):
-    # BAT discharge current is positive. Timestamp-weighted trapezoids also
-    # work with irregular intervals. Never infer current from fuel-gauge %.
-    with path.open(encoding="utf-8-sig", newline="") as f:
-        data = csv.reader(f)
-        if next(data, []) != ["s", "mA", "V"]:
-            raise ValueError("Expected columns s,mA,V")
-        start = prior = None
-        charge = energy = 0.
-        for line in data:
-            t, current, volts = map(float, line)
-            if not all(map(math.isfinite, (t, current, volts))) or current < 0 or volts <= 0:
-                raise ValueError("Expected finite discharge samples")
-            if prior is not None:
-                delta = t - prior[0]
-                if delta <= 0:
-                    raise ValueError("Timestamps must increase")
-                charge += (current + prior[1]) * delta / 2
-                energy += (current * volts + prior[1] * prior[2]) * delta / 2
-            else:
-                start = t
-            prior = t, current, volts
-    if prior is None or prior[0] == start:
-        raise ValueError("Need at least two samples")
-    duration = prior[0] - start
-    return duration, charge / duration, energy / 3600
 
 
 def request(link, mode=None):
@@ -159,9 +131,6 @@ def main():
     m = sub.add_parser("set")
     m.add_argument("port")
     m.add_argument("mode", choices=MODES)
-    p = sub.add_parser("bat")
-    p.add_argument("before", type=Path)
-    p.add_argument("after", type=Path)
     try:
         args = parser.parse_args()
         if args.cmd == "capture":
@@ -172,13 +141,6 @@ def main():
             with connect(args) as link:
                 request(link)
                 print(select(link, args.mode))
-        else:
-            a, b = battery(args.before), battery(args.after)
-            for path, (seconds, ma, mwh) in [(args.before,a),(args.after,b)]:
-                print(f"{path}  {seconds:g} с  {ma:.3f} мА  {mwh:.4f} мВт·ч")
-            if abs(a[0] - b[0]) > .01 * a[0] or a[1] <= 0:
-                parser.error("Use equal durations (±1%) and nonzero baseline current")
-            print(f"Изменение среднего тока {(b[1] / a[1] - 1) * 100:+.2f}%")
     except (ValueError, OSError, ImportError) as e:
         parser.error(str(e))
 

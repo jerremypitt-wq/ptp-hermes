@@ -23,6 +23,16 @@ class BatteryMeasurements(unittest.TestCase):
         self.assertEqual(trace["max_gap_ms"], 2700000)
         self.assertEqual(trace["samples"], 3)
 
+    def test_energy_uses_simultaneous_voltage_and_current(self):
+        before = sample("0,100,4000\n1000,200,3500\n3000,100,4000\n")
+        after = sample("100,100,4000\n3100,100,4000\n")
+        self.assertEqual(before["mean_ma"], 150)
+        self.assertAlmostEqual(before["energy_mwh"], 550 * 3 / 3600)
+        result = compare(before, after, None)
+        self.assertAlmostEqual(result["reduction_mwh"], 150 * 3 / 3600)
+        with self.assertRaisesRegex(ValueError, "overflow"):
+            sample("0,1e280,1e280\n1,1,1")
+
     def test_fractional_intervals_at_the_gap_limit(self):
         trace = sample("0.1,20,3900\n0.2,80,3450\n0.3,40,3800\n0.4,10,3700", 0.1)
         self.assertEqual(trace["duration_ms"], 0.3)

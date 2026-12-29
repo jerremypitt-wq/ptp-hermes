@@ -39,6 +39,7 @@ struct HorizonUI {
     int W(){return lv_display_get_horizontal_resolution(nullptr);}
     int H(){return lv_display_get_vertical_resolution(nullptr);}
     void clearScreen(Screen){lv_obj_clean(scr);}
+    lv_obj_t *pageRoot(){return scr;}
     void addStatusBar(lv_obj_t *){}
     void addNavHeader(lv_obj_t *,const char *,const char *){}
     void showChatDm(uint32_t peer){selected=peer;}

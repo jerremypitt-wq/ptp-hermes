@@ -20,6 +20,7 @@
 #if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
 #include "horizon/HzDisplay35.h"
 #include "horizon/HzKeepStatus.h"
+#include "horizon/HzPageBody.h"
 #endif
 #include "horizon/HorizonLangWrap.h" // перевод строк: после lvgl.h
 #include <stdarg.h>
@@ -176,8 +177,9 @@ void HorizonUI::clearScreen(Screen s)
     bool keep = false;
 #if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
     keep = hzDisplay35().mode != HzDisplay35::Base && !horizonPanelAsleep() &&
-           compatible(current) && compatible(s) && hzKeepStatus(scr, stTime);
+           compatible(current) && compatible(s) && hzKeepStatus(scr, stTime, pageBody);
     if (keep) ++hzDisplay35().reused;
+    else pageBody = nullptr;
 #endif
     current = s;
     if (!keep) {
@@ -198,6 +200,18 @@ void HorizonUI::clearScreen(Screen s)
     // Только теперь LVGL больше не может обратиться к изображению карты.
     if (cleanupMap)
         mapCleanup();
+}
+
+lv_obj_t *HorizonUI::pageRoot()
+{
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    if (pageBody) return pageBody;
+    if (stTime && hzDisplay35().mode != HzDisplay35::Base && !horizonPanelAsleep()) {
+        pageBody = hzMakePageBody(scr, gStatusH(), H());
+        return pageBody;
+    }
+#endif
+    return scr;
 }
 
 lv_obj_t *HorizonUI::addStatusBar(lv_obj_t *parent)
@@ -1461,7 +1475,7 @@ void HorizonUI::buildMenu(void)
     // Заголовок с позывным. На планшете он выше: там три уровня
     // («позывной» // подразделение // звание) читаются глазом с метра.
     const int16_t titleH = m.compact ? 30 : 44;
-    lv_obj_t *title = lv_obj_create(scr);
+    lv_obj_t *title = lv_obj_create(pageRoot());
     HorizonTheme::styleHeader(title);
     lv_obj_set_size(title, lv_pct(100), titleH);
     lv_obj_set_pos(title, 0, gStatusH());
@@ -1525,7 +1539,7 @@ void HorizonUI::buildMenu(void)
     const int cols = m.menuCols;
     int16_t top = gStatusH() + titleH + m.gap;
     int16_t bottom = m.footerH + m.gap;
-    lv_obj_t *grid = lv_obj_create(scr);
+    lv_obj_t *grid = lv_obj_create(pageRoot());
     lv_obj_set_pos(grid, 0, top);
     lv_obj_set_size(grid, lv_pct(100), H() - top - bottom);
     lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -1606,7 +1620,7 @@ void HorizonUI::buildMenu(void)
     HorizonBrand::footer((HorizonBrand::Id)cfg.brand, kFirmwareVersion, footer, sizeof(footer));
     if (installedProfile)
         gsnprintf(footer, sizeof(footer), "%s v.%s", installedProfile->appTitle, kFirmwareVersion);
-    addFooterHint(scr, footer);
+    addFooterHint(pageRoot(), footer);
     refreshMenuBadges(); // addStatusBar already refreshed the labels
 }
 

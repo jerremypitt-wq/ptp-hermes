@@ -29,21 +29,23 @@ class NodeUIRuntime(unittest.TestCase):
         def body(name):
             start = core.index('void HorizonUI::' + name + '(')
             return core[start:core.index('\n}', start) + 2]
+        start = core.index('void setStatusText(')
+        status_text = core[start:core.index('\n}', start) + 2]
         source = r"""
 #include "horizon/HzNodeActivity.h"
 #include <cassert>
+#include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 #define gsnprintf snprintf
+#define gvsnprintf vsnprintf
 const char *gmTr(const char *s){return s;}
 struct lv_obj_t { std::string text; unsigned changes=0; };
-template <class... Args>
-void setStatusText(lv_obj_t *label, const char *format, Args... args) {
-    char text[96];
-    snprintf(text,sizeof(text),format,args...);
-    if (text!=label->text) {label->text=text; ++label->changes;}
-}
+const char *lv_label_get_text(lv_obj_t *label){return label->text.c_str();}
+void lv_label_set_text(lv_obj_t *label,const char *text){label->text=text; ++label->changes;}
+""" + status_text + r"""
 struct HzNodeInfo {uint32_t lastHeard=2000000; bool hasSignal=true; float snr=-2;};
 struct View {
     unsigned reads=0;
@@ -92,7 +94,7 @@ int main() {
 """
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / 'age'
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT/'src'),
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Wformat-security', '-Werror', '-I', str(ROOT/'src'),
                             '-x', 'c++', '-', '-o', str(exe)], input=source, text=True, check=True)
             subprocess.run([str(exe)], check=True)
 

@@ -742,7 +742,7 @@ class MapRadioRuntime(unittest.TestCase):
             (tmp / "util/ILog.h").write_text('#pragma once\n#define ILOG_INFO(...) ((void)0)\n#define ILOG_ERROR(...) ((void)0)\n')
             (tmp / "main.cpp").write_text(PRELUDE + "\n".join(methods) + MAIN, encoding="utf-8")
             binary = tmp / "test"
-            cmd = [cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DARCH_PORTDUINO", "-I", str(tmp),
+            cmd = [cxx, "-std=c++17", "-Wall", "-Wextra", "-Wformat-security", "-Werror", "-DARCH_PORTDUINO", "-I", str(tmp),
                    "-I", str(ROOT / "tools/tests/fixtures/radio_boundary"), "-I", str(ROOT / "src"),
                    str(ROOT / "src/horizon/HorizonMap.cpp"), str(ROOT / "src/horizon/HorizonMeshtasticRx.cpp"),
                    str(tmp / "main.cpp"), "-o", str(binary)]

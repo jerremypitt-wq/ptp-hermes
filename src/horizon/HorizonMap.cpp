@@ -180,7 +180,7 @@ bool saveCsv(const char *path, const std::vector<GmPoi> &v, int mode, const std:
             if (!p.area.encode(coordinates, sizeof(coordinates), p.x, p.y)) ok = false;
             else append("|A1:%s", coordinates);
         }
-        if (p.groupOnly) append("|G2");
+        if (p.groupOnly) append("%s", "|G2");
         else if (p.revision) append("|V2:%u:%u:%u", unsigned(p.revision), unsigned(p.editor), unsigned(p.scope));
         if (!ok || f.printf("%s\n", line) != n + 1) {
             ok = false;

@@ -2004,7 +2004,7 @@ void HorizonView::mapQueueRefresh(uint8_t ch, uint32_t requester, uint32_t mask,
     bool relay=false;
     // Pop from the back. Append the removals last so a full map can make room.
     auto addPoint=[&](const GmPoi &p,bool mine) {
-        if (!p.isGlobal(ch) || !(GmPoiSummary::bit(p.id)&mask) || (p.scope && p.scope!=scope)) return;
+        if (!p.isGlobal(ch) || !(GmPoiSummary::bucketMask(p.id)&mask) || (p.scope && p.scope!=scope)) return;
         const auto author=gmPoiAuthorNode(p.id);
         if (mine ? author!=ownNode : (!editor || (author==requester && !p.revision && !publishing))) return;
         if (!mine) relay=true;
@@ -2014,7 +2014,7 @@ void HorizonView::mapQueueRefresh(uint8_t ch, uint32_t requester, uint32_t mask,
     if (editor) for (const auto &p:mapStore.net()) addPoint(p,false);
     for (const auto &p:mapStore.my()) addPoint(p,true);
     for (const auto &d:mapStore.removals()) {
-        if (d.ch!=ch || d.scope!=scope || !(mask&GmPoiSummary::bit(d.id,true))) continue;
+        if (d.ch!=ch || d.scope!=scope || !(mask&GmPoiSummary::bucketMask(d.id,true))) continue;
         if (gmPoiAuthorNode(d.id)!=ownNode) {
             if (!canDelete) continue;
             relay=true;

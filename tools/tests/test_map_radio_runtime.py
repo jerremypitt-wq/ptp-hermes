@@ -20,6 +20,8 @@ def function(name):
 
 
 PRELUDE = r'''#include "PortduinoFS.h"
+// On device Arduino.h can be included before the map API (e.g. tftSetup.cpp).
+#define bit(b) (1UL << (b))
 #include "horizon/HorizonMap.h"
 #include "horizon/HzDossierBeaconGate.h"
 #include "horizon/HzContactDiscovery.h"
@@ -645,8 +647,8 @@ int main() {
         v.radioChKnown[0]=true;
         strcpy(x.id,"7-11");assert(v.mapCommitLocal(x,true));
         assert(v.mapPublishChanges());
-        v.mapQueueRefresh(0,8,GmPoiSummary::bit("7-10"),false);
-        v.mapQueueRefresh(0,9,GmPoiSummary::bit("7-11"),true);
+        v.mapQueueRefresh(0,8,GmPoiSummary::bucketMask("7-10"),false);
+        v.mapQueueRefresh(0,9,GmPoiSummary::bucketMask("7-11"),true);
         assert(v.poiRefresh.pending.size()==2);
     }
     {

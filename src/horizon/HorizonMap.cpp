@@ -708,7 +708,7 @@ uint32_t poiMix(uint32_t hash,uint32_t value)
 }
 }
 
-uint32_t GmPoiSummary::bit(const char *id, bool deletion)
+uint32_t GmPoiSummary::bucketMask(const char *id, bool deletion)
 {
     const uint32_t key=poiHash(id);
     return 1u << (deletion ? live+key%(count-live) : key%live);

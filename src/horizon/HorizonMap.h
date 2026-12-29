@@ -159,7 +159,7 @@ struct GmPoiSummary {
     static constexpr unsigned count=24;
     uint32_t sums[count]={};
     static constexpr unsigned live=16; // remaining 8 groups cover only terminal deletions
-    static uint32_t bit(const char *id, bool deletion=false);
+    static uint32_t bucketMask(const char *id, bool deletion=false);
     GmPoiSummary(const GmMapStore &store, uint8_t ch, uint32_t scope);
     void encode(char *dst) const;
     bool difference(const char *wire, bool incomingOffer, uint32_t &mask) const;

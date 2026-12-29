@@ -3,6 +3,65 @@
 
 #include "horizon/HorizonDisplayRefresh.h"
 
+#include "horizon/HzKeepStatus.h"
+#include "horizon/HzDisplay35.h"
+#include <cstdio>
+#include <cstring>
+
+namespace {
+uint32_t areaPixels;
+uint16_t panelImage[480 * 320], retainedImage[480 * 320];
+void statusTransition(int width, int height)
+{
+    auto *disp = lv_display_create(width, height);
+    alignas(64) static uint8_t buf[480 * 16 * 2];
+    lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(disp, buf, nullptr, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(disp, [](lv_display_t *d, const lv_area_t *a, uint8_t *src) {
+        const unsigned w = lv_area_get_width(a);
+        const int pitch = lv_display_get_horizontal_resolution(d);
+        for (int y = a->y1; y <= a->y2; ++y) {
+            memcpy(panelImage + y * pitch + a->x1, src, 2 * w);
+            src += 2 * w;
+            areaPixels += w;
+        }
+        lv_display_flush_ready(d);
+    });
+    auto *scr = lv_screen_active();
+    auto box = [](lv_obj_t *parent, int y, int h, unsigned color) {
+        auto *obj = lv_obj_create(parent);
+        lv_obj_remove_style_all(obj);
+        lv_obj_set_size(obj, lv_pct(100), h);
+        lv_obj_set_pos(obj, 0, y);
+        lv_obj_set_style_bg_color(obj, lv_color_hex(color), 0);
+        lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+        return obj;
+    };
+    auto *timeLabel = lv_label_create(box(scr, 0, 26, 0x213547));
+    lv_label_set_text(timeLabel, "12:00");
+    box(scr, 26, height - 26, 0x113355);
+    lv_refr_now(disp);
+    uint32_t kept = 0, full = 0;
+    for (unsigned i = 0; i < 12; ++i) {
+        areaPixels = 0;
+        assert(hzKeepStatus(scr, timeLabel));
+        auto *body = box(scr, 26, height - 26, i % 2 ? 0xab0000 : 0x003355);
+        lv_label_set_text(lv_label_create(body), i % 2 ? "Contacts" : "Menu");
+        lv_refr_now(disp);
+        kept += areaPixels;
+        memcpy(retainedImage, panelImage, sizeof(panelImage));
+        areaPixels = 0;
+        lv_obj_invalidate(scr);
+        lv_refr_now(disp);
+        full += areaPixels;
+        assert(!memcmp(panelImage, retainedImage, sizeof(panelImage)));
+    }
+    printf("Status %dx%d: %u pixels retained path vs %u full (%u transitions)\n",width,height,kept,full,12u);
+    assert(kept && kept < full);
+    lv_display_delete(disp);
+}
+}
+
 namespace {
 unsigned flushes = 0;
 unsigned polls = 0;
@@ -53,6 +112,7 @@ void readTouch(lv_indev_t *indev, lv_indev_data_t *data)
     data->point = sample.point;
     data->state = sample.state;
     tap.sample(indev, *data, true);
+    hzDisplay35().sample(indev, data->state == LV_INDEV_STATE_PRESSED, lv_tick_get());
 }
 
 void send(lv_indev_t *indev, int x, int y, bool pressed)
@@ -87,6 +147,8 @@ int main()
 {
     lv_init();
     testSleepingDisplay();
+    statusTransition(480,320);
+    statusTransition(320,480);
     lv_display_create(320, 480);
     auto *indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
@@ -108,7 +170,7 @@ int main()
     auto *button = lv_button_create(body);
     lv_obj_set_size(button, 100, 34);
     lv_obj_set_y(button, 150);
-    lv_obj_add_event_cb(button, [](lv_event_t *) { ++actions; }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(button, [](lv_event_t *) { ++actions; hzDisplay35().open(lv_indev_active(), 2, 4, lv_tick_get()); }, LV_EVENT_CLICKED, nullptr);
     auto *toggle = lv_switch_create(body);
     lv_obj_set_size(toggle, 65, 34);
     lv_obj_set_y(toggle, 190);
@@ -133,6 +195,8 @@ int main()
     click(indev, button);
     click(indev, toggle);
     click(indev, options);
+    hzDisplay35().sent(1, lv_tick_get(), true);
+    assert(hzDisplay35().last.touch && hzDisplay35().last.hold == 20);
     assert(actions == 1 && lv_obj_has_state(toggle, LV_STATE_CHECKED));
     assert(lv_dropdown_is_open(options));
     lv_dropdown_close(options);

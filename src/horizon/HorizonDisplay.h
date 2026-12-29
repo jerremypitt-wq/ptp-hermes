@@ -12,6 +12,11 @@
 
 #include <stdint.h>
 
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+#include "horizon/HzDisplay35.h"
+bool horizonDisplayTrial(HzDisplay35::Mode mode);
+#endif
+
 class DisplayDriver;
 
 // Создать драйвер под профиль платы. width/height - логический размер,

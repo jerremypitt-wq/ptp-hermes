@@ -3,6 +3,9 @@
 
 #include "horizon/HorizonUsbService.h"
 #include "horizon/HorizonActivity.h"
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+#include "horizon/HorizonDisplay.h"
+#endif
 #include "horizon/HorizonConfig.h"
 #include "horizon/HorizonStrings.h"
 #include "horizon/HzDossierProfileMap.h"
@@ -711,9 +714,15 @@ void sendDeviceSettings()
 #ifdef HORIZON_PACKET_LINK
 // On-demand snapshot. No file I/O, PINs, user text, node IDs or wallet amounts.
 // This runs on the UI thread, not inside the UART mirror critical section.
-void diagnosticSnapshot()
+uint32_t diagnosticRun()
 {
     static const uint32_t run = esp_random();
+    return run;
+}
+
+void diagnosticSnapshot()
+{
+    const uint32_t run = diagnosticRun();
     const uint32_t tick = millis();
     uint32_t lost = 0, cut = 0;
 #ifdef HORIZON_PANEL_50
@@ -761,6 +770,27 @@ void diagnosticSnapshot()
 
 void handleCommand(void)
 {
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    if (!strcmp(commandLine, "HZSC/1 SCREEN") || !strncmp(commandLine, "HZSC/1 SCREEN ", 14)) {
+        if (commandLine[13]) {
+            const char *arg = commandLine + 14;
+            HzDisplay35::Mode mode;
+            if (!strcmp(arg, "base")) mode = HzDisplay35::Base;
+            else if (!strcmp(arg, "fast")) mode = HzDisplay35::Fast;
+            else if (!strcmp(arg, "dma")) mode = HzDisplay35::Dma;
+            else if (!strcmp(arg, "spi")) mode = HzDisplay35::Spi;
+            else { writeLine("HZSC/1 ERROR SCREEN_MODE\n"); return; }
+            const auto *ui = serviceView ? serviceView->getUI() : nullptr;
+            if (!ui || !ui->displayTrialAllowed() || !horizonDisplayTrial(mode)) {
+                writeLine("HZSC/1 ERROR SCREEN_BUSY\n");
+                return;
+            }
+        }
+        char response[352];
+        if (hzDisplay35().report(response, sizeof(response), diagnosticRun(), millis())) writeLine(response);
+        return;
+    }
+#endif
 #ifdef HORIZON_PACKET_LINK
     if (!strcmp(commandLine, "HZSC/1 DIAG")) {
         diagnosticSnapshot();
@@ -926,6 +956,10 @@ bool recentInput()
 
 void poll(void)
 {
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    if (hzDisplay35().boosted() && hzDisplay35().expired(millis()))
+        horizonDisplayTrial(HzDisplay35::Fast);
+#endif
     if (fastPolls) --fastPolls;
 #ifdef HORIZON_PACKET_LINK
     pollDeviceChannels();

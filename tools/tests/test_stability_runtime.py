@@ -143,7 +143,7 @@ int main() {
     def test_diagnostic_snapshot_and_uart_overflow(self):
         source = (ROOT / 'src/horizon/HorizonUsbService.cpp').read_text(encoding='utf-8')
         mirror = source[source.index('class UartLogMirror'):source.index('\n#endif', source.index('void sendNextLogLine()'))]
-        snapshot = source[source.index('void diagnosticSnapshot()'):source.index('\n#endif\n\nvoid handleCommand')]
+        snapshot = source[source.index('uint32_t diagnosticRun()'):source.index('\n#endif\n\nvoid handleCommand')]
         exercise(r'''
 #include <cassert>
 #include <cstdint>

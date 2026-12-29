@@ -2,6 +2,8 @@
 # Real LVGL 9.3.0 lifecycle regression. UI builders/platform are test doubles.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+HORIZON_DISPLAY_SANITIZE=1 python3 "$ROOT/tools/tests/test_display35_runtime.py"
+python3 "$ROOT/tools/tests/test_display35_data.py"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/lvgl"

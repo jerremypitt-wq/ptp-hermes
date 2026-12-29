@@ -28,6 +28,9 @@ class HorizonUI
 
     void init(void); // построить заставку
     void tick(void); // периодика (вызывать из task_handler)
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    bool displayTrialAllowed() const { return current == Screen::MENU && !modal && !kbd; }
+#endif
     unsigned diagnosticScreen() const { return static_cast<unsigned>(current); }
     uint32_t diagnosticMaxGap() const { return maxTickGap; }
     void onMessage(uint32_t from, uint32_t to, uint8_t ch, const char *text, uint32_t msgtime);

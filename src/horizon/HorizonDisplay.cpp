@@ -48,6 +48,13 @@
 #include <LovyanGFX.hpp>
 #include <Wire.h>
 
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+#include "horizon/HzDisplayTransfer.h"
+#endif
+
 #if defined(HORIZON_PANEL_50) && __has_include(<esp_heap_caps.h>)
 #include <esp_heap_caps.h>
 #define HORIZON_LOG_RGB_WAKE 1
@@ -112,6 +119,9 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
             lv_display_set_flush_cb(this->display, quietFlush);
             ILOG_INFO("Horizon: quiet brightness uses RGB dimming, LED backlight stays at full power");
         }
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+        lv_display_set_flush_cb(this->display, screenFlush);
+#endif
         gPanelReady = true;
         // Подсветку поднять сразу: после сброса STC держит её выключенной.
         horizonPanelSetBrightness(gBrightness ? gBrightness : 200);
@@ -148,6 +158,60 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
         LGFXDriver<HorizonPanel>::setScreenTimeout(0);
     }
 
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    bool trial(HzDisplay35::Mode next)
+    {
+        auto &stats = hzDisplay35();
+        if (stats.boosted() && next == HzDisplay35::Spi) return false;
+        if (!transfer.configure(this->display, this->tft, next == HzDisplay35::Dma)) return false;
+        lv_display_set_flush_wait_cb(this->display, next == HzDisplay35::Dma ? waitFlush : nullptr);
+        if (stats.boosted() != (next == HzDisplay35::Spi)) {
+            ISpiLock::Guard bus;
+            this->tft->horizonSpiTrial(next == HzDisplay35::Spi);
+        }
+        stats.select(next, millis());
+        if (gBacklightOn) {
+            // Restore any pixels affected by the high-speed experiment.
+            lv_obj_invalidate(lv_display_get_screen_active(this->display));
+            lv_obj_invalidate(lv_display_get_layer_top(this->display));
+            lv_obj_invalidate(lv_display_get_layer_sys(this->display));
+        }
+        return true;
+    }
+
+  private:
+    HzDisplayTransfer<HorizonPanel> transfer;
+    static HorizonLGFXDriver *owner(lv_display_t *disp)
+    {
+        return static_cast<HorizonLGFXDriver *>(lv_display_get_driver_data(disp));
+    }
+    static void waitFlush(lv_display_t *disp)
+    {
+        owner(disp)->transfer.wait();
+    }
+    static void screenFlush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels)
+    {
+        if (hzDisplay35().mode == HzDisplay35::Dma) {
+            owner(disp)->transfer.flush(disp, area, pixels);
+            return;
+        }
+        const bool last = lv_display_flush_is_last(disp);
+        const uint32_t count = lv_area_get_width(area) * lv_area_get_height(area);
+        LGFXDriver<HorizonPanel>::display_flush(disp, area, pixels);
+        hzDisplay35().sent(count, millis(), last);
+    }
+
+    void changePeriod(lv_indev_t *indev, uint32_t period)
+    {
+        if (period == touchPeriod) return;
+        if (auto *timer = lv_indev_get_read_timer(indev)) {
+            lv_timer_set_period(timer, period);
+            touchPeriod = period;
+        }
+    }
+    uint32_t touchPeriod = 20;
+#endif
+
   private:
     static void quietFlush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels)
     {
@@ -177,6 +241,9 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
             count = self->tft->getTouch(points, 5); // координаты уже с поворотом
         }
         if (horizonPanelAsleep()) {
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+            self->changePeriod(indev, 20);
+#endif
             ++horizonActivity().sleepTouch;
             // Касание во сне до LVGL не доходит: ни одно нажатие не должно
             // обновить его таймер активности (иначе подсветка включится
@@ -212,6 +279,14 @@ class HorizonLGFXDriver : public LGFXDriver<HorizonPanel>
             self->lastTouch = {(lv_coord_t)points[0].x, (lv_coord_t)points[0].y};
         data->point = self->lastTouch;
         self->touchTap.sample(indev, *data, count == 1);
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+        auto &stats = hzDisplay35();
+        stats.sample(indev, count, millis());
+        if (count == 1 && self->touchPeriod == 20 && stats.mode != HzDisplay35::Base) {
+            if (auto *timer = lv_display_get_refr_timer(self->display)) lv_timer_ready(timer);
+        }
+        self->changePeriod(indev, stats.period(count == 1, false));
+#endif
     }
 
     HorizonWakeGate wakeGate;
@@ -279,6 +354,13 @@ int16_t horizonPanelHeight(void)
 {
     return HorizonPanel::kNativeH;
 }
+
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+bool horizonDisplayTrial(HzDisplay35::Mode mode)
+{
+    return gDriver && gPanelReady && gBacklightOn && gDriver->trial(mode);
+}
+#endif
 
 bool horizonPanelReady(void)
 {
@@ -357,6 +439,10 @@ void horizonPanelBacklight(bool on)
     // Gate input while the result is unknown. Keep rendering the PIN screen
     // if OFF was not confirmed, since the backlight may still be on.
     gBacklightOn = false;
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    hzDisplay35().cancel();
+    if (gDriver && hzDisplay35().boosted()) gDriver->trial(HzDisplay35::Fast);
+#endif
     if (on && gPanelReady) {
         if (gRefreshPaused) horizonDisplayRefresh(lv_display_get_default(), true);
         else lv_refr_now(lv_display_get_default());

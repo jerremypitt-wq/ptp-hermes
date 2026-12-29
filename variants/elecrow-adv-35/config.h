@@ -47,6 +47,14 @@ class LGFX_ELECROW_ADV_35 : public lgfx::LGFX_Device
     lgfx::Touch_GT911   _touch;
 
   public:
+    // Call only between transactions, under the same guard as a normal flush.
+    void horizonSpiTrial(bool high)
+    {
+        auto cfg = _bus.config();
+        cfg.freq_write = high ? 80000000u : 40000000u;
+        _bus.config(cfg);
+    }
+
     // Logical panel dimensions after rotation (may be swapped for portrait).
     uint16_t screenWidth = 480;
     uint16_t screenHeight = 320;

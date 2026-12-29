@@ -17,6 +17,10 @@
 #include "horizon/HorizonTheme.h"
 #include "horizon/HorizonView.h"
 #include "util/ILog.h"
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+#include "horizon/HzDisplay35.h"
+#include "horizon/HzKeepStatus.h"
+#endif
 #include "horizon/HorizonLangWrap.h" // перевод строк: после lvgl.h
 #include <stdarg.h>
 #include <stdio.h>
@@ -81,6 +85,20 @@ void HorizonUI::clearScreen(Screen s)
 {
     transitionStart = nowMs();
     transitionPending = true;
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    auto compatible = [](Screen page) {
+        return page == Screen::MENU || page == Screen::CHAT || page == Screen::CONTACTS ||
+               page == Screen::CONTACT_CARD || page == Screen::OPENCHATS || page == Screen::DM_ARCHIVE;
+    };
+    if (!compatible(s) && hzDisplay35().boosted()) horizonDisplayTrial(HzDisplay35::Fast);
+    if (!horizonPanelAsleep()) {
+        hzDisplay35().open(lv_indev_active(), uint8_t(current), uint8_t(s), millis());
+        if (hzDisplay35().mode != HzDisplay35::Base) {
+            // Schedule the next pass, never render a half-built widget tree.
+            if (auto *timer = lv_display_get_refr_timer(lv_display_get_default())) lv_timer_ready(timer);
+        }
+    }
+#endif
     ILOG_INFO("HZUI open t=%u from=%u to=%u", (unsigned)transitionStart, (unsigned)current, (unsigned)s);
     // Toast navigation can bypass the back button and Mesh tool menu.
     if (current == Screen::TOOL_SCAN && s != current) view->stopScan();
@@ -106,7 +124,7 @@ void HorizonUI::clearScreen(Screen s)
     walletBody = walletAvailableLabel = walletReservedLabel = nullptr;
     walletHistoryRows = walletHistoryPage = nullptr;
     walletRecipient = walletAmount = walletComment = nullptr;
-    stTime = stOnline = stUnread = stBatt = stLink = nullptr;
+
     bootBar = nullptr;
     bootStatus = nullptr;
     chatList = nullptr;
@@ -155,14 +173,24 @@ void HorizonUI::clearScreen(Screen s)
     if (s != Screen::MAP)
         horizonSetMapLandscape(view->getDisplayDriver(), false);
 
+    bool keep = false;
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    keep = hzDisplay35().mode != HzDisplay35::Base && !horizonPanelAsleep() &&
+           compatible(current) && compatible(s) && hzKeepStatus(scr, stTime);
+    if (keep) ++hzDisplay35().reused;
+#endif
     current = s;
-    lv_obj_t *old = scr;
-    scr = lv_obj_create(nullptr);
-    HorizonTheme::styleScreen(scr);
-    lv_obj_set_size(scr, lv_pct(100), lv_pct(100));
-    lv_scr_load(scr);
-    if (old)
-        lv_obj_delete(old);
+    if (!keep) {
+        stTime = stOnline = stUnread = stBatt = stLink = nullptr;
+        stLinkIcon = stBattIcon = nullptr;
+        lv_obj_t *old = scr;
+        scr = lv_obj_create(nullptr);
+        HorizonTheme::styleScreen(scr);
+        lv_obj_set_size(scr, lv_pct(100), lv_pct(100));
+        lv_scr_load(scr);
+        if (old)
+            lv_obj_delete(old);
+    }
     if (!bootLogoPixels.empty()) {
         lv_image_cache_drop(&bootLogoImage);
         std::vector<uint8_t>().swap(bootLogoPixels);
@@ -174,6 +202,12 @@ void HorizonUI::clearScreen(Screen s)
 
 lv_obj_t *HorizonUI::addStatusBar(lv_obj_t *parent)
 {
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    if (parent == scr && stTime) {
+        refreshStatus();
+        return lv_obj_get_parent(stTime);
+    }
+#endif
     lv_obj_t *bar = lv_obj_create(parent);
     HorizonTheme::styleHeader(bar);
     lv_obj_set_size(bar, lv_pct(100), gStatusH());
@@ -628,6 +662,9 @@ void HorizonUI::closeModal(void)
 void HorizonUI::askPin(const char *prompt, std::function<void(void)> onOk, bool allowUser,
                        std::function<void(const std::string &)> onVerified)
 {
+#if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
+    if (hzDisplay35().boosted()) horizonDisplayTrial(HzDisplay35::Fast);
+#endif
     closeModal();
     pinEntry.clear();
     pinOk = std::move(onOk);
@@ -1570,8 +1607,7 @@ void HorizonUI::buildMenu(void)
     if (installedProfile)
         gsnprintf(footer, sizeof(footer), "%s v.%s", installedProfile->appTitle, kFirmwareVersion);
     addFooterHint(scr, footer);
-    refreshMenuBadges();
-    refreshStatus();
+    refreshMenuBadges(); // addStatusBar already refreshed the labels
 }
 
 void HorizonUI::refreshMenuBadges(void)
@@ -1598,9 +1634,9 @@ void HorizonUI::refreshMenuBadges(void)
         if (counts[i] > 0) {
             char buf[16];
             gsnprintf(buf, sizeof(buf), "%u", (unsigned)(counts[i] > 99 ? 99 : counts[i]));
-            lv_label_set_text(b, buf);
-            lv_obj_remove_flag(b, LV_OBJ_FLAG_HIDDEN);
-        } else {
+            if (strcmp(lv_label_get_text(b), buf)) lv_label_set_text(b, buf);
+            if (lv_obj_has_flag(b, LV_OBJ_FLAG_HIDDEN)) lv_obj_remove_flag(b, LV_OBJ_FLAG_HIDDEN);
+        } else if (!lv_obj_has_flag(b, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
         }
     }

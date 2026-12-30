@@ -92,7 +92,12 @@ class FirmwareBuildEnvs(unittest.TestCase):
             fw = Path(directory)
             (fw / "platformio.ini").write_text('''[platformio]
 extra_configs = variants/*/*.ini
+[esp32s3_base]
+lib_deps = core-test
+[device-ui_base]
+lib_deps = ui-test
 [arduino_base]
+lib_deps = lovyan03/LovyanGFX@1.2.28
 extra_scripts = pre:stock.py
 build_unflags = -std=gnu++11
 [env:elecrow-adv-35-tft]
@@ -116,6 +121,14 @@ build_flags = -D CROW_SELECT=2
             for panel, env in build.ENVS.items():
                 cfg = sections["env:" + env]
                 self.assertEqual(cfg["board"], "crowpanel")
+                # Keep the Meshtastic 2.8.1 CrowPanel dependency set. Only the
+                # source of the last package changes, on both active boards.
+                self.assertEqual(cfg["lib_deps"], [
+                    "core-test", "ui-test",
+                    "https://github.com/meshtastic/ESP8266Audio/archive/343024632ee78d6216907b2353fc943a62422d80.zip",
+                    "earlephilhower/ESP8266SAM@1.1.0", "hideakitai/TCA9534@0.1.1",
+                    "https://github.com/lovyan03/LovyanGFX/archive/45dc36beb61f67dfd33a19954a1227acb02cad25.zip",
+                ])
                 self.assertIn("-D HORIZON_PANEL_" + panel, cfg["build_flags"])
                 self.assertIn("-D CROW_SELECT=" + ("1" if panel == "35" else "2"), cfg["build_flags"])
                 if panel != "35":

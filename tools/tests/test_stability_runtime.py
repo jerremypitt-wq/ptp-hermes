@@ -23,8 +23,107 @@ def exercise(source):
 
 
 class Stability(unittest.TestCase):
+    def test_control_broadcasts_before_reliable_copy(self):
+        # Compile the actual hook in handleToRadio(), including release on suppression.
+        snippet = next(new.decode() for _,new,_ in overlay.MESH_OWNER_PATCHES
+                        if b'HzServiceTx::' in new and b'sendToMesh(a,' in new)
+        exercise(r"""
+#include <cassert>
+#include <cstring>
+#include "horizon/HzContactDiscovery.h"
+#include "horizon/HzWalletPresence.h"
+#include "horizon/HzWalletFlight.h"
+constexpr int RX_SRC_USER=1, meshtastic_MeshPacket_decoded_tag=2, meshtastic_PortNum_PRIVATE_APP=256,
+              meshtastic_PortNum_TEXT_MESSAGE_APP=1;
+#include "horizon/HzServiceTx.h"
+namespace Time { uint32_t now=UINT32_MAX-9000; uint32_t getMillis() { return now; } }
+struct Packet {
+    uint32_t id=1, from=0, to=UINT32_MAX;
+    unsigned channel=1, hop_limit=7;
+    bool pki_encrypted=false, want_ack=true;
+    int which_payload_variant=2;
+    struct {
+        unsigned portnum=256;
+        bool want_response=false;
+        struct { uint8_t bytes[233]{}; size_t size=0; } payload;
+    } decoded;
+};
+unsigned sent=0, copies=0, released=0;
+uint32_t queued=0, waiting=0;
+struct Router {
+    Router* getRadioIface() { return this; }
+    bool findInTxQueue(uint32_t from, uint32_t id) { assert(from==77); return queued==id || waiting==id; }
+} stack, *router=&stack;
+struct NodeDB {uint32_t getNodeNum(){ return 77; }} nodes,*nodeDB=&nodes;
+struct Pool { void release(Packet*) {++released;} } packetPool;
+#define LOG_DEBUG(...) ((void)0)
+void sendToMesh(Packet *a, int) { ++sent; copies+=a->want_ack; queued=a->id; }
+void submit(Packet *a) {
+""" + snippet + r"""
+}
+int main() {
+    Packet p;
+    auto &body=p.decoded.payload;
+    uint8_t presence[HzWallet::kPresenceWireSize];
+    HzWallet::encodePresence(presence,123,false);
+    memcpy(body.bytes,presence,sizeof presence); body.size=sizeof presence;
+    submit(&p); assert(sent==1 && copies==0);
+    p.id++; p.want_ack=true; submit(&p); assert(sent==1 && released==1);
+    // Previous packet evicted or already aired. Same data must be allowed again.
+    queued=0; p.id++; p.want_ack=true; submit(&p); assert(sent==2 && !copies);
+    p.channel++; p.id++; p.want_ack=true; submit(&p); assert(sent==3);
+    p.hop_limit--; p.id++; p.want_ack=true; submit(&p); assert(sent==4);
+    body.bytes[5]=1; p.id++; p.want_ack=true; submit(&p); assert(sent==5 && !copies);
+    body.bytes[5]=2; p.id++; p.want_ack=true; submit(&p); assert(copies==1);
+    uint8_t contact[HzContactDiscovery::capacity];
+    for (bool ask : {true,false}) {
+        body.size=HzContactDiscovery::encode(contact,ask,"rank.1","group.a","А");
+        memcpy(body.bytes,contact,body.size); p.id++; p.want_ack=true; submit(&p);
+        assert(!p.want_ack);
+        body.bytes[4]++; p.id++; p.want_ack=true; submit(&p); assert(p.want_ack);
+    }
+    p.decoded.portnum=1;
+    auto text=[&](const char* msg) { body.size=strlen(msg); memcpy(body.bytes,msg,body.size);
+        p.id++; p.want_ack=true; submit(&p); };
+    text("GM:DOSSIER2:r.1:g.1:0:Alice"); assert(!p.want_ack);
+    text("GM:DOSSIER2:r.1:g.1:0:Bob"); assert(!p.want_ack);
+    for(auto msg : {"GM:DOSSIER2:bad","GM:POI:1","hello"}) { text(msg); assert(p.want_ack); }
+    p.to=22; text("GM:DOSSIER2:r.1:g.1:0:Alice"); assert(p.want_ack);
+    p=Packet{}; p.id=100; p.hop_limit=1;
+    uint8_t query[HzWallet::kKeyQuerySize];
+    auto ask=[&](uint32_t peer) {
+        HzWallet::encodeKeyQuery(query,peer); memcpy(body.bytes,query,sizeof query);
+        body.size=sizeof query; p.id++; p.want_ack=true; submit(&p);
+    };
+    ask(0);assert(p.want_ack);ask(UINT32_MAX);assert(p.want_ack);
+    p.to=12; ask(12); assert(p.want_ack); p.to=UINT32_MAX;
+    p.pki_encrypted=true; ask(12); assert(p.want_ack); p.pki_encrypted=false;
+    p.decoded.want_response=true; ask(12); assert(p.want_ack); p.decoded.want_response=false;
+    p.which_payload_variant=3; ask(12); assert(p.want_ack); p.which_payload_variant=2;
+    p.from=31; ask(12); assert(p.want_ack); p.from=0;
+    HzWallet::TxId tx{};tx.bytes[0]=1;
+    HzWallet::flights().open(tx,12,Time::now);
+    ask(12); assert(!p.want_ack);
+    uint32_t first=queued; waiting=first;
+    Time::now+=15000; ask(12); assert(queued==first);
+    ask(13); assert(!p.want_ack && queued!=first);
+    assert(!HzServiceTx::queue().takeExpired(&p,queued,Time::now));
+    Packet other; assert(!HzServiceTx::queue().takeExpired(&other,first,Time::now));
+    Time::now+=15000;
+    assert(HzServiceTx::queue().takeExpired(&p,first,Time::now));
+    assert(!HzServiceTx::queue().takeExpired(&p,0x1234,Time::now));
+    waiting=0; HzWallet::flights().close(tx);
+    tx.bytes[0]=2;HzWallet::flights().open(tx,12,Time::now);
+    ask(12);assert(!p.want_ack && queued!=first);
+    HzWallet::flights().close(tx);
+    assert(HzServiceTx::queue().takeExpired(&p,queued,Time::now));
+    // A completed key request cannot poison a future ID on this channel.
+    assert(!HzServiceTx::queue().takeExpired(&p,queued,Time::now));
+}
+""")
+
     def test_mesh_wallet_observation(self):
-        before, after = [item[1].decode() for item in overlay.MESH_OWNER_PATCHES[-2:]]
+        before, after = [item[1].decode() for item in overlay.MESH_OWNER_PATCHES[len(overlay.PREVIOUS_MESH_TRACE_PATCHES)+1:len(overlay.PREVIOUS_MESH_WALLET_PATCHES)]]
         exercise(r"""
 #include "horizon/HzWalletWire.h"
 #include <cassert>
@@ -134,9 +233,10 @@ int main() {
         header = (ROOT / 'src/horizon/HorizonView.h').read_text(encoding="utf-8")
         request = header[header.index('struct WalletRequest {'):header.index('} walletRequest;')+len('} walletRequest;')]
         start = view.rindex('namespace {', 0, view.index('constexpr uint32_t kWalletProbeTimeoutMs'))
+        receive = view.index('bool HorizonView::onRadioPrivatePayload(')
         tick = view.index('void HorizonView::walletRecoverTick(')
         callbacks = (view[start:view.index('const char *HorizonView::walletCallsign(')] +
-                     view[tick:view.index('\n}\n', tick)+3])
+                     view[receive:view.index('\n}\n', tick)+3])
         fixture = (ROOT / 'tools/tests/fixtures/wallet/key_exchange.cpp').read_text(encoding="utf-8")
         exercise(fixture.replace('// @REQUEST@', request).replace('// @CALLBACKS@', callbacks))
 
@@ -417,6 +517,29 @@ int main() {
 
     def test_wallet(self):
         exercise((ROOT / "tools/tests/fixtures/wallet/stress.cpp").read_text())
+
+    def test_scanner_packet_link(self):
+        view = (ROOT / 'src/horizon/HorizonView.cpp').read_text(encoding="utf-8")
+        def method(name):
+            start = view.index("void HorizonView::" + name + "(")
+            return view[start:view.index("\n}", start)+2]
+        methods = "\n".join(method(n) for n in ('cancelRadioTools', 'startScan', 'stopScan', 'observeScan',
+                                                'pollTools', 'handlePositionResponse'))
+        fixture = (ROOT / 'tools/tests/fixtures/scanner.cpp').read_text(encoding="utf-8")
+        # Compile the actual queue-owner hooks, not a second implementation.
+        for token, before in (
+                ('ROUTE', 'ErrorCode res = router->sendLocal'),
+                ('ADMIT', 'printPacket("enqueue for send"'),
+                ('FULL', 'if (res != ERRNO_OK)'),
+                ('NOTIFY', 'case TRANSMIT_DELAY_COMPLETED:'),
+                ('DISPATCH', 'startSend(txp);'),
+                ('CLAIM', 'int res = iface->startTransmit'),
+                ('FAILED', 'LOG_ERROR("startTransmit failed'),
+                ('START', 'lastTxStart = Time::getMillis();')):
+            patches = overlay.MESH_OWNER_PATCHES if token == 'ROUTE' else overlay.TX_DRIVER_PATCHES
+            snippet, = (new.decode() for old, new, _ in patches if old.strip().startswith(before.encode()))
+            fixture = fixture.replace('// @' + token + '@', snippet)
+        exercise(fixture.replace('// @VIEW@', methods))
 
 
 if __name__ == '__main__':

@@ -279,6 +279,7 @@ class HorizonUI
     lv_obj_t *walletAvailableLabel = nullptr;
     lv_obj_t *walletReservedLabel = nullptr;
     uint64_t walletDisplaySequence = 0;
+    const char *walletDisplayStatus = nullptr;
     lv_obj_t *walletHistoryRows = nullptr;
     lv_obj_t *walletHistoryPage = nullptr;
     size_t walletHistoryOffset = 0;

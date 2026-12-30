@@ -1,5 +1,5 @@
 """Live ESP32 USB logging and symbolization using the build's ELF."""
-import codecs
+import errno
 from datetime import datetime, timezone
 import time
 import tempfile
@@ -27,6 +27,8 @@ _ARCHIVE = re.compile(r"(?:^|\s)HZSTART archive ms=([0-9]{1,10})$")
 _REPLAY = re.compile(r"(?:^|\s)\[DeviceUI\] restoring ([0-9]{1,10}) messages completed in ([0-9]{1,10})ms\.$")
 _KEY_REQUEST = re.compile(r"(?:^|\s)HZKEY request t=([0-9]{1,10}) queued=([01])$")
 _SGR = re.compile(r"\x1b\[[0-9;]{0,20}m")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_MAX_LINE = 8192
 
 
 # Host reception time is independent from uptime on the PDA. Remove only our
@@ -73,6 +75,13 @@ def boot_boundary(line):
 def screen_label(value):
     index = int(value)
     return _SCREENS[index] if 0 <= index < len(_SCREENS) else "неизвестен"
+
+
+def _diagnostic_snapshot(line):
+    match = _SNAPSHOT.fullmatch(line)
+    if match and all(int(match[i]) <= 0xffffffff for i in (2, 7, 10, 11, 12, 13, 14)):
+        return match
+    return None
 
 
 def _runtime_snapshot(line, run):
@@ -139,35 +148,38 @@ def diagnostic_overview(log):
     times = Counter()
     rejects = Counter()
     for raw in log.splitlines():
-        line = clean_line(raw)
+        # Service frames are plain ASCII. Never turn decorated console text
+        # into a snapshot by removing controls or whitespace.
+        wire = _STAMP.sub("", raw)
+        line = _SGR.sub("", wire).strip()
+        if wire == "HZCAP console no_diag":
+            totals["console"] += 1
+            active_run = activity_tick = first_activity = None
+            continue
         if boot_boundary(line):
             active_run = activity_tick = first_activity = None
-        if line.startswith("HZSC/1 IDLE "):
-            sample = _activity_snapshot(line, active_run, activity_tick)
+        if wire.startswith("HZSC/1 IDLE "):
+            sample = _activity_snapshot(wire, active_run, activity_tick)
             if sample:
                 first_activity = first_activity or sample
                 activities[active_run] = (first_activity, sample)
                 activity_tick = None
             continue
-        if line.startswith("HZSC/1 UPTIME "):
-            sample = _runtime_snapshot(line, active_run)
+        if wire.startswith("HZSC/1 UPTIME "):
+            sample = _runtime_snapshot(wire, active_run)
             if sample:
                 runtimes[active_run] = sample
             continue
-        if line.startswith("HZSC/1 BAT "):
-            sample = _battery_snapshot(line, active_run)
+        if wire.startswith("HZSC/1 BAT "):
+            sample = _battery_snapshot(wire, active_run)
             if sample:
                 batteries[active_run] = sample
             continue
-        snap = _SNAPSHOT.fullmatch(line)
+        snap = _diagnostic_snapshot(wire)
         if snap:
             if snap[1] != active_run:
                 first_activity = None
-            active_run = activity_tick = None
             run, tick, panel, version, reset, screen, gap, radio, cfg, heap, low, psram, lost, cut = snap.groups()
-            values = tuple(map(int, (tick, gap, heap, low, psram, lost, cut)))
-            if max(values) > 0xffffffff:
-                continue
             active_run, activity_tick = run, tick
             if run not in runs:
                 runs[run] = (int(lost), int(cut), "")
@@ -214,7 +226,10 @@ def diagnostic_overview(log):
         if run in activities:
             rows.append(_activity_summary(*activities[run]))
     if not runs:
-        rows.append("Нет снимков состояния оболочки. Для них нужна прошивка с HZSC/1 DIAG.")
+        rows.append("Нет снимков состояния оболочки. "
+                    "Для HZSC/1 DIAG проверь порт J2 на 3,5″ или USB-C на 5″ и версию прошивки.")
+    if totals["console"]:
+        rows.append(f"Чтение консоли без сервисных данных · периодов без ответа DIAG {totals['console']}")
     rows.append(f"Интервалы UI от 1 с · {totals['gaps']} · разрывы захвата · {totals['lost']}")
     for label, count in screens.items():
         rows.append(f"«{label}» · открытий {count} · до следующего вызова UI, максимум мс {times.get(label,'—')}")
@@ -516,12 +531,16 @@ class UsbLogMonitor(threading.Thread):
         super().__init__(daemon=True)
         self.port = port
         self.emit = emit
-        self.uart_hint = self.uart_service = uart_service
+        self.uart_hint = uart_service
         self.stopped = threading.Event()
+        self._reset_service()
+
+    def _reset_service(self):
         self.run_id = None
         self.activity_tick = None
         self.uart_lines = 0
         self.previous_lines = self.previous_lost = self.previous_cut = 0
+        self.uart_service = False
         self.batch_logs = False
 
     def _snapshot(self, snap):
@@ -548,43 +567,52 @@ class UsbLogMonitor(threading.Thread):
             self.emit("usb_status", f"{self.port} · 3,5″ · сервисный порт J2 · DIAG получен")
 
     def _record(self, line):
-        line = _SGR.sub("", line).rstrip("\r")
-        log_frame = line.startswith("HZSC/1 LOG ")
-        if log_frame:
-            self.uart_lines += 1
-            line = line[len("HZSC/1 LOG "):]
-        snap = None if log_frame else _SNAPSHOT.fullmatch(line)
-        elf = None if log_frame else _ELF.fullmatch(line)
+        """Only an intact wire record may change the selected port's protocol."""
+        snap = _diagnostic_snapshot(line)
+        elf = _ELF.fullmatch(line)
         if snap:
             self._snapshot(snap)
-        elif not log_frame and line.startswith("HZSC/1 IDLE "):
+        elif line.startswith("HZSC/1 IDLE "):
             if _activity_snapshot(line, self.run_id, self.activity_tick) is None:
                 return
             self.activity_tick = None
-        elif not log_frame and line.startswith("HZSC/1 UPTIME "):
+        elif line.startswith("HZSC/1 UPTIME "):
             if _runtime_snapshot(line, self.run_id) is None:
                 return
-        elif not log_frame and line.startswith("HZSC/1 BAT "):
+        elif line.startswith("HZSC/1 BAT "):
             if _battery_snapshot(line, self.run_id) is None:
                 return
         elif elf:
             if self.run_id != elf[1]:
                 return
-        elif "HZSC/1 " in line or _SECRET.search(line):
-            # Never copy a setup/profile exchange or a key into the trace.
-            line = "[Скрыта служебная строка с настройками доступа]"
+        else:
+            log_frame = self.run_id is not None and line.startswith("HZSC/1 LOG ")
+            if log_frame:
+                self.uart_lines += 1
+                line = line[len("HZSC/1 LOG "):]
+            # A control byte can either separate fields or interrupt a key.
+            text = _SGR.sub("", line)
+            line = _CONTROL.sub(" ", text)
+            compact = _CONTROL.sub("", text).replace("\ufffd", "")
+            if "HZSC/" in compact or _SECRET.search(line) or (compact != line and _SECRET.search(compact)):
+                # Never copy a setup/profile exchange or a key into the trace.
+                line = "[Скрыта служебная строка с настройками доступа]"
+            elif not log_frame and (line.startswith("ESP-ROM:") or "HZBOOT " in line):
+                self._reset_service()
+            elif line.startswith("HZCAP gap "):
+                self.activity_tick = None
         if line:
             stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
             self.emit("usb_log", f"[{stamp}] {line}\n")
+        return snap is not None
 
     def _read_port(self, link):
-        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        partial = ""
-        discard = False
+        # Keep bytes up to LF so a read timeout inside UTF-8 or CRLF does not
+        # break a console line. A paused service frame cannot be trusted.
+        partial = b""
+        paused = discard = False
         next_snapshot = 0
-        self.run_id = None
-        self.uart_service = self.uart_hint
-        self.batch_logs = False
+        self._reset_service()
         batch_until = 0
         diag_until = 0
         warned = False
@@ -593,50 +621,58 @@ class UsbLogMonitor(threading.Thread):
         try:
             while not self.stopped.is_set():
                 now = time.monotonic()
-                if diag_until and now >= diag_until and not warned:
-                    self.emit("usb_status", f"{self.port} · нет ответа DIAG. Консоль может выдавать журнал "
-                              "без сервисных данных. Для 3,5″ проверь USB J2, для 5″ — USB-C и версию прошивки.")
-                    warned = True
-                if now >= next_snapshot and now >= batch_until and (not self.uart_service or not partial):
+                if diag_until and now >= diag_until:
+                    diag_until = 0
+                    paused = bool(partial)
+                    self._reset_service()
+                    if not warned:
+                        self._record("HZCAP console no_diag")
+                        self.emit("usb_status", f"{self.port} · нет ответа DIAG. Чтение консоли "
+                                  "без сервисных данных. Для 3,5″ проверь USB J2, для 5″ — USB-C и версию прошивки.")
+                        warned = True
+                ready = now >= batch_until and (not self.uart_service or not partial or paused)
+                if ready and now >= next_snapshot:
+                    paused = bool(partial)
                     link.write(b"HZSC/1 DIAG\n")
                     next_snapshot = now + 10
                     diag_until = now + 2
-                elif self.uart_service and now >= batch_until and not partial and not link.in_waiting:
+                elif ready and self.uart_service and not diag_until and not link.in_waiting:
                     if self.batch_logs:
                         link.write(b"HZSC/1 LOG 4\n")
                         batch_until = now + 0.25
                     else:
                         link.write(b"HZSC/1 LOG\n")
-                chunk = link.read_until(size=4096) if self.uart_service else link.read(4096)
+                # The bridge VID only hints at read granularity. On a 3.5″
+                # console it must never enable UART0 LOG requests.
+                read_line = self.uart_service or (self.uart_hint and self.run_id is None)
+                chunk = link.read_until(size=4096) if read_line else link.read(4096)
                 if not chunk:
-                    # A dropped newline must not permanently stall the poller.
-                    # Keep discarding until the next boundary, never splice frames.
-                    if self.uart_service and partial:
-                        self._record("HZCAP gap partial_line")
-                        discard, partial = True, ""
-                        decoder.reset()
+                    paused = bool(partial)
                     batch_until = 0
                     continue
-                lines = (partial + decoder.decode(chunk)).split("\n")
+                lines = (partial + chunk).split(b"\n")
                 partial = lines.pop()
-                for line in lines:
-                    if not discard:
-                        if line.rstrip("\r") == "HZSC/1 LOGEND":
+                for raw in lines:
+                    if not discard and len(raw) > _MAX_LINE:
+                        self._record("HZCAP gap oversized_line")
+                    elif not discard and paused and raw.startswith(b"HZSC/"):
+                        self._record("HZCAP gap partial_line")
+                    elif not discard:
+                        line = raw.removesuffix(b"\r").decode("utf-8", errors="replace")
+                        if line == "HZSC/1 LOGEND":
                             batch_until = 0
-                            continue
-                        if _SNAPSHOT.fullmatch(line.rstrip("\r")):
+                        elif self._record(line):
                             diag_until = 0
                             warned = False
-                        self._record(line)
-                    discard = False
-                if len(partial) > 8192:
+                    paused = discard = False
+                if len(partial) > _MAX_LINE:
                     if not discard:
                         self._record("HZCAP gap oversized_line")
                     discard = True
-                    partial = ""
+                    partial = b""
         finally:
-            partial += decoder.decode(b"", final=True)
-            if partial and not discard:
+            # Some console writers reset colour *after* the terminating LF.
+            if not discard and _SGR.sub("", partial.decode("utf-8", errors="replace")):
                 self._record("HZCAP gap partial_line")
 
     def run(self):
@@ -650,9 +686,10 @@ class UsbLogMonitor(threading.Thread):
                         disconnected = False
                         self._read_port(link)
                 except OSError as error:
-                    if isinstance(error, PermissionError) or getattr(error, "winerror", None) == 5 or any(
-                            token in str(error).lower() for token in ("permissionerror", "access is denied",
-                                                                     "отказано в доступе", "exclusively lock")):
+                    if (isinstance(error, PermissionError) or error.errno in (errno.EACCES, errno.EBUSY, errno.EPERM)
+                            or getattr(error, "winerror", None) in (5, 32)
+                            or any(token in str(error).lower() for token in ("permissionerror", "permission denied",
+                                   "access is denied", "отказано в доступе", "exclusively lock"))):
                         self.emit("usb_status", f"{self.port} занят или доступ запрещён. Выбери другой порт.")
                         return
                     if not disconnected:

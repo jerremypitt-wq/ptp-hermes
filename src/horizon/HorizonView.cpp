@@ -33,6 +33,7 @@
 #include "horizon/HorizonUI.h"
 #include "horizon/HzWalletRuntime.h"
 #ifdef HORIZON_PACKET_LINK
+#include "horizon/HzScanFlight.h"
 #include "horizon/HorizonUsbService.h"
 #endif
 #if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)
@@ -978,12 +979,14 @@ void HorizonView::notifyResync(bool show)
 
 void HorizonView::notifyReboot(bool show)
 {
+    cancelRadioTools();
     if (ui && show)
         ui->toast("Узел перезагружается...");
 }
 
 void HorizonView::notifyShutdown(void)
 {
+    cancelRadioTools();
     if (ui)
         ui->toast("Узел выключается...");
 }
@@ -1133,7 +1136,7 @@ void truncate230(std::string &s)
 }
 } // namespace
 
-HzTxResult HorizonView::sendChannelRaw(uint8_t ch, const char *text)
+HzTxResult HorizonView::sendChannelRaw(uint8_t ch, const char *text, bool track)
 {
     if (!text || !*text)
         return HzTxResult::Rejected;
@@ -1142,9 +1145,9 @@ HzTxResult HorizonView::sendChannelRaw(uint8_t ch, const char *text)
     uint8_t hop = gotLoRa ? (uint8_t)lora.hop_limit : 3;
     if (hop == 0)
         hop = 3;
-    uint32_t reqId = requests.addRequest(ch, ResponseHandler::TextMessageRequest, nullptr, nullptr);
+    const uint32_t reqId = track ? requests.addRequest(ch, ResponseHandler::TextMessageRequest, nullptr, nullptr) : 0;
     HzTxResult result = radioTx->sendChannelText({ch, hop, getActTime(), reqId}, s.c_str());
-    if (result == HzTxResult::Rejected)
+    if (reqId && result == HzTxResult::Rejected)
         requests.removeRequest(reqId);
     return result;
 }
@@ -1184,7 +1187,9 @@ void HorizonView::flushDossierBeacon(uint32_t nowMs)
         return;
     }
     ILOG_INFO("Horizon: announce stable dossier rank=%s group=%s", rankId.c_str(), groupId.c_str());
-    const HzTxResult result = sendChannelRaw(cfg.generalCh, buf);
+    // A single-shot profile beacon needs neither an implicit ACK nor a
+    // UI request slot. MeshService assigns a fresh packet ID for zero.
+    const HzTxResult result = sendChannelRaw(cfg.generalCh, buf, false);
     const bool accepted = result != HzTxResult::Rejected;
     dossierBeaconGate.noteAttempt(nowMs, accepted);
     if (result == HzTxResult::Queued) contactDiscovery.covered();
@@ -1246,6 +1251,9 @@ bool HorizonView::handleTimeSync(const meshtastic_MeshPacket &p)
 namespace {
 constexpr uint32_t kWalletProbeTimeoutMs = HzWallet::Flights::probeBudget;
 constexpr uint32_t kWalletProbeRetryMs = 10000;
+constexpr uint32_t kWalletKeyRetryMs = kWalletProbeTimeoutMs / 2;
+constexpr uint32_t kWalletKeyCheckMs = 1000;
+constexpr uint32_t kWalletQueueBackoffMs = 5000;
 // Non-secret correlation hint only. Never log the body, amount, PIN or key.
 unsigned walletTrace(const HzWallet::TxId &id)
 {
@@ -1265,21 +1273,53 @@ bool HorizonView::walletPeerVerified(uint32_t peer) const
 #endif
 }
 
-void HorizonView::requestWalletKey(uint32_t peer, uint8_t channel, uint32_t now)
+void HorizonView::requestWalletKey(uint32_t peer, uint8_t channel, uint32_t now, bool probing)
 {
+    if (probing) {
+        // Keep checking NodeDB even while the radio is busy. Only two
+        // accepted requests fit this reservation. Never extend it for HZKQ.
+        walletRequest.waitingKey = true;
+        walletRequest.checkIntervalMs = kWalletKeyCheckMs;
+        const bool defer = HzWallet::queuePressure().defer(now);
+        walletRequest.busy = defer || !walletRequest.keyQueries;
+        if (walletRequest.aired || defer || now - walletRequest.startedMs >= kWalletProbeTimeoutMs ||
+            walletRequest.keyQueries >= 2 ||
+            (walletRequest.keyQueries && now - walletRequest.lastQueryMs < kWalletKeyRetryMs)) return;
+    }
     if (!radioTx || !peer || peer == ownNode || peer == UINT32_MAX || channel >= c_max_channels ||
-        (lastWalletKeyQueryMs && uint32_t(now - lastWalletKeyQueryMs) < 10000u)) return;
-    lastWalletKeyQueryMs = now ? now : 1;
+        now - lastWalletKeyQueryMs < walletKeyQueryWaitMs) return;
     // The other end must also know OUR signer to authenticate the PROBE.
-    HzWallet::keyAnnouncement().request(channel);
+    if (probing) HzWallet::keyAnnouncement().requestProbe(channel);
+    else HzWallet::keyAnnouncement().request(channel);
     uint8_t query[HzWallet::kKeyQuerySize]{};
     HzWallet::encodeKeyQuery(query, peer);
     const bool queued = radioTx->broadcastPrivatePayload(channel, nodeHopLimit(peer), query, sizeof(query));
+    lastWalletKeyQueryMs = now;
+    walletKeyQueryWaitMs = queued ? kWalletProbeRetryMs : kWalletQueueBackoffMs;
+    if (probing && queued) {
+        ++walletRequest.keyQueries;
+        walletRequest.lastQueryMs = now;
+        walletRequest.busy = false;
+    }
     ILOG_INFO("HZKEY request t=%u queued=%u", (unsigned)now, (unsigned)queued);
+}
+
+const char *HorizonView::walletProbeStatus() const
+{
+    if (!walletRequest.peer) return nullptr;
+    if (walletRequest.aired) return "Проверяем доступность получателя…";
+    if (walletRequest.busy) return "Радио занято. Проверка будет повторена";
+    if (walletRequest.waitingKey) return "Проверяем ключ получателя…";
+    return "Ожидаем отправки запроса по радио…";
 }
 
 bool HorizonView::queueWalletPacket(const HzWallet::WirePacket &packet, uint8_t channel)
 {
+    const bool probing = HzWallet::Flights::probing(packet.type);
+    if (probing) {
+        walletRequest.lastCheckMs = millis();
+        walletRequest.checkIntervalMs = kWalletProbeRetryMs;
+    }
     if (HzWallet::flights().pending(packet)) {
         ILOG_INFO("HZRAD coalesced t=%u tag=%08x type=%u", (unsigned)millis(),
                   walletTrace(packet.id), (unsigned)packet.type);
@@ -1289,14 +1329,27 @@ bool HorizonView::queueWalletPacket(const HzWallet::WirePacket &packet, uint8_t 
     size_t used = 0;
     if (!walletPeerVerified(packet.receiver)) {
         const uint32_t now = millis();
-        requestWalletKey(packet.receiver, channel, now);
+        requestWalletKey(packet.receiver, channel, now, probing);
         walletRetryWindow.attempted(packet, now, false);
         return false;
+    }
+    if (probing) {
+        walletRequest.waitingKey = false;
+        walletRequest.busy = HzWallet::queuePressure().defer(millis());
+        if (walletRequest.busy) {
+            walletRequest.checkIntervalMs = kWalletKeyCheckMs;
+            return false;
+        }
+        if (walletRequest.aired) HzWallet::keyAnnouncement().requestProbe(channel);
     }
     const bool queued = radioTx && HzWallet::encodeWire(packet, bytes, sizeof(bytes), used) &&
            radioTx->sendPrivatePayload(packet.receiver, channel, nodeHopLimit(packet.receiver), bytes, used) ==
                HzTxResult::Queued;
     const uint32_t now = millis();
+    if (probing && !queued) {
+        walletRequest.busy = true;
+        walletRequest.checkIntervalMs = kWalletQueueBackoffMs;
+    }
     walletRetryWindow.attempted(packet, now, queued);
     ILOG_INFO("HZWP tx t=%u tag=%08x type=%u queued=%u", (unsigned)now,
               walletTrace(packet.id), (unsigned)packet.type, (unsigned)queued);
@@ -1354,15 +1407,8 @@ const char *HorizonView::requestWalletTransfer(uint32_t peer, uint64_t amount, c
     HzWallet::flights().open(probe.id, peer, reservedAt);
     // The durable reservation is active even if the first probe cannot be queued.
     accepted = true;
-    if (!walletPeerVerified(peer)) {
-        walletRequest.waitingKey = true;
-        walletRequest.lastKeyCheckMs = nowMs;
-        requestWalletKey(peer, cfg.generalCh, nowMs);
-        return "Запрашиваем подписанный ключ получателя";
-    }
-    walletRequest.probeQueued = queueWalletPacket(probe, cfg.generalCh);
-    if (!walletRequest.probeQueued) return "Радио занято. Проверка будет повторена";
-    return "Ожидаем отправки запроса по радио…";
+    queueWalletPacket(probe, cfg.generalCh);
+    return walletProbeStatus();
 }
 
 void HorizonView::cancelNetworkProbe()
@@ -1371,6 +1417,7 @@ void HorizonView::cancelNetworkProbe()
     // release funds for PREPARE or COMMIT on a channel change.
     if (!walletRequest.peer) return;
     HzWallet::flights().close(walletRequest.id);
+    HzWallet::keyAnnouncement().cancelProbe();
     walletRequest = {};
     const auto result = HzWallet::runtime().cancelProbes();
     if (ui) ui->toast(result == HzWallet::Result::Ok ? "Сеть изменилась. Проверка получателя отменена"
@@ -1509,6 +1556,7 @@ bool HorizonView::handleWalletPayload(const HzRxPrivatePayload &payload)
         }
         const WalletRequest request = walletRequest;
         HzWallet::flights().close(request.id);
+        HzWallet::keyAnnouncement().cancelProbe();
         walletRequest = {};
         const auto result = HzWallet::runtime().confirmProbe(request.id);
         if (result != HzWallet::Result::Ok) {
@@ -1566,10 +1614,11 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
         }
         if (!cfg.walletEnabled || !active || current - window.since >= kWalletProbeTimeoutMs) {
             HzWallet::flights().close(walletRequest.id);
+            HzWallet::keyAnnouncement().cancelProbe();
             ILOG_WARN("HZPROBE timeout t=%u tag=%08x aired=%u", (unsigned)current,
                       walletTrace(walletRequest.id), (unsigned)walletRequest.aired);
             const auto result = HzWallet::runtime().cancelProbes();
-            const bool missingKey = walletRequest.waitingKey;
+            const bool missingKey = walletRequest.waitingKey && walletRequest.keyQueries;
             const bool sent = walletRequest.aired;
             walletRequest = {};
             if (ui) {
@@ -1578,30 +1627,14 @@ void HorizonView::walletRecoverTick(uint32_t nowMs)
                 else if (!sent) ui->toast("Радио занято. Перевод отменён");
                 else ui->toast("Нет ответа за время проверки. Резерв снят");
             }
-        } else if (radioConnected() && !HzWallet::queuePressure().defer(nowMs) &&
-                   (nowMs - walletRequest.lastProbeMs >= kWalletProbeRetryMs ||
-                   (walletRequest.waitingKey && nowMs - walletRequest.lastKeyCheckMs >= 1000u))) {
-            const bool retry = nowMs - walletRequest.lastProbeMs >= kWalletProbeRetryMs;
-            walletRequest.lastKeyCheckMs = nowMs;
-            walletRequest.waitingKey = !walletPeerVerified(walletRequest.peer);
-            if (walletRequest.waitingKey) {
-                if (retry) {
-                    walletRequest.lastProbeMs = nowMs;
-                    requestWalletKey(walletRequest.peer, cfg.generalCh, nowMs);
-                }
-            } else {
-                walletRequest.lastProbeMs = nowMs;
-                HzWallet::WirePacket probe{};
-                probe.type = walletRequest.comment[0] ? HzWallet::Message::ProbeWithComment : HzWallet::Message::Probe;
-                probe.id = walletRequest.id;
-                probe.sender = ownNode;
-                probe.receiver = walletRequest.peer;
-                probe.economy = HzWallet::runtime().ledger().state().economy;
-                if (!HzWallet::flights().pending(probe)) {
-                    if (retry && walletRequest.aired) HzWallet::keyAnnouncement().request(cfg.generalCh);
-                    if (queueWalletPacket(probe, cfg.generalCh)) walletRequest.probeQueued = true;
-                }
-            }
+        } else if (radioConnected() && current - walletRequest.lastCheckMs >= walletRequest.checkIntervalMs) {
+            HzWallet::WirePacket probe{};
+            probe.type = walletRequest.comment[0] ? HzWallet::Message::ProbeWithComment : HzWallet::Message::Probe;
+            probe.id = walletRequest.id;
+            probe.sender = ownNode;
+            probe.receiver = walletRequest.peer;
+            probe.economy = HzWallet::runtime().ledger().state().economy;
+            queueWalletPacket(probe, cfg.generalCh);
         }
     }
     if ((lastWalletRetryMs && nowMs - lastWalletRetryMs < 5000) ||
@@ -2877,6 +2910,7 @@ void HorizonView::pushOwnerFromDossier(void)
 
 void HorizonView::rebootNode(void)
 {
+    cancelRadioTools();
 #ifdef HORIZON_PACKET_LINK
     uptime.save(millis());
     // Радио и экран на одном ESP32. Команда reboot идёт в ТУ ЖЕ очередь,
@@ -2896,6 +2930,7 @@ void HorizonView::rebootNode(void)
 
 void HorizonView::resetNodeDb(void)
 {
+    cancelRadioTools();
     if (!radioConnected()) {
         if (ui)
             ui->toast(HZ_NO_LINK);
@@ -2944,6 +2979,7 @@ void HorizonView::resetNodeDb(void)
 
 bool HorizonView::factoryResetNode(void)
 {
+    cancelRadioTools();
     // Controller admission only. A successful request is not a device ACK.
     return radioConnected() && controller && controller->requestReset(true, ownNode);
 }
@@ -3086,12 +3122,32 @@ void HorizonView::startScan(uint32_t node)
 
 void HorizonView::stopScan(void)
 {
-    if (scanReq)
+    if (scanReq) {
+#ifdef HORIZON_PACKET_LINK
+        HzScan::flight().close(scanReq);
+#endif
         requests.removeRequest(scanReq);
+    }
     scanReq = 0;
     scanRunning = false;
     toolsDirty = true;
 }
+
+#ifdef HORIZON_PACKET_LINK
+void HorizonView::observeScan(uint32_t nowMs)
+{
+    if (!scanReq || scanAired) return;
+    const auto state = HzScan::flight().observe(scanReq, nowMs);
+    if (state.phase == HzScan::Flight::Phase::Idle) {
+        stopScan(); // admission failed or expired: do not pile on another probe
+    } else if (state.phase == HzScan::Flight::Phase::Aired && int32_t(nowMs - state.since) >= 0) {
+        scanAired = true;
+        ++scanCount;
+        scanNextMs = state.since + kScanIntervalMs;
+        toolsDirty = true;
+    }
+}
+#endif
 
 void HorizonView::startTrace(uint32_t node)
 {
@@ -3138,21 +3194,43 @@ void HorizonView::pollTools()
     const uint32_t nowMs = millis();
     if ((scanRunning || traceRunning) && (!controller || !radioConnected()))
         cancelRadioTools();
-    if (scanRunning && int32_t(nowMs - scanNextMs) >= 0) {
+#ifdef HORIZON_PACKET_LINK
+    observeScan(nowMs);
+    const bool waitingForTx = scanReq && !scanAired;
+#else
+    const bool waitingForTx = false; // external UART does not expose TX start
+#endif
+    if (scanRunning && !waitingForTx && int32_t(nowMs - scanNextMs) >= 0) {
         // The last request owns the same response window as the first.
         if (scanCount >= scanWant) {
             stopScan();
         } else {
-            if (scanReq)
+            if (scanReq) {
+#ifdef HORIZON_PACKET_LINK
+                HzScan::flight().close(scanReq);
+#endif
                 requests.removeRequest(scanReq);
+            }
             scanReq = requests.addRequest(scanNode, ResponseHandler::PositionRequest, nullptr, nullptr);
             if (!scanReq) {
                 stopScan();
             } else {
+#ifdef HORIZON_PACKET_LINK
+                scanAired = false;
+                auto &flight = HzScan::flight();
+                if (!flight.open(scanReq, scanNode, nowMs)) {
+                    stopScan();
+                } else {
+                    const bool accepted = controller->requestPosition(scanNode, nodeChannel(scanNode), scanReq);
+                    flight.submitted(accepted);
+                    if (!accepted) stopScan();
+                }
+#else
                 ++scanCount;
                 scanNextMs = nowMs + kScanIntervalMs;
                 toolsDirty = true;
                 controller->requestPosition(scanNode, nodeChannel(scanNode), scanReq);
+#endif
             }
         }
     }
@@ -3215,10 +3293,9 @@ void HorizonView::handleTextDelivery(uint32_t from, uint32_t id, const meshtasti
         requests.findRequest(id).type != ResponseHandler::TextMessageRequest)
         return;
     const bool ok = routing.error_reason == meshtastic_Routing_Error_NONE;
-    if (from == ownNode && ok) return; // Local echo is not the peer's ACK.
     for (auto it = pendingTexts.begin(); it != pendingTexts.end(); ++it) {
         if (it->reqId != id) continue;
-        if (from != it->peer) {
+        if (from == ownNode || from != it->peer) {
             // A local route failure can precede a late ACK. Keep waiting
             // for the addressed peer, and ignore unrelated replies.
             return;
@@ -3227,7 +3304,8 @@ void HorizonView::handleTextDelivery(uint32_t from, uint32_t id, const meshtasti
         pendingTexts.erase(it);
         break;
     }
-    // Channel and map requests have no DM entry but still need cleanup.
+    // A broadcast's implicit ACK is local. Retire only the bookkeeping
+    // request. A pending DM above still needs the addressed peer's ACK.
     requests.removeRequest(id);
 }
 
@@ -3256,9 +3334,16 @@ void HorizonView::handleResponse(uint32_t from, uint32_t id, const meshtastic_Ro
 void HorizonView::handlePositionResponse(uint32_t from, uint32_t request_id, int32_t rx_rssi, float rx_snr,
                                          bool isNeighbor)
 {
-    if (!scanRunning || !request_id || request_id != scanReq || from != scanNode ||
-        int32_t(millis() - scanNextMs) >= 0)
-        return;
+    if (!scanRunning || !request_id || request_id != scanReq || from != scanNode) return;
+    const uint32_t nowMs = millis();
+#ifdef HORIZON_PACKET_LINK
+    observeScan(nowMs); // RX may beat the first UI tick after TX
+    if (!scanRunning || !scanAired) return;
+#endif
+    if (int32_t(nowMs - scanNextMs) >= 0) return;
+#ifdef HORIZON_PACKET_LINK
+    HzScan::flight().close(request_id);
+#endif
     scanRssi = rx_rssi;
     scanSnr = rx_snr;
     scanDirect = isNeighbor;

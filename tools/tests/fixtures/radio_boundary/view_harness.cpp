@@ -115,7 +115,7 @@ class HorizonView : public IHzRadioRx
     bool loading = false;
     bool canClearHistory() const { return radioTx && !loading; }
     bool clearTransportHistory();
-    HzTxResult sendChannelRaw(uint8_t, const char *);
+    HzTxResult sendChannelRaw(uint8_t, const char *, bool = true);
     void sendChannelMessage(uint8_t, const char *);
     void broadcastTimeSync();
     bool handleTimeSync(const meshtastic_MeshPacket &);
@@ -171,6 +171,12 @@ int main()
     assert(view.store.added == 1 && view.store.from == 7 && view.store.to == 0xFFFFFFFFu &&
            view.store.channel == 3 && view.store.text == "general" && view.store.status == kHzSendOk);
 
+    // A broadcast's implicit local ACK should free its request immediately.
+    view.handleTextDelivery(7,101,{});
+    assert(view.requests.removed.size()==1 && view.requests.removed.back()==101);
+    assert(!view.store.confirmed && !view.store.failed);
+    view.handleTextDelivery(7,101,{});
+    assert(view.requests.removed.size()==1);
     view.sendDirectMessage(0, "ignored");
     view.sendDirectMessage(0xFFFFFFFFu, "ignored");
     assert(radio.events.size() == 2);
@@ -180,6 +186,9 @@ int main()
            dm.options.requestId == 102 && dm.text == std::string(229, 'a'));
     assert(view.store.to == 42 && view.store.status == kHzSendPending && view.store.tracked == 102);
     assert(view.pendingTexts.size() == 1 && view.pendingTexts[0].reqId == 102);
+    const auto nRequests = view.requests.targets.size();
+    view.sendChannelRaw(2, "GM:DOSSIER2:r:g:0:Alice", false);
+    assert(radio.events.back().options.requestId==0 && view.requests.targets.size()==nRequests);
     view.online = 0;
     view.sendDirectMessage(43, "no peers");
     assert(view.store.status == kHzSendPending && view.store.tracked == 103);

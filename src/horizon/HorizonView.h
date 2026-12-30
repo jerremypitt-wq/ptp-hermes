@@ -290,7 +290,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
 
     // --- Действия (интерфейс -> радиомодуль) ---
     void sendChannelMessage(uint8_t ch, const char *text);
-    HzTxResult sendChannelRaw(uint8_t ch, const char *text); // без локальной истории (маяки)
+    HzTxResult sendChannelRaw(uint8_t ch, const char *text, bool track = true); // без локальной истории (маяки)
     void announceDossier(bool includeWallet = true);                        // стабильный профильный маяк в общий канал
     // --- Карта: точки (см. docs/MAP.md) ---
     GmMapStore &getMapStore(void) { return mapStore; }
@@ -311,6 +311,7 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     void cancelDossierOwner(void);
     void syncDossierOwner(void);
     bool isWalletRecipient(uint32_t node) const;
+    const char *walletProbeStatus() const;
     std::vector<uint32_t> walletRecipientNodes(void) const;
     const char *walletCallsign(uint32_t node) const;
     void announceWalletPresence(bool discover = false);
@@ -389,6 +390,10 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     uint32_t statsTotal_ = 0;
     uint32_t scanReq = 0;
     uint32_t scanNextMs = 0;
+#ifdef HORIZON_PACKET_LINK
+    bool scanAired = false;
+    void observeScan(uint32_t nowMs);
+#endif
     uint32_t traceReq = 0;
     // Личка, ждущая ACK (резолв в handleResponse или по таймауту в pollTools).
     struct GmPendingText {
@@ -456,8 +461,9 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
     uint32_t lastWalletRetryMs = 0;
     HzWallet::RetryWindow walletRetryWindow;
     uint32_t lastWalletKeyQueryMs = 0;
+    uint32_t walletKeyQueryWaitMs = 0;
     bool walletPeerVerified(uint32_t peer) const;
-    void requestWalletKey(uint32_t peer, uint8_t channel, uint32_t now);
+    void requestWalletKey(uint32_t peer, uint8_t channel, uint32_t now, bool probing);
     HzWallet::RecipientDirectory walletRecipients;
     HzDossierBeaconGate walletPresenceGate;
     bool advertisedWallet = false;
@@ -470,12 +476,14 @@ class HorizonView : public MeshtasticView, public IHzRadioRx
         uint32_t peer = 0;
         uint64_t amount = 0;
         uint32_t startedMs = 0;
-        uint32_t lastProbeMs = 0;
+        uint32_t lastCheckMs = 0;
         HzWallet::Comment comment{};
-        bool probeQueued = false;
+        uint32_t checkIntervalMs = 0;
+        uint32_t lastQueryMs = 0;
+        uint8_t keyQueries = 0;
         bool aired = false;
         bool waitingKey = false;
-        uint32_t lastKeyCheckMs = 0;
+        bool busy = false;
     } walletRequest;
     HzWallet::PinGate walletPinGate;
     bool handleWalletPayload(const HzRxPrivatePayload &payload);

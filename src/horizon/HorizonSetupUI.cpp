@@ -496,7 +496,11 @@ void HorizonUI::updateWalletBalance()
     snprintf(text, sizeof(text), "%s %s", HzWallet::decimalText(ledger.available(), amount), cfg.currencyFor(ledger.available()));
     lv_label_set_text(walletAvailableLabel, text);
     gsnprintf(text, sizeof(text), "В резерве: %s %s", HzWallet::decimalText(ledger.reserved(), amount), cfg.currencyFor(ledger.reserved()));
-    lv_label_set_text(walletReservedLabel, text);
+    walletDisplayStatus = view ? view->walletProbeStatus() : nullptr;
+    if (walletDisplayStatus)
+        lv_label_set_text_fmt(walletReservedLabel, "%s\n%s", text, gmTr(walletDisplayStatus));
+    else
+        lv_label_set_text(walletReservedLabel, text);
     walletDisplaySequence = ledger.state().sequence;
 }
 
@@ -663,9 +667,15 @@ void HorizonUI::updateWalletRecipients()
             if (ch == '\n' || ch == '\r') ch = ' ';
         callsigns.push_back(callsign.empty() ? gmTr("Неизвестно") : callsign);
     }
-    std::string options = gmTr(peers.empty() ? "Нет доступных получателей" : "Выберите получателя");
+    // A contact can be online without a matching payment announcement.
+    const char *empty = walletContact ? "Приём переводов не заявлен" : "Нет доступных получателей";
+    std::string options = gmTr(peers.empty() ? empty : "Выберите получателя");
     for (size_t i = 0; i < callsigns.size(); ++i) {
         options += "\n" + callsigns[i];
+        if (walletContact) {
+            options += " · ";
+            options += gmTr("принимает переводы");
+        }
         if (std::count(callsigns.begin(), callsigns.end(), callsigns[i]) > 1) {
             char suffix[16];
             snprintf(suffix, sizeof(suffix), " · %08lX", (unsigned long)peers[i]);
@@ -683,7 +693,9 @@ void HorizonUI::updateWalletRecipients()
         walletMissingPeer = 0;
     if (walletPeers == peers && options == lv_dropdown_get_options(walletRecipient)) return;
     walletPeers = std::move(peers);
-    lv_dropdown_set_options(walletRecipient, options.c_str());
+    // Labels are already translated. Translating the entire list again
+    // truncates it to the translation buffer and can hide valid recipients.
+    (lv_dropdown_set_options)(walletRecipient, options.c_str());
     const auto replacement = std::find(walletPeers.begin(), walletPeers.end(), selected);
     lv_dropdown_set_selected(walletRecipient,
                              replacement == walletPeers.end() ? 0 : replacement - walletPeers.begin() + 1);
@@ -736,6 +748,10 @@ void HorizonUI::buildWalletTransfer(uint32_t contact)
         auto *self = static_cast<HorizonUI *>(lv_event_get_user_data(event));
         const size_t selected = lv_dropdown_get_selected(self->walletRecipient);
         uint64_t amount = 0;
+        if (self->walletContact && !selected) {
+            self->toast("Приём переводов не заявлен");
+            return;
+        }
         if (!selected || selected > self->walletPeers.size() ||
             !HzWallet::parseDecimal(lv_textarea_get_text(self->walletAmount), amount) ||
             !amount || amount > HzWallet::kMaxBalance) {

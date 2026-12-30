@@ -22,11 +22,14 @@ class WalletNavigation(unittest.TestCase):
 #include <cstdio>
 #include <string>
 #include <vector>
+#include "lvgl.h"
+#include "horizon/HzWalletDecimal.h"
 bool sleeping=false;
 bool horizonPanelAsleep(){return sleeping;}
 struct HorizonConfig {
     bool walletEnabled=true, writable=true;
     bool save(){return writable;}
+    const char* currencyFor(uint64_t) const {return "CR";}
     static HorizonConfig& instance(){static HorizonConfig c; return c;}
 };
 struct Dropdown { bool open=false; unsigned index=0; std::string choices; };
@@ -36,9 +39,21 @@ auto lv_dropdown_get_selected(Dropdown *d){return d->index;}
 auto lv_dropdown_get_options(Dropdown *d){return d->choices.c_str();}
 void lv_dropdown_set_selected(Dropdown *d, unsigned i){d->index=i;}
 void lv_dropdown_set_options(Dropdown *d,const char *s){d->choices=s; d->index=0;}
-const char* gmTr(const char *s){return s;}
+#include "horizon/HorizonLangWrap.h"
+namespace HzWallet {
+struct FakeWallet {
+    uint64_t sequence=9;
+    const FakeWallet &ledger() const {return *this;}
+    const FakeWallet &state() const {return *this;}
+    uint64_t available() const {return 495;}
+    uint64_t reserved() const {return 5;}
+};
+FakeWallet &runtime(){static FakeWallet w; return w;}
+}
 struct View {
     int queries=0, scans=0, traces=0, enumerations=0;
+    const char *status=nullptr;
+    const char *walletProbeStatus() const {return status;}
     std::vector<uint32_t> peers;
     std::vector<uint32_t> walletRecipientNodes(){++enumerations;return peers;}
     const char* walletCallsign(uint32_t id){return id==43 ? "Beta" : "Alpha";}
@@ -51,6 +66,9 @@ struct HorizonUI {
     Screen current=Screen::WALLET_SEND;
     View *view=nullptr;
     Dropdown *walletRecipient=nullptr;
+    lv_obj_t *walletAvailableLabel=nullptr,*walletReservedLabel=nullptr;
+    uint64_t walletDisplaySequence=0;
+    const char *walletDisplayStatus=nullptr;
     uint32_t walletMissingPeer=0,walletContact=0,walletSearchAt=0,walletListMs=0;
     uint8_t walletSearchTries=0;
     bool walletWasAsleep=false;
@@ -63,10 +81,12 @@ struct HorizonUI {
     void confirmChannelRestart(bool home){assert(home);++prompts;}
     void returnHome();
     void updateWalletRecipients();
+    void updateWalletBalance();
     void pollWalletDiscovery(uint32_t now);
 };
 """
         src += handler('HorizonSetupUI', 'updateWalletRecipients')
+        src += handler('HorizonSetupUI', 'updateWalletBalance')
         src += handler('HorizonUI', 'pollWalletDiscovery')
         src += handler('HorizonUI', 'returnHome')
         src += r"""
@@ -75,6 +95,27 @@ int main() {
     Dropdown d;
     View v;
     ui.view=&v; ui.walletRecipient=&d;
+    {
+        HorizonLang::set(HorizonLang::Lang::EN);
+        HorizonUI form; Dropdown menu; View radio;
+        form.view=&radio; form.walletRecipient=&menu;
+        lv_obj_t available,reserved;
+        form.walletAvailableLabel=&available; form.walletReservedLabel=&reserved;
+        radio.status="Проверяем ключ получателя…";
+        form.updateWalletBalance();
+        assert(reserved.text=="Reserved: 5 CR\nVerifying recipient key…");
+        radio.status="Радио занято. Проверка будет повторена";
+        form.updateWalletBalance();
+        assert(reserved.text=="Reserved: 5 CR\nRadio busy. Checking again shortly");
+        radio.status=nullptr;
+        form.updateWalletBalance();
+        assert(available.text=="495 CR" && reserved.text=="Reserved: 5 CR");
+        // Even a full directory must retain every label and peer index.
+        for(unsigned i=1;i<=64;++i)radio.peers.push_back(i);
+        form.updateWalletRecipients();
+        assert(std::count(menu.choices.begin(),menu.choices.end(),'\n')==64);
+        HorizonLang::set(HorizonLang::Lang::RU);
+    }
     {
         HorizonUI form; Dropdown menu; View radio;
         form.view=&radio; form.walletRecipient=&menu;
@@ -97,12 +138,14 @@ int main() {
     ui.updateWalletRecipients();
     assert(ui.walletPeers==std::vector<uint32_t>{43} && d.index==1);
     assert(d.choices.find("Beta")!=std::string::npos && d.choices.find("Alpha")==std::string::npos);
+    assert(d.choices.find("принимает переводы")!=std::string::npos);
     d.open=true; sleeping=true; ui.pollWalletDiscovery(3);
     assert(!v.queries && ui.walletWasAsleep);
     v.peers={42,44}; sleeping=false;
     uint32_t wake=UINT32_MAX-1000;
     ui.pollWalletDiscovery(wake);
     assert(!d.open && ui.walletPeers.empty() && d.index==0 && v.queries==1);
+    assert(d.choices=="Приём переводов не заявлен");
     ui.pollWalletDiscovery(wake+29999); assert(v.queries==1);
     ui.pollWalletDiscovery(wake+30000); assert(v.queries==2);
     ui.pollWalletDiscovery(wake+60000);
@@ -140,7 +183,15 @@ int main() {
 """
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / 'nav'
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-x', 'c++',
+            (Path(tmp) / 'lvgl.h').write_text("""#pragma once
+#include <string>
+struct lv_obj_t { std::string text; };
+inline void lv_label_set_text(lv_obj_t *label, const char *text) {label->text=text;}
+""")
+            compiler = ['g++', '-std=c++17', '-I', tmp, '-I', str(ROOT.parent)]
+            language = str(Path(tmp) / 'lang.o')
+            subprocess.run([*compiler, '-c', str(ROOT / 'HorizonLang.cpp'), '-o', language], check=True)
+            subprocess.run([*compiler, '-Wall', '-Wextra', '-Werror', language, '-x', 'c++',
                             '-', '-o', str(exe)], input=src, text=True, check=True)
             subprocess.run([str(exe)], check=True)
 

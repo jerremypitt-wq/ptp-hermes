@@ -16,6 +16,21 @@ def patch(old, new):
     return (old.encode(), new.encode(), 1)
 
 
+# The 3.5" Horizon panel has no physical keyboard. Wire(0) has already
+# been relinquished at this point. Touch, RTC and J13 use LGFX on port 1.
+GUI_HASH = "1a50fbfc3f3dc51246782c13f8aa5c46d22a64e989e5819f21262b9720a9d20a"
+GUI_PATCHES = (
+    patch("""    I2CKeyboardScanner scanner;
+    keyboardDriver = scanner.scan();""",
+          """#if defined(HORIZON_PANEL_35)
+    keyboardDriver = nullptr;
+#else
+    I2CKeyboardScanner scanner;
+    keyboardDriver = scanner.scan();
+#endif"""),
+)
+
+
 VIEW_PATCHES = (
     patch('        ILOG_INFO("received text message \'%s\'", (const char *)p.decoded.payload.bytes);',
           '''        // Horizon: protobuf bytes are not a C string. Reject ambiguous
@@ -226,6 +241,9 @@ def prepare(root, manager, revert=False):
         raise ValueError('; '.join(errors))
     items = [item, manager.prepare_managed(str(root / 'include/util/LogMessage.h'),
                                           LOG_HASH, LOG_PATCHES, revert=revert)]
+    gui = root / 'source/graphics/DeviceGUI.cpp'
+    if digest == VIEW_HASHES[0] and (gui.exists() or Path(str(gui) + '.stock-horizon').exists()):
+        items.append(manager.prepare_managed(str(gui), GUI_HASH, GUI_PATCHES, revert=revert))
     rotate = root / 'source/util/LogRotate.cpp'
     if rotate.exists() or Path(str(rotate) + '.stock-horizon').exists():
         items.append(manager.prepare_managed(str(rotate), ROTATE_HASH, ROTATE_PATCHES, revert=revert))

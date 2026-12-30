@@ -167,6 +167,33 @@ MESH_OWNER_PATCHES += (
                   (int)res, (unsigned)qs.free, (unsigned)qs.maxlen);
     // SHOULD_RELEASE means "caller frees", not a send failure, so don't report it as one.''', 1),
 )
+# 30.12.2026 • classify only UI frames, before MeshService hands them to
+# ReliableRouter. Keep the 2.11.30 overlay as an exact upgrade source.
+PREVIOUS_MESH_WALLET_PATCHES = MESH_OWNER_PATCHES
+MESH_OWNER_PATCHES += (
+    (b'#include "horizon/HzWalletWire.h"', b'''#include "horizon/HzWalletWire.h"
+#include "horizon/HzServiceTx.h"
+#include "horizon/HzScanFlight.h"''', 1),
+    (b'''    if (a)
+        sendToMesh(a, RX_SRC_USER);''', b'''    if (a) {
+        const auto queued = [](uint32_t id) {
+            return router->getRadioIface() && router->findInTxQueue(nodeDB->getNodeNum(), id);
+        };
+        if (HzServiceTx::queue().admit(*a, Time::getMillis(), queued)) {
+            sendToMesh(a, RX_SRC_USER);
+        } else {
+            LOG_DEBUG("HZRAD skip redundant or expired service packet=%08x", (unsigned)a->id);
+            packetPool.release(a);
+        }
+    }''', 1),
+    (b'    ErrorCode res = router->sendLocal(p, src);', b'''    if (src == RX_SRC_USER && p->which_payload_variant == meshtastic_MeshPacket_decoded_tag &&
+        p->decoded.portnum == meshtastic_PortNum_POSITION_APP && p->decoded.want_response &&
+        !p->want_ack && !p->hop_limit)
+        HzScan::flight().identify(p, p->id, p->to);
+    ErrorCode res = router->sendLocal(p, src);
+    HzScan::flight().routed(mesh_packet_id);''', 1),
+)
+
 RADIO_VARIANT_SHA256 = "9c9b2ff52da4418cdaad569c4800785f9b7980aed31cd41eb83b1eba4581e0f5"
 PREVIOUS_RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.3 schematic: J11.5=IO2 CS, J11.6=IO8 BUSY.
 // IO0 is BOOT, not connected to this revision's wireless slot.
@@ -302,6 +329,61 @@ TX_DRIVER_PATCHES += (
         LOG_WARN("Drop Tx packet: LoRa Tx disabled");''', 1),
     (b'            printPacket("Started Tx", txp);', b'''            if (isFromUs(txp)) HzWallet::flights().started(txp->id, lastTxStart);
             printPacket("Started Tx", txp);''', 1),
+)
+PREVIOUS_WALLET_TX_DRIVER_PATCHES = TX_DRIVER_PATCHES
+# Only the queue owner may unlink a scanner packet. Check before taking
+# a front pointer, and again after CAD and radio setup, right at hand-off.
+TX_DRIVER_PATCHES += (
+    (b'#include "horizon/HzWalletFlight.h"', b'''#include "horizon/HzWalletFlight.h"
+#include "horizon/HzScanFlight.h"''', 1),
+    (b'    printPacket("enqueue for send", p);', b'''    if (auto *old = HzScan::flight().stale(txQueue, Time::getMillis()))
+        cancelSending(old->from, old->id);
+    if (!HzScan::flight().admit(p, Time::getMillis())) {
+        LOG_INFO("HZRAD stale scan packet=%08x", (unsigned)p->id);
+        packetPool.release(p);
+        return ERRNO_UNKNOWN;
+    }
+    printPacket("enqueue for send", p);''', 1),
+    (b"    if (res != ERRNO_OK) { // we weren't able to queue it, so we must drop it to prevent leaks",
+     b"""    if (res != ERRNO_OK) { // we weren't able to queue it, so we must drop it to prevent leaks
+        HzScan::flight().failed(p);""", 1),
+    (b'    case TRANSMIT_DELAY_COMPLETED:', b'''    case TRANSMIT_DELAY_COMPLETED:
+        if (auto *old = HzScan::flight().stale(txQueue, Time::getMillis()))
+            cancelSending(old->from, old->id);''', 1),
+    (b'        LOG_WARN("Drop Tx packet: LoRa Tx disabled");',
+     b'''        HzScan::flight().failed(txp);
+        LOG_WARN("Drop Tx packet: LoRa Tx disabled");''', 1),
+    (b'        int res = iface->startTransmit((uint8_t *)&radioBuffer, numbytes);',
+     b'''        const auto scan = HzScan::flight().claim(txp, Time::getMillis());
+        if (scan == HzScan::Flight::Action::Drop) {
+            sendingPacket = nullptr;
+            LOG_INFO("HZRAD stale scan packet=%08x", (unsigned)txp->id);
+            RadioTxHooks::packetReleased(this, txp);
+            packetPool.release(txp);
+            powerMon->clearState(meshtastic_PowerMon_State_Lora_TXOn);
+            startReceive();
+            return false;
+        }
+        int res = iface->startTransmit((uint8_t *)&radioBuffer, numbytes);''', 1),
+    (b'            LOG_ERROR("startTransmit failed, error=%d", res);',
+     b'''            if (scan == HzScan::Flight::Action::Start) HzScan::flight().close(txp->id);
+            LOG_ERROR("startTransmit failed, error=%d", res);''', 1),
+    (b'            lastTxStart = Time::getMillis();',
+     b'''            lastTxStart = Time::getMillis();
+            if (scan == HzScan::Flight::Action::Start) HzScan::flight().started(txp->id, lastTxStart);''', 1),
+)
+
+TX_DRIVER_PATCHES += (
+    (b'#include "horizon/HzScanFlight.h"', b'''#include "horizon/HzScanFlight.h"
+#include "horizon/HzServiceTx.h"''', 1),
+    (b'    if (isFromUs(txp) && HzWallet::flights().expired(txp->id, Time::getMillis())) {',
+     b'''    if (isFromUs(txp) && txp->to == UINT32_MAX && HzServiceTx::queue().takeExpired(txp, txp->id, Time::getMillis())) {
+        LOG_INFO("HZRAD stale key request packet=%08x", (unsigned)txp->id);
+        RadioTxHooks::packetReleased(this, txp);
+        packetPool.release(txp);
+        return false;
+    }
+    if (isFromUs(txp) && HzWallet::flights().expired(txp->id, Time::getMillis())) {''', 1),
 )
 
 # 10-55. Preserve Russian letters, not arbitrary 8-bit data, isolated
@@ -1555,7 +1637,7 @@ def main():
 
     stability_items = [
         prepare_managed(path, digest, patches, revert=args.revert,
-                        previous=(PREVIOUS_TX_DRIVER_PATCHES,) if patches is TX_DRIVER_PATCHES else ())
+                        previous=(PREVIOUS_WALLET_TX_DRIVER_PATCHES, PREVIOUS_TX_DRIVER_PATCHES) if patches is TX_DRIVER_PATCHES else ())
         for relative, digest, patches in (
             ("src/mesh/ReliableRouter.cpp", RELIABLE_SHA256, RELIABLE_PATCHES),
             ("src/mesh/NextHopRouter.cpp", NEXT_HOP_SHA256, NEXT_HOP_PATCHES),
@@ -1566,7 +1648,7 @@ def main():
     ]
     owner_items = [
         prepare_managed(path, digest, patches, revert=args.revert,
-                        previous=(PREVIOUS_MESH_TRACE_PATCHES, PREVIOUS_MESH_OWNER_PATCHES) if patches is MESH_OWNER_PATCHES else ())
+                        previous=(PREVIOUS_MESH_WALLET_PATCHES, PREVIOUS_MESH_TRACE_PATCHES, PREVIOUS_MESH_OWNER_PATCHES) if patches is MESH_OWNER_PATCHES else ())
         for relative, digest, patches in (
             ("src/modules/AdminModule.cpp", ADMIN_SHA256, ADMIN_OWNER_PATCHES),
             ("src/mesh/MeshService.cpp", MESH_SERVICE_SHA256, MESH_OWNER_PATCHES),

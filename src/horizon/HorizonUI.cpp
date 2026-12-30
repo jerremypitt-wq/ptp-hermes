@@ -2056,10 +2056,10 @@ void HorizonUI::tick(void)
     if (current == Screen::MAP)
         mapPulseTick(now);
     if (current == Screen::WALLET && walletAvailableLabel && walletReservedLabel &&
-        HzWallet::runtime().ledger().ready() &&
-        walletDisplaySequence != HzWallet::runtime().ledger().state().sequence) {
-        updateWalletBalance();
-        updateWalletHistory();
+        HzWallet::runtime().ledger().ready()) {
+        const bool changed = walletDisplaySequence != HzWallet::runtime().ledger().state().sequence;
+        if (changed || (view && walletDisplayStatus != view->walletProbeStatus())) updateWalletBalance();
+        if (changed) updateWalletHistory();
     }
 
     // Ошибка сохранения важнее заполнения экранного списка. Второй тост

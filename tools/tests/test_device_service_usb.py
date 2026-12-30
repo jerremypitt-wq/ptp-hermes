@@ -403,6 +403,106 @@ class UsbServiceHandshake(unittest.TestCase):
                 self.assertTrue(reader.uart_service)
                 self.assertEqual(reader.run_id, "bc0119a7")
 
+    def _capture(self, chunks, *, uart_hint=True, times=None):
+        from service_center.usb_diagnostics import UsbLogMonitor
+        events = []
+        reader = UsbLogMonitor("COM12", lambda *event: events.append(event), uart_service=uart_hint)
+
+        class Link:
+            in_waiting = 0
+            commands = []
+            def write(self, command):
+                self.commands.append(command)
+            def read(self, size):
+                index, chunk = next(data)
+                if index + 1 == len(chunks):
+                    reader.stopped.set()
+                return chunk
+            read_until = read
+
+        link = Link()
+        data = enumerate(chunks)
+        with patch("service_center.usb_diagnostics.time.monotonic", side_effect=times or [1] * len(chunks)):
+            reader._read_port(link)
+        log = "".join(v for k, v in events if k == "usb_log")
+        status = [v for k, v in events if k == "usb_status"]
+        return log, status, link.commands
+
+    def test_uart_hint_console_keeps_paused_utf8_crlf_and_ansi_tail(self):
+        from service_center.usb_diagnostics import diagnostic_overview
+        chunks = [b"\x1b[32mDEBUG | first\r\n", b"\x1b[0m", b"", b"",
+                  b"\x1b[3", b"", b"2mINFO | \xd0", b"", "Пауза\r".encode()[1:],
+                  b"", b"\n\x1b[0m", b"", b"WARN | last\n", b"\x1b[0m", b""]
+        log, status, commands = self._capture(chunks, times=range(1, len(chunks)+1))
+        self.assertEqual(commands, [b"HZSC/1 DIAG\n"] * 2)
+        self.assertIn("COM12 · нет ответа DIAG", status[-1])
+        self.assertIn("без сервисных данных", status[-1])
+        self.assertIn("J2", status[-1])
+        self.assertIn("HZCAP console no_diag", log)
+        self.assertIn("без сервисных данных", diagnostic_overview(log))
+        for line in ("DEBUG | first", "INFO | Пауза", "WARN | last"):
+            self.assertIn(line + "\n", log)
+        for token in ("HZCAP gap", "\x1b", "\r", "\ufffd"):
+            self.assertNotIn(token, log)
+
+    def test_service_rejects_paused_or_decorated_frames_and_recovers_on_j2(self):
+        from service_center.usb_diagnostics import diagnostic_overview
+        diag = (b"HZSC/1 DIAG run=bc0119a7 t=21 panel=35 version=2.11.30 reset=1 "
+                b"screen=2 gap=1 radio=1 config=1 heap=20 min=15 psram=10 lost=0 cut=0\r\n")
+        idle = (b"HZSC/1 IDLE run=bc0119a7 t=21 loops=2 sleep=1 touch=0 wake=1 bat=1 "
+                b"clock=0 dir=0 same=0 presence=0\r\n")
+        decorated = diag.replace(b"DIAG", b"DI\x1b[0mAG")
+        self.assertNotIn("Запуск bc0119a7", diagnostic_overview(decorated.decode()))
+        for hint in (True, False):
+            with self.subTest(hint=hint):
+                chunks = [diag[:1], b"", diag[1:] + b"after pause\n", diag[:46], b"", diag[46:],
+                          b"HZSC/1 LOG " + diag, decorated,
+                          diag.replace(b"t=21", b"t=4294967296"), idle,
+                          diag[:40], diag[40:-1], b"\n" + idle + b"ESP-ROM:restart\r\n" + idle]
+                log, status, commands = self._capture(chunks, uart_hint=hint)
+                self.assertEqual(log.count("HZSC/1 DIAG"), 1)
+                self.assertEqual(log.count("HZSC/1 IDLE"), 1)
+                self.assertIn("after pause\n", log)
+                self.assertEqual(sum("DIAG получен" in msg for msg in status), 1)
+                self.assertEqual(commands, [b"HZSC/1 DIAG\n"])
+
+    def test_console_redaction_survives_pauses_controls_and_oversize(self):
+        for hint in (True, False):
+            with self.subTest(hint=hint):
+                chunks = [b"PI", b"", b"N=HIDDEN\r\n", b"HZSC/1 INFO mesh_key=", b"",
+                          b"HIDDEN\nDEBUG | ok\n", b"PS\x00K=HIDDEN\n", b"HZSC/1 LOG token=HIDDEN\n",
+                          b"prefix\rPIN=HIDDEN\nP\tIN=HIDDEN\nP\xffIN=HIDDEN\n",
+                          b"X" * 4096, b"X" * 4096, b"HIDDEN\n", b"INFO | recovered\r\n"]
+                log, _, commands = self._capture(chunks, uart_hint=hint)
+                self.assertNotIn("HIDDEN", log)
+                self.assertNotIn("\x00", log)
+                self.assertIn("HZCAP gap oversized_line", log)
+                self.assertIn("DEBUG | ok\n", log)
+                self.assertIn("INFO | recovered\n", log)
+                self.assertEqual(commands, [b"HZSC/1 DIAG\n"])
+
+    def test_diag_deadline_does_not_splice_frames_or_stall_future_probes(self):
+        diag = (b"HZSC/1 DIAG run=bc0119a7 t=21 panel=35 version=2.11.30 reset=1 "
+                b"screen=2 gap=1 radio=1 config=1 heap=20 min=15 psram=10 lost=0 cut=0\n")
+        chunks = [diag[:20], diag[20:] + b"INFO | co", b"nsole\nDEBUG | ", b"ok\nlost tail"]
+        log, _, commands = self._capture(chunks, uart_hint=False, times=[1, 4, 8, 11])
+        self.assertNotIn("HZSC/1 DIAG", log)
+        self.assertIn("INFO | console\n", log)
+        self.assertIn("DEBUG | ok\n", log)
+        self.assertNotIn("lost tail", log)
+        self.assertEqual(log.count("HZCAP gap partial_line"), 2)
+        self.assertEqual(commands, [b"HZSC/1 DIAG\n"] * 2)
+
+    def test_uart_service_stops_log_polling_after_boot_or_lost_diag(self):
+        diag = (b"HZSC/1 DIAG run=bc0119a7 t=21 panel=50 version=2.11.30 reset=1 "
+                b"screen=2 gap=1 radio=1 config=1 heap=20 min=15 psram=10 lost=0 cut=0\n")
+        for boundary, times in ((b"ESP-ROM:restart\n", [1, 2, 3, 4]),
+                                (b"", [1, 2, 11, 14])):
+            with self.subTest(boundary=boundary):
+                log, _, commands = self._capture([diag, boundary, b"", b"DEBUG | console\n"], times=times)
+                self.assertIn("DEBUG | console", log)
+                self.assertEqual(commands.count(b"HZSC/1 LOG 4\n"), 1)
+
     def test_log_batches_and_truncated_frame_recovery(self):
         from service_center.usb_diagnostics import UsbLogMonitor
         events = []
@@ -566,16 +666,17 @@ class UsbServiceHandshake(unittest.TestCase):
         self.assertNotIn("текущая сессия", summary)
 
     def test_busy_port_is_not_retried_or_replaced(self):
+        import errno
         from service_center.usb_diagnostics import UsbLogMonitor
-        events = []
-        reader = UsbLogMonitor("COM5", lambda *event: events.append(event))
-        with patch("service_center.usb_diagnostics._open_usb_service_port",side_effect=PermissionError()) as op:
-            reader.start()
-            reader.join(2)
-            self.assertFalse(reader.is_alive())
-            op.assert_called_once_with("COM5")
-        self.assertIn("занят", events[0][1])
-        self.assertEqual(events[-1], ("usb_done","COM5"))
+        for error in (PermissionError(), OSError(errno.EBUSY, "busy"), OSError("Permission denied")):
+            with self.subTest(error=error):
+                events = []
+                reader = UsbLogMonitor("COM5", lambda *event: events.append(event))
+                with patch("service_center.usb_diagnostics._open_usb_service_port", side_effect=[error]) as op:
+                    reader.run()
+                    op.assert_called_once_with("COM5")
+                self.assertIn("занят", events[0][1])
+                self.assertEqual(events[-1], ("usb_done","COM5"))
 
     def test_full_capture_survives_viewport_trim(self):
         import io

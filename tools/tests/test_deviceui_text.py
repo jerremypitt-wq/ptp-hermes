@@ -18,6 +18,28 @@ FIX = ROOT / 'tools/tests/fixtures/deviceui_text'
 
 
 class TextPatch(unittest.TestCase):
+    def test_crowpanel35_skips_only_external_keyboard_scan(self):
+        old, new, count = patch.GUI_PATCHES[0]
+        self.assertEqual(count, 1)
+        self.assertIn(b"scanner.scan()", old)
+        for board, expected in (("HORIZON_PANEL_35", 0), ("HORIZON_PANEL_50", 1), ("OTHER", 1)):
+            with self.subTest(board=board), tempfile.TemporaryDirectory() as d:
+                src = b"""
+#include <cassert>
+int scans=0;
+struct I2CKeyboardScanner { int *scan() { ++scans; return &scans; } };
+int main() {
+    int *keyboardDriver = nullptr;
+""" + new + b"""
+    assert(scans == EXPECTED);
+    assert(bool(keyboardDriver) == bool(EXPECTED));
+}"""
+                out = Path(d) / 'test'
+                subprocess.run(['g++', '-std=c++17', '-Wall', '-Werror', '-x', 'c++',
+                                '-D' + board, '-DEXPECTED=' + str(expected), '-', '-o', str(out)],
+                               input=src, check=True)
+                subprocess.run([str(out)], check=True)
+
     def test_log_clear_checks_directory_before_and_after_removal(self):
         before, after = [item[1].decode() for item in patch.ROTATE_PATCHES]
         source = r"""

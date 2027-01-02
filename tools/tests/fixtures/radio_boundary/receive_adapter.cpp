@@ -1,4 +1,4 @@
-#include "germes/GermesMeshtasticRx.h"
+#include "horizon/HorizonMeshtasticRx.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -9,13 +9,13 @@ struct Sink : IHzRadioRx {
     const char *text = nullptr;
     const uint8_t *bytes = nullptr;
     size_t size = 0;
-    bool restored = false, recognized = false;
+    bool restored = false, recognized = false, authenticated = false;
     void onRadioText(HzRxText &msg) override {
         ++texts; from = msg.from; to = msg.to; channel = msg.channel;
         text = msg.text; restored = msg.restored; msg.timestamp += 7;
     }
     bool onRadioPrivatePayload(const HzRxPrivatePayload &p) override {
-        ++payloads; from = p.from; to = p.to; channel = p.channel; bytes = p.bytes; size = p.size;
+        ++payloads; from = p.from; to = p.to; channel = p.channel; bytes = p.bytes; size = p.size; authenticated = p.authenticated;
         return recognized;
     }
     HzNodeWriteResult onRadioNode(const HzRxNodeUpdate &) override { return HzNodeWriteResult::Unavailable; }
@@ -58,4 +58,10 @@ int main()
         assert(sink.from == 10 && sink.to == 20 && sink.channel == 0x12345678u);
         assert(sink.bytes == p.decoded.payload.bytes && sink.size == n);
     }
+    p.decoded.payload.size = 1;
+    sink.recognized = true;
+    assert(GmMeshtasticRx::privatePayload(sink, p, true));
+    assert(sink.authenticated);
+    assert(GmMeshtasticRx::privatePayload(sink, p, false));
+    assert(!sink.authenticated);
 }

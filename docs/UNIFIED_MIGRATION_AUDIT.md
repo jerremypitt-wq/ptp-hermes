@@ -13,8 +13,8 @@ This is a repository/configuration audit. It does not claim both firmware binari
 Both projects pin the same `jerremypitt-wq/device-ui` revision and build on the Meshtastic firmware source tree. They have parallel custom UI modules and firmware overlay scripts rather than completely independent protocol stacks.
 
 The following areas are structurally parallel and are candidates for consolidation:
-- configuration and user preferences (`GermesConfig` / `HorizonConfig`);
-- display driver wrapper (`GermesDisplay` / `HorizonDisplay`);
+- configuration and user preferences (`HorizonConfig` / `HorizonConfig`);
+- display driver wrapper (`HorizonDisplay` / `HorizonDisplay`);
 - theme/palette APIs;
 - profile strings and labels;
 - custom UI feature modules;

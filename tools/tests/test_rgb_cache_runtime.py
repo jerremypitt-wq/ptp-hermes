@@ -28,7 +28,7 @@ class RgbRecovery(unittest.TestCase):
     self.assertEqual(patch.installed(folder),[root])
     for item in patch.prepare(root,manager):manager.revert_managed(item,False)
     self.assertEqual(path.read_bytes(),raw)
-    self.assertFalse(Path(str(path)+'.stock-germes').exists())
+    self.assertFalse(Path(str(path)+'.stock-horizon').exists())
     for item in patch.prepare(root,manager):manager.revert_managed(item,False)
     self.assertEqual(path.read_bytes(),raw)
     with self.assertRaises(ValueError):patch.prepare(root,manager,revert=False)
@@ -38,11 +38,11 @@ class RgbRecovery(unittest.TestCase):
   class Env:
    def __init__(self,root,deps):self.root=root;self.deps=deps
    def subst(self,text):
-    for old,new in (('$PROJECT_DIR',str(self.root)),('$PROJECT_LIBDEPS_DIR',str(self.deps)),('$PIOENV','elecrow-adv-50-germes')):
+    for old,new in (('$PROJECT_DIR',str(self.root)),('$PROJECT_LIBDEPS_DIR',str(self.deps)),('$PIOENV','elecrow-adv-50-horizon')):
      text=text.replace(old,new)
     return text
   with tempfile.TemporaryDirectory() as folder:
-   deps=Path(folder);root=deps/'elecrow-adv-50-germes'/'LovyanGFX';path=root/patch.RELATIVE
+   deps=Path(folder);root=deps/'elecrow-adv-50-horizon'/'LovyanGFX';path=root/patch.RELATIVE
    self.legacy_install(path,SOURCE)
    # The unrelated text patch is a double; RGB discovery/validation/restore
    # and the production SCons hook are executed without copying their code.
@@ -61,7 +61,7 @@ class RgbRecovery(unittest.TestCase):
  def test_rgb_profiles_no_longer_use_experimental_allocation(self):
   for panel in ('35','50','70'):
    source=(ROOT/f'variants/elecrow-adv-{panel}/config.h').read_text()
-   self.assertNotIn('GermesRgbAllocation',source)
+   self.assertNotIn('HorizonRgbAllocation',source)
   overlay=(ROOT/'fw/overlay.py').read_text()
   self.assertIn('for item in rgb_items:\n        revert_managed(item, args.dry_run)',overlay)
 if __name__=='__main__':unittest.main()

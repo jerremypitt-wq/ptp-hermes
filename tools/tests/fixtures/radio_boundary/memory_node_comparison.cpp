@@ -1,9 +1,9 @@
 // Сравнение общей части поведения экспериментального RAM-кэша и адаптера
 // Meshtastic. В pinned matrix используются обе реальные реализации NodeStore,
 // контроллер/платформа — doubles. Отличия проверяются явно; это не миграция.
-#include "germes/GermesMeshtasticRadio.h"
-#include "germes/HzMemoryNodeCache.h"
-#include "germes/HzNodeRetentionAdvisor.h"
+#include "horizon/HorizonMeshtasticRadio.h"
+#include "horizon/HzMemoryNodeCache.h"
+#include "horizon/HzNodeRetentionAdvisor.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>

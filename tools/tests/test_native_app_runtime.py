@@ -22,7 +22,7 @@ class NativeApp(unittest.TestCase):
         app=app.replace(include,'#include "Panel.h"')
         template=(FIX/'runtime.cpp').read_text()
         flags=['-std=c++17','-Wall','-Wextra','-Werror']
-        if os.environ.get('GERMES_APP_SANITIZE')=='1':
+        if os.environ.get('HORIZON_APP_SANITIZE')=='1':
             flags+=['-O1','-g','-fno-pie','-no-pie','-fsanitize=address,undefined']
         with tempfile.TemporaryDirectory() as tmp:
             source=Path(tmp)/'runtime.cpp'; binary=Path(tmp)/'runtime'

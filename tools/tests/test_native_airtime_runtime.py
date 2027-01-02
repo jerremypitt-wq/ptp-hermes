@@ -1,7 +1,7 @@
 """Offline checks of the experimental LoRa formula and airtime ledger.
 
 The rational reference and synthetic traffic are NOT a radio, cryptographic,
-firmware, legal-compliance or hardware test. Set GERMES_AIRTIME_SANITIZE=1
+firmware, legal-compliance or hardware test. Set HORIZON_AIRTIME_SANITIZE=1
 for ASAN/UBSAN on a supported Linux host.
 """
 from fractions import Fraction
@@ -14,11 +14,11 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-AIRTIME = ROOT / "src/germes/HzLoRaAirtime.cpp"
-BUDGET = ROOT / "src/germes/HzTxAirtimeBudget.cpp"
-RELAY = ROOT / "src/germes/HzMeshRelay.cpp"
+AIRTIME = ROOT / "src/horizon/HzLoRaAirtime.cpp"
+BUDGET = ROOT / "src/horizon/HzTxAirtimeBudget.cpp"
+RELAY = ROOT / "src/horizon/HzMeshRelay.cpp"
 HARNESS = ROOT / "tools/tests/fixtures/native_airtime/airtime_harness.cpp"
-SANITIZE = os.environ.get("GERMES_AIRTIME_SANITIZE") == "1"
+SANITIZE = os.environ.get("HORIZON_AIRTIME_SANITIZE") == "1"
 
 
 def poison_platform_headers(root):
@@ -108,7 +108,7 @@ class NativeAirtimeRuntime(unittest.TestCase):
         for capacity in (0, 129):
             with self.subTest(capacity=capacity):
                 source = self.root / "invalid_capacity.cpp"
-                source.write_text('#include "germes/HzTxAirtimeBudget.h"\n'
+                source.write_text('#include "horizon/HzTxAirtimeBudget.h"\n'
                                   f'static_assert(sizeof(HzTxAirtimeBudget<{capacity}>) > 0, "instantiate");\n',
                                   encoding="utf-8")
                 result = subprocess.run([self.cxx, "-std=c++17", "-I", str(ROOT / "src"), "-fsyntax-only",
@@ -125,8 +125,8 @@ class NativeAirtimeRuntime(unittest.TestCase):
         self.assertIn("unexpected RadioLib source checksum", result.stderr + result.stdout)
 
     def test_not_connected_to_current_radio_or_ui(self):
-        for name in ("src/main.cpp", "src/germes/GermesView.cpp", "src/germes/GermesView.h",
-                     "src/germes/GermesMeshtasticRadio.cpp", "src/germes/GermesMeshtasticRx.cpp"):
+        for name in ("src/main.cpp", "src/horizon/HorizonView.cpp", "src/horizon/HorizonView.h",
+                     "src/horizon/HorizonMeshtasticRadio.cpp", "src/horizon/HorizonMeshtasticRx.cpp"):
             content = (ROOT / name).read_text(encoding="utf-8")
             for identifier in ("HzLoRaAirtime", "HzTxAirtimeBudget"):
                 self.assertNotIn(identifier, content, name)

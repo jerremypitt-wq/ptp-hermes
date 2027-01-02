@@ -55,7 +55,7 @@ struct Driver { void* display=nullptr; size_t bufsize=0; lv_color_t *buf1=nullpt
 };
 int main(int argc,char**) {
  fail=argc>1; Driver driver; driver.init();
-#ifdef GERMES_PANEL_50
+#ifdef HORIZON_PANEL_50
  assert(caps==3 && allocated==16000 && registered==16000 && psramCalls==0);
 #else
  assert(caps==0 && psramCalls==1 && registered==allocated);
@@ -65,7 +65,7 @@ int main(int argc,char**) {
             cpp=root/'draw.cpp'; cpp.write_text(harness)
             for panel in ('35','50','70'):
                 exe=root/('draw'+panel)
-                subprocess.run(['g++','-std=c++17','-Werror',f'-DGERMES_PANEL_{panel}',str(cpp),'-o',str(exe)],check=True)
+                subprocess.run(['g++','-std=c++17','-Werror',f'-DHORIZON_PANEL_{panel}',str(cpp),'-o',str(exe)],check=True)
                 subprocess.run([str(exe)],check=True)
                 if panel=='50':
                     # Allocation failure must stop; never silently restore PSRAM contention.
@@ -91,7 +91,7 @@ class RGBUpgrade(unittest.TestCase):
             for current, saved in cases:
                 with self.subTest(crlf=newline==b'\r\n', current=current==black, saved=saved is not None):
                     with tempfile.TemporaryDirectory() as tmp:
-                        header=Path(tmp)/'LGFXDriver.h'; backup=Path(str(header)+'.stock-germes')
+                        header=Path(tmp)/'LGFXDriver.h'; backup=Path(str(header)+'.stock-horizon')
                         encode=lambda data:data.replace(b'\n',newline)
                         header.write_bytes(encode(current))
                         if saved is not None: backup.write_bytes(encode(saved))
@@ -112,16 +112,16 @@ class RGBUpgrade(unittest.TestCase):
         black=manager.replace_checked(original,patch.DRAW_BOOT_PATCHES)
         with tempfile.TemporaryDirectory() as tmp:
             fw=make_fw(Path(tmp)/'firmware')
-            ui=fw/'.pio/libdeps/elecrow-adv-50-germes/meshtastic-device-ui'
+            ui=fw/'.pio/libdeps/elecrow-adv-50-horizon/meshtastic-device-ui'
             fixtures.TextPatch().populate(ui,'upstream')
             header=ui/'include/graphics/driver/LGFXDriver.h'
             header.parent.mkdir(parents=True);header.write_bytes(black)
             for _ in range(2):
-                result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-germes')
+                result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-horizon')
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 self.assertIn(b'RGB draw buffer SRAM=',header.read_bytes())
                 self.assertNotIn(b'color565(0x3D, 0xDA, 0x83)',header.read_bytes())
-            result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-germes','--revert')
+            result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-horizon','--revert')
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertEqual(header.read_bytes(),black)
 
@@ -132,9 +132,9 @@ class RGBUpgrade(unittest.TestCase):
             header=Path(tmp)/'LGFXDriver.h'
             header.write_bytes(black+b'// unknown edit\n')
             with self.assertRaises(ValueError): patch.prepare_draw(header,manager)
-            self.assertFalse(Path(str(header)+'.stock-germes').exists())
+            self.assertFalse(Path(str(header)+'.stock-horizon').exists())
             header.write_bytes(black)
-            Path(str(header)+'.stock-germes').write_bytes(b'corrupt backup')
+            Path(str(header)+'.stock-horizon').write_bytes(b'corrupt backup')
             with self.assertRaises(ValueError): patch.prepare_draw(header,manager)
             self.assertEqual(header.read_bytes(),black)
 

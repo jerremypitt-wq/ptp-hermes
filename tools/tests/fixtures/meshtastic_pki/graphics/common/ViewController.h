@@ -18,6 +18,7 @@ struct LogMessageEnv {
     LogMessageEnv(uint32_t, uint32_t, uint8_t, uint32_t, LogMessage::Kind, bool, size_t, const uint8_t *) {}
 };
 struct FakeLog {
+    bool clear() { return false; }
     unsigned writes = 0;
     void write(const LogMessageEnv &) { ++writes; }
 };

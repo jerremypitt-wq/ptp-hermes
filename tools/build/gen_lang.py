@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Сборка таблицы перевода GermesLang.cpp из пар (ru, en).
+"""Сборка таблицы перевода HorizonLang.cpp из пар (ru, en).
 
-Таблица живёт в исходнике (src/germes/GermesLang.cpp), а этот скрипт - только
+Таблица живёт в исходнике (src/horizon/HorizonLang.cpp), а этот скрипт - только
 генератор: экранирование кавычек и переводы в одном месте, руками не
 ошибиться. Правки переводов - здесь, затем перегенерировать.
 """
@@ -12,6 +12,90 @@ import io
 # коде символ-в-символ: иначе gmTr вернёт исходную строку и на английском
 # останется русский текст (ловится tools/build/tests/test_lang.py).
 PAIRS = [
+    ("%s   %u мс назад", "%s   %u ms ago"),
+    ("GPS не найден", "GPS not found"),
+    ("TX модуля подключите к RX1 панели.", "Connect GNSS TX to panel RX1."),
+    ("Автопроверка", "Auto-check"),
+    ("Адреса 0x50 и 0x54 нужны только GPS.", "Reserve 0x50 and 0x54 for GPS only."),
+    ("Байт: %u   Строк: %u", "Bytes: %u   Sentences: %u"),
+    ("В решении: %s", "Used: %s"),
+    ("Вкл", "On"),
+    ("Выкл", "Off"),
+    ("Для LC76G на J13. Проверьте SDA и SCL.", "LC76G on J13. Check SDA and SCL."),
+    ("До перезапуска КПК.", "Until the PDA restarts."),
+    ("Есть байты, нет подтверждения GPS", "Data received, GPS unconfirmed"),
+    ("Есть фиксация", "Fix acquired"),
+    ("Интервал", "Interval"),
+    ("К GPS", "Back to GPS"),
+    ("Модуль GPS найден", "GPS receiver detected"),
+    ("Настройки GPS", "GPS settings"),
+    ("Настройки модуля не меняются.", "Receiver settings are unchanged."),
+    ("Нет данных. Проверьте кабель и питание", "No data. Check cable and power"),
+    ("Нет свежих данных уже 5 с", "No fresh data for 5 s"),
+    ("Новый тест", "New test"),
+    ("Обновление экрана: %u мс", "Screen refresh: %u ms"),
+    ("Ожидание двух строк NMEA", "Waiting for two NMEA sentences"),
+    ("Ошибки NMEA: %u   I2C: %u", "NMEA errors: %u   I2C: %u"),
+    ("Пик C/N0 за 5 с: %s dB-Hz", "5 s peak C/N0: %s dB-Hz"),
+    ("Поиск модуля", "Looking for GPS"),
+    ("Поиск спутников", "Searching for satellites"),
+    ("Порт недоступен", "Port unavailable"),
+    ("Последние данные: %u мс назад", "Last data: %u ms ago"),
+    ("Поток NMEA", "NMEA stream"),
+    ("Принято байт: %u", "Bytes received: %u"),
+    ("Проверим 9600 и 115200 бод.", "Testing 9600 and 115200 baud."),
+    ("Проверка GPS", "Check GPS"),
+    ("Проверка подключения", "Connection check"),
+    ("Проверка при входе: %s", "Check on entry: %s"),
+    ("Проверьте J13, питание и линии I2C", "Check J13, power and I2C wiring"),
+    ("Проверьте занятость порта", "Check if the port is in use"),
+    ("Протокол NMEA   /   %s", "NMEA protocol   /   %s"),
+    ("Прочерк означает отсутствие данных.", "A dash means no data."),
+    ("Связь с GPS потеряна", "Lost GPS connection"),
+    ("Спутники", "Satellites"),
+    ("Спутники для проверки не нужны.", "No satellites needed for this test."),
+    ("Спутников в решении: %s", "Satellites used: %s"),
+    ("Статус неизвестен", "Unknown status"),
+    ("Строк GSV: %u", "GSV sentences: %u"),
+    ("Тест NMEA", "NMEA test"),
+    ("Тест потока NMEA", "NMEA stream test"),
+    ("Тест спутников", "Satellite test"),
+    ("рубль", "ruble"),
+    ("Рубль", "Ruble"),
+    ("рубля", "rubles"),
+    ("Рубля", "Rubles"),
+    ("рублей", "rubles"),
+    ("Рублей", "Rubles"),
+    ("жетон", "token"),
+    ("Жетон", "Token"),
+    ("жетона", "tokens"),
+    ("Жетона", "Tokens"),
+    ("жетонов", "tokens"),
+    ("Жетонов", "Tokens"),
+    ("монета", "coin"),
+    ("Монета", "Coin"),
+    ("монеты", "coins"),
+    ("Монеты", "Coins"),
+    ("монет", "coins"),
+    ("Монет", "Coins"),
+    ("кредит", "credit"),
+    ("Кредит", "Credit"),
+    ("кредита", "credits"),
+    ("Кредита", "Credits"),
+    ("кредитов", "credits"),
+    ("Кредитов", "Credits"),
+    ("балл", "point"),
+    ("Балл", "Point"),
+    ("балла", "points"),
+    ("Балла", "Points"),
+    ("баллов", "points"),
+    ("Баллов", "Points"),
+    ("очко", "point"),
+    ("Очко", "Point"),
+    ("очка", "points"),
+    ("Очка", "Points"),
+    ("очков", "points"),
+    ("Очков", "Points"),
     ("Жёлтый", "Yellow"),
     ("Белый", "White"),
     ("Стальной", "Steel"),
@@ -36,8 +120,6 @@ PAIRS = [
     ("PIN пользователя задан", "User PIN set"),
     ("PIN пользователя убран", "User PIN removed"),
     ("PIN: ровно 4 цифры", "PIN: exactly 4 digits"),
-    ("Батарея: зарядов %u, разрядов %u, циклов %u.%u, %d-%d мВ, заряд/разряд %u/%u мин", "Battery: charges %u, discharges %u, cycles %u.%u, %d-%d mV, charge/discharge %u/%u min"),
-    ("Батарея: наблюдений пока нет (зарядов %u, разрядов %u)", "Battery: no observations yet (charges %u, discharges %u)"),
     ("Блокировка экрана", "Screen lock"),
     ("Включён", "Enabled"),
     ("Выключен", "Disabled"),
@@ -112,6 +194,9 @@ PAIRS = [
     ("Сбросить", "Reset"),
     ("Очистить", "Clear"),
     ("Править", "Edit"),
+    ("Домой", "Home"),
+    ("Перезагрузить прибор, чтобы ключи вступили в силу?", "Restart the device to apply the keys?"),
+    ("Перезагрузить радиомодуль, чтобы ключи вступили в силу?", "Restart the radio module to apply the keys?"),
     ("Написать", "Message"),
     ("Да", "Yes"),
     ("Нет", "No"),
@@ -289,11 +374,22 @@ PAIRS = [
     ("Заводской сброс узла", "Factory reset node"),
     ("Полный сброс прибора (мастер)", "Full device reset (master)"),
     ("Полный сброс радиомодуля (мастер)", "Full radio module reset (master)"),
+    ("Дождитесь загрузки истории", "Wait for history to finish loading"),
+    ("Журнал сообщений очищен не полностью", "Message log only partially cleared"),
+    ("Стереть историю транзакций", "Clear transaction history"),
+    ("Баланс и защита переводов сохранятся", "Balance and replay protection are kept"),
+    ("Необратимо очистить список транзакций? Защитные записи останутся.", "Permanently clear the transaction list? Security records will remain."),
+    ("Не удалось проверить настройки или журнал кошелька", "Cannot verify settings or wallet journal"),
+    ("Сначала завершите восстановление переводов", "Finish transfer recovery first"),
+    ("Недостаточно места для очистки", "Insufficient space to clear history"),
+    ("Очистка транзакций не подтверждена", "Transaction history clearing not confirmed"),
+    ("История транзакций очищена", "Transaction history cleared"),
+    ("Нет связи. Локальные данные сохранены", "Offline. Local data preserved"),
+    ("Локальные данные сброшены. Запрос заводского сброса отклонён.", "Local data reset. Factory reset request rejected."),
     ("Очистить историю чатов", "Clear chat history"),
     ("Только сообщения, настройки целы", "Messages only, settings kept"),
-    ("Сбросить все настройки прибора к заводским?", "Reset all device settings to factory defaults?"),
-    ("ПОЛНЫЙ сброс прибора? Всё сотрётся!", "FULL device reset? Everything will be erased!"),
-    ("ПОЛНЫЙ сброс радиомодуля? Всё сотрётся!", "FULL radio module reset? Everything will be erased!"),
+    ("Сбросить настройки, включая PIN, и удалить все чаты?", "Reset settings including PINs and delete all chats?"),
+    ("Удалить местные настройки, чаты и досье и полностью сбросить радиомодуль?", "Delete local settings, chats and dossiers and fully reset the radio module?"),
     ("Удалить ВСЮ историю сообщений на этом приборе?", "Delete ALL message history on this device?"),
     ("Прибор сброшен", "Device reset"),
     ("История очищена", "History cleared"),
@@ -305,6 +401,141 @@ PAIRS = [
     ("Версия и состояние", "Version and state"),
     ("О приборе", "About"),
     ("Версия", "Version"),
+    ("Сетевой узел: !%08x", "Network node: !%08x"),
+    ("Сетевой узел: нет данных", "Network node: unknown"),
+    ("Позывной: %s", "Callsign: %s"),
+    ("не задан", "unset"),
+    ("ID прибора: нет данных", "Device ID: unknown"),
+    ("ID прибора: %04X%08X", "Device ID: %04X%08X"),
+    ("Техническая информация", "Technical information"),
+    ("Аппаратная ревизия: нет данных", "Hardware revision: unknown"),
+    ("Сборка (ELF): %02x%02x%02x%02x", "Build (ELF): %02x%02x%02x%02x"),
+    ("LittleFS: свободно %u из %u КиБ", "LittleFS: %u of %u KiB free"),
+    ("LittleFS: нет данных", "LittleFS: unknown"),
+    ("Flash: %u КиБ", "Flash: %u KiB"),
+    ("PSRAM: %u КиБ", "PSRAM: %u KiB"),
+    ("RTC: не обнаружены", "RTC: not detected"),
+    ("RTC: проверьте время и батарейку", "RTC: check time and battery"),
+    ("RTC: обнаружены", "RTC: detected"),
+    ("Аккумулятор: есть измерение", "Battery: reading available"),
+    ("Аккумулятор: нет измерения", "Battery: no reading"),
+    ("Безопасность", "Security"),
+    ("Блокировка при простое — в разделе «Безопасность».", "Idle screen lock is configured under Security."),
+    ("Тихое затемнение изображения. Подсветка работает на полной мощности.", "Quiet image dimming. Backlight stays at full power."),
+    ("Стартовый баланс", "Starting balance"),
+    ("Данные записаны.\nПерезапуск через %u с", "Data saved.\nRestarting in %u s"),
+    ("Данные записаны.", "Data saved."),
+    ("Перезапуск через %u с", "Restarting in %u s"),
+    ("Терминал", "Terminal"),
+    ("Белый терминал", "White terminal"),
+    ("Красный терминал", "Red terminal"),
+    ("Стальной терминал", "Steel terminal"),
+    ("Матрица", "Matrix"),
+    ("Янтарь", "Amber"),
+    ("Светлая", "Light"),
+    ("Стальная", "Steel"),
+    ("Тема профиля", "Profile theme"),
+    ("%llu КР", "%llu CR"),
+    ("%s · %llu КР · %08lX", "%s · %llu CR · %08lX"),
+    ("ДОСТУПНЫЙ БАЛАНС", "AVAILABLE BALANCE"),
+    ("Завершена", "Completed"),
+    ("Завершено: %s", "Completed: %s"),
+    ("Неизвестно", "Unknown"),
+    ("Не удалось зарезервировать перевод", "Could not reserve the transfer"),
+    ("Нет ответа за время проверки. Резерв снят", "No response during verification. Reservation released"),
+    ("Очередь радио занята. Повторите позже", "Radio queue busy. Try again later"),
+    ("Такой перевод уже ожидает подтверждения", "This transfer is already awaiting confirmation"),
+    ("Восстановление подтверждения", "Recovering confirmation"),
+    ("Зачислено. Ожидается ответ отправителя", "Credited. Waiting for sender acknowledgement"),
+    ("Не удалось подтвердить резерв перевода (%u)", "Could not confirm the reservation (%u)"),
+    ("Не удалось сохранить отмену перевода", "Could not save the transfer cancellation"),
+    ("Зачислена", "Credited"),
+    ("История операций", "Transaction history"),
+    ("Введите PIN", "Enter PIN"),
+    ("Ввести PIN", "Enter PIN"),
+    ("Повторите PIN", "Repeat PIN"),
+    ("PIN не сохранён", "PIN not saved"),
+    ("PIN не удалён", "PIN not removed"),
+    ("Удалить PIN и отключить блокировку при простое?", "Remove PIN and disable idle lock?"),
+    ("В резерве: %s %s", "Reserved: %s %s"),
+    ("Нет доступных получателей", "No recipients available"),
+    ("Приём переводов не заявлен", "No payment announcement"),
+    ("принимает переводы", "accepts payments"),
+    ("Выберите получателя", "Select a recipient"),
+    ("Доступный баланс", "Available balance"),
+    ("КР", "CR"),
+    ("Начисление", "Wallet credit"),
+    ("Новее", "Newer"),
+    ("Новое мероприятие с нуля", "New event with zero balance"),
+    ("Новое мероприятие с переносом", "New event with carried balance"),
+    ("Сброс не начат. Проверьте память", "Reset not started. Check storage"),
+    ("Очистка не завершена. Настройки и PIN сохранены", "Cleanup incomplete. Settings and PIN retained"),
+    ("Данные очищены. Настройки и PIN не сброшены", "Data cleared. Settings and PIN not reset"),
+    ("Сбросить настройки и радио, удалить чаты и досье?", "Reset settings and radio, delete chats and dossiers?"),
+    ("Не удалось очистить историю", "Could not clear history"),
+    ("Ошибка настроек. Нужна копия.", "Config error. Restore backup."),
+    ("Ошибка сохранения настроек кошелька", "Could not save wallet settings"),
+    ("Ошибка чтения истории", "Could not read wallet history"),
+    ("Перевести", "Transfer"),
+    ("Принимать платежи", "Accept payments"),
+    ("Проверьте получателя и сумму", "Check the recipient and amount"),
+    ("Старее", "Older"),
+    ("Сумма перевода", "Transfer amount"),
+    ("Уведомления о переводах", "Transfer notifications"),
+    ("Кошелёк или радиосвязь недоступны", "Wallet or radio unavailable"),
+    ("Проверка получателя уже выполняется", "Checking recipient availability"),
+    ("Необходимо установить пинкод для подтверждений транзакции", "Set a PIN to confirm transactions"),
+    ("Слишком много попыток. Подождите 30 секунд", "Too many attempts. Wait 30 seconds"),
+    ("Недостаточно средств", "Insufficient funds"),
+    ("Не удалось запросить доступность получателя", "Could not reach the recipient"),
+    ("Радио занято. Проверка будет повторена", "Radio busy. Checking again shortly"),
+    ("Радио занято. Резерв сохранён", "Radio busy. Funds remain reserved"),
+    ("Радио занято. Перевод отменён", "Radio busy. Transfer cancelled"),
+    ("Проверяем ключ получателя…", "Verifying recipient key…"),
+    ("Ожидаем отправки запроса по радио…", "Waiting for radio transmission…"),
+    ("Сеть изменилась. Проверка получателя отменена", "Network changed. Recipient check cancelled"),
+    ("Ключ получателя не подтверждён. Перевод отменён", "Recipient key unverified. Transfer cancelled"),
+    ("Проверяем доступность получателя…", "Checking recipient availability…"),
+    ("Не удалось зарезервировать перевод (%u)", "Could not reserve the transfer (%u)"),
+    ("Перевод ожидает подтверждения", "Transfer awaiting confirmation"),
+    ("Получено %s %s", "Received %s %s"),
+    ("Переведено %s %s", "Sent %s %s"),
+    ("Получатель недоступен. Перевод не начат", "Recipient unavailable. Transfer did not start"),
+    ("Кошелёк", "Wallet"),
+    ("Кошелёк принадлежит другому устройству", "Wallet belongs to another device"),
+    ("Личный игровой счёт", "Personal game account"),
+    ("Не подтверждена запись. Кошелёк заблокирован", "Write not confirmed. Wallet locked"),
+    ("Ожидает подтверждения", "Awaiting confirmation"),
+    ("Ожидается идентификатор устройства", "Waiting for device ID"),
+    ("Операций пока нет", "No transactions yet"),
+    ("Отклонена", "Rejected"),
+    ("Ошибка чтения хранилища кошелька", "Wallet storage read error"),
+    ("Подтверждена", "Confirmed"),
+    ("Хранилище кошелька недоступно", "Wallet storage unavailable"),
+    ("Хранилище повреждено. Операции заблокированы", "Wallet storage is corrupted. Operations disabled"),
+    ("Одиночки", "Loners"),
+    ("Долг", "Duty"),
+    ("Свобода", "Freedom"),
+    ("Наёмники", "Mercenaries"),
+    ("Учёные", "Scientists"),
+    ("Бандиты", "Bandits"),
+    ("Монолит", "Monolith"),
+    ("Грех", "Sin"),
+    ("Военные", "Military"),
+    ("Чистое небо", "Clear Sky"),
+    ("Загрузите карту из Сервисного Центра", "Upload a map from Service Center"),
+    ("Информация о переводе", "Transfer details"),
+    ("Комментарий перевода", "Transfer comment"),
+    ("Комментарий слишком длинный", "Transfer comment is too long"),
+    ("Настройки кошелька", "Wallet settings"),
+    ("Некорректный комментарий", "Invalid transfer comment"),
+    ("Отправитель: %s", "Sender: %s"),
+    ("Получатель: %s", "Recipient: %s"),
+    ("Поменять PIN", "Change PIN"),
+    ("Таймаут блокировки", "Lock timeout"),
+    ("Удалить PIN", "Remove PIN"),
+    ("Установить PIN", "Set PIN"),
+    ("Установить PIN для переводов?", "Set a PIN for transfers?"),
     ("Плата: %s", "Board: %s"),
     ("Узел", "Node"),
     ("Позывной", "Callsign"),
@@ -350,6 +581,15 @@ PAIRS = [
     ("Вы · %s", "You · %s"),
     ("Вы · %s · не доставлено", "You · %s · not delivered"),
     ("История личных сообщений", "Direct message history"),
+    ("В чат", "Chat"),
+    ("Собеседник", "Peer"),
+    ("Вы", "You"),
+    ("В архиве нет сообщений", "No archived messages"),
+    ("Архив недоступен или изменился. Откройте его снова.", "Archive unavailable or changed. Reopen it."),
+    ("Чтение архива…", "Reading archive…"),
+    ("По номеру узла", "By node ID"),
+    ("Сначала новые", "Newest first"),
+    ("Архив личных сообщений", "Direct message archive"),
     ("Личные", "Direct"),
     ("Избранное", "Favorites"),
     ("Все", "All"),
@@ -375,6 +615,12 @@ PAIRS = [
     # --- карта ---
     ("Карта", "Map"),
     ("Новая точка", "New point"),
+    ("Вид", "Shape"),
+    ("Изменить контур", "Edit outline"),
+    ("Максимум 6 вершин", "Up to 6 vertices"),
+    ("Нужны 3–6 вершин без пересечений", "Use 3 to 6 vertices without crossings"),
+    ("Площадь", "Area"),
+    ("Убрать", "Undo"),
     ("Точка: правка", "Point: edit"),
     ("Тип", "Type"),
     ("Название (до 20 букв)", "Name (max 20 chars)"),
@@ -457,28 +703,37 @@ PAIRS = [
     ("Замерьте батарею мультиметром, подгоните ползунок под его показания и нажмите Применить.", "Measure the battery with a multimeter, match the slider to it and press Apply."),
     ("Замер: %d.%02d В (GPIO%d)", "Reading: %d.%02d V (GPIO%d)"),
     ("%d.%02d В", "%d.%02d V"),
-    (" · прерван", " · interrupted"),
-    ("%d ч %02d мин", "%d h %02d min"),
-    ("%lu ч %02lu мин", "%lu h %02lu min"),
     ("MAX17048 не обнаружен. Проверьте J13, питание и I2C.", "MAX17048 not detected. Check J13, power and I2C."),
-    ("MAX17048 обнаружен, но SOC/напряжение сейчас недоступны. Проверьте соединение J13.", "MAX17048 detected, but SOC/voltage are currently unavailable. Check the J13 connection."),
     ("Автономность и состояние", "Battery runtime and status"),
-    ("Всего разрядов: %lu ч %02lu мин", "Total discharge: %lu h %02lu min"),
-    ("Завершённых сессий пока нет", "No completed sessions yet"),
-    ("Заряд: %d%% · %d.%02d В", "Charge: %d%% · %d.%02d V"),
     ("Монитор аккумулятора", "Battery monitor"),
-    ("Осталось до 10%%: %s", "Time until 10%%: %s"),
-    ("Оценка автономности", "Runtime estimate"),
-    ("Последний разряд: %s · %d%% → %d%%%s", "Last discharge: %s · %d%% → %d%%%s"),
-    ("Прогноз строится по CRATE и наблюдаемому расходу SOC. Он уточняется по мере работы; расчёт ведётся до 10% заряда. После перезапуска время выключения не прибавляется.", "The estimate uses CRATE and observed SOC consumption. It improves during operation and is calculated down to 10 percent charge. Time while powered off is not added after a restart."),
-    ("Прогноз: %s", "Estimate: %s"),
-    ("Работа от батареи: %s", "Battery runtime: %s"),
-    ("Работа от батареи: ожидание подтверждения разряда", "Battery runtime: waiting for discharge confirmation"),
-    ("Сессий: %lu · всего разряд: %lu ч %02lu мин", "Sessions: %lu · total discharge: %lu h %02lu min"),
-    ("Сессия: %d%% → %d%% · %d–%d мВ", "Session: %d%% → %d%% · %d–%d mV"),
-    ("пока недостаточно данных", "not enough data yet"),
+    ("Нет показаний MAX17048", "MAX17048 readings unavailable"),
+    ("MAX17048  %d%%   %d.%03d В", "MAX17048  %d%%   %d.%03d V"),
+    ("Общее время работы %u:%02u:%02u", "Total runtime %u:%02u:%02u"),
+    ("Ошибка чтения. Показано время с запуска.", "Read error. Showing time since boot."),
+    ("Время работы не сохранено", "Runtime not saved"),
+    ("Сбросить общее время работы?", "Reset total runtime?"),
+    ("Точка изменена. Откройте её заново", "Point changed. Reopen it"),
+    ("Не удалось сохранить точку", "Could not save point"),
+    ("Обновить точки", "Refresh points"),
+    ("Разослать изменения", "Send changes"),
+    ("Начата сверка точек", "Point sync started"),
+    ("Сверка точек не завершена", "Point sync incomplete"),
+    ("Поиск КПК запрошен", "Device search requested"),
+    ("Общий канал недоступен", "General channel unavailable"),
+    ("Повторите поиск позже", "Try searching again later"),
+    ("Радио занято", "Radio busy"),
+    ("Запрос не отправлен", "Request not sent"),
+    ("Передача отключена", "Transmission disabled"),
+    ("Запрошены общие точки", "Shared points requested"),
+    ("Повторите запрос позже", "Try again later"),
+    ("Сброс не начат. База узлов недоступна", "Reset not started. Node database unavailable"),
+    ("Не все узлы удалены. Повторите сброс", "Some nodes remain. Retry reset"),
+    ("Не удалось очистить избранное", "Could not clear favorites"),
+    ("Сбросить время", "Reset runtime"),
+    ("Не удалось сбросить время", "Could not reset runtime"),
+    ("Время работы сброшено", "Runtime reset"),
 
-    # --- таблицы строк (GermesStrings) ---
+    # --- таблицы строк (HorizonStrings) ---
     ("Ночная", "Night"),
     ("Ночная (так)", "Night (yes)"),
     ("Дневная", "Day"),
@@ -552,8 +807,8 @@ PAIRS = [
     ("Лого: %s", "Logo: %s"),
     ("Язык: русский", "Language: Russian"),
     ("Переключить на CFT \"Hermes\"?", "Switch to CFT \"Hermes\"?"),
-    ("Переключить на ПТК «Гермес»?", "Switch to PTK «Hermes»?"),
-    ("Светлая сторона: ПТК «Гермес» (полевой тактический комплекс).", "Light side: PTK «Hermes» (field tactical complex)."),
+    ("Переключить на ПТК «Горизонт»?", "Switch to PTK «Hermes»?"),
+    ("Светлая сторона: ПТК «Горизонт» (полевой тактический комплекс).", "Light side: PTK «Hermes» (field tactical complex)."),
     ("Тёмная сторона: CFT \"Hermes\" (Combat Field Tablet).", "Dark side: CFT \"Hermes\" (Combat Field Tablet)."),
     ("Переключить интерфейс на English?", "Switch the interface to English?"),
     ("Переключить язык устройства на русский?", "Switch the device language to Russian?"),
@@ -568,7 +823,7 @@ PAIRS = [
     ("Публичная", "Public"),
     ("Отправить контакту", "Send to contact"),
     ("Прибор, NodeDB, заводской", "Device, NodeDB, factory"),
-    ("ПТК «Гермес», прошивка %s", "PTK «Hermes», firmware %s"),
+    ("ПТК «Горизонт», прошивка %s", "PTK «Hermes», firmware %s"),
     ("UART от радио: %u байт / %u кадров", "UART from radio: %u bytes / %u frames"),
     ("%s %s>%s ch%u %s %uБ", "%s %s>%s ch%u %s %uB"),
     ("%s %s>all ch%u %s %uБ", "%s %s>all ch%u %s %uB"),
@@ -625,7 +880,6 @@ PAIRS = [
     ("Ответ", "Reply"),
     ("Карта: точка", "Map: point"),
     ("Эфир: диагностика", "Air: diagnostics"),
-    ("На связи (10 мин) · ★ всегда", "Heard (10 min) · ★ always"),
     ("Слышен", "Heard"),
     ("Короткое", "Short"),
     ("Запуск...", "Starting..."),
@@ -663,32 +917,32 @@ def main():
         raise SystemExit("ОШИБКА: разные переводы для одного ключа: %s" % ", ".join(sorted(set(dupes))))
 
     lines = []
-    lines.append('#include "germes_target.h" // целевые флаги сборки (вкус: standalone/прошивка)')
-    lines.append('// ПТК «Гермес» / CFT «Hermes» - таблица перевода интерфейса (RU -> EN).')
+    lines.append('#include "horizon_target.h" // целевые флаги сборки (вкус: standalone/прошивка)')
+    lines.append('// ПТК «Горизонт» / CFT «Hermes» - таблица перевода интерфейса (RU -> EN).')
     lines.append('// СГЕНЕРИРОВАНО tools/build/gen_lang.py - правки делать там и перегенерировать.')
     lines.append('//')
     lines.append('// Ключ - русская строка ровно в том виде, как она стоит в коде. Если')
     lines.append('// литерал в экране изменили, а ключ нет - строка останется русской на')
     lines.append('// английском; это ловит tools/build/tests/test_lang.py.')
-    lines.append('#ifdef GERMES_UI')
+    lines.append('#ifdef HORIZON_UI')
     lines.append('')
     lines.append('')
     lines.append('#if defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32)')
     lines.append('#include <Arduino.h> // раньше lvgl.h: IRAM_ATTR для LV_ATTRIBUTE_FAST_MEM')
     lines.append('#endif')
     lines.append('')
-    lines.append('#include "germes/GermesLang.h"')
+    lines.append('#include "horizon/HorizonLang.h"')
     lines.append('#include "lvgl.h" // ДО обёрток: макросы не должны ломать объявления LVGL')
-    lines.append('#include "germes/GermesLangWrap.h"')
+    lines.append('#include "horizon/HorizonLangWrap.h"')
     lines.append('#include <stdarg.h>')
     lines.append('#include <stdio.h>')
     lines.append('#include <string.h>')
     lines.append('')
-    lines.append('namespace GermesLang {')
+    lines.append('namespace HorizonLang {')
     lines.append('')
     lines.append('const char *const kNames[(int)Lang::COUNT] = {"Русский", "English"};')
     lines.append('')
-    lines.append('static Lang gLang = Lang::RU; // по умолчанию русский (ПТК «Гермес»)')
+    lines.append('static Lang gLang = Lang::RU; // по умолчанию русский (ПТК «Горизонт»)')
     lines.append('')
     lines.append('Lang current(void)')
     lines.append('{')
@@ -707,7 +961,7 @@ def main():
     lines.append('};')
     lines.append('const size_t kTableCount = sizeof(kTable) / sizeof(kTable[0]);')
     lines.append('')
-    lines.append('} // namespace GermesLang')
+    lines.append('} // namespace HorizonLang')
     lines.append('')
     lines.append('namespace {')
     lines.append('')
@@ -718,9 +972,9 @@ def main():
     lines.append('        return nullptr;')
     lines.append('    // Линейный поиск: таблица отсортирована по частоте использования,')
     lines.append('    // а строк на экране единицы - на 240 МГц это доли микросекунды.')
-    lines.append('    for (size_t i = 0; i < GermesLang::kTableCount; i++) {')
-    lines.append('        if (!strcmp(GermesLang::kTable[i].ru, s))')
-    lines.append('            return GermesLang::kTable[i].en;')
+    lines.append('    for (size_t i = 0; i < HorizonLang::kTableCount; i++) {')
+    lines.append('        if (!strcmp(HorizonLang::kTable[i].ru, s))')
+    lines.append('            return HorizonLang::kTable[i].en;')
     lines.append('    }')
     lines.append('    return nullptr;')
     lines.append('}')
@@ -747,7 +1001,7 @@ def main():
     lines.append('{')
     lines.append('    if (!s || !*s)')
     lines.append('        return s;')
-    lines.append('    if (GermesLang::current() == GermesLang::Lang::RU)')
+    lines.append('    if (HorizonLang::current() == HorizonLang::Lang::RU)')
     lines.append('        return s; // русский - это язык исходных литералов, поиск не нужен')
     lines.append('')
     lines.append('    // Многострочные строки (опции dropdown) переводим построчно:')
@@ -797,7 +1051,7 @@ def main():
     lines.append('    return out;')
     lines.append('}')
     lines.append('')
-    lines.append('// --- транспорт: обёртки вызываются из GermesLangWrap.h ---')
+    lines.append('// --- транспорт: обёртки вызываются из HorizonLangWrap.h ---')
     lines.append('int gmVSPrintf(char *buf, size_t cap, const char *fmt, va_list ap)')
     lines.append('{')
     lines.append('    if (!buf || cap == 0)')
@@ -826,13 +1080,13 @@ def main():
     lines.append('    (lv_label_set_text)(obj, buf);')
     lines.append('}')
     lines.append('')
-    lines.append('#endif // GERMES_UI')
+    lines.append('#endif // HORIZON_UI')
     lines.append('')
 
     src = "\n".join(lines)
-    with io.open("src/germes/GermesLang.cpp", "w", encoding="utf-8", newline="\n") as f:
+    with io.open("src/horizon/HorizonLang.cpp", "w", encoding="utf-8", newline="\n") as f:
         f.write(src)
-    print("GermesLang.cpp: %d строк таблицы, %d символов" % (len(PAIRS), len(src)))
+    print("HorizonLang.cpp: %d строк таблицы, %d символов" % (len(PAIRS), len(src)))
 
 
 if __name__ == "__main__":

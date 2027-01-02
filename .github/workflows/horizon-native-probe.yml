@@ -1,0 +1,73 @@
+name: Native stack diagnostic (build only)
+
+on:
+  pull_request:
+    paths:
+      - src/horizon/HzMeshRelay.*
+      - src/horizon/HzReplayWindow.h
+      - src/horizon/HzNativeIngress.h
+      - src/horizon/HzSequenceLease.h
+      - src/horizon/HzSequenceRecordStore.h
+      - src/horizon/HzLoRaAirtime.*
+      - src/horizon/HzTxAirtimeBudget.*
+      - src/horizon/HzNativeProbe.cpp
+      - src/horizon/HzSx1262Rx.*
+      - src/horizon/HzSx1262ResourceGuard.*
+      - src/horizon/HzSx1262RadioLibRx.*
+      - src/horizon/HzNativeRxCompileProbe.cpp
+      - native/**
+      - boards/elecrow-adv-s3.json
+      - .github/workflows/horizon-native-probe.yml
+  push:
+    branches: [main]
+    paths:
+      - src/horizon/HzMeshRelay.*
+      - src/horizon/HzReplayWindow.h
+      - src/horizon/HzNativeIngress.h
+      - src/horizon/HzSequenceLease.h
+      - src/horizon/HzSequenceRecordStore.h
+      - src/horizon/HzLoRaAirtime.*
+      - src/horizon/HzTxAirtimeBudget.*
+      - src/horizon/HzNativeProbe.cpp
+      - src/horizon/HzSx1262Rx.*
+      - src/horizon/HzSx1262ResourceGuard.*
+      - src/horizon/HzSx1262RadioLibRx.*
+      - src/horizon/HzNativeRxCompileProbe.cpp
+      - native/**
+      - native-app/**
+      - variants/elecrow-adv-70/config.h
+      - boards/elecrow-adv-s3.json
+      - .github/workflows/horizon-native-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: horizon-native-probe-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  diagnostic:
+    name: Generic ESP32-S3 compile (no panel or running radio)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PLATFORMIO_RUN_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PlatformIO Core
+        run: python -m pip install 'platformio==6.1.19'
+      - name: Compile radio-free diagnostic
+        run: python -m platformio run -d native -e native-relay-probe
+      - name: Compile RX adapter against pinned RadioLib (no instance or hardware)
+        run: python -m platformio run -d native -e native-sx1262-rx-compile
+      - name: State scope (no artifact or upload)
+        run: |
+          test -f native/.pio/build/native-relay-probe/firmware.elf
+          test -f native/.pio/build/native-sx1262-rx-compile/firmware.elf
+          echo 'Build-only diagnostics. No Hermes UI, Meshtastic, running radio, keys or storage. Not deployment images.'
+

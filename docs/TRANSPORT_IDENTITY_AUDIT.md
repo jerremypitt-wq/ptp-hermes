@@ -18,7 +18,7 @@
 
 ## 2. Что подтверждено исходным кодом Hermes
 
-В `src/germes/GermesView.cpp`:
+В `src/horizon/HorizonView.cpp`:
 
 - `packetReceived(const meshtastic_MeshPacket &p)` получает полный принятый `MeshPacket`.
 - `onRadioText(HzRxText &message)` получает только `from`, `to`, канал, текст и время. В текущем адаптере признак проверенной подписи до этого callback не переносится.
@@ -87,7 +87,7 @@ PKI (X25519 + AES-CCM) обеспечивает аутентифицирован
 
 В ветке добавлен начальный мост между двумя синхронными callback'ами device-ui:
 
-- В `GermesView::packetReceived()` контекст сбрасывается для каждого пакета.
+- В `HorizonView::packetReceived()` контекст сбрасывается для каждого пакета.
 - Только для декодированного broadcast `TEXT_MESSAGE_APP`, не PKI, с `p.xeddsa_signed == true` берётся ключ через `NodeDB::copyPublicKeyAuthoritative()`.
 - Дополнительно проверяется `NodeDB::isVerifiedSignerForKey(from, key)`, чтобы ключ и сохранённый signer-state относились к одному устройству.
 - `HzPendingTextAuth` копирует 32-байтовый ключ и связывает контекст с точными `from/to/channel` и адресом payload.
@@ -100,7 +100,7 @@ PKI (X25519 + AES-CCM) обеспечивает аутентифицирован
 
 ## 5. Что ещё требуется до реализации
 
-1. Статическая проверка build-конфига уже выполнена: `fw/germes_envs.ini` не задаёт `MESHTASTIC_MINIMIZE_BUILD`, `MESHTASTIC_EXCLUDE_PKI` или `MESHTASTIC_EXCLUDE_XEDDSA`; общий ESP32 build config также не включает `MESHTASTIC_MINIMIZE_BUILD`. В `src/configuration.h` PKI исключается только внутри этого minimize-режима. Это указывает, что XEdDSA/PKI не отключены для 3.5″ env, но окончательное подтверждение — фактический compile/build log целевого env; сборка пока не запускалась.
+1. Статическая проверка build-конфига уже выполнена: `fw/horizon_envs.ini` не задаёт `MESHTASTIC_MINIMIZE_BUILD`, `MESHTASTIC_EXCLUDE_PKI` или `MESHTASTIC_EXCLUDE_XEDDSA`; общий ESP32 build config также не включает `MESHTASTIC_MINIMIZE_BUILD`. В `src/configuration.h` PKI исключается только внутри этого minimize-режима. Это указывает, что XEdDSA/PKI не отключены для 3.5″ env, но окончательное подтверждение — фактический compile/build log целевого env; сборка пока не запускалась.
 2. Проверить реальный максимальный размер `GM:DOSSIER` / `GM:POID` и будущих команд с 64-байтовой подписью; длинные данные должны дробиться на отдельные подписанные части с общим transaction ID и защитой от подмены/повтора.
 3. Добавить в нейтральное событие `HzRxText` признак `authenticatedByMeshtastic` и, при необходимости, fingerprint/32-байтовый ключ. Заполнять их только из синхронного `packetReceived(p)` → `newMessage(...)` пути. Восстановленные из истории сообщения всегда считать неподтверждёнными.
 4. Перевести `GM:DOSSIER` в display-only: ранг из него не может повышать права. Новый grant и подписанная команда — отдельные форматы.
@@ -115,7 +115,7 @@ XEdDSA подтверждает владение приватным ключом
 
 ## 7. Источники исходного кода
 
-- Hermes: `src/germes/GermesView.cpp`, `src/germes/GermesMeshtasticRx.cpp`, `fw/README.md`, `fw/overlay.py`.
+- Hermes: `src/horizon/HorizonView.cpp`, `src/horizon/HorizonMeshtasticRx.cpp`, `fw/README.md`, `fw/overlay.py`.
 - Meshtastic firmware v2.8.1: [commit 8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c](https://github.com/meshtastic/firmware/commit/8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c), файлы `src/mesh/Router.cpp`, `src/mesh/CryptoEngine.cpp`, `src/mesh/NodeDB.h`, `src/mesh/generated/meshtastic/mesh.pb.h`, `src/mesh/generated/meshtastic/config.pb.h`.
 - Protobuf schema: [commit 8f97d66a63ce10cfb12f94203e361691647f5ad3](https://github.com/meshtastic/protobufs/commit/8f97d66a63ce10cfb12f94203e361691647f5ad3), `meshtastic/mesh.proto`, `meshtastic/config.proto`.
 - device-ui used by firmware v2.8.1: [commit f77bb709cd83449467520d14344308c63690b624](https://github.com/meshtastic/device-ui/commit/f77bb709cd83449467520d14344308c63690b624), `source/graphics/common/ViewController.cpp`.

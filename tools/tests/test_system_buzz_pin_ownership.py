@@ -27,7 +27,7 @@ int main(){
  for(int gpio:{0,8,3,19,20}){
   config.device.buzzer_gpio=gpio;config.device.buzzer_mode=0;tones=delays=0;
   playStartMelody();playShutdownMelody();playBeep();playGPSEnableBeep();
-#ifdef GERMES_PANEL_50
+#ifdef HORIZON_PANEL_50
   assert(tones==0 && delays==0 && config.device.buzzer_gpio==gpio);
 #else
   assert(tones>0 && delays>0);
@@ -48,7 +48,7 @@ class SystemBuzz(unittest.TestCase):
    (p/'main.cpp').write_text('#include <initializer_list>\n'+MAIN)
    for panel in ('35','50','70'):
     exe=p/('buzz'+panel)
-    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DPIN_BUZZER=8','-DGERMES_PANEL_'+panel,'-I',str(p),str(cpp),str(p/'main.cpp'),'-o',str(exe)],check=True)
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DARCH_ESP32','-DPIN_BUZZER=8','-DHORIZON_PANEL_'+panel,'-I',str(p),str(cpp),str(p/'main.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
    overlay.revert_managed(overlay.prepare_managed(str(cpp),overlay.BUZZ_SHA256,overlay.BUZZ_PATCHES,revert=True),False)
    self.assertEqual(cpp.read_bytes(),original)
@@ -58,10 +58,10 @@ class SystemBuzz(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    fw=make_fw(Path(d)/'fw');cpp=fw/'src/buzz/buzz.cpp';cpp.parent.mkdir();cpp.write_bytes(original)
    for _ in range(2):
-    result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-germes')
+    result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-horizon')
     self.assertEqual(result.returncode,0,result.stdout+result.stderr)
     self.assertIn(b'saved buzzer_gpio must never take',cpp.read_bytes())
-   result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-germes','--revert')
+   result=run_overlay(fw,'--panel','50','--env','elecrow-adv-50-horizon','--revert')
    self.assertEqual(result.returncode,0,result.stdout+result.stderr)
    self.assertEqual(cpp.read_bytes(),original)
 if __name__=='__main__':unittest.main()

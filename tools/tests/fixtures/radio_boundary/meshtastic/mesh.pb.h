@@ -7,7 +7,7 @@ constexpr size_t meshtastic_Constants_DATA_PAYLOAD_LEN = 233;
 #define meshtastic_MeshPacket_decoded_tag 4
 #define meshtastic_MeshPacket_encrypted_tag 5
 #define meshtastic_MeshPacket_pki_encrypted_tag 17
-enum meshtastic_PortNum { meshtastic_PortNum_TEXT_MESSAGE_APP = 1, meshtastic_PortNum_PRIVATE_APP = 256 };
+enum meshtastic_PortNum { meshtastic_PortNum_TEXT_MESSAGE_APP = 1, meshtastic_PortNum_POSITION_APP = 3, meshtastic_PortNum_PRIVATE_APP = 256 };
 enum meshtastic_HardwareModel { meshtastic_HardwareModel_UNSET = 0, TestHardware = 1, TestHardwareMax = 255 };
 enum meshtastic_Config_DeviceConfig_Role {
     meshtastic_Config_DeviceConfig_Role_CLIENT = 0, TestRole = 1, TestRoleThree = 3, TestRoleUnknown = 15
@@ -28,6 +28,7 @@ struct meshtastic_User {
 };
 #define meshtastic_User_init_default {}
 struct meshtastic_MeshPacket {
+    struct { size_t size = 0; uint8_t bytes[32]{}; } public_key;
     uint32_t from = 0, to = 0, channel = 0, rx_time = 0, id = 0;
     int which_payload_variant = 0;
     bool pki_encrypted = false;

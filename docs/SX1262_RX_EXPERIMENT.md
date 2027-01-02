@@ -1,7 +1,7 @@
 # Эксперимент SX1262: только приём, не прошивка
 
 **Не прошивать и не подключать к рабочему устройству.** Это начало независимого
-от Meshtastic приёмного слоя, а не автономное радио «Гермеса». Он не подключён к
+от Meshtastic приёмного слоя, а не автономное радио «Горизонта». Он не подключён к
 приложению, UI, ретранслятору, настройкам, базе, истории или рабочему радиостеку.
 Эксперимент использует [RadioLib `510e00c`](https://github.com/jgromes/RadioLib/tree/510e00cfb05bbc3c2b7b524262785454944adb6e)
 (тот же pin, что в закреплённом дереве Meshtastic), а не собственный драйвер
@@ -122,7 +122,7 @@ GPIO/SPI или ошибочный список обходят её. Она не
 
 Это аудит кода, не измерение и не доказательство отказа дисплея:
 
-1. Наши [окружения](../fw/germes_envs.ini) наследуют малый/большой
+1. Наши [окружения](../fw/horizon_envs.ini) наследуют малый/большой
    [вариант Meshtastic](https://github.com/meshtastic/firmware/blob/8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c/variants/esp32s3/elecrow_panel/variant.h)
    и его [флаги сборки](https://github.com/meshtastic/firmware/blob/8e6a88d06f44cad26f1e8d7cd402939ccacb9b4c/variants/esp32s3/elecrow_panel/platformio.ini).
    Для 3.5″ они задают `CROW_SELECT=1`, `SDCARD_USE_SOFT_SPI`,
@@ -133,8 +133,8 @@ GPIO/SPI или ошибочный список обходят её. Она не
    Состояние остальных потребителей и реальное управление питанием не доказаны.
 2. При `HAS_TFT` и выборе режима `COLOR` `tftSetup()` вызывается в `main.cpp`
    раньше `SPI1.begin()` и `initLoRa()`. Наш
-   [`tftSetup_germes.cpp`](../fw/tftSetup_germes.cpp) синхронно вызывает
-   `GermesView::init` и затем создаёт задачу TFT. Через закреплённые
+   [`tftSetup_horizon.cpp`](../fw/tftSetup_horizon.cpp) синхронно вызывает
+   `HorizonView::init` и затем создаёт задачу TFT. Через закреплённые
    [DeviceGUI](https://github.com/meshtastic/device-ui/blob/f77bb709cd83449467520d14344308c63690b624/source/graphics/DeviceGUI.cpp)
    и [LGFXDriver](https://github.com/meshtastic/device-ui/blob/f77bb709cd83449467520d14344308c63690b624/include/graphics/driver/LGFXDriver.h)
    это включает `lgfx->init()`. Позже при выборе SX1262 `initLoRa()` вызывает
@@ -185,11 +185,11 @@ SPI в закреплённом RadioLib занимают место на сте
 ```bash
 # Полностью офлайн: поддельное RX-устройство и реестр ресурсов,
 # по 200 000 модельных действий; ASan/UBSan.
-GERMES_SX1262_SANITIZE=1 python tools/tests/test_native_sx1262_rx_runtime.py
+HORIZON_SX1262_SANITIZE=1 python tools/tests/test_native_sx1262_rx_runtime.py
 
 # Скачивает закреплённый RadioLib; либо указать каталог этой версии аргументом.
 # Выполняет его настоящий код с неполной программной моделью SPI-чипа.
-GERMES_SX1262_SANITIZE=1 bash tools/tests/check_sx1262_radiolib.sh
+HORIZON_SX1262_SANITIZE=1 bash tools/tests/check_sx1262_radiolib.sh
 
 # Отдельная компиляция ESP32-S3 + закреплённого RadioLib, не образ приложения:
 python -m platformio run -d native -e native-sx1262-rx-compile

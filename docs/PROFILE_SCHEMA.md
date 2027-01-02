@@ -33,3 +33,9 @@ Schema validation is the first deliverable. Runtime loading, profile migration, 
 - `map.poi.delete.any`: local UI permission to delete another author's map point; source threshold is rank index 3. The current network delete protocol trusts the peer's self-asserted dossier rank and must not be treated as secure authorization.
 
 Ownership checks for editing/deleting one's own map points remain object-level rules, not profile capabilities. PIN-protected editing of one's own dossier is an OS-level local gate, not a rank capability.
+
+### Набор значков главного меню
+
+В Сервисном Центре откройте «Профили» → «Темы». «Классика» соответствует исходному набору, «Контур» — Tactical Outline, «Геометрия» — Tactical Geometry, «Заливка» — Tactical Solid. В каждой карточке три одинаковых по назначению значка в цветах выбранной темы. Нажмите на значки или название, чтобы сразу увидеть своё меню целиком. При смене диагонали сохраняется явно выбранный экран. Для переноса на ПДА используйте «Перенести профиль».
+
+Необязательное поле `ui.menuIconSet` принимает `legacy`, `tactical-outline`, `tactical-geometry` или `tactical-solid`. Отсутствие поля соответствует `legacy`. Тактический набор распространяется в HZDP v7: после блока тем следуют байт режима логотипа (0–3), содержимое логотипа для режима 3 и байт набора (1–3 соответственно). Пакеты HZDP v4–v6 сохраняют прежние значки.

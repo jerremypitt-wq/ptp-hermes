@@ -6,11 +6,11 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-HARNESS = r'''#include "germes/GermesGroupContacts.h"
+HARNESS = r'''#include "horizon/HorizonGroupContacts.h"
 #include <cassert>
 #include <cstdint>
 int main() {
-    GermesGroupContacts g;
+    HorizonGroupContacts g;
     const uint8_t key[] = {1, 0, 3};
     const uint8_t other[] = {1, 0, 4};
     assert(!g.contains(100));
@@ -72,7 +72,12 @@ int main() {
 
 # Compile the actual receive/configuration methods with small Meshtastic doubles.
 # This tests their behavior, not just the presence of calls in source text.
-INTEGRATION_PRELUDE = r'''#include "germes/GermesGroupContacts.h"
+INTEGRATION_PRELUDE = r'''#include "horizon/HorizonTimeSync.h"
+#include "horizon/HorizonGroupContacts.h"
+#include "horizon/HzWalletPresence.h"
+#include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzContactDiscovery.h"
+#include "horizon/HzWalletKeyExchange.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -98,22 +103,34 @@ struct meshtastic_MeshPacket {
     struct { int portnum = 0; struct { size_t size = 0; } payload; } decoded;
     struct { size_t size = 0; } encrypted;
 };
-struct GermesChannelInfo { bool known = false, disabled = false, primary = false, hasKey = false; char name[12] = {}; size_t pskLen = 0; };
-struct GermesConfig {
+struct HorizonChannelInfo { bool known = false, disabled = false, primary = false, hasKey = false; char name[12] = {}; size_t pskLen = 0; };
+struct HorizonConfig {
     uint8_t groupCh = 1, generalCh = 0, announceCh = 2;
-    static GermesConfig &instance() { static GermesConfig c; return c; }
+    static HorizonConfig &instance() { static HorizonConfig c; return c; }
 };
 struct MeshtasticView { void packetReceived(const meshtastic_MeshPacket &) {} };
 struct Nodes {
     uint32_t lastRemoved = 0;
     bool removeNode(uint32_t node) { lastRemoved = node; return true; }
 };
-class GermesView : public MeshtasticView {
+class HorizonView : public MeshtasticView {
 public:
-    GermesGroupContacts groupContacts;
+    uint8_t observedGeneralCh=UINT8_MAX;
+    HorizonGroupContacts groupContacts;
+    HzWallet::RecipientDirectory walletRecipients;
+    struct { bool requested=false; } poiRefresh;
+    std::vector<int> poiRx_;
+    uint32_t lastReportedNode=0;
+    void cancelNetworkProbe() {}
+    void cancelRadioTools() {}
+    void discardRadioCaches(bool networkChanged = true);
+    uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
+    bool walletDiscoveryRequested=false, advertisedWallet=false;
+    HzContactDiscovery contactDiscovery;
+    HzDossierBeaconGate walletPresenceGate;
     meshtastic_Channel radioCh[c_max_channels] = {};
     bool radioChKnown[c_max_channels] = {};
-    struct { GermesChannelInfo channels[c_max_channels]; } store;
+    struct { HorizonChannelInfo channels[c_max_channels]; } store;
     Nodes nodeStore;
     Nodes *nodeWriter = &nodeStore;
     struct GmPacketEntry { uint32_t time = 0, from = 0, to = 0; uint8_t ch = 0; uint16_t port = 0, size = 0; int16_t rssi = 0; float snr = 0; };
@@ -123,11 +140,12 @@ public:
     std::vector<GmNodeStats> nodeStats_;
     uint32_t statsTotal_ = 0;
     bool connected = true, nodesDirty = false, channelsDirty = false, toolsDirty = false, timeStale = false;
-    uint32_t ownNode = 42;
+    uint32_t ownNode = 42, clockPositionNode = 0;
     bool radioConnected() const { return connected && ownNode != 0; }
     uint32_t getActTime() const { return 0; }
     void setActTime(uint32_t) {}
     void persistTime() {}
+    bool consumedPrivate_ = false;
     bool handleTimeSync(const meshtastic_MeshPacket &) { return false; }
     void notePacketTools(const meshtastic_MeshPacket &);
     void syncGroupContacts();
@@ -141,8 +159,8 @@ public:
 
 INTEGRATION_MAIN = r'''
 int main() {
-    GermesView view;
-    auto &cfg = GermesConfig::instance();
+    HorizonView view;
+    auto &cfg = HorizonConfig::instance();
     meshtastic_Channel primary, group;
     primary.index = 0; primary.role = meshtastic_Channel_Role_PRIMARY;
     primary.settings.psk.size = 1; primary.settings.psk.bytes[0] = 1;
@@ -169,10 +187,19 @@ int main() {
     primary.settings.psk.bytes[0] = 2; view.updateChannelConfig(primary);
     assert(!view.groupContacts.contains(101)); // inherited key changed
     p.from = 101; view.packetReceived(p); assert(view.groupContacts.contains(101));
+    view.walletDiscoveryReplyAt=98;
+    primary.settings.use_aead=true; view.updateChannelConfig(primary);
+    assert(!view.walletDiscoveryReplyAt);
     group.settings.use_aead = true; view.updateChannelConfig(group);
     assert(!view.groupContacts.contains(101));
     view.packetReceived(p); assert(view.groupContacts.contains(101));
+    view.walletDiscoveryReplyAt=88;
     cfg.generalCh = 1; view.syncGroupContacts(); assert(!view.groupContacts.contains(101));
+    assert(!view.walletDiscoveryReplyAt);
+    view.walletDiscoveryReplyAt=98;
+    view.updateChannelConfig(primary); assert(view.walletDiscoveryReplyAt==98);
+    ++primary.settings.psk.bytes[0]; view.updateChannelConfig(primary);
+    assert(!view.walletDiscoveryReplyAt); // inherited key
     cfg.generalCh = 0; view.syncGroupContacts(); assert(!view.groupContacts.contains(101));
     view.packetReceived(p); view.removeNode(101); assert(!view.groupContacts.contains(101));
     assert(view.nodeStore.lastRemoved == 101);
@@ -182,7 +209,16 @@ int main() {
     group.role = meshtastic_Channel_Role_SECONDARY; view.updateChannelConfig(group);
     assert(!view.groupContacts.contains(101));
     view.packetReceived(p); assert(view.groupContacts.contains(101));
+    view.walletRecipients.observe(101, 2, 100);
+    view.poiRefresh.requested=true;
+    view.poiRx_.push_back(1);
+    view.walletDiscoveryReplyAt=98;
+    view.walletPresenceGate.request();
+    view.walletPresenceGate.requestForNetwork();
     view.notifyDisconnected(""); view.connected = true;
+    assert(!view.walletDiscoveryReplyAt && view.walletPresenceGate.pending());
+    assert(!view.walletRecipients.contains(101, 2, 105));
+    assert(!view.poiRefresh.requested && view.poiRx_.empty());
     view.packetReceived(p); assert(!view.groupContacts.contains(101));
     view.updateChannelConfig(primary); view.updateChannelConfig(group);
     assert(!view.groupContacts.contains(101));
@@ -222,13 +258,13 @@ class GroupContactsRuntime(unittest.TestCase):
         compiler = shutil.which("g++")
         if not compiler:
             self.skipTest("g++ not installed")
-        view = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
+        view = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
         methods = []
-        for start, end in (("void GermesView::syncGroupContacts(", "void GermesView::refreshGroupContacts"),
-                           ("void GermesView::packetReceived(", "#ifndef GERMES_PACKET_LINK"),
-                           ("void GermesView::updateChannelConfig(", "void GermesView::updateDeviceConfig"),
-                           ("void GermesView::notifyDisconnected(", "void GermesView::notifyMessagesRestored"),
-                           ("void GermesView::notePacketTools(", "std::vector<GermesView::GmNodeStats>")):
+        for start, end in (("void HorizonView::syncGroupContacts(", "void HorizonView::refreshGroupContacts"),
+                           ("void HorizonView::packetReceived(", "#ifndef HORIZON_PACKET_LINK"),
+                           ("void HorizonView::updateChannelConfig(", "void HorizonView::updateDeviceConfig"),
+                           ("void HorizonView::discardRadioCaches(", "void HorizonView::notifyMessagesRestored"),
+                           ("void HorizonView::notePacketTools(", "std::vector<HorizonView::GmNodeStats>")):
             methods.append(start + view.split(start, 1)[1].split(end, 1)[0])
         source = INTEGRATION_PRELUDE + "\n" + "\n".join(methods) + "\n" + INTEGRATION_MAIN
         with tempfile.TemporaryDirectory(prefix="gm-radio-") as directory:
@@ -242,23 +278,23 @@ class GroupContactsRuntime(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_integration_filters_packets_and_refreshes_contacts(self):
-        view = (ROOT / "src/germes/GermesView.cpp").read_text(encoding="utf-8")
-        chat = (ROOT / "src/germes/GermesChatUI.cpp").read_text(encoding="utf-8")
-        ui = (ROOT / "src/germes/GermesUI.cpp").read_text(encoding="utf-8")
-        packet = view.split("void GermesView::packetReceived(", 1)[1].split("void GermesView::removeNode", 1)[0]
+        view = (ROOT / "src/horizon/HorizonView.cpp").read_text(encoding="utf-8")
+        chat = (ROOT / "src/horizon/HorizonChatUI.cpp").read_text(encoding="utf-8")
+        ui = (ROOT / "src/horizon/HorizonUI.cpp").read_text(encoding="utf-8")
+        packet = view.split("void HorizonView::packetReceived(", 1)[1].split("void HorizonView::removeNode", 1)[0]
         self.assertIn("syncGroupContacts()", packet)
         self.assertIn("meshtastic_MeshPacket_decoded_tag", packet)
         self.assertIn("p.pki_encrypted", packet)
         self.assertIn("p.from != ownNode", packet)
         self.assertIn("groupContacts.observe", packet)
-        sync = view.split("void GermesView::syncGroupContacts(", 1)[1].split("void GermesView::refreshGroupContacts", 1)[0]
+        sync = view.split("void HorizonView::syncGroupContacts(", 1)[1].split("void HorizonView::refreshGroupContacts", 1)[0]
         for text in ("cfg.groupCh", "cfg.generalCh", "cfg.announceCh", "radioChKnown",
                      "has_settings", "meshtastic_Channel_Role_DISABLED", "settings.id", "settings.psk",
                      "meshtastic_Channel_Role_PRIMARY", "meshtastic_Channel_Role_SECONDARY", "primaryKey", "use_aead"):
             self.assertIn(text, sync)
-        update = view.split("void GermesView::updateChannelConfig(", 1)[1].split("void GermesView::updateDeviceConfig", 1)[0]
+        update = view.split("void HorizonView::updateChannelConfig(", 1)[1].split("void HorizonView::updateDeviceConfig", 1)[0]
         self.assertIn("syncGroupContacts()", update)
-        remove = view.split("void GermesView::removeNode(", 1)[1].split("#ifndef", 1)[0]
+        remove = view.split("void HorizonView::removeNode(", 1)[1].split("#ifndef", 1)[0]
         self.assertIn("onRadioNodeRemoved(nodeNum)", remove)
         self.assertIn("groupContacts.remove(node)", remove)
         self.assertIn("nodeWriter->removeNode(node)", remove)

@@ -1,6 +1,6 @@
 // Реальная локальная POSIX-ФС для host-проверки, НЕ реализация ESP/LittleFS.
 // Программа получает заранее созданный временный каталог, принадлежащий тесту.
-#include "germes/HzPeerJournal.h"
+#include "horizon/HzPeerJournal.h"
 #include <cerrno>
 #include <cstdio>
 #include <cstring>

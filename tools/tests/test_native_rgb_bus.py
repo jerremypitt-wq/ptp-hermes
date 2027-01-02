@@ -51,10 +51,10 @@ inline int esp_lcd_panel_del(void*){++deletes;return 0;}
 inline const char* esp_err_to_name(int){return "test error";}
 '''
 MAIN=r'''
-#include "germes/GermesRgbBus.h"
+#include "horizon/HorizonRgbBus.h"
 #include <cassert>
 int main(){
- lgfx::Panel p; GermesRgbBus bus; lgfx::Bus_RGB::config_t cfg; cfg.panel=&p;bus.config(cfg);
+ lgfx::Panel p; HorizonRgbBus bus; lgfx::Bus_RGB::config_t cfg; cfg.panel=&p;bus.config(cfg);
  for(int error=1;error<=5;++error){fail=error;int before=deletes;assert(!bus.init());assert(!bus.getDMABuffer(0));assert(deletes==before+(error!=1));bus.release();}
  fail=0;for(auto& byte:frame)byte=255;
  assert(bus.init());assert(bus.getDMABuffer(0)==frame);
@@ -79,12 +79,12 @@ class NativeBus(unittest.TestCase):
    (p/'esp_lcd_panel_rgb.h').write_text(API);(p/'esp_lcd_panel_ops.h').write_text('#pragma once\n')
    (p/'esp_log.h').write_text('#define ESP_LOGE(...) ((void)0)\n#define ESP_LOGI(...) ((void)0)\n')
    cpp=p/'main.cpp';cpp.write_text(MAIN)
-   flags=['-DGERMES_PACKET_LINK','-DCONFIG_LCD_RGB_ISR_IRAM_SAFE=1','-DCONFIG_SPIRAM_FETCH_INSTRUCTIONS=1','-DCONFIG_SPIRAM_RODATA=1']
+   flags=['-DHORIZON_PACKET_LINK','-DCONFIG_LCD_RGB_ISR_IRAM_SAFE=1','-DCONFIG_SPIRAM_FETCH_INSTRUCTIONS=1','-DCONFIG_SPIRAM_RODATA=1']
    command=['g++','-std=c++17','-Wall','-Wextra','-Werror','-I',str(p),'-I',str(ROOT/'src'),str(cpp),'-o',str(p/'test')]
    subprocess.run(command+flags,check=True);subprocess.run([str(p/'test')],check=True)
    result=subprocess.run(command+flags[:-1],capture_output=True,text=True)
    self.assertNotEqual(result.returncode,0);self.assertIn('requires the hybrid IDF build',result.stderr)
-  code=(ROOT/'src/germes/GermesRgbBus.h').read_text()
+  code=(ROOT/'src/horizon/HorizonRgbBus.h').read_text()
   for unsafe in ('GDMA.channel','LCD_CAM.','ESP_INTR_FLAG_IRAM','esp_intr_alloc'):self.assertNotIn(unsafe,code)
  def test_actual_idf_551_public_headers(self):
   # Actual Espressif API layouts/signatures, only low-level HAL types are stubs.
@@ -105,6 +105,6 @@ class NativeBus(unittest.TestCase):
    (p/'esp_idf_version.h').write_text('#define ESP_IDF_VERSION_MAJOR 5\n')
    (p/'sdkconfig.h').write_text('#define CONFIG_LCD_RGB_ISR_IRAM_SAFE 1\n#define CONFIG_SPIRAM_FETCH_INSTRUCTIONS 1\n#define CONFIG_SPIRAM_RODATA 1\n')
    (p/'esp_log.h').write_text('#define ESP_LOGE(...) ((void)0)\n#define ESP_LOGI(...) ((void)0)\n')
-   cpp=p/'real.cpp';cpp.write_text('#include "germes/GermesRgbBus.h"\nGermesRgbBus bus;\n')
-   subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DGERMES_PACKET_LINK','-I',str(p),'-I',str(ROOT/'src'),'-fsyntax-only',str(cpp)],check=True)
+   cpp=p/'real.cpp';cpp.write_text('#include "horizon/HorizonRgbBus.h"\nHorizonRgbBus bus;\n')
+   subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DHORIZON_PACKET_LINK','-I',str(p),'-I',str(ROOT/'src'),'-fsyntax-only',str(cpp)],check=True)
 if __name__=='__main__':unittest.main()

@@ -39,17 +39,33 @@ def run(app):
         app.withdraw()
         bundled = load_catalog()  # hash-check firmware resources in the frozen EXE
         panels = {entry["panel"] for entry in bundled}
-        _require(not bundled or panels <= {"35", "50"},
+        _require(not getattr(__import__("sys"), "frozen", False) or panels == {"35", "50"},
+                 "frozen Service Center must embed both 3.5-inch and 5-inch firmware packages")
+        _require(panels <= {"35", "50"},
                  "embedded catalog contains an unsupported panel target")
         _require(not hasattr(app, "embedded_btn") and not hasattr(app, "browse_btn"),
                  "manual firmware/package pickers must not be present")
-        _require(set(("overview", "firmware", "profiles", "maps")) == set(app.pages),
-                 "the four main Service Center pages were not constructed")
+        _require(set(("overview", "firmware", "profiles", "device", "maps", "diagnostics")) == set(app.pages),
+                 "Service Center must include device setup and diagnostics")
+        _require(set(app.profile_source_combo.cget("values")) >= {
+                     "Встроенный · Гермес", "Встроенный · Горизонт"},
+                 "both built-in Hermes and Horizon profiles must be selectable")
+        _require(app.nav_buttons.get("diagnostics") is not None and
+                 str(app.nav_buttons["diagnostics"].cget("state")) != "disabled",
+                 "diagnostics navigation must be enabled")
         _require("authority" not in app.pages,
                  "obsolete organizer-key and device-grant workflow is still visible")
         app.show_page("firmware")
         _require(app.pages["firmware"].winfo_manager() == "grid",
                  "firmware navigation did not activate its page")
+        start = app.log.index("end-1c")
+        app.log_line("COM12 · тест копирования\n")
+        app.log.tag_add("sel", start, start + " lineend")
+        with patch.object(app, "clipboard_clear"), patch.object(app, "clipboard_append") as append:
+            app.copylog_btn.invoke()
+            append.assert_called_once_with("COM12 · тест копирования")
+        app.log.tag_remove("sel", "1.0", "end")
+        _require(app.log.cget("state") == "disabled", "operation log must stay read-only")
         _require(set(app.firmware_target_combo.cget("values")) ==
                  {"3.5″ · SPI", "5.0″ · RGB"},
                  "firmware target selector must be independent from profile preview")
@@ -78,10 +94,29 @@ def run(app):
             _require(app.pkg is not None,
                      "embedded firmware catalog was present but no panel package was selected")
         _require(hasattr(app, "flash_btn") and hasattr(app, "first_install_check") and
-                 not hasattr(app, "manual_boot_check"),
+                 hasattr(app, "boot_mode_var"),
                  "one-click firmware controls or simplified USB update mode are incorrect")
         _require(app.flash_btn.cget("text") == "УСТАНОВИТЬ ПРОШИВКУ",
                  "firmware action is not the single install action")
+        app.show_page("diagnostics")
+        _require(app.pages["diagnostics"].winfo_manager() == "grid",
+                 "diagnostics navigation did not activate its page")
+        _require(app.diag_log.winfo_exists() and
+                 app.diag_log.cget("state") == "disabled",
+                 "diagnostic report must be a read-only, selectable text widget")
+        app._diagnostic_append("copy-test")
+        _require("copy-test" in app.diag_log.get("1.0", "end-1c") and
+                 callable(app.copy_diagnostic_log) and callable(app.save_diagnostic_report),
+                 "diagnostic log append/copy/save actions are unavailable")
+        app._diagnostic_select_all()
+        _require(bool(app.diag_log.tag_ranges("sel")),
+                 "diagnostic log select-all shortcut does not select report text")
+        app.copy_diagnostic_log()
+        _require("copy-test" in app.clipboard_get(),
+                 "diagnostic log copy action did not place report text on the clipboard")
+        if getattr(__import__("sys"), "frozen", False):
+            _require(app.run_diagnostics(),
+                     "frozen app full diagnostics did not validate its profiles, firmware and ports")
         app.show_page("overview")
         _require(app.pages["overview"].winfo_manager() == "grid",
                  "overview navigation did not activate its page")
@@ -103,13 +138,21 @@ def run(app):
         app._profile_apply_rank_permissions()
         _require(app._profile_rank_permission_masks()[3] == 15,
                  "commander rank permissions did not produce the expected firmware mask")
-        _require(len(app.profile_editor_notebook.tabs()) == 5 and
+        _require(len(app.profile_editor_notebook.tabs()) == 6 and
                  app.profile_preview_canvas.winfo_exists(),
                  "Profile Designer tabs or device preview were not constructed")
         _require(set(app.profile_device_combo.cget("values")) ==
                  {"3.5″ · книжная", "3.5″ · альбомная", "5″ · альбомная",
                   "7″ · альбомная"},
                  "device-specific preview choices are incomplete")
+        tabs = {app.profile_editor_notebook.tab(tab, "text"): tab
+                for tab in app.profile_editor_notebook.tabs()}
+        for name in ("Параметры профиля", "Разделы", "Кошелёк"):
+            app.profile_editor_notebook.select(tabs[name])
+            app._refresh_profile_preview()
+            _require(not app.profile_preview_frame.winfo_manager(),
+                     f"profile preview must be hidden in {name}")
+        app.profile_editor_notebook.select(tabs["Темы"])
         # Exercise every supported screen geometry through the real Tk canvas.
         for form_factor in ("3.5″ · книжная", "3.5″ · альбомная",
                             "5″ · альбомная", "7″ · альбомная"):
@@ -119,7 +162,7 @@ def run(app):
             _require(bool(app.profile_preview_canvas.find_withtag("device-frame")) and
                      bool(app.profile_preview_canvas.find_withtag("device-screen")),
                      f"device-shaped screen preview failed for {form_factor}")
-        app.profile_editor_notebook.select(1)  # «Темы»: live screen renderer, not dossier preview
+        app.profile_editor_notebook.select(tabs["Темы"])  # «Темы»: live screen renderer, not dossier preview
         app.profile_device_var.set("7″ · альбомная")
         app._profile_device_changed()
         app.update_idletasks()
@@ -133,7 +176,7 @@ def run(app):
         _require("Общий чат" in preview_7 and "Сообщение..." in preview_7,
                  "7-inch preview is missing the tablet chat/input layout")
         app.profile_device_var.set("5″ · альбомная")
-        app.profile_editor_notebook.select(1)
+        app.profile_editor_notebook.select(tabs["Темы"])
         app._refresh_profile_preview()
         app.update_idletasks()
         _require(app._profile_preview_mode() == "themes",
@@ -144,11 +187,24 @@ def run(app):
             if app.profile_preview_canvas.type(item) == "text")
         _require("Общий чат" in preview_text and "Сообщение..." in preview_text,
                  "5-inch preview is missing the actual split chat/input layout")
-        app.profile_editor_notebook.select(3)
+        # Run through the frozen EXE as well. A failure after canvas.delete()
+        # previously left the title visible but no menu tiles.
+        buttons = app.profile_icon_picker.buttons
+        _require(len(buttons) == 4, "missing menu icon choices")
+        for style, button in reversed(list(buttons.items())):
+            button.invoke()
+            app.update_idletasks()
+            canvas = app.profile_preview_canvas
+            _require(app.profile_model["ui"]["menuIconSet"] == style and
+                     len(canvas.find_withtag("tile")) == 8 and
+                     len(canvas.find_withtag("tile-label")) == 8 and
+                     len(canvas.find_withtag("menu-bitmap")) == (0 if style == "legacy" else 8),
+                     f"incomplete menu preview for {style}")
+        app.profile_editor_notebook.select(tabs["Права"])
         app.update_idletasks()
         _require(app._profile_preview_mode() == "rights",
                  "rights editor did not select the dossier preview")
-        app.profile_editor_notebook.select(0)
+        app.profile_editor_notebook.select(tabs["Параметры профиля"])
         app.profile_device_var.set("3.5″ · книжная")
         app._profile_add_theme()
         _require(len(app.profile_model["themes"]) >= 2,
@@ -165,27 +221,30 @@ def run(app):
         dossier_window = app.profile_dossier_tab
         _require(dossier_window.winfo_exists() and
                  app.profile_editor_notebook.select() == str(dossier_window) and
-                 len(dossier_window._profile_dossier_notebook.tabs()) == 2 and
+                 len(dossier_window._profile_dossier_notebook.tabs()) == 3 and
+                 dossier_window._profile_dossier_notebook.tab(2, "text") == "Типы точек" and
                  not hasattr(app, "_profile_dossier_editor_window"),
                  "rank/group dossier editor is not embedded in Profile Designer")
-        defaults = app.profile_model["dossier"]["defaults"]
-        _require(app.profile_callsign_var.get() == defaults["callsign"],
-                 "dossier callsign default did not load")
-        _require(app.profile_character_var.get() == defaults["characterName"],
-                 "dossier character name default did not load")
+        app.override_point_types.set(True)
+        app.profile_point_fields[0].set("Smoke HQ")
+        _require(app._profile_prepare_for_save()["pointTypes"][0] == "Smoke HQ",
+                 "point type edits missing from the profile")
+        app.override_point_types.set(False)
+        app.show_page("device")
+        _require(app.pages["device"].winfo_manager() == "grid" and
+                 app.device_apply_btn.winfo_exists(),
+                 "individual device setup is unavailable")
         app.profile_callsign_var.set("Smoke Ranger")
         app.profile_character_var.set("Test Character")
         app.profile_rank_var.set(list(app.profile_rank_ids)[1])
         app.profile_group_var.set(list(app.profile_group_ids)[1])
+        app.device_balance_var.set("5000")
         edited = app._profile_prepare_for_save()
-        _require(edited["dossier"]["defaults"]["callsign"] == "Smoke Ranger",
-                 "dossier callsign was not included in the saved profile")
-        _require(edited["dossier"]["defaults"]["characterName"] == "Test Character",
-                 "dossier character name was not included in the saved profile")
-        _require(edited["dossier"]["defaults"]["rankId"] == app.profile_rank_ids[app.profile_rank_var.get()],
-                 "dossier rank selection was not included in the saved profile")
-        _require(edited["dossier"]["defaults"]["groupId"] == app.profile_group_ids[app.profile_group_var.get()],
-                 "dossier group selection was not included in the saved profile")
+        _require(not edited["dossier"]["defaults"]["callsign"] and
+                 not edited["dossier"]["defaults"]["characterName"] and
+                 not edited["wallet"]["applyStartingBalance"],
+                 "individual device fields leaked into the exported profile")
+        app.show_page("profiles")
         fixed_section = dict(app.profile_model["ui"]["fixedOsSection"])
         initial_count = len(app.profile_model["ui"]["homeSections"])
         app._profile_add_section()
@@ -249,6 +308,14 @@ def run(app):
             editor._set_project(project, str(project_path))
             app.update_idletasks()
             _require(editor.tabs_combo.current() == 0 and editor.photo is not None, "initial map not displayed")
+            _require(not hasattr(editor, "panel_combo"), "redundant panel selector")
+            editor.kind.set("Площадь")
+            editor._change_kind()
+            editor.name.set("Area")
+            for vertex in ((20,20),(150,20),(150,140),(20,140)):
+                editor._place_vertex(vertex)
+            editor.apply_btn.invoke()
+            _require(len(project.tab(0).project.points[0]["vertices"]) == 4, "area was not saved")
             editor.tabs_combo.current(1)
             editor.select_tab()
             _require(editor.tab_id == 3, "could not select second map")
@@ -257,7 +324,7 @@ def run(app):
             editor.x.set("42")
             editor.y.set("21")
             editor.apply_btn.invoke()
-            _require(project.tab(3).point_ids == [1] and "B001" in editor.listbox.get(0),
+            _require(project.tab(3).point_ids == [2] and "B002" in editor.listbox.get(0),
                      "point not added to selected map")
             editor.toggle_geo_mode()
             editor.geo_name.set("Main entrance")
@@ -276,8 +343,9 @@ def run(app):
             editor.select_tab()
             _require(editor.tab_id == 0 and editor.save_project(), "project not saved")
             restored = editor_data.MapSetProject.load(project_path)
+            _require(len(restored.tab(0).project.points[0]["vertices"]) == 4, "area missing after reopening")
             tab = restored.tab(3)
-            _require(tab.point_ids == [1] and tab.preview and tab.project.points[0]["name"] == "Door",
+            _require(tab.point_ids == [2] and tab.preview and tab.project.points[0]["name"] == "Door",
                      "saved project did not retain its map and point")
             _require(tab.anchors[0]["name"] == "Main entrance",
                      "saved project did not retain georeference anchor")

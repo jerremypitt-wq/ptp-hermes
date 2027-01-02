@@ -7,7 +7,7 @@
 
   pio run -e elecrow-adv-35-tft
   pio run -e elecrow-adv-35-tft -t buildfs
-  python make_package.py --build .pio/build/elecrow-adv-35-tft --out germes-1.6.1
+  python make_package.py --build .pio/build/elecrow-adv-35-tft --out horizon-1.6.1
 
 Оффсет файловой системы берётся из проверенного partitions.bin сборки;
 --fs-offset может только подтвердить это значение, но не переопределить его.
@@ -77,7 +77,7 @@ def find_framework_boot_app0():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Сборка полевого пакета прошивки Гермеса.")
+    ap = argparse.ArgumentParser(description="Сборка полевого пакета прошивки Горизонта.")
     ap.add_argument("--build", required=True, help="каталог сборки PIO (.pio/build/elecrow-adv-35-tft)")
     ap.add_argument("--out", required=True, help="куда сложить пакет")
     ap.add_argument("--name", default="", help="имя пакета (по умолчанию - имя каталога)")

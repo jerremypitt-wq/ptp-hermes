@@ -9,8 +9,8 @@ if not COMPILER:
 source=r"""
 #include <cassert>
 #include <cstring>
-#include "src/germes/HzDossierIdentity.h"
-#include "src/germes/HzDossierProfileMap.h"
+#include "src/horizon/HzDossierIdentity.h"
+#include "src/horizon/HzDossierProfileMap.h"
 int main() {
   using namespace HzDossierIdentity;
   char wire[221]{};
@@ -44,6 +44,9 @@ int main() {
   assert(!encode(wire, sizeof(wire), "rank.0", "group.x/evil", 0, "callsign"));
   uint8_t invalidGroup = 77;
   assert(!HzDossierProfileMap::groupIndex("group.hermes.10", invalidGroup) && invalidGroup == 77);
+  assert(!HzDossierProfileMap::groupIndex("group.hermes.00", invalidGroup) && invalidGroup == 77);
+  assert(!HzDossierProfileMap::groupIndex("group.hermes.04", invalidGroup) && invalidGroup == 77);
+  assert(!HzDossierProfileMap::groupIndex("group.hermes.00000000000000000001", invalidGroup) && invalidGroup == 77);
   char rankKey[64], groupKey[64];
   assert(HzDossierProfileMap::rankKey(3, rankKey, sizeof(rankKey)) && !strcmp(rankKey,"rank.3"));
   assert(HzDossierProfileMap::groupKey(9, groupKey, sizeof(groupKey)) && !strcmp(groupKey,"group.hermes.9"));
@@ -59,6 +62,12 @@ int main() {
   assert(HzDossierProfileMap::groupIndex("group.hermes.4",localGroup) && localGroup==4);
   localGroup=99;
   assert(!HzDossierProfileMap::groupIndex("group.horizon.4",localGroup));
+  using HzDossierProfileMap::GroupCatalog;
+  assert(HzDossierProfileMap::groupKey(4, groupKey, sizeof(groupKey), GroupCatalog::Horizon));
+  assert(!strcmp(groupKey, "group.horizon.4"));
+  assert(HzDossierProfileMap::groupIndex(groupKey, localGroup, GroupCatalog::Horizon) && localGroup == 4);
+  localGroup = 99;
+  assert(!HzDossierProfileMap::groupIndex("group.hermes.4", localGroup, GroupCatalog::Horizon));
   assert(localGroup==99); // failed resolution does not overwrite caller state
 }
 """

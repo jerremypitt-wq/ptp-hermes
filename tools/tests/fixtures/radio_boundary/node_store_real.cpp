@@ -1,6 +1,6 @@
 // Выполняется с НАСТОЯЩИМИ NodeStore.cpp и protobuf-заголовками двух
 // закреплённых вариантов; ViewController и платформа здесь лишь заглушки.
-#include "germes/GermesMeshtasticRadio.h"
+#include "horizon/HorizonMeshtasticRadio.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>

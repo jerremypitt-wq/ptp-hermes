@@ -1,7 +1,7 @@
 // Runs the complete patched saveNodeDatabaseToDisk() with host doubles. It
 // verifies early returns and hot-before-warm order, not actual ESP filesystem
 // durability. The separate nanopb/CheckedTemp tests exercise the writer.
-#include "germes/GermesStorageFault.h"
+#include "horizon/HorizonStorageFault.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -24,14 +24,14 @@ static int mkdirs = 0, hotCalls = 0, warmCalls = 0;
 static std::string trace;
 
 // The real BootGate is exercised separately; its decisions are injected here.
-namespace GermesNodeDBGuard {
+namespace HorizonNodeDBGuard {
 enum class Write { Allowed, Deferred, Denied };
 struct Gate {
     Write decision = Write::Allowed;
     Write beforeWrite() { return decision; }
 };
 }
-static GermesNodeDBGuard::Gate germesNodeDBGate;
+static HorizonNodeDBGuard::Gate horizonNodeDBGate;
 static struct Owner {
     struct Key { size_t size = 32; } public_key;
     bool is_licensed = false;
@@ -53,7 +53,7 @@ static bool pb_get_encoded_size(size_t *size, const int *, const Database *)
     *size = 8;
     return sizing;
 }
-namespace GermesNodeDBSave {
+namespace HorizonNodeDBSave {
 static bool save(const char *, size_t, const int *, const Database *)
 {
     ++hotCalls;
@@ -80,15 +80,15 @@ int main(int argc, char **argv)
     if (test == "no-key") owner.public_key.size = 0;
     if (test == "licensed") { owner.public_key.size = 0; owner.is_licensed = true; }
     if (test == "xmodem") busy = true;
-    if (test == "deferred") germesNodeDBGate.decision = GermesNodeDBGuard::Write::Deferred;
-    if (test == "denied") germesNodeDBGate.decision = GermesNodeDBGuard::Write::Denied;
+    if (test == "deferred") horizonNodeDBGate.decision = HorizonNodeDBGuard::Write::Deferred;
+    if (test == "denied") horizonNodeDBGate.decision = HorizonNodeDBGuard::Write::Denied;
     if (test == "power") powerSafe = false;
     if (test == "size") sizing = false;
     if (test == "hot-failure") hotResult = false;
     if (test == "warm-failure") warmResult = false;
 
     const bool ok = db.saveNodeDatabaseToDisk();
-    const bool fault = GermesStorageFault::radioSaveFailed();
+    const bool fault = HorizonStorageFault::radioSaveFailed();
     if (test == "success" || test == "licensed") {
         assert(ok && !fault && mkdirs == 1 && hotCalls == 1 && warmCalls == 1 && trace == "HW");
     } else if (test == "no-key" || test == "xmodem" || test == "deferred") {

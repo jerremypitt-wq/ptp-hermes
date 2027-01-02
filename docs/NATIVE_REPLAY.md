@@ -6,7 +6,7 @@
 
 ## Что реализовано
 
-`src/germes/HzReplayWindow.h` — ограниченный таблицей шаблон на 1–128
+`src/horizon/HzReplayWindow.h` — ограниченный таблицей шаблон на 1–128
 разрешённых отправителей. Нет кучи, ОС, часов, protobuf и файловой системы.
 Для каждого отправителя фиксируется ненулевой 64-битный идентификатор сеанса,
 максимальный принятый номер и битовая карта последних 64 номеров.
@@ -51,7 +51,7 @@ ACK, повторы приложений, групповые ключи и ск�
 ## Проверки
 
 ```bash
-GERMES_REPLAY_SANITIZE=1 python tools/tests/test_replay_window_runtime.py
+HORIZON_REPLAY_SANITIZE=1 python tools/tests/test_replay_window_runtime.py
 python tools/tests/test_native_relay_runtime.py
 ```
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Генерация шрифтов планшета для ПТК «Гермес» (5"/7", 800x480).
+# Генерация шрифтов планшета для ПТК «Горизонт» (5"/7", 800x480).
 #
 # Зачем: device-ui отдаёт только ui_font_montserrat_12/14/16/20 из генерации
 # под 320x240. На 800x480 это мелко, а 16/20 там вообще без эмодзи. Свои
@@ -10,7 +10,7 @@
 # Запуск из корня репозитория: bin/gen_fonts.sh
 set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$REPO/src/germes/fonts"
+OUT="$REPO/src/horizon/fonts"
 TTF="${TTF:-$REPO/.checkdeps/lvgl/scripts/built_in_font/Montserrat-Medium.ttf}"
 CONV="${CONV:-/tmp/lvfont/node_modules/.bin/lv_font_conv}"
 

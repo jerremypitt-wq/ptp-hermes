@@ -1,7 +1,7 @@
 // Integration LAB ONLY. Registry tokens substitute for the entire wire/crypto.
 // Anyone with a token can select a stored plaintext. NOT an authenticated codec.
-#include "germes/HzSequenceRecordStore.h"
-#include "germes/HzNativeIngress.h"
+#include "horizon/HzSequenceRecordStore.h"
+#include "horizon/HzNativeIngress.h"
 #include <cassert>
 #include <cstring>
 #include <vector>

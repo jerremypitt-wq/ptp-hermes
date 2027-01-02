@@ -42,7 +42,7 @@ Windows Service Center и активные firmware targets. Успех CI не 
 
 ## Версии и документы
 
-- kFirmwareVersion в src/germes/GermesStrings.h — версия прошивки Hermes,
+- kFirmwareVersion в src/horizon/HorizonStrings.h — версия прошивки Hermes,
   а не универсальный номер всех компонентов Horizon OS.
 - При изменении Hermes обнови docs/FIRMWARE_CHANGELOG.md и документы,
   которые явно показывают номер версии Hermes.
@@ -73,6 +73,6 @@ Windows Service Center и активные firmware targets. Успех CI не 
 
 ## Что не коммитить
 
-Не добавляй .pio/, firmware-hz/, .germes-tools/, виртуальные окружения,
+Не добавляй .pio/, firmware-hz/, .horizon-tools/, виртуальные окружения,
 бинарные артефакты, локальные кеши и логи с PSK, приватными ключами, PIN
 или личной перепиской. Проверяй git status --short.

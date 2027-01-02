@@ -4,7 +4,7 @@ set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO"
 TTF="assets/fonts/DejaVuSansMono.ttf"
-OUT="src/germes/fonts"
+OUT="src/horizon/fonts"
 CONV="${CONV:-/tmp/lvfont/node_modules/.bin/lv_font_conv}"
 if [ ! -x "$CONV" ]; then
     mkdir -p /tmp/lvfont

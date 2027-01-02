@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Host syntax-check ПТК «Гермес» без PlatformIO/железа.
+# Host syntax-check ПТК «Горизонт» без PlatformIO/железа.
 #
-# Проверяет КАЖДУЮ единицу трансляции src/germes/ настоящими заголовками
+# Проверяет КАЖДУЮ единицу трансляции src/horizon/ настоящими заголовками
 # LVGL v9.3, device-ui, nanopb и lib/mesh, против стабов Arduino/FS/LittleFS
 # из .checkdeps/stubs. Это не замена сборке в дереве прошивки: LVGL, тач и
 # реальная панель проверяются только на устройстве, но синтаксис, типы и
 # контракты API ловятся здесь за секунды.
 #
-# Отдельно проверяется GermesDisplay.cpp (единственный файл с LovyanGFX) -
+# Отдельно проверяется HorizonDisplay.cpp (единственный файл с LovyanGFX) -
 # для него собираются заглушки ESP-IDF (esp_lcd, driver/spi_common, soc/*):
 #   CHECK_TARGET=1 tools/build/check.sh Display     -> все три платы
 # Реальные классы LovyanGFX (Bus_SPI, Bus_RGB, Panel_RGB, Touch_GT911,
@@ -27,7 +27,7 @@
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEPS="$REPO/.checkdeps"
-SRC="$REPO/${SRC_DIR:-src/germes}"
+SRC="$REPO/${SRC_DIR:-src/horizon}"
 CXX="${CXX:-g++}"
 CC="${CC:-gcc}"
 
@@ -53,15 +53,15 @@ INC=(
 
 FLAGS=(
     -fsyntax-only -std=gnu++17 -fno-exceptions -fno-rtti
-    -D GERMES_UI -D ARDUINO_ARCH_ESP32 -D ARCH_ESP32
+    -D HORIZON_UI -D ARDUINO_ARCH_ESP32 -D ARCH_ESP32
     -D USE_ILOG -D VIEW_320x240 -D HAS_TFT=1 -D RAM_SIZE=6144
     -D LV_LVGL_H_INCLUDE_SIMPLE -D LV_CONF_INCLUDE_SIMPLE -D LV_COMP_CONF_INCLUDE_SIMPLE
     -D LV_BUILD_TEST=0 -D LV_USE_LOG=0
-    -D GERMES_BOARD_GENERIC_PC=1
+    -D HORIZON_BOARD_GENERIC_PC=1
     -Wall -Wno-unused-parameter -Wno-missing-field-initializers
 )
 
-# Проверка GermesDisplay.cpp под одну плату: профиль + вариант + стабы ESP-IDF.
+# Проверка HorizonDisplay.cpp под одну плату: профиль + вариант + стабы ESP-IDF.
 check_display_for() {
     local panel="$1" variant="$2" label="$3"
     if [ ! -d "$DEPS/lovyangfx" ]; then
@@ -69,14 +69,14 @@ check_display_for() {
         return 0
     fi
     local out
-    if out=$("$CXX" "${FLAGS[@]}" -D "GERMES_PANEL_$panel=1" \
+    if out=$("$CXX" "${FLAGS[@]}" -D "HORIZON_PANEL_$panel=1" \
         -include "$DEPS/stubs/esp32_stubs.h" \
         "${INC[@]}" -I "$DEPS/lovyangfx/src" -I "$REPO/variants/$variant" \
-        "$SRC/GermesDisplay.cpp" 2>&1); then
-        echo "  ok   GermesDisplay.cpp [$label]"
+        "$SRC/HorizonDisplay.cpp" 2>&1); then
+        echo "  ok   HorizonDisplay.cpp [$label]"
         return 0
     fi
-    echo "  FAIL GermesDisplay.cpp [$label]"
+    echo "  FAIL HorizonDisplay.cpp [$label]"
     echo "$out" | head -30
     return 1
 }
@@ -87,7 +87,7 @@ pass=0
 for f in "$SRC"/*.cpp; do
     base=$(basename "$f")
     [ -n "$FILTER" ] && case "$base" in *"$FILTER"*) ;; *) continue ;; esac
-    # GermesDisplay.cpp тянет LovyanGFX: на таргете - сборкой, здесь -
+    # HorizonDisplay.cpp тянет LovyanGFX: на таргете - сборкой, здесь -
     # отдельным прогоном с заглушками ESP-IDF (CHECK_TARGET=1, см. ниже).
     case "$base" in
     *Display.cpp)
@@ -119,7 +119,7 @@ for f in "$SRC"/*.c; do
     base=$(basename "$f")
     [ -n "$FILTER" ] && case "$base" in *"$FILTER"*) ;; *) continue ;; esac
     if out=$("$CC" -fsyntax-only -std=gnu11 -I "$REPO/src" -I "$DEPS/lvgl" -I "$DEPS/stubs" -I "$DEPS/stubs/freertos" \
-        -D GERMES_UI -D LV_LVGL_H_INCLUDE_SIMPLE -I "$DEPS/device-ui-fork/include" "$f" 2>&1); then
+        -D HORIZON_UI -D LV_LVGL_H_INCLUDE_SIMPLE -I "$DEPS/device-ui-fork/include" "$f" 2>&1); then
         echo "  ok   $base"
         pass=$((pass + 1))
     else
@@ -130,7 +130,7 @@ for f in "$SRC"/*.c; do
 done
 
 # --- Профили плат: #if-ветки 3.5"/5"/7" не видны в общем прогоне ------------
-# Обычный прогон выше идёт без -D GERMES_PANEL_*, т.е. с профилем по умолчанию
+# Обычный прогон выше идёт без -D HORIZON_PANEL_*, т.е. с профилем по умолчанию
 # (7"). Плата-специфичные ветки (шина I2C, тач, звук через STC) так не
 # проверяются вообще, а именно там живут реальные различия. Поэтому прогоняем
 # все .cpp ещё раз под каждый профиль. CHECK_PROFILES=0 отключает этот блок.
@@ -144,8 +144,8 @@ if [ -z "${CHECK_PROFILES:-}" ] || [ "${CHECK_PROFILES}" != "0" ]; then
         ok=1
         for f in "$SRC"/*.cpp; do
             base=$(basename "$f")
-            [ "$base" = "GermesDisplay.cpp" ] && continue # у него свой прогон со стабами
-            if ! out=$("$CXX" "${FLAGS[@]}" -D "GERMES_PANEL_$panel=1" "${INC[@]}" "$f" 2>&1); then
+            [ "$base" = "HorizonDisplay.cpp" ] && continue # у него свой прогон со стабами
+            if ! out=$("$CXX" "${FLAGS[@]}" -D "HORIZON_PANEL_$panel=1" "${INC[@]}" "$f" 2>&1); then
                 echo "  FAIL $base [профиль $label]"
                 echo "$out" | head -20
                 ok=0

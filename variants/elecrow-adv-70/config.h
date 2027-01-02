@@ -1,6 +1,6 @@
 #pragma once
 // variants/elecrow-adv-70/config.h — плата Elecrow CrowPanel Advance 7.0"
-// для репозитория ПТП «Гермес».
+// для репозитория ПТП «Горизонт».
 //
 // Дисплей: RGB-панель 800x480 (фреймбуфер в PSRAM)
 // Тач:     GT911 (I2C, 0x5D, общая шина платы SDA15/SCL16)
@@ -22,10 +22,10 @@
 //
 // ПРОВЕРИТЬ ПО ПРИБОРУ: частота пиксель-клока. В коде 14 МГц (как в стоковом
 // MUI для этой панели), у вендора в уроках 18 МГц, в старом примере 21 МГц —
-// при мерцании/сдвиге картинки поднять через GERMES_RGB_FREQ_WRITE.
+// при мерцании/сдвиге картинки поднять через HORIZON_RGB_FREQ_WRITE.
 //
 // Этот файл инклудится явно там, где нужен класс панели (только
-// src/germes/GermesDisplay.cpp). Глобальный -include НЕ используется:
+// src/horizon/HorizonDisplay.cpp). Глобальный -include НЕ используется:
 // он втыкал бы LovyanGFX в каждую единицу трансляции и ломал LDF.
 // C++-код спрятан за #ifdef __cplusplus, чтобы не ломать Си-файлы.
 
@@ -40,11 +40,11 @@
 #include <lgfx/v1/platforms/esp32s3/Bus_RGB.hpp>
 #include <lgfx/v1/platforms/esp32s3/Panel_RGB.hpp>
 
-#if defined(GERMES_UI)
-// Определена в src/germes/GermesDisplay.cpp; нужна на 3.5" для книжной
+#if defined(HORIZON_UI)
+// Определена в src/horizon/HorizonDisplay.cpp; нужна на 3.5" для книжной
 // ориентации. На 5"/7" панель всегда альбомная, но символ объявлен ради
 // единообразия кода панелей.
-bool germesIsPortrait(void);
+bool horizonIsPortrait(void);
 #endif
 
 // Класс с тем же именем, что и у вендорского примера, но собранный под
@@ -109,10 +109,10 @@ class LGFX_ELECROW_ADV_70 : public lgfx::LGFX_Device
             cfg.pin_vsync = 41;
             cfg.pin_hsync = 40;
             cfg.pin_pclk = 39;
-#ifndef GERMES_RGB_FREQ_WRITE
-#define GERMES_RGB_FREQ_WRITE 14000000
+#ifndef HORIZON_RGB_FREQ_WRITE
+#define HORIZON_RGB_FREQ_WRITE 14000000
 #endif
-            cfg.freq_write = GERMES_RGB_FREQ_WRITE;
+            cfg.freq_write = HORIZON_RGB_FREQ_WRITE;
             cfg.hsync_polarity = 0;
             cfg.hsync_front_porch = 8;
             cfg.hsync_pulse_width = 4;
@@ -147,7 +147,7 @@ class LGFX_ELECROW_ADV_70 : public lgfx::LGFX_Device
         }
         setPanel(&_panel);
     }
-    // Light НЕ подключается: подсветкой владеет STC8H1K28 (GermesStc),
+    // Light НЕ подключается: подсветкой владеет STC8H1K28 (HorizonStc),
     // иначе device-ui погасит панель мимо STC и экран не вернётся.
 };
 #endif // __cplusplus

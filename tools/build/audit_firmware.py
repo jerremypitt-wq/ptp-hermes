@@ -55,7 +55,7 @@ def main():
     report = audit(elf, binary, args.nm or find_nm())
     report.update(elf_file=elf.name, app_bin_file=binary.name)
     text = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
-    (args.build_dir / 'germes-audit.json').write_text(text, encoding='utf-8')
+    (args.build_dir / 'horizon-audit.json').write_text(text, encoding='utf-8')
     print(text, end='')
     if report['excluded_module_constructors_found']:
         print('::error::Excluded module constructors linked: ' + ', '.join(report['excluded_module_constructors_found']))

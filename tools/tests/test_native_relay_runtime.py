@@ -1,7 +1,7 @@
 """Offline tests for the independent relay scheduler (not a radio or codec).
 
 Uses synthetic metadata and byte buffers, not authentication/encryption or
-real RF. Set GERMES_RELAY_SANITIZE=1 for ASAN/UBSAN on a supported host.
+real RF. Set HORIZON_RELAY_SANITIZE=1 for ASAN/UBSAN on a supported host.
 """
 from pathlib import Path
 import configparser
@@ -12,14 +12,14 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "src/germes/HzMeshRelay.cpp"
+SOURCE = ROOT / "src/horizon/HzMeshRelay.cpp"
 HARNESS = ROOT / "tools/tests/fixtures/native_relay/relay_harness.cpp"
 MODEL_HARNESS = ROOT / "tools/tests/fixtures/native_relay/relay_model_harness.cpp"
-AIRTIME = ROOT / "src/germes/HzLoRaAirtime.cpp"
-AIRTIME_BUDGET = ROOT / "src/germes/HzTxAirtimeBudget.cpp"
-PROBE = ROOT / "src/germes/HzNativeProbe.cpp"
+AIRTIME = ROOT / "src/horizon/HzLoRaAirtime.cpp"
+AIRTIME_BUDGET = ROOT / "src/horizon/HzTxAirtimeBudget.cpp"
+PROBE = ROOT / "src/horizon/HzNativeProbe.cpp"
 PROBE_FIXTURES = ROOT / "tools/tests/fixtures/native_relay/probe"
-SANITIZE = os.environ.get("GERMES_RELAY_SANITIZE") == "1"
+SANITIZE = os.environ.get("HORIZON_RELAY_SANITIZE") == "1"
 
 
 def poison_platform_headers(directory):
@@ -92,7 +92,7 @@ class NativeRelayRuntime(unittest.TestCase):
             self.assertEqual(symbols.returncode, 0, symbols.stderr)
             for forbidden in ("operator new", "malloc", "calloc", "realloc", "aligned_alloc"):
                 self.assertNotIn(forbidden, symbols.stdout)
-            # Production builds do not define GERMES_NATIVE_PROBE. The file
+            # Production builds do not define HORIZON_NATIVE_PROBE. The file
             # must compile without Arduino and must not define setup()/loop().
             poison = poison_platform_headers(root / "poison")
             disabled = root / "disabled.o"
@@ -107,7 +107,7 @@ class NativeRelayRuntime(unittest.TestCase):
                                     ("1, 257", "relay seen capacity")):
                 with self.subTest(template=template):
                     source = root / "bounds.cpp"
-                    source.write_text('#include "germes/HzMeshRelay.h"\n'
+                    source.write_text('#include "horizon/HzMeshRelay.h"\n'
                                       f'static_assert(sizeof(HzMeshRelay<{template}>) > 0, "instantiate");\n',
                                       encoding="utf-8")
                     result = subprocess.run([self.cxx, "-std=c++17", "-I", str(ROOT / "src"), "-fsyntax-only",
@@ -123,7 +123,7 @@ class NativeRelayRuntime(unittest.TestCase):
             if SANITIZE:
                 flags += ["-O1", "-g", "-fno-pie", "-no-pie", "-fno-omit-frame-pointer", "-fsanitize=address,undefined"]
             binary = root / "probe"
-            command = [self.cxx, *flags, "-DGERMES_NATIVE_PROBE", "-I", str(PROBE_FIXTURES),
+            command = [self.cxx, *flags, "-DHORIZON_NATIVE_PROBE", "-I", str(PROBE_FIXTURES),
                        "-I", str(poison), "-I", str(ROOT / "src"),
                        str(SOURCE), str(AIRTIME), str(AIRTIME_BUDGET), str(PROBE),
                        str(PROBE_FIXTURES / "probe_host.cpp"), "-o", str(binary)]
@@ -131,9 +131,9 @@ class NativeRelayRuntime(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             result = subprocess.run([str(binary)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            for disallowed in ("GERMES_UI", "GERMES_PACKET_LINK"):
+            for disallowed in ("HORIZON_UI", "HORIZON_PACKET_LINK"):
                 with self.subTest(disallowed=disallowed):
-                    result = subprocess.run([self.cxx, "-std=c++17", "-DGERMES_NATIVE_PROBE", f"-D{disallowed}",
+                    result = subprocess.run([self.cxx, "-std=c++17", "-DHORIZON_NATIVE_PROBE", f"-D{disallowed}",
                                              "-I", str(PROBE_FIXTURES), "-I", str(ROOT / "src"),
                                              "-fsyntax-only", str(PROBE)], capture_output=True, text=True)
                     self.assertNotEqual(result.returncode, 0)
@@ -148,15 +148,15 @@ class NativeRelayRuntime(unittest.TestCase):
         self.assertEqual(base["framework"], "arduino")
         self.assertNotIn("lib_deps", base)
         filters = base["build_src_filter"].split()
-        self.assertEqual(filters, ["-<*>", "+<germes/HzMeshRelay.cpp>", "+<germes/HzLoRaAirtime.cpp>",
-                                   "+<germes/HzTxAirtimeBudget.cpp>", "+<germes/HzNativeProbe.cpp>"])
+        self.assertEqual(filters, ["-<*>", "+<horizon/HzMeshRelay.cpp>", "+<horizon/HzLoRaAirtime.cpp>",
+                                   "+<horizon/HzTxAirtimeBudget.cpp>", "+<horizon/HzNativeProbe.cpp>"])
         self.assertEqual(config["platformio"]["default_envs"], "native-relay-probe")
         self.assertIn("env:native-relay-probe", config)
-        self.assertIn("GERMES_NATIVE_PROBE", base["build_flags"])
+        self.assertIn("HORIZON_NATIVE_PROBE", base["build_flags"])
 
     def test_not_connected_to_existing_radio_or_ui(self):
-        for relative in ("src/main.cpp", "src/germes/GermesView.cpp", "src/germes/GermesView.h",
-                         "src/germes/GermesMeshtasticRadio.cpp", "src/germes/GermesMeshtasticRx.cpp"):
+        for relative in ("src/main.cpp", "src/horizon/HorizonView.cpp", "src/horizon/HorizonView.h",
+                         "src/horizon/HorizonMeshtasticRadio.cpp", "src/horizon/HorizonMeshtasticRx.cpp"):
             path = ROOT / relative
             self.assertNotIn("HzMeshRelay", path.read_text(encoding="utf-8"), relative)
 

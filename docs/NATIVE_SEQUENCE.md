@@ -59,7 +59,7 @@ Store callbacks синхронные, noexcept, не должны повторн
 ## Проверки
 
 ```bash
-GERMES_SEQUENCE_SANITIZE=1 python tools/tests/test_sequence_lease_runtime.py
+HORIZON_SEQUENCE_SANITIZE=1 python tools/tests/test_sequence_lease_runtime.py
 python tools/tests/test_native_relay_runtime.py
 ```
 

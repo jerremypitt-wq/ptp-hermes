@@ -86,7 +86,7 @@ Factory SX1262 file независимо проверен по Git blob
 
 Поэтому только на50 variant убирает PIN_BUZZER и задаёт HAS_GPS=0;
 SHA-патч playTones полностью блокирует системный GPIO-tone на50 независимо
-от сохранённого buzzer_gpio. Наш GermesSound/STC продолжает уведомления.
+от сохранённого buzzer_gpio. Наш HorizonSound/STC продолжает уведомления.
 Ни одно сохранённое поле не стирается. Mesh-позиции, RTC/mesh time не
 зависят от физического GPS UART; приём/передача позиций остаются.
 
@@ -98,7 +98,7 @@ SHA-патч playTones полностью блокирует системный 
 
 ## RGB: штатный IDF-драйвер вместо ручного GDMA Lovyan
 
-Для firmware5″ `GermesRgbBus` предоставляет Panel_RGB тот же framebuffer
+Для firmware5″ `HorizonRgbBus` предоставляет Panel_RGB тот же framebuffer
 через getDMABuffer, но инициализирует RGB штатным esp_lcd:
 
 - один RGB565 framebuffer в PSRAM;
@@ -151,7 +151,7 @@ ESP32 переподключить этот EN к собственному LEDC.
 **Это обход, а не перепрошивка PWM STC.** Потребление LEDs при затемнении
 не уменьшается, чёрный уровень LCD остаётся как при полной подсветке,
 число полезных градаций RGB565 уменьшается. UI предупреждает о полной
-мощности подсветки. Флаг `GERMES_STC_PWM_DIMMING` возвращает аппаратное
+мощности подсветки. Флаг `HORIZON_STC_PWM_DIMMING` возвращает аппаратное
 диммирование, если для другого экземпляра оно предпочтительнее.
 
 Сам факт исчезновения писка именно на данном устройстве ещё не проверен.
@@ -166,7 +166,7 @@ ESP32 переподключить этот EN к собственному LEDC.
   отсутствие двойного delete и отказ без необходимых sdkconfig;
 - RGB565 dim: все65536цветов, оба byte order, unaligned buffers, границы,
   максимум/ноль, область действия35/50/70 и opt-out;
-- реальные GermesDisplay/GermesStc с mock LVGL: flush, redraw, sleep/wake,
+- реальные HorizonDisplay/HorizonStc с mock LVGL: flush, redraw, sleep/wake,
   сохранение выбранного уровня и отсутствие PWM-команд на50;
 - LoRa: compile-time макросы, HAS_GPS/PIN_BUZZER и обновление ошибочного2/8;
 - весь реальный pinned buzz.cpp выполняется на host: для50 нет GPIO-tone

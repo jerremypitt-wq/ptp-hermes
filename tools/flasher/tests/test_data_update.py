@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -181,6 +182,72 @@ class DataUpdateTests(unittest.TestCase):
                 self.assertEqual(list((self.root / "guard-backups").glob("*.bin")), [])
             finally:
                 flasher.run_esptool = old_run
+
+    def test_backup_or_staging_failure_never_writes_flash(self):
+        for failure in ("backup", "sync", "staging", "backup_changed"):
+            with self.subTest(failure=failure):
+                root = self.root / ("fail-" + failure)
+                calls = []
+
+                def run(argv):
+                    if "write-flash" in argv:
+                        calls.append("write-flash")
+                        return 1, None
+                    parts = argv[argv.index("read-flash") + 1:]
+                    calls.append(int(parts[0], 0))
+                    Path(parts[2]).write_bytes(self.partition if calls[-1] == 0x8000 else self.original)
+                    return 0, None
+
+                read = Path.read_bytes
+
+                def damaged(path):
+                    data = read(path)
+                    if ((failure == "backup" and path.suffix == ".partial")
+                            or (failure == "staging" and path.name == "patched.bin")
+                            or (failure == "backup_changed" and path.parent == root and path.suffix == ".bin")):
+                        return data[:-1] + bytes([data[-1] ^ 1])
+                    return data
+
+                with patch.object(flasher, "run_esptool", run), patch.object(Path, "read_bytes", damaged), \
+                     patch.object(os, "fsync", side_effect=OSError("disk") if failure == "sync" else None):
+                    with self.assertRaises((ValueError, OSError, RuntimeError)):
+                        data_update.update_device(self.manifest, self.pkg, {"points"}, "COM8", 921600,
+                                                  backup_dir=root)
+                self.assertEqual(calls, [0x8000, OFFSET])
+                self.assertFalse(list(root.glob("*.partial")))
+                self.assertEqual([p.read_bytes() for p in root.glob("*.bin")],
+                                 [] if failure in ("backup", "sync") else [self.original])
+
+    def test_backup_publication_does_not_replace_existing_file(self):
+        destination = self.root / "collision.bin"
+        destination.write_bytes(b"existing")
+        with self.assertRaises(FileExistsError):
+            data_update._save_backup(destination, b"new")
+        self.assertEqual(destination.read_bytes(), b"existing")
+
+    def test_device_readback_uses_checked_image_even_if_staging_changes(self):
+        calls = []
+        flash = self.original
+
+        def run(argv):
+            nonlocal flash
+            if "write-flash" in argv:
+                calls.append("write")
+                staged = Path(argv[argv.index("write-flash") + 2])
+                data = staged.read_bytes()
+                flash = data[:-1] + bytes([data[-1] ^ 1])
+                staged.write_bytes(flash)
+            else:
+                calls.append("read")
+                parts = argv[argv.index("read-flash") + 1:]
+                Path(parts[2]).write_bytes(self.partition if int(parts[0], 0) == 0x8000 else flash)
+            return 0, None
+
+        root = self.root / "failed-verify"
+        with patch.object(flasher, "run_esptool", run), self.assertRaisesRegex(RuntimeError, "отличается"):
+            data_update.update_device(self.manifest, self.pkg, {"points"}, "COM8", 921600, backup_dir=root)
+        self.assertEqual(calls, ["read", "read", "write", "read"])
+        self.assertEqual([p.read_bytes() for p in root.glob("*.bin")], [self.original])
 
     def test_mock_flash_backup_and_partition_guard(self):
         calls = []

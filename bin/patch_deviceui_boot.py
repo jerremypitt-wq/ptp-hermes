@@ -14,7 +14,7 @@ NEW = "color565(0x00, 0x00, 0x00)"
 libdeps = env.subst(os.path.join("$PROJECT_LIBDEPS_DIR", "$PIOENV"))
 cands = glob.glob(os.path.join(libdeps, "*", "include", "graphics", "driver", "LGFXDriver.h"))
 if not cands:
-    print("Germes: WARNING: LGFXDriver.h not found in libdeps, boot fill not patched")
+    print("Horizon: WARNING: LGFXDriver.h not found in libdeps, boot fill not patched")
 for path in cands:
     with open(path, encoding="utf-8") as f:
         s = f.read()
@@ -22,6 +22,6 @@ for path in cands:
         s = s.replace(OLD, NEW)
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(s)
-        print(f"Germes: patched boot fill to black in {path}")
+        print(f"Horizon: patched boot fill to black in {path}")
     else:
-        print(f"Germes: boot fill already patched in {path}")
+        print(f"Horizon: boot fill already patched in {path}")

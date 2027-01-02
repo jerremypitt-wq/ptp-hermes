@@ -1,12 +1,17 @@
-// Методы GermesView подставляются непосредственно из исходника. Исполняются
+#include "horizon/HzNodeActivity.h"
+// Методы HorizonView подставляются непосредственно из исходника. Исполняются
 // настоящий адаптер и (в matrix) обе настоящие реализации NodeStore; радио,
 // контроллер, файловая система и железо здесь не участвуют.
-#include "germes/GermesMeshtasticRadio.h"
-#include "germes/GermesMeshtasticRx.h"
-#include "germes/GermesGroupContacts.h"
-#include "germes/GermesStore.h"
-#include "germes/HzMemoryNodeCache.h"
-#include "germes/HzNodeRetentionAdvisor.h"
+#include "horizon/HorizonMeshtasticRadio.h"
+#include "horizon/HorizonMeshtasticRx.h"
+#include "horizon/HorizonGroupContacts.h"
+#include "horizon/HzWalletPresence.h"
+#include "horizon/HzDossierBeaconGate.h"
+#include "horizon/HzContactDiscovery.h"
+#include "horizon/HzWalletKeyExchange.h"
+#include "horizon/HorizonStore.h"
+#include "horizon/HzMemoryNodeCache.h"
+#include "horizon/HzNodeRetentionAdvisor.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -18,19 +23,31 @@
 #define ILOG_WARN(...) ((void)0)
 #define HZ_NO_LINK "no link"
 
-struct GermesConfig {
+struct HorizonConfig {
+    bool meshOwnerManaged = false;
+    std::vector<uint32_t> favorites;
+    unsigned saves=0;
+    bool saveOk=true;
+    bool save(){++saves;return saveOk;}
     char callsign[32]{};
     std::string longName = "Dossier owner", shortName = "DOS";
-    static GermesConfig &instance() { static GermesConfig cfg; return cfg; }
-    std::string meshLongName() const { return longName; }
+    static HorizonConfig &instance() { static HorizonConfig cfg; return cfg; }
+    std::string meshLongName(const char *) const { return longName; }
     std::string meshShortName() const { return shortName; }
 };
-struct GermesUI {
+namespace HorizonProfileRuntime {
+const char *characterGroupTag() { return nullptr; }
+}
+struct HorizonUI {
     unsigned toasts = 0;
     std::string lastToast;
     void toast(const char *text) { ++toasts; lastToast = text ? text : ""; }
 };
 struct RecordingController : GmMeshtasticController {
+    uint32_t blockedNode = 0;
+    bool removeNode(uint32_t node) override {
+        return node != blockedNode && GmMeshtasticController::removeNode(node);
+    }
     unsigned ownerCalls = 0, resetCalls = 0, textCalls = 0;
     bool ownerResult = false, resetResult = false, lastFactory = true, lastPkc = false;
     uint32_t ownerNode = 0, resetNode = 0;
@@ -50,28 +67,43 @@ struct RecordingController : GmMeshtasticController {
     }
 };
 
-class GermesView : public IHzRadioRx {
+class HorizonView : public IHzRadioRx {
 public:
+    // Keep the test clock local to the extracted methods. Arduino.h can
+    // already supply a global millis() in the pinned-header build.
+    static uint32_t millis() { return 100; }
     enum eRole { roleThree = 3, unknown = 15 };
     RecordingController adapter;
     // Только тестовый доступ к базе внутри контроллера: реальные методы
-    // GermesView работают с ней исключительно через нейтральные интерфейсы.
+    // HorizonView работают с ней исключительно через нейтральные интерфейсы.
     NodeStore &nodeStore = adapter.testNodes();
     ViewController *controller = &adapter;
     IHzRadioTx *radioTx = &adapter;
     const IHzNodeSource *nodeSource = &adapter;
     IHzNodeWriter *nodeWriter = &adapter;
-    GermesGroupContacts groupContacts;
-    GermesStore store; // реальные методы dmConvo/findDmConvo, без ФС
-    GermesUI *ui = nullptr;
+    HorizonGroupContacts groupContacts;
+    HzWallet::RecipientDirectory walletRecipients;
+    struct { bool requested=false; } poiRefresh;
+    std::vector<int> poiRx_;
+    void cancelNetworkProbe() {}
+    void cancelRadioTools() {}
+    void discardRadioCaches(bool networkChanged = true);
+    uint32_t walletDiscoveryReplyAt=0, lastWalletDiscoveryMs=0;
+    bool walletDiscoveryRequested=false, advertisedWallet=false;
+    HzContactDiscovery contactDiscovery;
+    HzDossierBeaconGate walletPresenceGate;
+    HorizonStore store; // реальные методы dmConvo/findDmConvo, без ФС
+    HorizonUI *ui = nullptr;
     uint32_t ownNode = 7, curtime = 1234, now = 2000000;
     int battery = -1;
+    bool radioBatteryValid = false;
     bool nodesDirty = false, connected = true, ownerPushed = false;
     bool nodeAdmissionBlocked_ = false;
 
     bool nodeAdmissionBlocked() const { return nodeAdmissionBlocked_; }
     bool radioConnected() const { return connected && ownNode != 0; }
     uint32_t getActTime() const { return now; }
+    HzNodeActivity nodeActivity() const {return {now, 900};}
     bool findNode(uint32_t id, HzNodeInfo &out) const {
         if (nodeSource) return nodeSource->findNode(id, out);
         out = HzNodeInfo{}; return false;
@@ -94,7 +126,7 @@ public:
     void addOrUpdateNode(uint32_t, uint8_t, uint32_t, const meshtastic_User &);
     void updateNode(uint32_t, uint8_t, const meshtastic_User &);
     void updatePosition(uint32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t);
-#ifdef GERMES_PACKET_LINK
+#ifdef HORIZON_PACKET_LINK
     void updateMetrics(uint32_t, uint32_t, float, float, float);
 #endif
     void updateMetrics(uint32_t, const meshtastic_DeviceMetrics &);
@@ -102,12 +134,17 @@ public:
     void updateHopsAway(uint32_t, uint8_t);
     void updateLastHeard(uint32_t);
     void removeNode(uint32_t);
-#ifndef GERMES_PACKET_LINK
+#ifndef HORIZON_PACKET_LINK
     bool hasKnownNodeForPacket(uint32_t) const;
 #endif
-    bool applyOwnerFromDossier(void);
+    HzDossierBeaconGate ownerSyncGate;
+    uint8_t ownerSyncAttempts=0;
+    void cancelDossierOwner();
+    void syncDossierOwner();
+    void flushDossierOwner(uint32_t);
     void pushOwnerFromDossier();
     void resetNodeDb();
+    bool factoryResetNode();
 };
 
 // @ACTUAL_METHODS@
@@ -135,12 +172,12 @@ static meshtastic_User user(const char *name = "Alpha")
     return u;
 }
 
-static void resetConfig() { GermesConfig::instance() = GermesConfig{}; }
+static void resetConfig() { HorizonConfig::instance() = HorizonConfig{}; }
 
 // Одноячеечный тестовый двойник нейтральной базы: проверяет только маршрутизацию
 // событий и BeforeEvict. Он намеренно не реализует защиту истории, НЕ является
 // Native-бэкендом и не должен использоваться в приложении. В настоящем
-// GermesView переключателя пока нет.
+// HorizonView переключателя пока нет.
 class ProbeNodes : public IHzNodeSource, public IHzNodeWriter {
 public:
     bool present = false;
@@ -201,7 +238,7 @@ public:
 
 static void testNeutralBackendRouting()
 {
-    GermesView view;
+    HorizonView view;
     ProbeNodes probe;
     view.nodeSource = &probe; view.nodeWriter = &probe; // только в двойнике вида
     const char name[] = "Neutral peer";
@@ -242,7 +279,7 @@ static void testNeutralBackendRouting()
 static void testMemoryCacheWithViewCallbacks()
 {
     resetConfig();
-    GermesView view;
+    HorizonView view;
     HzMemoryNodeCache<2> memory;
     // Только в host-двойнике вида: реальный конструктор по-прежнему
     // подключает Meshtastic, а тест НЕ переключает или проверяет радио.
@@ -284,18 +321,18 @@ static void testMemoryCacheCannotAuthorizeOwnerUpdate()
     // Только host-двойник: подмена базы здесь проверяет защиту и НЕ включает
     // кэш в прошивке. Никакого настоящего set_owner или перезагрузки нет.
     resetConfig();
-    std::strcpy(GermesConfig::instance().callsign, "DOS");
+    std::strcpy(HorizonConfig::instance().callsign, "DOS");
     const char factoryName[] = "Meshtastic 0007";
     HzRxNodeUpdate own;
     own.node = 7; own.mode = HzNodeUpdateMode::UserOnly;
     own.user.longName = {factoryName, sizeof(factoryName) - 1};
     own.user.hardwareModel = 0; // Meshtastic UNSET
 
-    GermesView legacy;
+    HorizonView legacy;
     assert(legacy.onRadioNode(own) == HzNodeWriteResult::Inserted);
     assert(!legacy.ownerPushed && legacy.adapter.ownerCalls == 0);
 
-    GermesView experimental;
+    HorizonView experimental;
     HzMemoryNodeCache<1> memory;
     experimental.nodeSource = &memory; experimental.nodeWriter = &memory;
     assert(experimental.onRadioNode(own) == HzNodeWriteResult::Inserted);
@@ -319,7 +356,7 @@ static void testMemoryCacheCannotAuthorizeOwnerUpdate()
     assert(experimental.onRadioNode(own) == HzNodeWriteResult::Unchanged);
     assert(experimental.ownerPushed && experimental.adapter.ownerCalls == 0);
 
-    GermesView eligible;
+    HorizonView eligible;
     HzMemoryNodeCache<1> otherMemory;
     eligible.nodeSource = &otherMemory; eligible.nodeWriter = &otherMemory;
     own.user.licensed = true;
@@ -406,7 +443,7 @@ public:
     HzTxResult sendChannelText(const HzTextOptions &, const char *) override { return HzTxResult::Rejected; }
     HzTxResult sendDirectText(uint32_t, const HzTextOptions &, const char *) override { return HzTxResult::Rejected; }
     bool broadcastTime(uint8_t, uint8_t, uint32_t) override { return false; }
-    void clearMessageHistory() override {}
+    bool clearMessageHistory() override { return true; }
     bool configureOwnerNames(uint32_t, const char *, const char *) override { ++manualCalls; return false; }
 };
 
@@ -422,16 +459,18 @@ public:
 static void testAutomaticOwnerViewFailClosed()
 {
     resetConfig();
-    std::strcpy(GermesConfig::instance().callsign, "DOS");
+    std::strcpy(HorizonConfig::instance().callsign, "DOS");
     HzRxNodeUpdate own;
     own.node = 7; own.user.hardwareModel = 7; own.user.longName = {"Meshtastic 0007", 15};
-    GermesView view;
+    HorizonView view;
     NoAutomaticRadio noAuto;
     view.radioTx = &noAuto;
     assert(view.onRadioNode(own) == HzNodeWriteResult::Inserted);
     assert(!view.ownerPushed && noAuto.manualCalls == 0);
     assert(noAuto.tryAutoOwnerNames(7, "Name", "N") == HzAutoOwnerState::NotReady && noAuto.manualCalls == 0);
-    view.applyOwnerFromDossier(); // ручной выбор остаётся отдельным действием
+    HorizonConfig::instance().meshOwnerManaged=true;
+    view.syncDossierOwner(); // explicit dossier provisioning remains separate
+    HorizonConfig::instance().meshOwnerManaged=false;
     assert(noAuto.manualCalls == 1);
 
     ChangingAutoRadio changed;
@@ -450,17 +489,17 @@ static void testAutomaticOwnerViewFailClosed()
     assert(view.ownerPushed && changed.attempts == 3 && changed.manualCalls == 0);
 
     ChangingAutoRadio noQuery;
-    GermesView noCallsign;
+    HorizonView noCallsign;
     noCallsign.radioTx = &noQuery;
-    GermesConfig::instance().callsign[0] = '\0';
+    HorizonConfig::instance().callsign[0] = '\0';
     assert(noCallsign.onRadioNode(own) == HzNodeWriteResult::Inserted);
     assert(!noCallsign.ownerPushed && noQuery.inspections == 0 && noQuery.attempts == 0);
-    std::strcpy(GermesConfig::instance().callsign, "DOS");
-    GermesView noOwn;
+    std::strcpy(HorizonConfig::instance().callsign, "DOS");
+    HorizonView noOwn;
     noOwn.radioTx = &noQuery; noOwn.ownNode = 0;
     noOwn.pushOwnerFromDossier();
     assert(!noOwn.ownerPushed && noQuery.inspections == 0 && noQuery.attempts == 0);
-    GermesView noTx;
+    HorizonView noTx;
     noTx.radioTx = nullptr;
     noTx.pushOwnerFromDossier();
     assert(!noTx.ownerPushed);
@@ -482,18 +521,18 @@ static void testUserAndObservations()
     HzNodeInfo found;
     assert(empty.findNode(1, found) && empty.removeNode(1) && empty.nodeCount() == 0);
 
-    GermesView unavailable;
+    HorizonView unavailable;
     unavailable.nodeWriter = nullptr;
     assert(unavailable.onRadioNode(blank) == HzNodeWriteResult::Unavailable);
     assert(!unavailable.nodesDirty && unavailable.nodeSource->nodeCount() == 0);
 
-    GermesView v;
-    v.addOrUpdateNode(42, 3, 10, GermesView::roleThree, true, true);
+    HorizonView v;
+    v.addOrUpdateNode(42, 3, 10, HorizonView::roleThree, true, true);
     const NodeRecord *r = v.nodeStore.find(42);
     assert(r && !r->hasUser && r->hasKey && r->viaMqtt && r->channel == 3 && r->lastHeard == 10);
     assert(static_cast<int>(r->user.role) == 3 && std::strncmp(r->user.long_name, "Meshtastic ", 11) == 0);
     assert(v.nodesDirty);
-#ifndef GERMES_PACKET_LINK
+#ifndef HORIZON_PACKET_LINK
     assert(v.hasKnownNodeForPacket(42) && !v.hasKnownNodeForPacket(999));
 #endif
     meshtastic_User u = user();
@@ -529,14 +568,14 @@ static void testUserAndObservations()
            v.adapter.textCalls == 2);
     v.nodeStore.updateLastHeard(42, 0);
     v.updateNode(42, 255, u);
-    assert(v.nodeStore.find(42)->lastHeard == v.curtime && v.nodeStore.find(42)->viaMqtt);
+    assert(v.nodeStore.find(42)->lastHeard == v.now && v.nodeStore.find(42)->viaMqtt);
 
     // Полный снимок в старом API передаёт viaMqtt=false и заданное время.
     v.addOrUpdateNode(42, 5, 700, u);
     r = v.nodeStore.find(42);
     assert(r->channel == 5 && r->lastHeard == 700 && !r->viaMqtt);
     v.addOrUpdateNode(42, 6, 0, u);
-    assert(v.nodeStore.find(42)->lastHeard == v.curtime && v.nodeStore.find(42)->channel == 6);
+    assert(v.nodeStore.find(42)->lastHeard == v.now && v.nodeStore.find(42)->channel == 6);
 
     meshtastic_User synthetic = user("Meshtastic 002a");
     synthetic.hw_model = meshtastic_HardwareModel_UNSET;
@@ -552,9 +591,19 @@ static void testUserAndObservations()
            HzNodeWriteResult::Unchanged);
     assert(v.nodeStore.find(42)->hasKey && v.nodeStore.find(42)->lastHeard == v.now &&
            std::strcmp(v.nodeStore.find(42)->user.long_name, "Alpha") == 0);
+    HzRxNodeUpdate first;
+    first.onlyIfMissing=true; first.mode=HzNodeUpdateMode::NoUserSnapshot;
+    first.node=42;first.channel=1;
+    assert(v.onRadioNode(first)==HzNodeWriteResult::Unchanged);
+    assert(v.nodeStore.find(42)->hasKey && v.nodeStore.find(42)->channel==6 &&
+           !strcmp(v.nodeStore.find(42)->user.long_name,"Alpha"));
+    first.node=92;
+    assert(v.onRadioNode(first)==HzNodeWriteResult::Inserted);
+    assert(v.nodeStore.find(92)->lastHeard==v.now && v.nodeStore.find(92)->channel==1);
+    v.removeNode(92);
     v.addOrUpdateNode(91, 255, 0, synthetic);
     r = v.nodeStore.find(91);
-    assert(r && r->hasUser && r->channel == 0 && r->lastHeard == v.curtime);
+    assert(r && r->hasUser && r->channel == 0 && r->lastHeard == v.now);
     // Даже данные без NUL ограничены длиной исходных полей и назначения.
     meshtastic_User unterminated{};
     std::memset(unterminated.id, 'I', sizeof(unterminated.id));
@@ -572,10 +621,10 @@ static void testUserAndObservations()
 
     // Явный no-user NodeInfo сохраняет прежнее поведение upsertUnknown:
     // он может заменить user, но существующие канал и lastHeard остаются.
-    v.addOrUpdateNode(43, 2, 77, GermesView::unknown, true, true);
+    v.addOrUpdateNode(43, 2, 77, HorizonView::unknown, true, true);
     assert(static_cast<int>(v.nodeStore.find(43)->user.role) == 15);
     v.updateNode(43, 255, u);
-    v.addOrUpdateNode(43, 7, 999, GermesView::unknown, false, false);
+    v.addOrUpdateNode(43, 7, 999, HorizonView::unknown, false, false);
     r = v.nodeStore.find(43);
     assert(r && !r->hasUser && !r->hasKey && !r->viaMqtt && r->channel == 2 && r->lastHeard == 77);
 
@@ -613,16 +662,19 @@ static void testUserAndObservations()
     assert(v.battery == 0 && !v.nodeStore.find(v.ownNode));
     partial.battery_level = 101;
     v.updateMetrics(v.ownNode, partial);
-    assert(v.battery == 0);
-#ifdef GERMES_PACKET_LINK
+    assert(v.battery == 0 && !v.radioBatteryValid);
+#ifdef HORIZON_PACKET_LINK
     // Плоский API не передаёт признаки: 0 и >100 здесь не считаются процентом.
-    v.addOrUpdateNode(v.ownNode, 0, 10, GermesView::unknown, false, false);
+    v.addOrUpdateNode(v.ownNode, 0, 10, HorizonView::unknown, false, false);
     v.updateMetrics(v.ownNode, 0, 3.7f, 8.0f, 1.0f);
     assert(v.battery == 0 && v.nodeStore.find(v.ownNode)->deviceMetrics.voltage == 3.7f);
     v.updateMetrics(v.ownNode, 101, 3.9f, 9.0f, 2.0f);
-    assert(v.battery == 0);
+    assert(v.battery == 0 && !v.radioBatteryValid);
     v.updateMetrics(v.ownNode, 100, 4.0f, 10.0f, 3.0f);
-    assert(v.battery == 100 && v.nodeStore.find(v.ownNode)->deviceMetrics.battery_level == 100);
+    assert(v.battery == 100 && v.radioBatteryValid && v.nodeStore.find(v.ownNode)->deviceMetrics.battery_level == 100);
+    v.updateMetrics(v.ownNode, 101, 0.0f, 11.0f, 3.0f);
+    assert(v.battery == 100 && !v.radioBatteryValid);
+    assert(v.nodeStore.find(v.ownNode)->deviceMetrics.voltage == 4.0f);
 #endif
     v.nodesDirty = false;
     v.updateSignalStrength(42, -100, -8.5f);
@@ -637,6 +689,8 @@ static void testUserAndObservations()
     v.updateLastHeard(42);
     assert(v.nodesDirty && v.nodeStore.find(42)->lastHeard == v.now);
     v.now = 0; v.curtime = 321;
+    v.addOrUpdateNode(91, 2, 0, u);
+    assert(v.nodeStore.find(91)->lastHeard == v.curtime);
     v.onRadioHeard(42);
     assert(v.nodeStore.find(42)->lastHeard == 321);
     v.nodesDirty = false;
@@ -647,7 +701,9 @@ static void testUserAndObservations()
     v.groupContacts.configure(true, 1, "team", 1, key, sizeof(key));
     assert(v.groupContacts.observe(42, 1, true));
     v.nodesDirty = false;
+    v.walletRecipients.observe(42, 7, 100);
     v.removeNode(42);
+    assert(!v.walletRecipients.contains(42, 7, 101));
     assert(v.nodesDirty && !v.nodeStore.find(42) && !v.groupContacts.contains(42));
     v.nodesDirty = false;
     v.onRadioNodeRemoved(999);
@@ -662,18 +718,18 @@ static void checkBeforeEvict(void *context, uint32_t node)
     ++c.calls;
 }
 
-static void fill(GermesView &v)
+static void fill(HorizonView &v)
 {
     v.ownNode = 1; v.curtime = 50000;
     for (uint32_t id = 1; id <= MAX_NUM_NODES_VIEW; ++id)
-        v.addOrUpdateNode(id, 2, id, GermesView::unknown, false, false);
+        v.addOrUpdateNode(id, 2, id, HorizonView::unknown, false, false);
     assert(v.nodeStore.size() == MAX_NUM_NODES_VIEW && v.nodeStore.find(1));
 }
 
 static void testCapacityAndOrdering()
 {
     resetConfig();
-    GermesView v;
+    HorizonView v;
     fill(v);
     // Раньше NodeStore сам выбирал эту жертву; без подтверждённой полной
     // истории теперь нельзя считать безопасным даже узел без RAM-диалога.
@@ -695,7 +751,7 @@ static void testCapacityAndOrdering()
     assert(v.nodesDirty && v.nodeStore.find(victim)->hasUser &&
            std::strcmp(v.nodeStore.find(victim)->user.long_name, "Updated") == 0);
 
-    GermesView direct;
+    HorizonView direct;
     fill(direct);
     auto &writer = *direct.nodeWriter;
     uint32_t chosen = direct.nodeStore.selectPurgeCandidate(1000, direct.ownNode, direct.curtime);
@@ -761,7 +817,7 @@ static void testCapacityAndOrdering()
     assert(ctx.calls == 0 && !direct.nodeStore.find(chosen) && direct.nodeStore.size() == MAX_NUM_NODES_VIEW);
     assert(std::strcmp(direct.nodeStore.find(1000)->user.long_name, expectedName.c_str()) == 0);
 
-    GermesView full;
+    HorizonView full;
     fill(full);
     for (uint32_t id = 1; id <= MAX_NUM_NODES_VIEW; ++id) full.nodeStore.setActiveChat(id, true);
     full.nodesDirty = false;
@@ -782,13 +838,13 @@ static void testCapacityAndOrdering()
 
 static HzNodeRetention::LocalObservation inspectTestDm(const void *context, uint32_t id)
 {
-    const auto &history = *static_cast<const GermesStore *>(context);
+    const auto &history = *static_cast<const HorizonStore *>(context);
     using namespace HzNodeRetention;
     return history.findDmConvo(id) ? LocalObservation{Protection::Protected, true, 300}
                                    : LocalObservation{Protection::ExplicitlyUnprotected, true, 300};
 }
 
-static void fillNamedPeers(GermesView &view)
+static void fillNamedPeers(HorizonView &view)
 {
     view.ownNode = 1; view.curtime = 50000;
     meshtastic_User peer = user("Peer");
@@ -806,12 +862,12 @@ static void testAllDmProtectedAtCapacity()
     // Реальные dmConvo/findDmConvo и обе реальные базы в pinned matrix;
     // сами сообщения и контроллер здесь тестовые, ФС/шифрования нет.
     resetConfig();
-    GermesView view;
+    HorizonView view;
     fillNamedPeers(view);
     const uint32_t peer = view.nodeStore.selectPurgeCandidate(1000, view.ownNode, view.curtime);
     assert(peer && peer != view.ownNode);
-    GermesConvo &conversation = view.store.dmConvo(peer);
-    GermesMessage message; message.text = "history";
+    HorizonConvo &conversation = view.store.dmConvo(peer);
+    HorizonMessage message; message.text = "history";
     conversation.messages.push_back(message);
     conversation.lastActivity = 1;
     assert(view.store.findDmConvo(peer) && !view.nodeStore.find(peer)->hasActiveChat);
@@ -838,7 +894,7 @@ static void testAllDmProtectedAtCapacity()
     unsigned added = 0;
     for (uint32_t id = 2; added < 25; ++id) {
         if (id == peer) continue;
-        GermesConvo &newer = view.store.dmConvo(id);
+        HorizonConvo &newer = view.store.dmConvo(id);
         newer.messages.push_back(message);
         newer.lastActivity = 100 + id;
         ++added;
@@ -862,7 +918,7 @@ static void testAdvisorWithSimulatedDmDirectory()
         update.node = id; update.mode = HzNodeUpdateMode::NoUserSnapshot;
         assert(cache.upsertNode(update, 1, 10, nullptr, nullptr) == HzNodeWriteResult::Inserted);
     }
-    GermesStore history;
+    HorizonStore history;
     history.dmConvo(2);
     HzNodeRetention::Request request;
     request.capacity = 3; request.ownNode = 1; request.incomingNode = 9; request.minimumIdleSeconds = 100;
@@ -880,64 +936,93 @@ static void testAdvisorWithSimulatedDmDirectory()
 static void testOwnerAndReset()
 {
     resetConfig();
-    GermesConfig &cfg = GermesConfig::instance();
+    HorizonConfig &cfg = HorizonConfig::instance();
     std::strcpy(cfg.callsign, "DOS");
     cfg.longName = std::string(60, 'L'); cfg.shortName = "SHORTENED";
-    GermesView v;
+    HorizonView v;
     auto self = user("Meshtastic 0007");
     v.addOrUpdateNode(v.ownNode, 2, 100, self);
     assert(v.ownerPushed && v.adapter.ownerCalls == 1 && v.adapter.ownerNode == v.ownNode);
     const meshtastic_User &out = v.adapter.owner;
     assert(std::strlen(out.long_name) == sizeof(out.long_name) - 1 && std::strlen(out.short_name) == sizeof(out.short_name) - 1);
     assert(out.hw_model == self.hw_model && out.is_licensed == self.is_licensed);
-    assert(out.id[0] == '\0' && out.public_key.size == 0 && !out.has_is_unmessagable);
+#ifdef HORIZON_PACKET_LINK
+    assert(strcmp(out.id, "HZ-DOSSIER") == 0);
+#else
+    assert(out.id[0] == '\0');
+#endif
+    assert(out.public_key.size == 0 && !out.has_is_unmessagable);
     assert(v.nodeStore.find(v.ownNode)->hasKey && std::strcmp(v.nodeStore.find(v.ownNode)->user.long_name,
                                                              "Meshtastic 0007") == 0);
     v.updateNode(v.ownNode, 255, self);
     assert(v.adapter.ownerCalls == 1); // даже если sendConfig вернул false, как в старом пути
 
-    GermesView named;
+    HorizonView named;
     named.addOrUpdateNode(named.ownNode, 0, 1, user("Already named"));
     assert(named.ownerPushed && named.adapter.ownerCalls == 0);
-    GermesView unknown;
+    HorizonView unknown;
     auto stub = user("Meshtastic 0007"); stub.hw_model = meshtastic_HardwareModel_UNSET;
     unknown.addOrUpdateNode(unknown.ownNode, 0, 1, stub);
     assert(!unknown.ownerPushed && unknown.adapter.ownerCalls == 0);
 
-    GermesUI offlineUi;
-    GermesView offlineDefault;
+    HorizonUI offlineUi;
+    HorizonView offlineDefault;
     offlineDefault.connected = false; offlineDefault.ui = &offlineUi;
     offlineDefault.addOrUpdateNode(offlineDefault.ownNode, 0, 1, self);
     assert(offlineDefault.ownerPushed && offlineDefault.adapter.ownerCalls == 0 && offlineUi.toasts == 1);
     offlineDefault.updateNode(offlineDefault.ownNode, 0, self);
     assert(offlineUi.toasts == 1); // прежняя единственная попытка за загрузку
-    GermesView offlineNamed;
+    HorizonView offlineNamed;
     offlineNamed.connected = false; offlineNamed.ui = &offlineUi;
     offlineNamed.addOrUpdateNode(offlineNamed.ownNode, 0, 1, user("Already named"));
     assert(offlineNamed.ownerPushed && offlineNamed.adapter.ownerCalls == 0 && offlineUi.toasts == 1);
-    GermesView offlineUnknown;
+    HorizonView offlineUnknown;
     offlineUnknown.connected = false; offlineUnknown.ui = &offlineUi;
     offlineUnknown.addOrUpdateNode(offlineUnknown.ownNode, 0, 1, stub);
     assert(!offlineUnknown.ownerPushed && offlineUnknown.adapter.ownerCalls == 0 && offlineUi.toasts == 1);
 
-    GermesView missing;
-    missing.applyOwnerFromDossier();
-    assert(missing.adapter.ownerCalls == 1 && missing.adapter.owner.hw_model == meshtastic_HardwareModel_UNSET &&
-           !missing.adapter.owner.is_licensed && !missing.nodeStore.find(missing.ownNode));
-    missing.addOrUpdateNode(88, 0, 1, GermesView::unknown, false, false);
+    HorizonView missing;
+    cfg.meshOwnerManaged=true;
+    missing.syncDossierOwner();
+    assert(!missing.adapter.ownerCalls && missing.ownerSyncGate.pending() &&
+           !missing.nodeStore.find(missing.ownNode));
+    missing.addOrUpdateNode(88, 0, 1, HorizonView::unknown, false, false);
     missing.resetNodeDb(); // собственной записи нет: новая заглушка не создаётся
     assert(missing.nodeStore.size() == 0 && missing.adapter.resetCalls == 1);
-    GermesUI ui; missing.ui = &ui; missing.connected = false;
-    missing.applyOwnerFromDossier();
-    assert(ui.toasts == 1 && missing.adapter.ownerCalls == 1);
+    HorizonUI ui; missing.ui = &ui; missing.connected = false;
+    missing.syncDossierOwner();
+    assert(!ui.toasts && !missing.adapter.ownerCalls && missing.ownerSyncGate.pending());
+    missing.connected=true;
+    missing.addOrUpdateNode(missing.ownNode,0,1,self);
+    missing.flushDossierOwner(5100);
+    assert(missing.adapter.ownerCalls==1 && missing.adapter.owner.hw_model==self.hw_model);
+    HorizonView late;
+    late.connected=false;
+    late.syncDossierOwner();
+    assert(late.ownerSyncGate.pending());
+    cfg.meshOwnerManaged=false;
+    late.contactDiscovery.requestResult(600,0,true);
+    late.contactDiscovery.schedule(700,0,42,7,2);
+    late.cancelDossierOwner();
+    assert(!late.contactDiscovery.active());
+    late.connected=true;
+    late.addOrUpdateNode(late.ownNode,0,1,self);
+    late.flushDossierOwner(5500);
+    assert(!late.adapter.ownerCalls && !late.ownerSyncGate.pending());
+    cfg.meshOwnerManaged=true;
+    late.syncDossierOwner();
+    assert(late.adapter.ownerCalls==1);
+    cfg.meshOwnerManaged=false;
 
     v.addOrUpdateNode(22, 1, 10, user("peer"));
-    v.addOrUpdateNode(23, 1, 11, GermesView::unknown, false, true);
+    v.addOrUpdateNode(23, 1, 11, HorizonView::unknown, false, true);
     v.nodeStore.markBadKey(v.ownNode);
     const uint8_t key[] = {1};
     v.groupContacts.configure(true, 1, "team", 1, key, sizeof(key));
     assert(v.groupContacts.observe(22, 1, true));
-    GermesUI resetUi;
+    HorizonUI resetUi;
+    auto &resetCfg=HorizonConfig::instance();
+    resetCfg.favorites={22,23,999};
     v.ui = &resetUi; v.connected = false; v.nodesDirty = false;
     v.resetNodeDb();
     assert(resetUi.lastToast == "no link" && v.adapter.resetCalls == 0 && !v.nodesDirty);
@@ -945,7 +1030,38 @@ static void testOwnerAndReset()
 
     // Клиент вернул отказ: локальное удаление уже случилось, но выдавать
     // пользователю неподтверждённый успех нельзя.
-    v.connected = true; v.resetNodeDb();
+    assert(resetCfg.favorites.size()==3 && resetCfg.saves==0);
+    v.connected=true;
+    v.walletRecipients.observe(22, 7, 100);
+    v.walletRecipients.observe(999, 7, 100); // no longer in the node cache
+    v.nodeWriter=nullptr;
+    v.resetNodeDb();
+    v.nodeWriter=&v.adapter;
+    v.controller=nullptr;
+    v.resetNodeDb();
+    v.controller=&v.adapter;
+    v.nodeSource=nullptr;
+    v.resetNodeDb();
+    v.nodeSource=&v.adapter;
+    assert(resetCfg.favorites.size()==3 && !resetCfg.saves && !v.adapter.resetCalls);
+    assert(v.nodeStore.find(22) && v.walletRecipients.contains(22, 7, 101));
+    resetCfg.saveOk=false;v.resetNodeDb();
+    assert(resetCfg.favorites.size()==3 && resetCfg.saves==1 && !v.adapter.resetCalls && v.nodeStore.find(22));
+    assert(v.walletRecipients.contains(22, 7, 101));
+    resetCfg.saveOk=true;
+    v.poiRefresh.requested=true;
+    v.poiRx_.push_back(42);
+    v.walletDiscoveryReplyAt=99;v.advertisedWallet=true;
+    v.adapter.blockedNode=22;
+    v.resetNodeDb();
+    assert(v.nodeStore.find(22) && !v.nodeStore.find(23) && v.nodeStore.find(v.ownNode));
+    assert(!v.walletRecipients.contains(22, 7, 101) && !v.walletRecipients.contains(999, 7, 101));
+    assert(!v.adapter.resetCalls && v.nodesDirty && resetCfg.favorites.empty());
+    assert(!v.poiRefresh.requested && v.poiRx_.empty() && !v.walletDiscoveryReplyAt && v.advertisedWallet);
+    assert(resetUi.lastToast == "Не все узлы удалены. Повторите сброс");
+    v.adapter.blockedNode=0;
+    v.resetNodeDb();
+    assert(resetCfg.favorites.empty() && resetCfg.saves==2);
     assert(v.nodesDirty && v.nodeStore.size() == 1 && v.nodeStore.find(v.ownNode));
     assert(v.nodeStore.find(v.ownNode)->hasKey && v.nodeStore.find(v.ownNode)->hasBadKey);
     assert(!v.nodeStore.find(22) && !v.nodeStore.find(23) && !v.groupContacts.contains(22));
@@ -957,15 +1073,27 @@ static void testOwnerAndReset()
     v.adapter.resetResult = true;
     v.resetNodeDb();
     assert(!v.nodeStore.find(22) && v.adapter.resetCalls == 2);
+    assert(resetCfg.saves==2);
     assert(resetUi.lastToast == "Сброс запрошен. Выполнение не подтверждено.");
-    v.connected = false; v.ui = &ui; v.nodesDirty = false;
+    HorizonUI disconnectedUi;
+    v.connected = false; v.ui = &disconnectedUi; v.nodesDirty = false;
     v.resetNodeDb();
-    assert(ui.toasts == 2 && ui.lastToast == "no link" && v.adapter.resetCalls == 2 && !v.nodesDirty &&
+    assert(disconnectedUi.toasts == 1 && disconnectedUi.lastToast == "no link" && v.adapter.resetCalls == 2 && !v.nodesDirty &&
            v.nodeStore.size() == 1);
 }
 
 int main()
 {
+    {
+        HorizonView reset;
+        reset.connected = false;
+        assert(!reset.factoryResetNode() && !reset.adapter.resetCalls);
+        reset.connected = true;
+        assert(!reset.factoryResetNode() && reset.adapter.resetCalls == 1);
+        reset.adapter.resetResult = true;
+        assert(reset.factoryResetNode() && reset.adapter.resetCalls == 2);
+        assert(reset.adapter.lastFactory && reset.adapter.resetNode == reset.ownNode);
+    }
     testNeutralBackendRouting();
     testMemoryCacheWithViewCallbacks();
     testMemoryCacheCannotAuthorizeOwnerUpdate();

@@ -3,10 +3,11 @@
 """Проект настольного редактора и безопасная отправка стартовых точек на ПДА.
 
 Формат .hzmap — ZIP с JPG и JSON. Версия 1 — одна карта, версия 2 —
-старый набор карт Hermes, версия 3 — канонический набор с геопривязками.
+старый набор карт Hermes, версия 3 — набор с геопривязками, версия 4 — с собственными типами точек.
 Импортируются также старые многокарточные проекты Horizon версии 2.
 Координаты точек хранятся в пикселях исходного JPG и переводятся на ПДА в тысячные доли.
 """
+import copy
 import hashlib
 import io
 import json
@@ -51,14 +52,28 @@ def validate_image(data):
     return size
 
 
+def area_promille(point, width, height):
+    if "vertices" not in point:
+        return []
+    coords = [[poi_pack.to_promille(x, width-1), poi_pack.to_promille(y, height-1)]
+              for x, y in point["vertices"]]
+    try:
+        return data_update.validate_area(coords, 1001, 1001, *coords[0])
+    except ValueError as exc:
+        raise ValueError("На ПДА вершины сливаются или пересекаются. Раздвиньте вершины.") from exc
+
+
 def validate_point(point, width, height):
-    if not isinstance(point, dict) or set(point) != {"x", "y", "type", "name", "sender", "comment"}:
+    if not isinstance(point, dict) or set(point) - {"vertices"} != {"x", "y", "type", "name", "sender", "comment"}:
         raise ValueError("неверный формат точки")
     x, y, typ = point["x"], point["y"], point["type"]
     if any(isinstance(v, bool) or not isinstance(v, int) for v in (x, y, typ)):
         raise ValueError("координаты и тип точки должны быть целыми числами")
     if not (0 <= x < width and 0 <= y < height and 0 <= typ < len(poi_pack.TYPES)):
         raise ValueError("точка выходит за границу карты или тип неизвестен")
+    if "vertices" in point:
+        data_update.validate_area(point["vertices"], width, height, x, y)
+        area_promille(point, width, height)
     for key, limit, optional in (("name", 20, False), ("sender", 40, False), ("comment", 150, True)):
         text = point[key]
         if not isinstance(text, str) or len(text) > limit or (not optional and not text.strip()):
@@ -77,7 +92,7 @@ class MapProject:
         self.image = image
         if points is not None and not isinstance(points, list):
             raise ValueError("неверный список точек")
-        self.points = [validate_point(p, self.width, self.height).copy() for p in (points or [])]
+        self.points = [copy.deepcopy(validate_point(p, self.width, self.height)) for p in (points or [])]
         if len(self.points) > poi_pack.MAX_POINTS:
             raise ValueError("не больше 50 стартовых точек")
 
@@ -109,10 +124,10 @@ class MapProject:
     def add(self, point):
         if len(self.points) >= poi_pack.MAX_POINTS:
             raise ValueError("лимит — 50 стартовых точек")
-        self.points.append(validate_point(point.copy(), self.width, self.height).copy())
+        self.points.append(copy.deepcopy(validate_point(point, self.width, self.height)))
 
     def replace(self, index, point):
-        self.points[index] = validate_point(point.copy(), self.width, self.height).copy()
+        self.points[index] = copy.deepcopy(validate_point(point, self.width, self.height))
 
     def save(self, path):
         """Атомарно сохранить самодостаточный проект (JPG внутри ZIP)."""
@@ -196,6 +211,7 @@ class MapSetProject:
         if not isinstance(project, MapProject):
             raise ValueError("сначала открой карту")
         self.tabs = [MapTab(0, name, project.snapshot(), range(1, len(project.points) + 1), preview)]
+        self.types = list(poi_pack.TYPES)
         self.used_tab_ids = {0}
         self.next_point_id = len(project.points) + 1
         self.panel = panel
@@ -206,7 +222,16 @@ class MapSetProject:
         return (isinstance(name, str) and bool(name.strip()) and len(name.encode("utf-8")) <= 64 and
                 not any(ord(c) < 32 or ord(c) == 127 or c == "|" for c in name))
 
+    def replace_types(self, names):
+        data_update.validate_types(names)
+        for tab in self.tabs:
+            for point in tab.project.points:
+                if names[point["type"]] is None:
+                    raise ValueError(f"Тип используется на карте «{tab.name}»")
+        self.types = names.copy()
+
     def validate(self):
+        data_update.validate_types(self.types)
         if (not 1 <= len(self.tabs) <= data_update.MAX_TABS or not isinstance(self.panel, str) or
                 self.panel not in poi_pack.PANEL_PREVIEW):
             raise ValueError("нужно от 1 до 4 карт и известный размер панели")
@@ -227,6 +252,8 @@ class MapSetProject:
                 raise ValueError("размер изображения проекта изменился")
             for point, number in zip(tab.project.points, tab.point_ids):
                 validate_point(point, width, height)
+                if self.types[point["type"]] is None:
+                    raise ValueError("Тип точки удалён")
                 if type(number) is not int or not 1 <= number <= self.MAX_POINT_ID or number in point_ids:
                     raise ValueError("неверный или повторный ID стартовой точки")
                 point_ids.add(number)
@@ -253,6 +280,8 @@ class MapSetProject:
             raise ValueError("ID карты должен быть новым числом 1–255; максимум четыре карты")
         if not self._valid_name(name) or not isinstance(project, MapProject) or type(preview) is not bool:
             raise ValueError("неверное название или изображение карты")
+        if any(self.types[p["type"]] is None for p in project.points):
+            raise ValueError("Вкладка использует удалённый тип")
         count = len(project.points)
         if self.point_count() + count > poi_pack.MAX_POINTS:
             raise ValueError("не больше 50 стартовых точек на всех картах")
@@ -287,6 +316,9 @@ class MapSetProject:
         if self.next_point_id > self.MAX_POINT_ID:
             raise ValueError("закончились ID стартовых точек")
         tab = self.tab(tab_id)
+        checked = validate_point(point, tab.project.width, tab.project.height)
+        if self.types[checked["type"]] is None:
+            raise ValueError("Тип точки удалён")
         tab.project.add(point)
         tab.point_ids.append(self.next_point_id)
         self.next_point_id += 1
@@ -300,6 +332,7 @@ class MapSetProject:
         self.validate()
         out = object.__new__(MapSetProject)
         out.tabs = [MapTab(t.id, t.name, t.project.snapshot(), t.point_ids, t.preview, t.anchors) for t in self.tabs]
+        out.types = self.types.copy()
         out.used_tab_ids = set(self.used_tab_ids)
         out.next_point_id = self.next_point_id
         out.panel = self.panel
@@ -314,6 +347,10 @@ class MapSetProject:
                              "anchors": tab.anchors})
         raw = {"format": self.FORMAT, "panel": self.panel, "next_point_id": self.next_point_id,
                "used_tab_ids": sorted(self.used_tab_ids), "tabs": tab_data}
+        if self.types != poi_pack.TYPES:
+            raw.update(format=4, types=self.types)
+        if any("vertices" in p for tab in self.tabs for p in tab.project.points):
+            raw.update(format=6, types=self.types)
         body = json.dumps(raw, ensure_ascii=False).encode("utf-8")
         if len(body) > MAX_PROJECT_BYTES:
             raise ValueError("проект слишком большой")
@@ -345,7 +382,7 @@ class MapSetProject:
                         zf.getinfo("project.json").file_size > MAX_PROJECT_BYTES):
                     raise ValueError("неверный состав или размер проекта")
                 raw = json.loads(zf.read("project.json").decode("utf-8"))
-                if not isinstance(raw, dict) or type(raw.get("format")) is not int or raw["format"] != 2 and raw["format"] != cls.FORMAT:
+                if not isinstance(raw, dict) or type(raw.get("format")) is not int or raw["format"] not in (2, cls.FORMAT, 4, 6):
                     raise ValueError("неизвестная версия проекта")
 
                 # Horizon's legacy format 2 uses map<ID>.jpg and does not
@@ -386,6 +423,7 @@ class MapSetProject:
                     if type(legacy_next) is not int or legacy_next <= max(seen_tabs) or legacy_next > 256:
                         raise ValueError("неверный следующий ID вкладки Horizon")
                     out = object.__new__(cls)
+                    out.types = list(poi_pack.TYPES)
                     out.tabs = tabs
                     # Horizon remembers the next ID, not every removed ID.
                     # Marking all lower IDs as used prevents accidental reuse.
@@ -396,6 +434,8 @@ class MapSetProject:
 
                 # Hermes v2/v3: maps/<id>.jpg, stable point IDs and used IDs.
                 required = {"format", "panel", "next_point_id", "used_tab_ids", "tabs"}
+                if raw["format"] in (4, 6):
+                    required.add("types")
                 if (set(raw) != required or not isinstance(raw["tabs"], list) or
                         not 1 <= len(raw["tabs"]) <= data_update.MAX_TABS or
                         not isinstance(raw["used_tab_ids"], list)):
@@ -404,6 +444,7 @@ class MapSetProject:
                         len(set(raw["used_tab_ids"])) != len(raw["used_tab_ids"])):
                     raise ValueError("неверный список занятых ID карт")
                 out = object.__new__(cls)
+                out.types = data_update.validate_types(raw.get("types", list(poi_pack.TYPES)))
                 out.tabs = []
                 out.used_tab_ids = set(raw["used_tab_ids"])
                 out.next_point_id = raw["next_point_id"]
@@ -437,6 +478,18 @@ class MapSetProject:
             raise ValueError(f"проект повреждён: {e}") from e
 
 
+def estimate_image_bytes(project):
+    """RGB565 files only. CSV, block overhead and installed data are still unknown."""
+    width, height = poi_pack.PANEL_PREVIEW[project.panel]
+    total = 0
+    for tab in project.tabs:
+        w, h = poi_pack.output_size(tab.project.width, tab.project.height)
+        total += 2 * w * h
+        if tab.preview:
+            total += 2 * width * height
+    return total
+
+
 def prepare_package(project, offset, size, label, out):
     """Собрать в out только совместимые с прошивкой map/preview/pois."""
     if isinstance(project, MapSetProject):
@@ -451,6 +504,7 @@ def prepare_package(project, offset, size, label, out):
     rows = [{"type": p["type"], "name": p["name"],
              "x": poi_pack.to_promille(p["x"], width - 1),
              "y": poi_pack.to_promille(p["y"], height - 1),
+             "vertices": area_promille(p, width, height),
              "sender": p["sender"], "comment": p["comment"]} for p in project.points]
     poi_pack.write_csv(rows, str(out / "pois.csv"))
     files = {}
@@ -485,10 +539,14 @@ def _prepare_map_set(project, offset, size, label, out):
             for number, point in zip(tab.point_ids, tab.project.points):
                 rows.append({"id": f"B{number:03d}", "tab": tab.id, "type": point["type"],
                              "name": point["name"],
+                             "vertices": area_promille(point, tab.project.width, tab.project.height),
                              "x": poi_pack.to_promille(point["x"], tab.project.width - 1),
                              "y": poi_pack.to_promille(point["y"], tab.project.height - 1),
                              "sender": point["sender"], "comment": point["comment"]})
-    (out / "tabs.csv").write_text("".join(f"{tab.id}|{tab.name}\n" for tab in tabs), encoding="utf-8")
+    metadata = "".join(f"{tab.id}|{tab.name}\n" for tab in tabs)
+    if project.types != poi_pack.TYPES:
+        metadata += "".join(f"T1:{i}|{name or ''}\n" for i, name in enumerate(project.types))
+    (out / "tabs.csv").write_text(metadata, encoding="utf-8")
     poi_pack.write_csv(rows, str(out / "pois.csv"))
     files = {}
     for name in names:
@@ -512,7 +570,8 @@ def export_project(project, partitions, destination):
         return data_update.export_data_zip(manifest, tmp, destination)
 
 
-def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint=None, transport=None):
+def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint=None, transport=None,
+                   *, confirm_legacy=None):
     """Без ZIP прошивки: узнать раздел с ПДА, затем использовать штатный безопасный путь."""
     project = project.snapshot()  # неизменяемая копия на время долгой записи
     transport = transport or EspToolTransport(
@@ -522,19 +581,17 @@ def upload_project(project, port, baud, progress=None, backup_dir=None, vid_hint
         part = Path(tmp) / "partitions.bin"
         if progress:
             progress("Чтение таблицы разделов с ПДА...")
-        transport.run_checked(
-            first + ["read-flash", "0x8000", "0x1000", str(part)],
-            "Чтение таблицы")
-        if part.stat().st_size != 0x1000:
-            raise ValueError("Таблица разделов прочитана не полностью; запись запрещена.")
-        offset, size, label = _read_partition(part)
+        offset, size, label = data_update.read_map_partition(transport, first, part)
         if progress:
             progress("Подготовка карты и точек...")
         m = prepare_package(project, offset, size, label, Path(tmp) / "data")
-        data_update.check_package_fits(m, Path(tmp) / "data")
+        try:
+            data_update.check_package_fits(m, Path(tmp) / "data")
+        except ValueError as error:
+            raise data_update.MapPatchRejected(f"{error}. Запись не начата.") from error
         # Первое чтение оставило ПДА в загрузчике. Дальше тот же защищённый
         # алгоритм: повторная сверка раздела, backup, patch, запись, readback.
         return data_update.update_device(m, Path(tmp) / "data", {"map", "points"},
                                          port, baud, progress=progress, backup_dir=backup_dir,
                                          initial_no_reset=True, vid_hint=vid_hint,
-                                         transport=transport)
+                                         transport=transport, confirm_legacy=confirm_legacy)

@@ -1,6 +1,6 @@
 """Compile the actual UI header with the ESP32 Arduino macro namespace.
 
-ESP32 Arduino 3.3.11 defines DISPLAY before GermesUI.h is parsed. These
+ESP32 Arduino 3.3.11 defines DISPLAY before HorizonUI.h is parsed. These
 host doubles exercise that collision; they do not replace a firmware build.
 """
 from pathlib import Path
@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SETUP = ROOT / "src/germes/GermesSetupUI.cpp"
+SETUP = ROOT / "src/horizon/HorizonSetupUI.cpp"
 
 
 class ArduinoHeaderCompatibility(unittest.TestCase):
@@ -24,7 +24,7 @@ class ArduinoHeaderCompatibility(unittest.TestCase):
         selectors = sorted(set(re.findall(r"\bSetSel::([A-Za-z_][A-Za-z_0-9]*)",
                                           SETUP.read_text(encoding="utf-8"))))
         self.assertTrue(selectors)
-        references = "\n".join(f"constexpr auto sel{i} = GermesUI::SetSel::{name};"
+        references = "\n".join(f"constexpr auto sel{i} = HorizonUI::SetSel::{name};"
                                for i, name in enumerate(selectors))
         with tempfile.TemporaryDirectory(prefix="gm-arduino-header-") as directory:
             tmp = Path(directory)
@@ -32,16 +32,16 @@ class ArduinoHeaderCompatibility(unittest.TestCase):
                 "#pragma once\n#define DISPLAY 0x1\n#define SERIAL 0x0\n"
                 "#define INPUT 0x01\n#define OUTPUT 0x03\n", encoding="utf-8")
             (tmp / "lvgl.h").write_text(
-                "#pragma once\nstruct lv_obj_t;\nstruct lv_event_t;\n", encoding="utf-8")
+                "#pragma once\nstruct lv_obj_t;\nstruct lv_event_t;\nstruct lv_image_dsc_t {};\n", encoding="utf-8")
             source = tmp / "test.cpp"
             source.write_text(
-                '#include "germes/GermesUI.h"\n'
+                '#include "horizon/HorizonUI.h"\n'
                 '#if !defined(DISPLAY) || DISPLAY != 0x1\n#error Arduino DISPLAY must remain available\n#endif\n'
                 + references + "\nint main() {}\n", encoding="utf-8")
             for panel in ("35", "50", "70"):
                 with self.subTest(panel=panel):
                     result = subprocess.run(
-                        [cxx, "-std=c++17", "-DARDUINO_ARCH_ESP32", f"-DGERMES_PANEL_{panel}",
+                        [cxx, "-std=c++17", "-DARDUINO_ARCH_ESP32", f"-DHORIZON_PANEL_{panel}",
                          "-I", str(tmp), "-I", str(ROOT / "src"), "-fsyntax-only", str(source)],
                         text=True, capture_output=True)
                     self.assertEqual(result.returncode, 0, result.stderr[:12000])

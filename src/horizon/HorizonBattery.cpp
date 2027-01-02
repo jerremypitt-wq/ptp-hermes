@@ -17,9 +17,9 @@ constexpr uint8_t kPinAlt = 18;
 
 int gmBatteryReadPinMv(int pin)
 {
-#if defined(ARCH_PORTDUINO) || HORIZON_PANEL_RGB
+#if defined(ARCH_PORTDUINO) || HORIZON_PANEL_RGB || (defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK))
     (void)pin;
-    return -1; // no divider on RGB, even for direct callers
+    return -1; // RGB display or J15 GNSS, never reconfigure these pins for ADC
 #else
     int v[kSamples];
     int n = 0;

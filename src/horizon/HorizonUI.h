@@ -102,6 +102,7 @@ class HorizonUI
         MAP,
         MAP_FORM,
         LOCK, // экран запора: без статусбара, только ввод PIN
+        GNSS,
     };
 
     HorizonView *view = nullptr;
@@ -197,6 +198,16 @@ class HorizonUI
 
     // --- Меню ---
     void buildMenu(void);
+    void showGnss();
+    void refreshGnss();
+    void pollGnss(uint32_t now);
+    static void cbGnss(lv_event_t *event);
+    enum class GnssPage : uint8_t { Main, Preferences, Stream, Satellites };
+    GnssPage gpsPage = GnssPage::Main;
+    bool gpsRemembered = false, gpsAuto = true, gpsPaused = false;
+    uint32_t gpsRefreshMs = 1000, gpsPainted = 0;
+    lv_obj_t *gpsTitle = nullptr, *gpsText = nullptr;
+    lv_obj_t *gpsButtons[3] = {}, *gpsLabels[3] = {};
     lv_obj_t *menuBadges[7] = {nullptr};
     void refreshMenuBadges(void);
 

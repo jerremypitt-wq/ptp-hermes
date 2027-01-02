@@ -27,6 +27,7 @@ SRC = os.path.join(ROOT, "src", "horizon")
 # Файлы экранов: текст отсюда обязан быть в таблице.
 SCREEN_FILES = [
     "HorizonUI.cpp",
+    "HorizonGnssUI.cpp",
     "HorizonSetupUI.cpp",
     "HorizonChatUI.cpp",
     "HorizonMapUI.cpp",

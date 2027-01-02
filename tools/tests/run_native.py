@@ -9,6 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITES = (
+    ("test_gnss_runtime.py", "HORIZON_GNSS_SANITIZE"),
     ('test_native_app_runtime.py', 'HORIZON_APP_SANITIZE'),
     ('test_native_integration_runtime.py', 'HORIZON_INTEGRATION_SANITIZE'),
     ('test_sequence_lease_runtime.py', 'HORIZON_SEQUENCE_SANITIZE'),

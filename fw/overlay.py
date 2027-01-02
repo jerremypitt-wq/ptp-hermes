@@ -212,7 +212,7 @@ RADIO_FACTORY_V1_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Adva
 #define LORA_CS 8
 #endif
 #define SX126X_CS LORA_CS''', 1),)
-RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.2/V1.3 factory SX1262 test: NSS8, BUSY2.
+RADIO_FACTORY_V2_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance 5 V1.2/V1.3 factory SX1262 test: NSS8, BUSY2.
 #if defined(HORIZON_PANEL_50)
 // STC owns the buzzer. GPIO8 is radio NSS; GPS UART19/20 overlaps RST/DIO1.
 #undef PIN_BUZZER
@@ -224,6 +224,14 @@ RADIO_VARIANT_PATCHES = ((b'#define SX126X_CS LORA_CS', b'''// CrowPanel Advance
 #endif
 #endif
 #define SX126X_CS LORA_CS''', 1),)
+# J15 belongs to the on-demand Horizon receiver, not the mesh GPS scanner.
+RADIO_VARIANT_PATCHES = RADIO_FACTORY_V2_PATCHES + ((
+    b'#define HAS_GPS 1',
+    b'''#if defined(HORIZON_PANEL_35)
+#define HAS_GPS 0
+#else
+#define HAS_GPS 1
+#endif''', 1),)
 # Horizon 10-53. Only the pinned PacketAPI firmware uses these drivers.
 TX_DRIVER_SHA256 = "0357d7603ee0f75e632805049c9ea4245c16911e6ba223c8f8500cfaee3f5f88"
 TX_DRIVER_PATCHES = (
@@ -1624,7 +1632,7 @@ def main():
     text_module_cpp = os.path.join(fw, "src", "modules", "TextMessageModule.cpp")
 
     radio_variant = os.path.join(fw, "variants", "esp32s3", "elecrow_panel", "variant.h")
-    radio_items = ([prepare_managed(radio_variant, RADIO_VARIANT_SHA256, RADIO_VARIANT_PATCHES, revert=args.revert, previous=(PREVIOUS_RADIO_VARIANT_PATCHES, RADIO_FACTORY_V1_PATCHES))]
+    radio_items = ([prepare_managed(radio_variant, RADIO_VARIANT_SHA256, RADIO_VARIANT_PATCHES, revert=args.revert, previous=(PREVIOUS_RADIO_VARIANT_PATCHES, RADIO_FACTORY_V1_PATCHES, RADIO_FACTORY_V2_PATCHES))]
                    if os.path.exists(radio_variant) else [])
 
     channels_cpp = os.path.join(fw, "src", "mesh", "Channels.cpp")

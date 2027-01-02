@@ -18,6 +18,7 @@ namespace HorizonI2cBus {
 bool begin();
 bool probe(uint8_t address);
 bool write(uint8_t address, const uint8_t *data, size_t size);
+bool read(uint8_t address, uint8_t *data, size_t size);
 bool readRegister(uint8_t address, uint8_t reg, uint8_t *data, size_t size);
 // На 3.5" GT911 настроен на LGFX I2C port 1; используем ту же шину.
 // На RGB-панелях тач работает на port 0.

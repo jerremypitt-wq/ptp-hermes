@@ -4,6 +4,7 @@
 
 #include "horizon/HorizonProfileRuntime.h"
 #include "horizon/HorizonUI.h"
+#include "horizon/HorizonGnss.h"
 #include "horizon/HzWalletRuntime.h"
 #include "horizon/HorizonSecurity.h"
 #include "horizon/HorizonBoard.h"
@@ -84,6 +85,7 @@ void HorizonUI::init(void)
 
 void HorizonUI::clearScreen(Screen s)
 {
+    if (current == Screen::GNSS) HorizonGnss::stop();
     transitionStart = nowMs();
     transitionPending = true;
 #if defined(HORIZON_PANEL_35) && defined(HORIZON_PACKET_LINK)
@@ -1485,7 +1487,22 @@ void HorizonUI::buildMenu(void)
     // длинный позывной уходит в точки, а не под край экрана.
     lv_label_set_text_fmt(tl, "\"%s\" // %s // %s", cfg.callsign,
                           HorizonProfileRuntime::characterGroupLabel(), HorizonProfileRuntime::characterRankLabel());
-    lv_obj_set_width(tl, W() - 2 * m.pad);
+    int gpsSpace = 0;
+#if defined(HORIZON_PACKET_LINK) && (defined(HORIZON_PANEL_35) || defined(HORIZON_PANEL_50))
+    // Keep the eight profile slots and wallet substitution untouched.
+    gpsSpace = m.compact ? 64 : 88;
+    auto *gps = lv_btn_create(title);
+    HorizonTheme::styleButton(gps, true);
+    lv_obj_set_style_pad_all(gps, 0, LV_PART_MAIN);
+    lv_obj_set_size(gps, gpsSpace - 4, titleH - 4);
+    lv_obj_align(gps, LV_ALIGN_RIGHT_MID, 0, 0);
+    auto *gpsLabel = lv_label_create(gps);
+    lv_label_set_text(gpsLabel, "GPS");
+    lv_obj_center(gpsLabel);
+    lv_obj_set_user_data(gps, (void *)(intptr_t)8);
+    lv_obj_add_event_cb(gps, cbTile, LV_EVENT_CLICKED, this);
+#endif
+    lv_obj_set_width(tl, W() - 2 * m.pad - gpsSpace - 8);
     lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(tl, m.compact ? HorizonTheme::fontNormal() : HorizonTheme::fontMedium(), LV_PART_MAIN);
     lv_obj_set_style_text_color(tl, gmColor(p.accent), LV_PART_MAIN);
@@ -1687,6 +1704,9 @@ void HorizonUI::cbTile(lv_event_t *e)
     case 7:
         self->showMap();
         break;
+    case 8:
+        self->showGnss();
+        break;
     default:
         break;
     }
@@ -1730,6 +1750,13 @@ void HorizonUI::cbBack(lv_event_t *e)
         return;
     }
     switch (self->current) {
+    case Screen::GNSS:
+        if (self->gpsPage == GnssPage::Main) self->showMenu();
+        else {
+            self->gpsPage = GnssPage::Main;
+            self->refreshGnss();
+        }
+        break;
     case Screen::DM_ARCHIVE:
         if (self->archive.peer)
             self->openArchive(0, self->archiveDirectoryCursor, self->archiveDirectoryReverse);
@@ -1958,6 +1985,7 @@ void HorizonUI::tick(void)
     const bool waking = horizonPanelWakePending() || (refreshAfterSleep && !horizonPanelAsleep());
     if (current == Screen::DM_ARCHIVE && archiveList && !horizonPanelAsleep()) pollArchive();
     uint32_t now = nowMs();
+    if (current == Screen::GNSS) pollGnss(now);
     const uint32_t gap = now - lastTickMs;
     if (gap < 200 && !waking) return;
     if (gap > maxTickGap) maxTickGap = gap;

@@ -21,7 +21,7 @@ class RadioPins(unittest.TestCase):
     code='#include "variant.h"\n'
     for name,value in [('LORA_CS',cs),('SX126X_CS',cs),('LORA_DIO2',busy),('SX126X_BUSY',busy),('LORA_SCK',10 if crow==1 else 5),('LORA_RESET',2 if crow==1 else 19),('LORA_DIO1',1 if crow==1 else 20)]:
      code+=f'static_assert({name}=={value},"{name}");\n'
-    code+='static_assert(HAS_GPS=='+('0' if panel=='50' else '1')+',"GPS slot ownership");\n'
+    code+='static_assert(HAS_GPS=='+('0' if panel in ('35','50') else '1')+',"GPS slot ownership");\n'
     if panel=='50': code+='#ifdef PIN_BUZZER\n#error GPIO8 cannot be both buzzer and radio CS\n#endif\n'
     cpp=p/'pins.cpp';cpp.write_text(code)
     cmd=['g++','-std=c++17','-Werror','-fsyntax-only',f'-DCROW_SELECT={crow}',f'-DHORIZON_PANEL_{panel}',str(cpp)]

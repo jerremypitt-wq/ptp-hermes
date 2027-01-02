@@ -56,6 +56,15 @@ bool write(uint8_t address, const uint8_t *data, size_t size)
 #endif
 }
 bool probe(uint8_t address) { return write(address, nullptr, 0); }
+bool read(uint8_t address, uint8_t *data, size_t size)
+{
+#if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))
+    if (!data || !size || size > 255 || !ready(address)) return false;
+    return lgfx::i2c::transactionRead(kPort, address, data, uint8_t(size), kTouchFreq).has_value();
+#else
+    (void)address; (void)data; (void)size; return false;
+#endif
+}
 bool readRegister(uint8_t address, uint8_t reg, uint8_t *data, size_t size)
 {
 #if (defined(ARCH_ESP32) || defined(ARDUINO_ARCH_ESP32))

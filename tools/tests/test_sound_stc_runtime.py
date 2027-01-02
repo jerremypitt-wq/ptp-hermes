@@ -44,6 +44,12 @@ inline Result transactionWrite(int,int,const uint8_t *data,uint8_t len,uint32_t 
  ++writes;lastFrequency=freq;for(int i=0;i<len;++i)Wire.commands.push_back(data[i]);
  return {!Wire.fail && !failWrites,0};
 }
+inline Result transactionRead(int port,int address,uint8_t *out,uint8_t len,uint32_t freq){
+ ++reads;lastFrequency=freq;
+ if(Wire.fail || port!=0 || address!=0x54 || !len) return {false,0};
+ for(unsigned i=0;i<len;++i) out[i]=uint8_t(i+1);
+ return {true,0};
+}
 inline Result transactionWriteRead(int,int address,const uint8_t *reg,uint8_t,uint8_t *out,size_t len,uint32_t freq){
  ++reads;lastFrequency=freq;for(size_t i=0;i<len;++i)out[i]=0;
  if(address==0x36 && len==2){
@@ -72,6 +78,15 @@ int main(){
  auto &stc=HorizonStc::instance();auto &sound=HorizonSound::instance();
 #if HORIZON_PANEL_RGB
  assert(HorizonI2cBus::begin());assert(HorizonI2cBus::begin());assert(lgfx::i2c::initCalls==0);
+ uint8_t gnss[120]={};
+ assert(!HorizonI2cBus::read(0x54,nullptr,1));
+ assert(!HorizonI2cBus::read(0x54,gnss,0));
+ assert(!HorizonI2cBus::read(0x54,gnss,256));
+ assert(lgfx::i2c::reads==0);
+ assert(HorizonI2cBus::read(0x54,gnss,sizeof(gnss)));
+ assert(gnss[0]==1 && gnss[119]==120 && lgfx::i2c::lastFrequency==400000);
+ Wire.fail=true;assert(!HorizonI2cBus::read(0x54,gnss,4));Wire.fail=false;
+ assert(lgfx::i2c::writes==0 && lgfx::i2c::initCalls==0 && lgfx::i2c::reads==2);
  assert(stc.begin());assert(lgfx::i2c::lastFrequency==100000);
  auto &rtc=HorizonRtc::instance();
  lgfx::i2c::failWrites=true;assert(!rtc.begin());

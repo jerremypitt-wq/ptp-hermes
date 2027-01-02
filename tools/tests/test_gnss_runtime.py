@@ -102,6 +102,80 @@ int main() {
 
 
 class Gnss(unittest.TestCase):
+    def test_uart_ownership_and_baud(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'Arduino.h').write_text('#include <cstddef>\n')  # No ADC functions on J15.
+            (root / 'driver').mkdir()
+            (root / 'driver/uart.h').write_text(r'''
+#pragma once
+#include <cassert>
+#include <cstring>
+#include <string>
+struct uart_config_t { int baud_rate, data_bits, parity, stop_bits, flow_ctrl, source_clk; };
+enum { ESP_OK, UART_NUM_1, UART_DATA_8_BITS, UART_PARITY_DISABLE, UART_STOP_BITS_1,
+       UART_HW_FLOWCTRL_DISABLE, UART_SCLK_DEFAULT, UART_PIN_NO_CHANGE };
+inline bool busy = true;
+inline int baud = 0;
+inline std::string stream;
+inline bool uart_is_driver_installed(int n) { assert(n == 1); return busy; }
+inline int uart_param_config(int, const uart_config_t *cfg) { baud = cfg->baud_rate; return ESP_OK; }
+inline int uart_set_pin(int n, int tx, int rx, int, int) {
+    assert(n == 1 && tx == UART_PIN_NO_CHANGE && rx == 18);
+    return ESP_OK;
+}
+inline int uart_driver_install(int, int, int, int, void *, int) { assert(!busy); busy = true; return ESP_OK; }
+inline void uart_driver_delete(int) { assert(busy); busy = false; }
+inline int uart_read_bytes(int, void *p, size_t n, int wait) {
+    assert(busy && !wait && n <= 256);
+    n = stream.copy(static_cast<char *>(p), n);
+    stream.erase(0, n);
+    return int(n);
+}
+inline int uart_set_baudrate(int, int speed) { baud = speed; return ESP_OK; }
+inline int uart_flush_input(int) { stream.clear(); return ESP_OK; }
+''')
+            (root / 'main.cpp').write_text(r'''
+#include "driver/uart.h"
+#include "horizon/HorizonGnss.h"
+#include "horizon/HorizonBattery.h"
+using namespace HorizonGnss;
+int main() {
+    start(0);
+    assert(session().state == State::PortError);
+    stop();
+    assert(busy && baud == 0);
+    busy = false;
+    start(10);
+    assert(busy && baud == 9600);
+    stream = "bad input";
+    poll(4009);
+    assert(baud == 9600);
+    poll(4010);
+    assert(baud == 115200 && session().previousBytes == 9);
+    std::string frame = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n";
+    stream = frame + frame;
+    poll(4020);
+    assert(session().state == State::Online);
+    assert(gmBatteryDetectPin() < 0 && busy);
+    poll(9020);
+    assert(!busy && session().state == State::Lost);
+    start(10000);
+    stream = frame + frame;
+    poll(10001);
+    poll(14001);
+    assert(busy && baud == 9600 && session().state == State::Online);
+    stop();
+    assert(!busy && session().state == State::Idle && !session().rx.valid);
+}
+''')
+            exe = root / 'uart.exe'
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-Isrc', '-I', tmp,
+                            '-DHORIZON_PACKET_LINK', '-DHORIZON_PANEL_35', '-DARDUINO_ARCH_ESP32',
+                            str(root / 'main.cpp'), 'src/horizon/HorizonGnss.cpp',
+                            'src/horizon/HorizonBattery.cpp', '-o', str(exe)], cwd=ROOT, check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_receiver(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'gnss.cpp'

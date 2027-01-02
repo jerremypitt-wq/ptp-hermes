@@ -89,7 +89,7 @@ void HorizonUI::refreshGnss()
     const bool online = s.state == State::Online;
     const uint32_t now = gpsPainted = nowMs();
     const auto &palette = HorizonTheme::current();
-    if (!online) gpsPage = GnssPage::Main;
+    if (!online && !s.active()) gpsPage = GnssPage::Main;
     if (online) gpsRemembered = true;
     else if (!s.active()) gpsRemembered = false;
     auto button = [&](int i, const char *caption) {
@@ -151,7 +151,7 @@ void HorizonUI::refreshGnss()
     } else {
         const int fix = r.fixState(now);
         const int used = r.used(now), signal = r.signal(now);
-        char sats[8] = "-", peak[8] = "-";
+        char sats[12] = "-", peak[12] = "-";
         if (used >= 0) snprintf(sats, sizeof(sats), "%d", used);
         if (signal >= 0) snprintf(peak, sizeof(peak), "%d", signal);
         const char *status = fix < 0 ? "Статус неизвестен" : fix ? "Есть фиксация" : "Поиск спутников";

@@ -1751,7 +1751,7 @@ void HorizonUI::cbBack(lv_event_t *e)
     }
     switch (self->current) {
     case Screen::GNSS:
-        if (self->gpsPage == GnssPage::Main) self->showMenu();
+        if (self->gpsPage == GnssPage::Main || HorizonGnss::session().state != HorizonGnss::State::Online) self->showMenu();
         else {
             self->gpsPage = GnssPage::Main;
             self->refreshGnss();
